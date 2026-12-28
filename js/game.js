@@ -5385,7 +5385,10 @@ const Game={
       if(plotPlan.direct&&(p0.scene?.state!=='ongoing'||!this.sceneParts(p0.scene)?.length&&!p0.scene?.line))
         return '【去办】需与实际经手人见面，scene.state="ongoing"，等玩家开口，不能以独白或收场代办。';
       if(adj.schemeFire?.length&&schemeContradictorySanction(p0))return schemeSceneOutcomeGuide();
-      if(opts?.socialAppointment&&(p0.scene?.state!=='ongoing'||this._gardenMeetMissed(p0,opts.whoHint)))return '【纠正】此场是已应下的交游约定，请让约定的本人亲口说话，scene.state=ongoing，停在玩家能够回应的地方。';
+      if(opts?.socialAppointment){
+        const issue=this.appointmentSceneIssue(p0,opts.socialAppointment);
+        if(issue)return issue;
+      }
       const noEvent=(this._eventMandated(adj)||(opts&&(opts._xunPop||opts.forceScene)))&&!opts?.incense&&(!p0.hasEvent||adj.fest&&!p0.scene); // 裁决要求触发而模型没触发：仍纠正一次（旬首发酵弹出为硬强制）
       if(noEvent&&!p0._exitBlocked){
         return `【纠正】本旬必须触发剧情（${this._mandateText(adj,opts)}）。请输出完整 JSON，hasEvent=true，scene.state="ongoing"，让对方在 parts 中开口，停下等玩家。`;
@@ -5401,7 +5404,8 @@ const Game={
     const target=opts?.visitId||opts?.meetWho||opts?.incense?.who;
     const id=target&&(canonicalSceneWho(target)||target);
     const actor=id&&owner.npcs?.[id],room=opts?.visitId&&residenceOf(owner,id);
-    const targetLive=()=>(!adj.rivalry||rivalryLive(owner,adj.rivalry)&&owner.energy>=INTERVENE_ENERGY)&&
+    const targetLive=()=>(!opts?.socialAppointment||SocialVisits.canCommit(opts.socialAppointment))&&
+      (!adj.rivalry||rivalryLive(owner,adj.rivalry)&&owner.energy>=INTERVENE_ENERGY)&&
       (!adj.factionMove||sameFactionMove(owner,adj.factionMove))&&(!id||(
       (actor?owner.npcs?.[id]===actor:isEmperorInSave(owner,id))&&!npcStoryExit(owner,id)&&!courtInPeril(id,owner)&&
       (!opts?.visitId||!courtDetained(owner)&&!npcVisitedThisXun(target)&&room===residenceOf(owner,id)&&
@@ -5440,10 +5444,8 @@ const Game={
           if(!p.hasEvent||p.scene?.state!=='ongoing'||!this.sceneParts(p.scene)?.length&&!p.scene.line)
             throw new Error('这次未能与经手人见面，尚未扣精力。');
         }
-        if(opts?.socialAppointment){
-          if(!SocialVisits.canCommit(opts.socialAppointment)||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,opts.whoHint))throw new Error('尚未铺排好相见的场景，请重试');
-          p.scene.where=opts.socialAppointment.where;
-        }
+        if(opts?.socialAppointment&&this.appointmentSceneIssue(p,opts.socialAppointment))
+          throw new Error('相约的人或地点与原帖不符，未消耗备食，请重试。');
         if(adj.gardenMeet&&this._gardenMeetMissed(p,adj.gardenMeet))throw new Error('未能在园中见到约定的人，尚未扣精力。');
         if(visitCastWho&&(this.visitOpeningCastIssue(p,visitCastWho)||this.visitOpeningClaimIssue(p,visitCastWho,opts)))throw new Error(reviewError);
         if(settle(p)===false||state!==owner)return;
@@ -5458,6 +5460,13 @@ const Game={
     return request.run();
   },
   /* 御花园强制偶遇不只看 scene.who：目标人物至少要有一句亲口台词 */
+  appointmentSceneIssue(p,account){
+    if(!p?.hasEvent||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,account.who))
+      return '【赴约】须由原约本人到场并亲口开场，写 scene.state="ongoing"，不代玩家回应。';
+    if(p.scene.where!==account.where)
+      return '【赴约】这张帖约在「'+account.where+'」，scene.where 和实际场景均用这个地点，不另换住处。';
+    return '';
+  },
   _gardenMeetMissed(p,who){
     if(!p||!p.hasEvent||!p.scene||p.scene.state==='resolve'||sceneEnvoy(p))return true;
     const sc=p.scene,parts=this.sceneParts(sc)||[];
@@ -5481,9 +5490,10 @@ const Game={
     const tier=relTier(id);
     if(claim.kind==='personalRequest'&&['new','cold','feud'].includes(tier.key))
       return '【初识】交情尚浅，不先托私事，也不替玩家揽下。照原来意和当下礼数回应即可。';
-    if(claim.kind==='priorMeeting'&&tier.meets===0&&isConsortNpc(id,state.npcs[id])&&!state.npcs[id].known)
+    if(claim.kind==='priorMeeting'&&tier.meets===0&&isConsortNpc(id,state.npcs[id])&&
+       !familySisterBrief(id,state)&&!state.npcs[id].profile?.recent?.length)
       return '【初见】未曾相识，按实际身份问候或相互引见，不编共同经历。';
-    if(claim.kind==='summons'&&opts?.visitKind!=='summon'&&!opts?.socialAppointment)
+    if(claim.kind==='summons'&&opts?.visitKind!=='summon')
       return '【来意】这次是自行拜访或相遇，没有传召，按原地点和来意演。';
     return '';
   },

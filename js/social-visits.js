@@ -23,19 +23,42 @@ const SocialVisits=(()=>{
     return !!p&&Romance.validPost(s,r)&&!Romance.sealedPost(s,r)&&!p.boundary&&
       !Romance.contactReason(s,r.who)&&r.kind===Romance.venue(s,r.who);
   }
-  function normalize(s){
-    const seen=new Set();
-    s.socialVisits=rows(s).filter(r=>r&&typeof r.who==='string'&&['player','npc'].includes(r.from)&&
-      Object.hasOwn(kinds,r.kind)&&Number.isInteger(r.turn)&&r.turn>=0&&r.turn<=turn(s)&&validStatuses.includes(r.status))
-      .filter(r=>{r.id=id({turn:r.turn},r.who,r.from);if(seen.has(r.id))return false;seen.add(r.id);return true})
-      .map(r=>({...r,...(!privateWho(r.who)&&npcStoryExit(s,r.who)&&['booked','offered'].includes(r.status)?{status:'cancelled'}:{}),food:Array.isArray(r.food)?[...new Set(r.food.filter(x=>typeof x==='string'))].slice(0,4):[]}));
+  function identity(s,who){
+    const n=s.npcs?.[courtNpcKey(s,who)];
+    return (isEmperorInSave(s,who)?s.world?.emperor?.name:n?.realName)||'';
+  }
+  function samePerson(s,r){
+    return !r.person||r.person===identity(s,r.who);
   }
   function available(s,who){
     if(privateWho(who))return Romance.met(s,who)&&!Romance.contactReason(s,who);
-    if(isEmperorInSave(s,who))return !npcStoryExit(s,who)&&!s.emperor?.absence;
-    const n=s.npcs?.[who];
-    return !!n&&!npcStoryExit(s,who)&&!courtInPeril(who,s)&&!npcLifeRestricted(n)&&
-      !/幽禁|冷宫|禁足|病重|卧床|薨|殁/.test(String(n.status||'')+String(n.note||''));
+    return ordinaryVisitorAvailable(s,who);
+  }
+  function validVisit(s,r){
+    return !!r&&!privateWho(r.who)&&samePerson(s,r)&&available(s,r.who);
+  }
+  function normalize(s){
+    const byId=new Map();
+    const precedence=r=>r.status==='offered'?0:r.status==='booked'?1:2;
+    for(const row of rows(s)){
+      if(!row||typeof row.who!=='string'||!row.who||!['player','npc'].includes(row.from)||!Object.hasOwn(kinds,row.kind)||
+         !Number.isSafeInteger(row.turn)||row.turn<0||row.turn>turn(s)||!validStatuses.includes(row.status))continue;
+      const r={...row};
+      if(!privateWho(r.who)){
+        const key=courtNpcKey(s,r.who);
+        if(key)r.who=isEmperorInSave(s,key)?emperorRelKeyIn(s):key;
+        if(!Object.hasOwn(r,'person'))r.person=identity(s,r.who);
+        if(precedence(r)<2&&(!key||!samePerson(s,r)||npcStoryExit(s,r.who)||r.turn!==turn(s)))r.status='cancelled';
+      }
+      r.id=id({turn:r.turn},r.who,r.from);
+      r.food=r.status==='booked'&&r.kind==='home'&&r.from==='player'&&Array.isArray(r.food)?
+        [...new Set(r.food.filter(x=>typeof x==='string'))].slice(0,4):[];
+      // 旧档同帖多条时终态优先，不能因较早的待答复副本重赴一次。
+      const old=byId.get(r.id);
+      if(!old||precedence(r)>precedence(old))byId.set(r.id,r);
+    }
+    s.socialVisits=[...byId.values()];
+    if(s.socialVisits.some(r=>r.from==='player'&&r.turn===turn(s)))s.inviteTurn=turn(s);
   }
   function chance(who,kind='home'){
     if(privateWho(who)||!available(state,who)||pending(state).some(r=>r.who===who))return 0;
@@ -57,6 +80,7 @@ const SocialVisits=(()=>{
     if(!Object.hasOwn(kinds,kind)||!['npc','player'].includes(from)||!available(s,who))return null;
     if(pending(s).some(r=>r.who===who)||get(s,id(s,who,from)))return null;
     const r={id:id(s,who,from),who,from,kind,status,turn:turn(s),food:[]};
+    if(!privateWho(who))r.person=identity(s,who);
     (s.socialVisits??=[]).push(r);return r;
   }
   function location(r){
@@ -84,7 +108,7 @@ const SocialVisits=(()=>{
     return r;
   }
   function invited(who,kind){
-    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist||sceneCtx)return;
     const block=invitationBlock(who,kind);
     if(block){toast(block);return}
     const r=sendInvitation(who,kind);
@@ -133,13 +157,18 @@ const SocialVisits=(()=>{
     const r=add(state,v.id,'npc',kind,'offered');
     if(!r)return false;
     persistCurrent();
-    const shown=Game.offerGateVisit(v.id,yes=>{answer(r.id,yes,true);next()}, {invite:true,text:name(v.id)+'遣人送来帖子，邀你到'+location(r)+' '+kinds[kind].label+'。应约后可在本旬赴约。'});
+    const owner=state;
+    let answered=false;
+    const shown=Game.offerGateVisit(v.id,yes=>{
+      if(answered||owner!==state||turn(owner)!==r.turn||get(owner,r.id)!==r)return;
+      answered=true;answer(r.id,yes,true);next();
+    }, {invite:true,text:name(v.id)+'遣人送来帖子，邀你到'+location(r)+' '+kinds[kind].label+'。应约后可在本旬赴约。'});
     if(!shown){toast(name(v.id)+'递来邀帖，可在宫务答复');next()}
     return true;
   }
   function answer(key,yes,fromGate=false){
     const r=get(state,key);
-    if(!r||r.status!=='offered'||r.turn!==turn(state))return false;
+    if(typeof yes!=='boolean'||phase!=='FOCUS_SELECT'||!r||r.from!=='npc'||r.status!=='offered'||r.turn!==turn(state))return false;
     if(privateWho(r.who)){
       if(phase!=='FOCUS_SELECT'||r.from!=='npc')return false;
       if(typeof yes!=='boolean'||!ready(state,r))return false;
@@ -150,7 +179,7 @@ const SocialVisits=(()=>{
       }))return false;
       UI.renderSheet('待办详情',r.id,true);return true;
     }
-    if(!available(state,r.who)){r.status='cancelled';persistCurrent();return false}
+    if(!validVisit(state,r)){r.status='cancelled';persistCurrent();return false}
     r.status=yes?'booked':'declined';
     chronicleAdd(name(r.who)+(yes?'相邀'+kinds[r.kind].label+'，你应下帖子。':'邀你'+kinds[r.kind].label+'，你婉辞了。'));
     syncActionState();
@@ -162,7 +191,8 @@ const SocialVisits=(()=>{
   function foodRows(s){
     const out=new Map();
     for(const item of s.inventory||[]){
-      if(!item?.name||itemKindOf(item)!=='food'||!(Number(item.count)>=1))continue;
+      if(!item?.name||itemKindOf(item)!=='food'||!Number.isSafeInteger(Number(item.count))||item.count<1||
+        item.displayed||item.durable||item.plotId||item.pieceId||item.hiddenFormula||item.heqinRelic)continue;
       const k=foodKey(item);
       if(!out.has(k))out.set(k,{key:k,item,count:0});
       out.get(k).count+=Number(item.count);
@@ -174,7 +204,7 @@ const SocialVisits=(()=>{
   }
   function toggleFood(key,i){
     const r=get(state,key),f=foodRows(state)[i];
-    if(phase!=='FOCUS_SELECT'||r?.status!=='booked'||r.turn!==turn(state)||r.kind!=='home'||r.from!=='player'||!f)return;
+    if(phase!=='FOCUS_SELECT'||r?.status!=='booked'||r.turn!==turn(state)||r.kind!=='home'||r.from!=='player'||!f||!validVisit(state,r))return;
     const list=prepared(state,r).map(x=>x.key);
     if(list.includes(f.key))r.food=list.filter(x=>x!==f.key);
     else if(list.length>=4){toast('最多备四样吃食');return}
@@ -196,15 +226,16 @@ const SocialVisits=(()=>{
       `<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.attend('${r.id}')">赴约</button></div>`;
   }
   function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">详情 ›</span></button>`).join('')}
+  const tickets=new WeakMap();
   function attend(key){
     const r=get(state,key);
-    if(phase!=='FOCUS_SELECT'||!r||r.status!=='booked'||r.turn!==turn(state))return;
+    if(phase!=='FOCUS_SELECT'||!r||r.status!=='booked'||r.turn!==turn(state)||sceneCtx)return;
     if(privateWho(r.who)){
       if(!ready(state,r)){toast('你们此刻不便赴约。');return}
       return RomanceTalk.start(r.who,Romance.placeOf(r.kind),r.id);
     }
     if(courtDetained()){toast('禁足期间不能赴约');return}
-    if(!available(state,r.who)){r.status='cancelled';chronicleAdd(name(r.who)+'临时不能赴约，此约作罢。');syncActionState();UI.renderSheet('待办详情',key,true);return}
+    if(!validVisit(state,r)){r.status='cancelled';r.food=[];chronicleAdd(name(r.who)+'临时不能赴约，此约作罢。');syncActionState();UI.renderSheet('待办详情',key,true);return}
     const dg=disguiseActive(state);if(dg&&(r.who===dg.who||r.who===dg.name)){toast('此时不便与她相见');return}
     const food=prepared(state,r);
     if(r.food.length!==food.length){r.food=food.map(x=>x.key);persistCurrent();UI.renderSheet('待办详情',key,true);toast('行囊中的吃食已有变化，请重新核对');return}
@@ -212,24 +243,35 @@ const SocialVisits=(()=>{
     const clothes=typeof Wardrobe!=='undefined'?Wardrobe.worn(state).map(x=>x?.name).filter(Boolean).join('、'):'';
     const host=r.from==='player'&&r.kind==='home';
     const msg=`第${xunNo()}旬：主控与${name(who)}早已约定本旬在${where}${kinds[r.kind].label}，现在双方如约相见。邀请方为${r.from==='player'?'主控':name(who)}。${host?'主控备了'+(food.map(x=>x.item.name).join('、')||'寻常茶水')+'；只有列明的道具是主控事前备的，实际消耗由前端结算。':''}主控赴约穿着：${clothes||'当前装束'}。以两人的真实交情、位份与性情铺开交游。由约定的本人自然开口，可聊眼前风物、吃食、共同兴趣或趣事；先让主控接话，话题转到旧事或近况时再自然承接，不要代玩家说话。用 scene.state="ongoing"、scene.who="${emp?'皇帝':who}"、scene.where="${where}"，parts 内至少一段本人亲口对白。开场只写相见，不另行扣物或数值。玩家结束对话后照常结算。 `;
+    const account={id:key,where,who,food:food.map(x=>x.key)};
+    tickets.set(account,{owner:state,row:r,actor:state.npcs?.[courtNpcKey(state,who)],kind:r.kind,
+      label:name(who),where,who,food:food.map(f=>f.item)});
     UI.closeSheet();
-    Game.round1(msg,'赴约·'+name(who),0,{skipDice:true,forceScene:true,whoHint:emp?'皇帝':who,hostGuest:host?who:undefined,displayGuest:!emp&&host?who:undefined,
-      socialAppointment:{id:key,where,who,food:food.map(x=>x.key)},mode:{kind:'act',who:emp?'皇帝':who,text:'赴约·'+name(who),ctx:[who,name(who)]}});
+    return Game.round1(msg,'赴约·'+name(who),0,{skipDice:true,forceScene:true,whoHint:emp?'皇帝':who,hostGuest:host?who:undefined,displayGuest:!emp&&host?who:undefined,
+      socialAppointment:account,mode:{kind:'act',who:emp?'皇帝':who,text:'赴约·'+name(who),ctx:[who,name(who)]}});
   }
-  function canCommit(account){
-    const r=get(state,account.id);
-    return !!r&&!privateWho(r.who)&&r.status==='booked'&&r.turn===turn(state)&&available(state,r.who)&&
-      account.food.every(k=>prepared(state,r).some(f=>f.key===k));
+  function appointment(account){
+    if(!account?.id||!Array.isArray(account.food)||courtDetained(state))return null;
+    const r=get(state,account.id),ticket=tickets.get(account);
+    if(!validVisit(state,r)||r.status!=='booked'||r.turn!==turn(state)||r.food.length!==account.food.length)return null;
+    const food=prepared(state,r);
+    if(food.length!==account.food.length||!food.every((f,i)=>account.food[i]===f.key))return null;
+    // 老式无菜回执只带原帖号。新场必须仍是请求时的本人、原约、地点和选择的行囊原件。
+    if(!ticket)return !food.length&&account.who==null&&account.where==null?{r,food}:null;
+    if(ticket.owner!==state||ticket.row!==r||ticket.kind!==r.kind||ticket.who!==r.who||account.who!==r.who||
+      ticket.actor!==state.npcs?.[courtNpcKey(state,r.who)]||ticket.label!==name(r.who)||
+      ticket.where!==account.where||account.where!==location(r)||ticket.food.length!==food.length||
+      !food.every((f,i)=>ticket.food[i]===f.item))return null;
+    return {r,food};
   }
+  function canCommit(account){return !!appointment(account)}
   function commit(account){
-    if(!canCommit(account))return false;
-    const r=get(state,account.id);
-    r.served=prepared(state,r).filter(f=>account.food.includes(f.key)).map(f=>f.item.name);
-    for(const k of account.food){
-      const f=(state.inventory||[]).find(x=>foodKey(x)===k&&Number(x.count)>0);
-      if(f)f.count=Number(f.count)-1;
-    }
-    state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0));
+    const due=appointment(account);
+    if(!due)return false;
+    const {r,food}=due;
+    for(const f of food)consumeInventoryRef(f.item);
+    r.served=food.map(f=>f.item.name);
+    tickets.delete(account);
     r.status='attended';
     if(typeof Achievements!=='undefined')Achievements.record(state,'visit',r);
     r.food=[];
@@ -245,7 +287,7 @@ const SocialVisits=(()=>{
         if(r.status==='missed')missed.push(name(r.who));
         continue;
       }
-      if(r.status==='offered'||!available(s,r.who)){r.status='cancelled';continue}
+      if(r.status==='offered'||!validVisit(s,r)){r.status='cancelled';r.food=[];continue}
       r.status='missed';r.food=[];
       if(typeof Achievements!=='undefined')Achievements.record(s,'visit',r);
       const who=UI.isEmperorId(r.who)?emperorKey():r.who;
@@ -261,8 +303,8 @@ const SocialVisits=(()=>{
     return missed;
   }
   function rebuke(s){
-    const r=rows(s).find(r=>!privateWho(r.who)&&r.rebuke&&!r.rebukeShown&&r.turn<turn(s)&&turn(s)-r.turn<=3&&available(s,r.who));
-    return r?{id:r.who,kind:'consort',reasonKind:'social-rebuke',reason:'你上旬失了她的'+kinds[r.kind].label+'之约，她特意来问其缘故',socialRebuke:r.id}:null;
+    const r=rows(s).find(r=>!privateWho(r.who)&&r.rebuke&&!r.rebukeShown&&r.turn<turn(s)&&turn(s)-r.turn<=3&&validVisit(s,r));
+    return r?{id:r.who,kind:'consort',reasonKind:'social-rebuke',reason:'你'+(turn(s)-r.turn===1?'上旬':'先前')+'失了她的'+kinds[r.kind].label+'之约，她特意来问其缘故',socialRebuke:r.id}:null;
   }
   function markRebuke(v){const r=get(state,v?.socialRebuke);if(r){r.rebukeShown=true;persistCurrent()}}
   return {kinds,id,normalize,privatePost,ready,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,commit,expire,rebuke,markRebuke};

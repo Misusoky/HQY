@@ -12571,8 +12571,8 @@ function npcLifeSetRank(id,title,verb){
   const newName=npcLifeName(id);
   npcLifeIssue(id,'位份',oldName+'奉旨'+verb+'为'+courtLabel(n.rank,id)+(newName!==n.realName?'，宫中今后称'+newName:'')+'。');
 }
-function npcLifeRestricted(n){
-  return (n.lifeArc?.penaltyUntil||0)>(state.turn||0);
+function npcLifeRestricted(n,s=state){
+  return (n.lifeArc?.penaltyUntil||0)>(s.turn||0);
 }
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
@@ -15013,32 +15013,25 @@ const INVITE_ENERGY=5;                   // 递帖相邀的精力开销：成与
 function emperorVisitChance(favor){ // 帝主动相见的成算：恩宠越高越常来
   return Math.max(0.05,Math.min(0.45,0.06+(Number(favor)||0)*0.0035));
 }
-function isConsortWho(id,n){ // 此人是否妃嫔（太后与宫人除外；中宫另由 consortVisitIds 过滤）
-  const w=String(id||'');const rank=String((n&&n.rank)||'');
-  if(/太后/.test(w+rank))return false;
-  if(/后|妃|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女/.test(rank))return true;
-  return /皇后|贵妃|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|妃|嫔|贵人|才人|美人|宝林|常在|答应|选侍|更衣|采女/.test(w);
+// 按本档的现职和实际名册认人。旧关系只为缺 known 标志的旧档补相识，不能凭旧称造出一位来客。
+function ordinaryVisitorAvailable(s,id){
+  if(!id||!s?.protagonist)return false;
+  if(isEmperorInSave(s,id))return activeEmperor(s)&&!s.emperor?.absence;
+  const n=s.npcs?.[id],dg=disguiseActive(s);
+  if(!n||!(n.known===true||n.known==null&&s.relationships?.[id]!=null)||!isConsortNpc(id,n)||
+     rankTitleOf(n.rank)==='皇后'||n.topGrant?.office==='中宫'||npcStoryExit(s,id,n)||
+     npcLifeRestricted(n,s)||courtInPeril(id,s)||dg&&(id===dg.who||id===dg.name))return false;
+  const blocked=/^(?:现已|奉旨|正|已)?(?:幽禁|圈禁|冷宫|禁足|病重|卧床|待罪|失势)/;
+  return ![n.status,n.state,n.health,n.note,s.relationships?.[id]?.note].some(x=>typeof x==='string'&&blocked.test(x.trim()));
 }
 function rankGapToMe(id){ // 对方位份比主控高几级：正数=高于主控，负数=低于主控
   const n=(state.npcs||{})[id]||{};
   return rankScoreOf(n.rank||rankTitleOf(id))-rankScoreOf((state.protagonist||{}).rank);
 }
 
-function consortVisitIds(){ // 可主动登门或受邀的妃嫔：已认识、未结怨、未幽禁病重
-
-  const ids=new Set();const npcs=(state&&state.npcs)||{};
-  const dg=disguiseActive(state); // 易容中：被她本人登门/受邀会当场穿帮，先把这张脸从名单里摘掉
-  for(const id in npcs){const n=npcs[id]||{};if(n.known&&isConsortWho(id,n))ids.add(id)}
-  for(const id in ((state&&state.relationships)||{})){if(isConsortWho(id,npcs[id]||{}))ids.add(id)}
-  return [...ids].filter(id=>{
-    if(dg&&(id===dg.who||id===dg.name))return false;
-    if(/皇后|中宫/.test(id))return false; // 中宫不轻易移驾/赴低位之约，另走请安与传召
-    const n=npcs[id]||{};
-    if(npcLifeRestricted(n)||courtInPeril(id)||n.alive===false||n.dead)return false;
-    const rel=(state.relationships||{})[id];const note=typeof rel==='object'?String(rel.note||''):'';
-    if(/幽禁|冷宫|禁足|病重|卧床|薨|殁/.test(String(n.status||'')+String(n.rank||'')+String(n.note||'')+note))return false;
-    return relTier(id).key!=='feud';
-  });
+function consortVisitIds(){
+  return Object.keys(state.npcs||{}).filter(id=>!isEmperorInSave(state,id)&&
+    ordinaryVisitorAvailable(state,id)&&relTier(id).key!=='feud');
 }
 function consortVisitReason(id){ // 来访由头：交情不到相熟的人，必须有一件共同的事、一个共同的敌人，或有求于你
   const n=(state.npcs||{})[id]||{};
@@ -15096,7 +15089,7 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
   const now=xunSerial(state.time);
   const gap=now-(typeof e.lastContact==='number'?e.lastContact:now);
   const absence=String(e.absence||'').trim();
-  if(favor>=35&&!absence&&gap>=1&&Math.random()<emperorVisitChance(favor)*(stage==='mid'?0.55:1)){
+  if(favor>=35&&!absence&&gap>=1&&activeEmperor(state)&&Math.random()<emperorVisitChance(favor)*(stage==='mid'?0.55:1)){
     return {id:emperorKey(),kind:'emperor',reason:'恩宠所致，他肯亲自走一趟'};
   }
   if(Math.random()<(stage==='mid'?0.6:0.34))return pickConsortVisitor();
@@ -15112,7 +15105,7 @@ function inviteChance(who){
   return Math.max(0.05,Math.min(0.95,0.45+bond*0.006+msg-(bond<0?0.12:0)));
 }
 function inviteCandidates(){ // 可递帖的人：帝与已认识的妃嫔（结怨者不列）
-  const out=[{id:emperorKey(),kind:'emperor',name:'皇帝'}];
+  const out=ordinaryVisitorAvailable(state,emperorKey())?[{id:emperorKey(),kind:'emperor',name:'皇帝'}]:[];
   for(const id of consortVisitIds())out.push({id,kind:'consort',name:dispName(id)});
   return out;
 }
@@ -15121,17 +15114,17 @@ function inviteRefusalText(who,kind='home'){ // 相邀落空：写好的回绝�
   const honor=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
   if(UI.isEmperorId(who)){
     const e=(state&&state.emperor)||{};
-    const absence=String(e.absence||'').trim(),messenger=imperialMessengerName();
+    const absence=String(e.absence?.reason||(typeof e.absence==='string'?e.absence:'')).trim(),messenger=imperialMessengerName();
     return absence
       ? pick([`${messenger}捧着帖子出来，压低声：“陛下这阵子${absence}，六宫都少召见，${honor}的心意奴才先替您收着。”`,
               `帖子递进去半日，才等来一句回话：“陛下近日不得闲，改日再替${honor}寻空。”`])
-      : pick([kind==='home'?`${messenger}捧着帖子出来，躬身道：“陛下今夜已经翻了旁人的牌子；${honor}这份心，奴才替您递进去了。”`:`${messenger}捧着帖子出来：“陛下近来政务繁忙，怕是误了${honor}的雅兴，改日再约。”`,
+      : pick([kind==='home'?`${messenger}捧着帖子出来，躬身道：“陛下今日不得空。${honor}的心意，奴才已经禀过了。”`:`${messenger}捧着帖子出来：“陛下近来政务繁忙，怕是误了${honor}的雅兴，改日再约。”`,
               `帖子递进去，回话只有一句：“陛下前朝有事，脱不开身，改日再召。”`,
               `${messenger}把帖子原样捧回：“陛下说这几日实在抽不出空，让${honor}不必再等。”`]);
   }
-  const t=relTier(who);
+  const t=relTier(who),person=dispName(who);
   if(t.key==='feud'||t.key==='cold'){
-    return pick([`${who}打发宫女把帖子送回来：“我们主子说了，受不起。”`,
+    return pick([`${person}打发宫女把帖子送回来：“我们主子说了，受不起。”`,
                  `回话客气，却把帖子原样退回——那边显然不打算来。`]);
   }
   if(t.key==='new'){
@@ -15139,8 +15132,8 @@ function inviteRefusalText(who,kind='home'){ // 相邀落空：写好的回绝�
                  `隔了半晌才有人来回：“主子今日不得闲，${honor}的心意心领了。”`,
                  `帖子留下了，人没来；回话说宫中事忙，脱不开身。`]);
   }
-  return pick([`${who}遣人来致意：“今日实在脱不开身，改日亲自来给${honor}赔罪。”`,
-               `让人捎了话，说这几日宫务缠身，过些时候一定来坐。`,
+  return pick([`${person}遣人来致意：“主子今日脱不开身，特命奴婢来回${honor}一声。”`,
+               `让人捎了话，说今日宫务缠身，不能前来。`,
                `回帖写了两句客气话，人没到——显然被别的事绊住了。`]);
 }
 const MAID_TALK_COST=5;

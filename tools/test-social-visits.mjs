@@ -124,3 +124,101 @@ test('恰有五点精力可发一帖，四点不可递',()=>{
   assert.equal(run('state.energy'),0);
   assert.equal(run('book().status'),'booked');
 });
+
+test('现居和实职入册，自定义位号、改封、临时禁足、长期退场与无主旧称分开',()=>{
+  const r=fixture();
+  r(`Object.assign(state.npcs,{
+    玉人:{name:'冯玉人',known:true,rank:'正五品 玉人'},
+    胡皇后:{name:'胡明玉',known:true,rank:'正五品 贵人'},
+    郑才人:{name:'郑才人',known:true,rank:'正一品 皇后',topGrant:{office:'中宫'}},
+    陈嫔:{name:'陈嫔',known:true,rank:'侍卫'},
+    冯妃:{known:true,rank:'妃',left:true},
+    从前:{known:false,rank:'常在'},
+    遗存:{rank:'常在'}});
+    Object.assign(state.relationships,{旧贵人:12,从前:10,遗存:9});
+    const listed=who=>inviteCandidates().some(c=>c.id===who);
+    state.npcs.陆美人.note='听说有人被禁足';`);
+  for(const who of ['玉人','胡皇后','陆美人','遗存'])assert.ok(r('listed("'+who+'")'),who);
+  for(const who of ['旧贵人','从前','冯妃','陈嫔','郑才人'])assert.equal(r('listed("'+who+'")'),false,who);
+  r("state.emperor.absence={reason:'出巡'};state.npcs.陆美人.lifeArc={penaltyUntil:5}");
+  assert.equal(r("listed('皇帝')||listed('陆美人')"),false);
+  r("state.turn=5;state.emperor.absence=null;state.world.emperor.dead=true");
+  assert.equal(r("listed('皇帝')"),false);
+  assert.equal(r("listed('陆美人')"),true);
+  assert.equal(r("SocialVisits.chance('皇帝')"),0);
+});
+
+test('门房的旧答复不追到重载后的原帖，换人后不会向新住客记失约',()=>{
+  const r=fixture();
+  r(`state.npcs.陆美人.realName='陆青';offer();const key=book().id;
+    state=JSON.parse(JSON.stringify(state));SocialVisits.normalize(state);
+    gate.cb(true);gate.cb(false);`);
+  assert.equal(r('book().status'),'offered');
+  assert.equal(r("SocialVisits.answer(key,'false')"),false);
+  assert.equal(r('SocialVisits.answer(key,true)'),true);
+  r("state.npcs.陆美人.realName='陆霞';SocialVisits.expire(state)");
+  assert.equal(r("SocialVisits.get(state,key).status"),'cancelled');
+  assert.equal(r("relNumOf('陆美人')"),40);
+  assert.equal(r("SocialVisits.get(state,key).rebuke"),undefined);
+});
+
+test('同帖的已赴、已拒或已撤副本优先于待赴记录，同期旧档缺发帖标志也不重发',()=>{
+  for(const status of ['attended','declined','cancelled','missed']){
+    const r=fixture();
+    r(`Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);
+      state.socialVisits.push({...book(),who:'冯兰',status:'${status}'});delete state.inviteTurn;
+      SocialVisits.normalize(state);SocialVisits.normalize(state);Game.inviteNpc('陆美人','tea');SocialVisits.expire(state);`);
+    assert.equal(r("state.socialVisits.length"),1,status);
+    assert.equal(r('state.socialVisits[0].status'),status);
+    assert.equal(r("state.energy"),75);
+    assert.equal(r('state.socialVisits[0].food.length'),0);
+    assert.equal(r("relNumOf('冯常在')"),65);
+  }
+});
+
+test('赴约回包须认原人、原地点、原选择、可用食物和原帖，错误状态一份也不先扣',()=>{
+  for(const cmd of [
+    "state.npcs.冯常在.realName='冯悦'",
+    "state.npcs.冯常在={...state.npcs.冯常在}",
+    "state.npcs.冯常在.left=true",
+    "state.world.residence='延平宫正殿'",
+    "state.npcLife.downfall={cold:true}",
+    "state.inventory[1]={...state.inventory[1]}",
+    "state.inventory[1].displayed=true",
+    "state.inventory[1].hiddenFormula=true",
+    "state.inventory[1].plotId='p10'",
+    "state.inventory[1].count=1.5",
+    "book().food.pop()",
+    "state=JSON.parse(JSON.stringify(state))",
+    "account.food[1]=account.food[0]",
+    "account.who='陆美人'",
+    "account.where='别院'",
+    "book().kind='tea'"
+  ]){
+    const r=fixture();
+    r(`Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);SocialVisits.toggleFood(book().id,1);
+      SocialVisits.attend(book().id);const account=calls[0][3].socialAppointment;`);
+    assert.equal(r("SocialVisits.canCommit(account)"),true);
+    r(cmd);
+    assert.equal(r("SocialVisits.canCommit(account)"),false,cmd);
+    assert.equal(r("SocialVisits.commit(account)"),false,cmd);
+    assert.equal(r("state.inventory[0].count"),2,cmd);
+    assert.equal(r("book().status"),'booked',cmd);
+  }
+});
+
+test('同名物件不吃到物证、陈设或信物，召见与原帖不能混用，场景地点不可偷换',()=>{
+  const r=fixture();
+  r(`const item=state.inventory[0];state.inventory.unshift({...item,plotId:'证物'},{...item,pieceId:'K1'},{...item,displayed:true});
+    Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);SocialVisits.attend(book().id);
+    const account=calls[0][3].socialAppointment,dialogue='今日与您相约，来讨杯茶。';
+    const check=(where,who='冯常在')=>({hasEvent:true,scene:{state:'ongoing',where,who,
+      parts:[{type:'say',who,text:dialogue}],openingClaim:{kind:'summons',who,quote:dialogue}}});`);
+  assert.match(r("Game.appointmentSceneIssue(check('御花园'),account)"),/地点/);
+  assert.match(r("Game.appointmentSceneIssue(check(account.where,'陆美人'),account)"),/本人/);
+  assert.equal(r("Game.appointmentSceneIssue(check(account.where),account)"),'');
+  assert.match(r("Game.visitOpeningClaimIssue(check(account.where),'冯常在',{socialAppointment:account})"),/传召/);
+  assert.equal(r("SocialVisits.commit(account)"),true);
+  assert.equal(r("state.inventory.slice(0,4).map(x=>x.count).join()"),'2,2,2,1');
+  assert.equal(r("SocialVisits.commit(account)"),false);
+});
