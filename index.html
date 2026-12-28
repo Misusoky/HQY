@@ -477,7 +477,7 @@ if (navigator.standalone === true ||
   </div>
 </dialog>
 
-<dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy)event.preventDefault()">
+<dialog id="familyCompose" class="rules-dialog menu-gauze" aria-labelledby="familyComposeTitle" oncancel="if(document.getElementById('familyComposeForm').dataset.busy){event.preventDefault();Game.cancelFamilyRequest()}">
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
@@ -495,7 +495,7 @@ if (navigator.standalone === true ||
       <label>信中所托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option><option value="errand" hidden disabled>另托一事 · 5 精力</option><option value="remit" hidden disabled>随信寄五两</option></select></label>
       <div role="status" id="familyComposeStatus"></div>
     </div>
-    <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('familyCompose'))">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
+    <div class="rm-ops"><button type="button" class="btn btn-line" id="familyComposeCancel" onclick="Game.cancelFamilyRequest()">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
   </form>
 </dialog>
 <!-- 主线任务：发布/了结时弹窗说明目标 -->

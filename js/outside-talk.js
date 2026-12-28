@@ -98,16 +98,8 @@ const OutsideTalk=(()=>{
     const status=$('#familyComposeStatus');
     if(reason||!text||text.length>800){status.textContent=reason||'请写一封八百字以内的信。';return}
     const c=O.context(d.id,via,kind,d.p,reply);
-    const controller=d.controller=new AbortController();
-    const fields=Array.from(form.elements,field=>[field,field.disabled]);
-    form.dataset.busy='1';
-    for(const [field] of fields)field.disabled=true;
-    d.unlock=()=>{
-      delete form.dataset.busy;
-      for(const [field,disabled] of fields)field.disabled=disabled;
-      delete d.unlock;delete d.controller;
-    };
-    const live=()=>draft===d&&active(form)&&!controller.signal.aborted&&phase==='FOCUS_SELECT'&&modal.open;
+    const job=Game.startFamilyRequest(form,d),{controller}=job;
+    const live=()=>draft===d&&active(form)&&job.live();
     status.textContent=via==='official'?'宫门正在审阅书信…':'正在安排递信…';
     let receipt,mail;
     try{
@@ -120,7 +112,7 @@ const OutsideTalk=(()=>{
     }catch(error){
       if(live())status.textContent=failure(error)+'草稿仍在。';
     }finally{
-      d.unlock?.();
+      job.release();
     }
     if(!mail)return;
     draft=null;

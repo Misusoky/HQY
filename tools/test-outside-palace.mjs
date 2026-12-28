@@ -932,3 +932,38 @@ test('迟回缺正文时模型可重新裁定一次，首轮无效不收费且�
   run('step()');
   assert.equal(run('m(0).stage'),'refused');
 });
+
+test('撤销后保留草稿，原请求迟到也不能解锁或寄出第二次的信',async()=>{
+  const {run,result,form,get,letter}=scene();
+  run("compose(0,'请你替我问问','errand','official');delayed();const older=Game.sendFamilyMail(),response1=pendingReply");
+  assert.equal(get('#familyComposeCancel').textContent,'取消发送');
+  run("Game.cancelFamilyRequest()");
+  assert.equal(get('#familyCompose').open,true);
+  assert.equal(letter.value,'请你替我问问');
+  assert.equal(run('calls[0].opts.signal.aborted'),true);
+  run("delayed();const newer=Game.sendFamilyMail()");
+  await run("response1({outcome:'done',action:'silver'});older");
+  assert.equal(form.dataset.busy,'1');
+  assert.equal(letter.disabled,true);
+  assert.equal(run('h().mail.length'),0);
+  assert.equal(run('state.energy'),50);
+  await run("pendingReply({outcome:'done',action:'news',text:'甲地价低。',memory:'我只问过甲地。'});newer");
+  assert.equal(run('h().mail.length'),1);
+  assert.equal(run('h().mail[0].agreed'),'news');
+  assert.equal(run('state.energy'),45);
+  assert.deepEqual(result('charges'),['ink-1']);
+  assert.equal(form.dataset.busy,undefined);
+});
+
+test('宫门审阅族中请托时关窗、换信、换人或换门路都不能代寄',async()=>{
+  for(const edit of ["$('#familyCompose').open=false","fields.letter.value='新信'","fields.route.value='secret'",
+    "fields.request.value='letter'","form.dataset.contact='1'","h().people[0].name='同族另一人'",
+    "h().people[0]={...h().people[0]}","Game.cancelFamilyRequest()"]){
+    const {run,form}=scene();
+    run("plain();compose(0,'家中近来如何','silver','official');const form=$('#familyComposeForm'),fields=form.elements;let resolve;callModel=()=>new Promise(done=>resolve=done);const sending=Game.sendFamilyMail()");
+    await run(edit+";resolve(JSON.stringify({rejected:true}));sending");
+    assert.equal(form.dataset.busy,undefined,edit);
+    assert.equal(run('h().mail.length'),0,edit);
+    assert.equal(run("$('#familyNotice').open===true"),false,edit);
+  }
+});

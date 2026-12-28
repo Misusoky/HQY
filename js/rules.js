@@ -16584,7 +16584,7 @@ function familyMailBlocked(via,request,contact=null,replyTo=''){
     if(request==='gift'&&h.relicSent)return '兄长已捎来这一件东西。';
     return '';
   }
-  if(via==='official'&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
+  if(via==='official'&&!fastPace(state)&&state.time?.xun!=='下旬')return '每月下旬方可按章递信。';
   if(via==='secret'&&h?.customFamilyV!==1&&!familySecretRoute())return '尚无门路。可托忠诚至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，也可从家书中约定转寄人。';
   if(via==='official'&&request==='gift')return '违禁物只能托门路私递。';
   if(request==='sister'&&(h.sister||h.mail.some(m=>m.request==='sister'&&!m.arrived&&!m.rejected)))return '家中已有姐妹入宫或正在候选。';

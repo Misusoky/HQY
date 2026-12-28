@@ -30,7 +30,7 @@ async function run(width,height){
       // 同旬另有独立的六宫近况请求。留下它的上下文以检查私信隔离，不替六宫编写日记。
       let input;
       try{input=JSON.parse(text)}catch{
-        if(!text.includes('【现在往后写十天】'))errors.push('意外的非结构化请求 '+text.slice(0,40));
+        if(!text.includes('【本期群像】'))errors.push('意外的非结构化请求 '+text.slice(0,40));
         journals.push(text);
       }
       if(input)calls.push(input);
@@ -107,6 +107,11 @@ async function run(width,height){
   };
   const plan=over=>replies.push(c=>{
     const say=over.say||'我也愿意。';
+    if(c.choices&&Object.hasOwn(c.format,'decision')){
+      const decision=over.visit||over.gift;
+      assert.ok(c.choices.includes(decision),'实际选择须由本次物件或邀帖许可');
+      return {...c.format,decision,basis:c.words,say,...(over.gift?{act:'他伸手接过荷包。'}:{})};
+    }
     return {...c.format,act:c.duty?'他向你点头。':'',you:'yes',he:'yes',basis:c.words,reply:say,say,...over};
   });
   const speak=async(words,over)=>{

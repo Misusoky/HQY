@@ -9,7 +9,7 @@ function fixture(){
     if(!entries.has(id))entries.set(id,{textContent:'',value:'',open:false,dataset:{},reset(){},classList:{add(){},remove(){}}});
     return entries.get(id);
   };
-  const ctx=vm.createContext({console,document:{querySelector:get,querySelectorAll:()=>[],addEventListener(){},documentElement:{dataset:{}}},
+  const ctx=vm.createContext({console,AbortController,document:{querySelector:get,querySelectorAll:()=>[],addEventListener(){},documentElement:{dataset:{}}},
     window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){}});
   for(const f of ['content','rules','storage','model','ui','game']){
     vm.runInContext(readFileSync('js/'+f+'.js','utf8'),ctx,{filename:f+'.js'});
@@ -100,5 +100,18 @@ test('旧档保留姓名，询问期间失去门路不能解锁，已故亲人�
   assert.equal(run('people[brother].contactInquiryFailed'),true);
   assert.match(run("familyMailBlocked('official','letter',mother)"),/已故/);
   assert.equal(run('beginFamilyInquiry(mother)'),false);
+  assert.equal(run('familyArrivals().length'),0);
+});
+
+test('按章递送只在快进真正生效后放宽旬次，退信扣宠爱仍保留旧关系字段',async()=>{
+  const {run,get,letter}=fixture();
+  run("state.fastPace=true;Game.openFamilyCompose(father)");
+  assert.match(get('#familyComposeStatus').textContent,/下旬/);
+  run("state.time.fastMonth=true;state.relationships[emperorKey()]={type:'宠爱',value:9,notes:['旧事']};Game.updateFamilyCompose()");
+  assert.equal(get('#familyComposeStatus').textContent,'');
+  letter.value='问候父亲';
+  await run("UI.updateStatusbar=()=>{};callModel=async()=>JSON.stringify({rejected:true});Game.sendFamilyMail()");
+  assert.equal(run("state.relationships[emperorKey()].value"),4);
+  assert.equal(run("state.relationships[emperorKey()].notes[0]"),'旧事');
   assert.equal(run('familyArrivals().length'),0);
 });

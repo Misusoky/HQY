@@ -206,16 +206,8 @@ const RomanceTalk=(()=>{
     if(!idle()||!valid(d)||form.dataset.busy||!modal.open||d.id!==form.dataset.contact||d.channel!==form.dataset.romance)return;
     const c=R.context(state,d.id,form.elements.letter.value.trim(),d.channel);
     if(!c||c.p!==d.p||d.channel==='invite'&&c.venue!==d.venue){status.textContent='你还没有写好，或此刻已不方便递出。';return}
-    const fields=Array.from(form.elements,x=>[x,x.disabled]),receipts=[];
-    const ctrl=d.controller=new AbortController();
-    const live=()=>valid(d)&&draft===d&&idle()&&!ctrl.signal.aborted&&modal.open;
-    form.dataset.busy='1';
-    for(const [x] of fields)x.disabled=true;
-    d.unlock=()=>{
-      delete form.dataset.busy;
-      for(const [x,disabled] of fields)x.disabled=disabled;
-      delete d.unlock;
-    };
+    const job=Game.startFamilyRequest(form,d),ctrl=job.controller,receipts=[];
+    const live=()=>valid(d)&&draft===d&&idle()&&job.live();
     status.textContent='你在等递信人回话…';
     let result;
     try{
@@ -225,7 +217,7 @@ const RomanceTalk=(()=>{
       else status.textContent=rejected+'草稿仍在。';
     }catch(e){
       if(live())status.textContent=failure(e)+'草稿仍在。';
-    }finally{d.unlock?.()}
+    }finally{job.release()}
     if(!result)return;
     draft=null;
     UI.closeNativePopup(modal);restoreForm(form);
