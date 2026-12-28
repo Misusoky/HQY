@@ -482,8 +482,8 @@ const UI={
       :'<div class="sheet-note">尚未得知。</div>';
   },
   sheetServantDetail(id){ // 单个宫人：差事、好感、来历与旧账
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出')return '<div class="sheet-note">此人已不在本宫当差。</div>';
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv)return '<div class="sheet-note">此人已不在本宫当差。</div>';
     const role=SERVANT_ROLE_LABEL[sv.role]||'宫人',bond=servantAffinity(id),loyal=servantEffectiveLoyalty(id),warning=servantVisibleWarning(id);
     const tone=v=>v>=35?'m-indigo':(v>=SERVANT_BOND.disaffected?'m-gold':'m-cinnabar');
     const section=(key,title,body)=>{
@@ -517,7 +517,7 @@ const UI={
       <div class="servant-acts">
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantReprimand(this.dataset.id)">训诫</button>
         <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigate(this.dataset.id)">查底 · 精力 10 · 银两 10</button>
-        ${sv.mole&&sv.mole.known&&!sv.mole.exposed&&!servantMoleStopReason(id)?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantExposeMole(this.dataset.id)">拿住把柄</button>`:''}
+        ${canExposeServantMole(state,id)?`<button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantExposeMole(this.dataset.id)">拿住把柄</button>`:''}
       </div>`;
     const movement=`<div class="servant-acts">
       <button class="minibtn" data-id="${escAttr(id)}" onclick="Game.servantInvestigateMovements(this.dataset.id)">查真实动向 · ${SERVANT_MOVEMENT_COST} 两 · 忠诚 −${paceDelta(SERVANT_MOVEMENT_LOSS)}</button>

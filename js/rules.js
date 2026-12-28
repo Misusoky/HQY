@@ -6193,13 +6193,22 @@ function normalizeNpcRank(rank){
 function pruneInventedConsorts(s){
   if(!s||!s.npcs)return;
   const rel=s.relationships||{};
+  // 本宫内应及动向由程序登记。旧档中受查实的收买人只写了位号时，仍有独立身份凭据。
+  const patrons=new Set();
+  for(const [key,record] of Object.entries(s.npcs)){
+    const m=record?.servant?.mole;
+    if(!m?.who||!Number.isInteger(m.since)||m.since<0||m.since>s.turn)continue;
+    if(m.known||m.exposed||s.servantMeta?.movements?.some(x=>x.id===key&&x.owner===m.who&&x.turn===m.since&&x.kind==='收买'))
+      patrons.add(m.who);
+  }
   for(const id of Object.keys(s.npcs)){
-    const n=s.npcs[id];if(!n)continue;
+    const n=s.npcs[id];if(!n||n.servant)continue;
     const raw=String(n.rank||'').trim();
+    if(raw&&!isConsortNpc(id,n))continue;
     const t=rankTitleOf(raw)||rankTitleOf(id);
     if(!t||!isConsortRankTitle(t))continue;
     if(/^(?:正|从)[一二三四五六七八九]品/.test(raw))continue; // 有品级：世界生成或前端册封的正式名册
-    const legit=(n.arc&&String(n.arc).trim())||(n.emperorStory&&String(n.emperorStory).trim())||(n.profile&&Array.isArray(n.profile.biography)&&n.profile.biography.some(b=>/出身/.test(String((b&&b.text)||b||'')))); // 世界生成的妃嫔必有 arc／旧事／出身；单有 favor 不算（读档时会给妃嫔位份补 favor）
+    const legit=(patrons.has(id)&&isConsortNpc(id,n))||(n.arc&&String(n.arc).trim())||(n.emperorStory&&String(n.emperorStory).trim())||(n.profile&&Array.isArray(n.profile.biography)&&n.profile.biography.some(b=>/出身/.test(String((b&&b.text)||b||'')))); // 世界生成的妃嫔必有 arc／旧事／出身；单有 favor 不算（读档时会给妃嫔位份补 favor）
     if(legit){n.rank=normalizeNpcRank(raw||t);continue} // 像是同一位妃嫔的旧写法：补品级，不误删
     delete s.npcs[id];delete rel[id];
     if(s.npcMeets)delete s.npcMeets[id];
@@ -7197,14 +7206,21 @@ function archivedCourtName(who,s=state){
   return archivedCourtStatus(who,s)==='已故'&&!name.endsWith('（已故）')?name+'（已故）':name;
 }
 function servantBribeEligible(id,s=state,bonus=stewardLoyaltyBonus(s)){
-  const sv=servantOf(id,s);
-  return !!sv&&sv.status!=='已遣出'&&!npcStoryExit(s,id)&&
-    servantAffinity(id,s)<SERVANT_BOND.disaffected&&servantEffectiveLoyalty(id,s,bonus)<SERVANT_BOND.disaffected;
+  return !!servingHere(id,s)&&servantAffinity(id,s)<SERVANT_BOND.disaffected&&servantEffectiveLoyalty(id,s,bonus)<SERVANT_BOND.disaffected;
+}
+function servantPatron(s,id){
+  const n=s?.npcs?.[id];
+  return !!n&&id!==s.protagonist?.name&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n);
 }
 function servantMoleStopReason(id,s=state,bonus=stewardLoyaltyBonus(s)){
   const m=servantOf(id,s)?.mole;
   if(!m?.who)return '';
-  return m.endedReason||(archivedCourtStatus(m.who,s)?'旧主已退场':!servantBribeEligible(id,s,bonus)?'不再离心':'');
+  return m.endedReason||(!servantPatron(s,m.who)?'旧主已退场':!servantBribeEligible(id,s,bonus)?'不再离心':'');
+}
+function canExposeServantMole(s,id){
+  const m=servingHere(id,s)?.mole;
+  if(!m?.known||m.exposed||m.secretId||!m.who||servantMoleStopReason(id,s))return false;
+  return true;
 }
 function servantMoleActive(id,s=state,bonus=stewardLoyaltyBonus(s)){
   const m=servantOf(id,s)?.mole;
@@ -10268,8 +10284,12 @@ function silverRouteText(s,g){
 function silverReceived(s,g){
   let gain=0;
   if(g.payer==='player'&&g.gift){
-    gain=servantOf(g.target,s)&&servantRewardGain(g.amount)?
+    const own=servingHere(g.target,s);
+    gain=own&&servantRewardGain(g.amount)?
       applyServantReward(s,g.target,g.amount):grantGiftGoodwill(giftRelationKey(g.target),palaceStaffInfo(s,g.target)?palaceStaffSilverGain(g.amount):1);
+    if(own&&gain>0&&typeof Achievements!=='undefined')Achievements.record(s,'reward',{
+      cost:g.amount,left:g.carrier?g.leftAtPayment:s.protagonist.silver,bond:servantAffinity(g.target,s)
+    });
   }
   return silverRouteText(s,g)+'，已收下。'+(gain?(isEmperorRelKey(g.target)?'宠爱':'好感')+' +'+gain:'');
 }
@@ -10377,9 +10397,18 @@ function settleModelSilver(s,ctx,rows,facts){
   }
   return notes;
 }
+function rewardHouseholdServant(s,id,cost){
+  const sv=servingHere(id,s);
+  if(!sv||!servantRewardGain(cost)||sv.lastRewardTurn===s.turn||servantAffinity(id,s)>=100)return '';
+  if(!moveDialogueSilver(s,'player',id,cost))return '';
+  const g={kind:'silver',direction:'pay',payer:'player',npc:id,target:id,amount:cost,gift:true,
+    source:'household',stage:'done',transferId:dialogueReceiptId(s)};
+  return dialogueReceipt(s,g,silverReceived(s,g));
+}
 function bookSilverDelivery(s,g,wait=1){
   if(!Number.isInteger(wait)||wait<1||wait>6){dialogueTrace('custody-wait');return ''}
   if(!moveDialogueSilver(s,g.payer,'',g.amount))return '';
+  if(g.payer==='player'&&g.gift)g.leftAtPayment=s.protagonist.silver;
   const turn=s.turn||0,seq=nextDialogueSequence(s);
   const note=silverRouteText(s,g)+'，经手人已接，待复命。';
   g.deliveryId='proxy-silver-'+turn+'-'+seq;
@@ -17390,11 +17419,16 @@ function servantTier(v){
   const n=Number(v)||0;
   return n>=55?'死忠':n>=35?'尽心':n>=SERVANT_BOND.safeFloor?'安分':n>=SERVANT_BOND.disaffected?'敷衍':'离心';
 }
+// 档案会留在 npcs 里，只有本宫现役名册上的人才可领命、领赏、入场。
+function servingHere(id,s=state){
+  const n=s?.npcs?.[id];
+  return s?.servantIds?.includes(id)&&n?.servant&&!npcStoryExit(s,id,n)?n.servant:null;
+}
 function servantRows(s=state){
-  return (((s&&s.servantIds)||[]).map(id=>{
-    const n=s.npcs&&s.npcs[id],sv=n&&n.servant;
-    return sv&&sv.status!=='已遣出'?{id,n,sv}:null;
-  })).filter(Boolean);
+  return [...new Set(s?.servantIds||[])].flatMap(id=>{
+    const sv=servingHere(id,s);
+    return sv?[{id,n:s.npcs[id],sv}]:[];
+  });
 }
 function servantOf(id,s=state){
   const n=id&&s&&s.npcs?s.npcs[id]:null;
@@ -17413,11 +17447,11 @@ function servantAffinity(id,s=state){
   return servantNumericAffinity(s?.relationships?.[id])??servantNumericAffinity(sv?.loyalty)??servantStartingAffinity(sv);
 }
 function servantRewardGain(amount){
-  return ({5:2,20:5,50:8})[amount]||0;
+  return ({5:2,20:5,50:8})[Number(amount)]||0;
 }
 function applyServantReward(s,id,amount){
-  const sv=servantOf(id,s),gain=servantRewardGain(amount);
-  if(!gain||!sv||sv.status==='已遣出'||sv.lastRewardTurn===s.turn)return 0;
+  const sv=servingHere(id,s),gain=servantRewardGain(amount);
+  if(!gain||!sv||sv.lastRewardTurn===s.turn)return 0;
   const before=servantAffinity(id,s);
   const bond=setServantAffinity(id,before+paceDelta(gain),s);
   sv.lastRewardTurn=s.turn;sv.lastTouch=s.turn;
@@ -17672,7 +17706,10 @@ function ensureServants(s){
   s.npcs=s.npcs||{};s.protagonist=s.protagonist||{};
   s.servantMeta=s.servantMeta&&typeof s.servantMeta==='object'?s.servantMeta:{};
   const alreadyUnified=s.servantMeta.affinityUnified===true;
-  s.servantIds=Array.isArray(s.servantIds)?[...new Set(s.servantIds.filter(id=>s.npcs[id]))]:[];
+  // 没建过名册的档才按已知所属恢复。玩家遣空名册后要等主动添人或实际晋位。
+  const hasRegister=Array.isArray(s.servantIds);
+  const registered=new Set(hasRegister?s.servantIds:[]);
+  s.servantIds=[...registered].filter(id=>s.npcs[id]?.servant&&!npcStoryExit(s,id));
   const usedPools=new Set();
   for(const id of s.servantIds){const sv=servantOf(id,s);if(sv&&sv.poolId)usedPools.add(sv.poolId)}
   const maids=Array.isArray(s.protagonist.maids)?s.protagonist.maids:[];
@@ -17684,12 +17721,12 @@ function ensureServants(s){
       n.servant.skill='';
       if(typeof n.servant.story==='string')n.servant.story=n.servant.story.replace('最熟的是传话。','平日帮你照应起居。');
     } // 已取消的专长不再从旧档带回
-    if(names.has(id))continue;
-    if(n.servant&&n.servant.status==='已遣出')continue; // 发落过的不再自动收回名册
-    const rank=String(n.rank||'');
-    if(n.servant||maids.includes(id)||maids.includes(n.name)||(!s.servantIds.length&&/^(宫女|掌事姑姑|嬷嬷|太监)$/.test(rank)))candidates.push(id);
+    if(names.has(id)||npcStoryExit(s,id,n))continue;
+    const named=maids.includes(id)||maids.some(name=>courtNpcKey(s,name)===id);
+    const matron=n.rank==='掌事姑姑'&&s.world?.keyServants?.[2]===id;
+    if(hasRegister?registered.has(id):n.servant||named||matron)candidates.push(id);
   }
-  if(!s.servantIds.length&&!candidates.length){ // 极端旧档：连配属宫人都没有，按当前位份补一队
+  if(!hasRegister&&!s.servantIds.length&&!candidates.length){ // 极端旧档：连配属宫人都没有，按当前位份补一队
     const seeds=servantOpeningSeeds(s.protagonist.rank||'',new Set(Object.keys(s.npcs)),'palace');
     for(const seed of seeds){
       s.npcs[seed.name]={known:false,metAt:fmtTime(s.time),name:seed.name,realName:'',
@@ -17809,10 +17846,10 @@ function servantHostilePressure(){
   return ((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')).length;
 }
 function servantMoleOwner(){
-  const fs=((state&&state.factions)||[]).filter(f=>f&&!f.defunct&&(f.attitude==='压制'||f.attitude==='敌对')&&f.leader&&!archivedCourtStatus(f.leader,state));
-  if(fs.length)return wlPick(fs).leader;
-  const me=state&&state.protagonist&&state.protagonist.name;
-  const cands=palaceConsortIds(state).filter(id=>id!==me&&!archivedCourtStatus(id,state)&&rankScoreOf(((state.npcs||{})[id]||{}).rank)>0);
+  const leaders=(state.factions||[]).filter(f=>f&&['压制','敌对'].includes(f.attitude))
+    .map(f=>activeFactionLeader(state,f)).filter(id=>servantPatron(state,id));
+  if(leaders.length)return wlPick(leaders);
+  const cands=palaceConsortIds(state).filter(id=>servantPatron(state,id));
   return cands.length?wlPick(cands):'';
 }
 function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别宫收买
@@ -17885,20 +17922,15 @@ function servantTick(){ // 每旬一次：好感漂移、离心征兆、被别�
   return notes;
 }
 function servantSummary(id,n,s=state){
-  const sv=n&&n.servant;if(!sv||sv.status==='已遣出')return null;
+  const sv=servingHere(id,s);if(!sv)return null;
   return {name:n.name||id,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
     affinity:servantAffinity(id,s),tier:servantTier(servantEffectiveLoyalty(id,s)),warn:servantVisibleWarning(id,s)};
 }
 function servantFocusId(speaker){
   const raw=speaker??((typeof sceneCtx!=='undefined'&&sceneCtx&&(sceneCtx.wantWho||sceneCtx.who))||(typeof sceneWhoHint!=='undefined'&&sceneWhoHint)||'');
   if(!raw||!state)return '';
-  const direct=state.npcs&&state.npcs[raw];
-  if(direct&&direct.servant)return direct.name||raw;
-  for(const id in (state.npcs||{})){
-    const n=state.npcs[id];
-    if(n&&n.servant&&(n.name===raw||n.realName===raw))return n.name||id;
-  }
-  return '';
+  const id=courtNpcKey(state,raw);
+  return servingHere(id)?id:'';
 }
 function servantFocusBrief(speaker){
   const id=servantFocusId(speaker);if(!id||!state)return '';
@@ -17916,10 +17948,8 @@ function servantFocusBrief(speaker){
 }
 function servantSceneBrief(who){
   if(!state)return null;
-  const direct=state.npcs&&state.npcs[who];
-  const n=direct&&direct.servant?direct:Object.values(state.npcs||{}).find(x=>x&&x.servant&&(x.name===who||x.realName===who));
-  const sv=n&&n.servant;if(!sv)return null;
-  const id=canonicalSceneWho(who)||who,bond=servantAffinity(id);
+  const id=servantFocusId(who),sv=id&&servingHere(id);if(!sv)return null;
+  const n=state.npcs[id],bond=servantAffinity(id);
   return {name:n.name||who,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
     affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,relationshipOrigin:servantOriginBrief(sv),
     known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},

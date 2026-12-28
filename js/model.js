@@ -291,7 +291,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   }
   // 宫人：只送名册摘要；内鬼、来历层级与逐项旧账留在前端
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
-    out.servants=s.servantIds.map(id=>{const n=(s.npcs||{})[id];return n&&n.servant&&!npcStoryExit(s,id,n)?servantSummary(id,n,s):null}).filter(Boolean);
+    out.servants=servantRows(s).map(({id,n})=>servantSummary(id,n,s));
   }
   if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(s.recentConfirmedFacts).slice(-12);
   return out;

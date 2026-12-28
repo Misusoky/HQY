@@ -3942,33 +3942,36 @@ const Game={
     p._visitNarrativeOnly=!sc?.line&&!parts.length;
     p.options=[];
   },
-  maidTalk(name){ // 日常宫务：付精力后直接进入本地开场
+  maidTalk(name){ // 只在本人问话场景成功打开时记一次精力。
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const servant=servantOf(name);
-    if(!servant||servant.status==='已遣出'||!state.servantIds?.includes(name))return;
+    const servant=servingHere(name);
+    if(!servant||cityTripActive(state))return;
     if((state.energy??0)<MAID_TALK_COST){toast(`精力不足：问话需 ${MAID_TALK_COST} 精力`);return}
     {const dg=disguiseActive(state);if(dg&&(name===dg.name||name===dg.who)){toast('顶着她的脸去问她话，只会当场穿帮',3000);return}}
     ensureXunBook();
     UI.closeSheet();
-    state.energy-=MAID_TALK_COST;
-    logXunAction('问话·'+name);
-    const greetHonor=consortHonorific(state.protagonist&&state.protagonist.rank);
-    const servantSelf=servant.role==='eunuch'?'奴才':servant.role==='matron'?'老奴':'奴婢';
-    const greet=[
-      `${name}掀帘进来，垂手侍立：“${greetHonor}唤${servantSelf}，有什么吩咐？”`,
-      `“${greetHonor}，${servantSelf}在。”${name}敛衽一礼，“今儿要吩咐点什么？”`,
-      `${name}近前来，压着声儿：“${servantSelf}听着呢，${greetHonor}只管说。”`
+    const {call:greetHonor,self:servantSelf}=courtAddressBetween(courtSpeaker(state,name),courtSpeaker(state,'player'));
+    const title=state.npcs[name].name||name;
+    const first=!servantIsDowry(servant)&&!state.npcMeets?.[name];
+    const act=first?'上前规规矩矩行了一礼':'掀帘进来，垂手侍立';
+    const say=first?greetHonor+'安，'+servantSelf+title+'给您见礼。':[
+      greetHonor+'，'+servantSelf+'在。',
+      servantSelf+'听着呢，'+greetHonor+'只管说。',
+      greetHonor+'安。'
     ][Math.floor(Math.random()*3)];
+    const greet=title+act+'：「'+say+'」';
     Game._lastFocus='宫人·问话'+name;
-    {const sv=servantOf(name);if(sv)sv.lastTouch=state.turn;}
     const home=this.homeLocation()||'本宫住处'; // 旧档实在认不出住处时，宁可写得笼统，也不沿用园中地点
     state.location=home;
-    this.openScene({eventSource:name,narrative:'',scene:{state:'ongoing',who:name,line:greet,when:fmtTime(),where:home}},{localOpening:true,visitId:name});
-    if(sceneCtx){
-      sceneCtx.local=true;sceneCtx.standalone=true;sceneCtx.maid=true; // 本地开场：一言未发即结束不结算；问话想聊多久聊多久，只有玩家点「结束对话」才收场
-      sceneCtx.logged=true;
-      sceneCtx.brief={kind:'maid',question:`${name}来回话：主控要问清什么、要她办什么；她会不会推诿、提条件或带来新消息？`,stake:'',opponent:name,note:'',source:name};
-    }
+    this.openScene({eventSource:name,narrative:'',scene:{state:'ongoing',who:name,line:greet,when:fmtTime(),where:home,
+      parts:[{type:'act',who:name,text:act},{type:'say',who:name,to:'player',text:say}]}},{localOpening:true,visitId:name});
+    if(!sceneCtx||sceneCtx.visitId!==name||sceneCtx.who!==name)return;
+    state.energy-=MAID_TALK_COST;
+    logXunAction('问话·'+title);
+    servant.lastTouch=state.turn;
+    sceneCtx.local=true;sceneCtx.standalone=true;sceneCtx.maid=true;
+    sceneCtx.logged=true;
+    sceneCtx.brief={kind:'maid',question:'跟着你刚说的话自然回应。寻常问候可闲谈，不预设要派差、推诿或报信。',stake:'',opponent:name,note:'',source:name};
     syncActionState();UI.updateStatusbar();
   },
   servantHire(){ // 编制未满：请内务府按位份补人
@@ -3981,8 +3984,8 @@ const Game={
   },
   servantAssignJob(id,job,fromCouncil=false){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs?.[id],sv=n?.servant;
-    if(!sv||!state.servantIds?.includes(id)||sv.status==='已遣出'||npcStoryExit(state,id,n)||!Object.hasOwn(SERVANT_JOBS,job))return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv||!Object.hasOwn(SERVANT_JOBS,job))return;
     if(job==='贴身'&&sv.role!=='maid'){toast('贴身差事只可交给侍女');return}
     const before=servantJobs(sv),unassign=before.includes(job);
     if(job!=='闲差'&&!unassign&&servantJobCount(job)>=SERVANT_JOBS[job].cap){
@@ -4002,23 +4005,23 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const cost=Number(amount)||0;
     if(!servantRewardGain(cost))return;
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出')return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv)return;
     if(sv.lastRewardTurn===state.turn){toast('本旬已经赏过了');return}
     const before=servantAffinity(id);
     if(before>=100){toast('好感已满');return}
     const p=state.protagonist||{};
     if((Number(p.silver)||0)<cost){toast('银两不足');return}
-    p.silver=(Number(p.silver)||0)-cost;
-    const gain=applyServantReward(state,id,cost);
-    if(typeof Achievements!=='undefined'&&gain>0)Achievements.record(state,'reward',{cost,left:p.silver,bond:servantAffinity(id)});
+    ensureXunBook();
+    if(!rewardHouseholdServant(state,id,cost)){toast('银账有误，未发赏银');return}
+    const gain=servantAffinity(id)-before;
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
     toast(`赏${n.name||id} ${cost} 两，好感 +${gain}`,2800);
   },
   servantReprimand(id){ // 训诫：好感降，忌惮略涨；一旬一回
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出')return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv)return;
     if(sv.lastReprimandTurn===state.turn){toast('本旬已经训过了');return}
     const before=servantAffinity(id),bond=setServantAffinity(id,before-paceDelta(4));
     sv.lastReprimandTurn=state.turn;sv.lastTouch=state.turn;
@@ -4030,8 +4033,8 @@ const Game={
   },
   servantInvestigate(id){ // 查底：耗 10 精力 + 10 两；先查内鬼，再一层层揭来历
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出')return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv)return;
     if(sv.lastProbeTurn===state.turn){toast('本旬已经查过了');return}
     if(!(sv.mole&&!sv.mole.known&&!servantMoleStopReason(id))&&(Number(sv.lore)||0)>=3){toast('再查不出什么了');return}
     const p=state.protagonist||{};
@@ -4053,8 +4056,8 @@ const Game={
   },
   servantInvestigateMovements(id){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state?.npcs?.[id],sv=n?.servant;
-    if(!sv||!state.servantIds?.includes(id)||npcStoryExit(state,id)||sv.status==='已遣出')return;
+    const sv=servingHere(id);
+    if(!sv)return;
     if(sv.movementReport?.turn===state.turn){this.servantReadMovements(id);return}
     const p=state.protagonist;
     if((Number(p.silver)||0)<SERVANT_MOVEMENT_COST){toast('银两不足');return}
@@ -4079,19 +4082,21 @@ const Game={
   },
   servantExposeMole(id){ // 抓内鬼：把背后那位收买人的事记成把柄
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||!sv.mole||!sv.mole.known||sv.mole.exposed||servantMoleStopReason(id))return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!canExposeServantMole(state,id))return;
     const who=sv.mole.who;
     const sec=secretAdd(who,`收买${n.name||id}做内应，替她递消息、看门户`,'把柄');
-    if(sec)secretLearn(sec.id);
-    sv.mole.exposed=true;
+    if(!sec)return;
+    sec.source={kind:'servant',id,turn:sv.mole.since??state.turn};
+    secretLearn(sec.id);
+    sv.mole.exposed=true;sv.mole.secretId=sec.id;
     npcMemoryAdd(who,`收买${n.name||id}的事被主控查了出来`);
     syncActionState();UI.updateStatusbar();UI.renderSheet('宫人详情',id);
   },
   servantDismiss(id){ // 发落出宫：少一个人手，忌惮略涨
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const n=state.npcs&&state.npcs[id],sv=n&&n.servant;
-    if(!sv||sv.status==='已遣出')return;
+    const n=state.npcs?.[id],sv=servingHere(id);
+    if(!sv)return;
     const name=n.name||id;
     const msg=sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?`${name}已被别宫收买，仍要发落出宫？`:`将${name}发落出宫？本宫会少一个当差的人。`;
     if(!confirm(msg))return;
