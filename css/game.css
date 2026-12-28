@@ -1988,14 +1988,20 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chat-tool[aria-expanded=true]{box-shadow:inset 0 -2px var(--cinnabar)}
 .chat-tool:focus-visible{outline:2px solid var(--cinnabar);outline-offset:2px}
 .chat-opts:has(.miao-panel){overflow:visible}
-.miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:min(100%,244px);padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),color-mix(in srgb,var(--card) 97%,transparent);box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
-.inter-panel{inset-inline-start:clamp(0px,calc((100% + 8px) / 3),calc(100% - 244px))}
+.miao-panel{position:absolute;inset-inline-start:0;bottom:calc(100% + 4px);z-index:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,44px);gap:5px;width:100%;box-sizing:border-box;padding:7px;border:1px solid var(--line-strong);border-radius:3px;background:var(--grain),linear-gradient(to top,color-mix(in srgb,var(--paper-deep) 98%,transparent),color-mix(in srgb,var(--card) 94%,transparent));box-shadow:1px 2px color-mix(in srgb,var(--paper-deep) 62%,var(--gold)),0 4px 12px #32221421}
+.inter-panel{inset-inline-start:0}
 .miao-panel .chat-tool{padding:2px;letter-spacing:.04em}
-#chatMiaoMenu{grid-template-rows:repeat(3,44px)}
-#chatMiaoMenu:has(.miao-topic){grid-template-rows:auto repeat(3,44px)}
-.miao-topic{grid-column:1/-1;padding:5px 7px 7px;border-bottom:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--ink-soft);overflow-wrap:anywhere}
-.miao-topic span{display:block}
-.miao-topic span:first-child{color:var(--cinnabar-deep);margin-bottom:2px}
+#chatMiaoMenu{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:8px}
+.miao-topic,.miao-attitudes{min-width:0}
+.miao-section-label{padding:2px 0 5px;font-size:13px;color:var(--ink-soft)}
+.miao-section-label small{font-size:11px;opacity:.8}
+.miao-topic-list,.miao-attitude-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.miao-npc-select,.miao-topic-list .chat-tool,.miao-attitude-grid .chat-tool{min-width:0;min-height:44px;font-size:13px;letter-spacing:0}
+.miao-npc-select{width:100%;text-overflow:ellipsis;color:var(--ink);background-color:var(--card)}
+.chatview .miao-topic-list .chat-tool,.chatview .miao-attitude-grid .chat-tool{font-size:13px;letter-spacing:0}
+.miao-panel [aria-pressed=true]{background:color-mix(in srgb,var(--paper-deep) 82%,var(--cinnabar));color:var(--cinnabar-deep);border-color:var(--line-gold);box-shadow:inset 0 -2px var(--cinnabar)}
+.miao-actions{display:flex;gap:5px}
+.miao-actions .chat-tool{flex:1;min-height:40px}
 .miao-panel .miao-highlight{color:var(--cinnabar-deep);background:color-mix(in srgb,var(--paper-deep) 87%,var(--cinnabar));border-color:var(--line)}
 .miao-panel .miao-highlight:active{color:var(--cinnabar);border-color:var(--line-gold)}
 :root[data-theme="dark"] .miao-panel .miao-highlight{color:var(--cinnabar)}
@@ -2054,7 +2060,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
   .chatview .chat-tools:has(.night-stop) :is(#chatInterTrigger,#chatMiaoTrigger){min-width:58px}
 }
 .chatview .miao-panel{border-radius:12px 3px;padding:8px;border-color:var(--line-gold);box-shadow:0 4px 18px #36191321}
-.chatview .inter-panel{inset-inline-start:clamp(0px,90px,100% - 244px)}
+.chatview .inter-panel{inset-inline-start:0}
 .chatview .miao-panel .chat-tool{border-radius:7px 2px;border-color:var(--line);font-size:15px}
 /* 锦囊沿用互动菜单的两行高度，窄屏逐条读，宽屏并排。 */
 .chatview .strategy-panel{width:100%}
@@ -2686,7 +2692,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .scrim{transition:opacity var(--popup-out) var(--popup-ease)}
 .scrim.on{transition-duration:var(--popup-in)}
 .chat-opts .miao-panel{
-  transform:translateY(7px);
+  transform:translateY(16px);
   transition:opacity var(--popup-duration) var(--popup-ease),
     transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
 }

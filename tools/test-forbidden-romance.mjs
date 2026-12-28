@@ -679,7 +679,7 @@ test('一次草稿的并发发送只请求一次；独立复核未通过不推�
   assert.equal(run('x.words'),'');
 });
 
-test('沈怀朔的妙言九宫格只取实际话头，生成稿、重试和重绘均不触发对白结算',async()=>{
+test('沈怀朔的妙言话题和态度只取实际话头，生成稿、重试和重绘均不触发对白结算',async()=>{
   const {run,get}=game();
   get('#actChip').remove=()=>{};
   run(`let se;
@@ -706,17 +706,21 @@ test('沈怀朔的妙言九宫格只取实际话头，生成稿、重试和重�
   `);
   const markup=get('#chatOpts').innerHTML;
   assert.match(markup,/妙言/);
-  assert.match(markup,/话题 · 刚才的话/);
-  assert.match(markup,/换值还有一刻/);
-  assert.equal([...markup.matchAll(/Game.makeMiaoyan\('([^']+)'\)/g)].length,9);
+  assert.match(markup,/话题[\s\S]*选择NPC/);
+  assert.equal([...markup.matchAll(/data-miao-style="([^"]+)"/g)].length,4);
+  assert.equal([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].length,3);
   assert.doesNotMatch(markup,/未读来信中的秘密|别宫人物的秘密/);
-  await run("Game.makeMiaoyan('追问')");
+  run("Game.pickMiaoyanTopic('近况');Game.pickMiaoyanStyle('冷淡')");
+  assert.equal(run('calls.length'),0);
+  await run("Game.makeMiaoyan('拟一句')");
   assert.equal(get('#chatInput').value,'沈侍卫，换值以后还须去何处？');
   assert.equal(run('calls.length'),1);
   assert.equal(run('calls[0].opts.privateLife'),true);
   assert.match(run('calls[0].msg'),/沈怀朔/);
   assert.match(run('calls[0].msg'),/性情：爽快、好问/);
   assert.match(run('calls[0].msg'),/换值还有一刻/);
+  assert.equal(run('JSON.parse(calls[0].msg).话题'),'近况');
+  assert.equal(run('JSON.parse(calls[0].msg).态度'),'冷淡');
   assert.doesNotMatch(run('calls[0].msg'),/未读来信中的秘密|别宫人物的秘密|右肩留着一次落马的伤/);
   run('Game.renderSceneOpts([])');
   assert.equal(get('#chatInput').value,'沈侍卫，换值以后还须去何处？');
@@ -1022,4 +1026,80 @@ test('正式邀帖只由模型回帖决定应允或婉拒，独立核对后每�
     assert.equal(run('R.visitReason(state,id)'), '你们本旬已有过约帖。');
     assert.equal(run('SocialVisits.pending(state).length'),decision==='agree'?1:0);
   }
+});
+
+test('相见先由真实剧情接口写照面与第一句话；回包前不扣精力、不入册，失败可重试',async()=>{
+  const {run,get}=game();
+  run(`maid();const id=actor('garden');Game._place='garden';
+    $('#placeview').classList.add('on');
+    const before=JSON.stringify(state),energy=state.energy;
+    Game.bubble=(...args)=>bubbles.push(args);Game.setChatBg=Game.setChatSpeaker=Game.sceneMeta=()=>{};
+    UI.showBusy=UI.hideBusy=UI.closeSheet=UI.syncGlobalBar=UI.updateStatusbar=()=>{};
+    Game.renderSceneOpts=()=>phase='EVENT_CHOICE';toast=()=>{};
+    let calls=0,paid=0,release,seen,bubbles=[],ok=false;
+    storyInk=()=>({});settleTrialInk=()=>{paid++};
+    callModel=async(_,opts)=>{calls++;seen=JSON.parse(opts.messages.at(-1).content);
+      if(opts.modelLane!=='story'||!opts.privateLife||!opts.noRetry)throw Error('渠道错误');
+      await new Promise(r=>release=r);
+      return JSON.stringify(ok?{...seen.format,narrative:'你循着园径走来，他在亭前站定。'+(seen.near.length?'随行宫女立在近旁。':''),say:'见过娘娘。今日春光正好，倒难得片刻清闲。'}:{...seen.format,say:'',narrative:''})};
+  `);
+  const first=run("T.start(id,'garden')");
+  await run("T.start(id,'garden')");
+  assert.equal(run('calls'),1);
+  assert.equal(run('JSON.stringify(state)'),run('before'));
+  assert.equal(run('seen.firstMeeting'),true);
+  assert.equal(run('seen.scene.duty'),run("R.assignment(state,id,'garden')"));
+  assert.equal(run('seen.near[0].id'),run('courier'));
+  run('release()');await first;
+  assert.equal(run('JSON.stringify(state)'),run('before'));assert.equal(run('paid'),0);
+  assert.equal(run('phase'),'FOCUS_SELECT');assert.equal(run('R.met(state,id)'),false);
+  const second=run("ok=true;T.start(id,'garden')");
+  run('release()');await second;
+  assert.equal(run('calls'),2);assert.equal(run('paid'),1);
+  assert.equal(run('state.energy'),run("energy-R.cost('garden')"));
+  assert.equal(run('R.person(state,id).stage'),'known');
+  assert.equal(run('R.person(state,id).memories.length'),0);
+  assert.equal(run('R.person(state,id).first.greeting'),'见过娘娘。今日春光正好，倒难得片刻清闲。');
+  assert.equal(run('bubbles[0][2]'),run('R.person(state,id).first.narrative'));
+  assert.equal(run('sceneCtx.lines[0].text'),run('R.person(state,id).first.greeting'));
+  assert.equal(run('sceneCtx.lines.length'),1);assert.equal(run('phase'),'EVENT_CHOICE');
+  assert.match(run("JSON.stringify(JSON.parse(M.messages(R.context(state,id,'今日春光甚好。','face',sceneCtx.romance.session))[1].content).opening)"),/今日春光正好/);
+  run('load()');assert.equal(run('R.person(state,id).first.greeting'),'见过娘娘。今日春光正好，倒难得片刻清闲。');
+});
+
+test('赴约开场同走模型，核实旧交和原帖，回包前仍是已约、回包后才赴约',async()=>{
+  const {run}=game();
+  run(`const id=linked();while(!R.venue(state,id))next();
+    const c=R.context(state,id,'本旬可愿见一面？','invite');
+    if(!send(c,{visit:'agree'}))throw Error('邀约未成');
+    const visit=SocialVisits.pending(state)[0],place=R.placeOf(visit.kind),energy=state.energy,stage=R.person(state,id).stage;
+    phase='FOCUS_SELECT';Game.bubble=Game.setChatBg=Game.setChatSpeaker=Game.sceneMeta=()=>{};
+    UI.showBusy=UI.hideBusy=UI.closeSheet=UI.syncGlobalBar=UI.updateStatusbar=()=>{};
+    Game.renderSceneOpts=()=>phase='EVENT_CHOICE';toast=()=>{};
+    let calls=0,paid=0,release,seen;storyInk=()=>({});settleTrialInk=()=>paid++;
+    callModel=async(_,opts)=>{calls++;seen=JSON.parse(opts.messages.at(-1).content);await new Promise(r=>release=r);
+      return JSON.stringify({...seen.format,narrative:'你依着约定来到园亭，他起身相迎。',say:'你来了。今儿正得空，坐下慢慢聊。'})};
+  `);
+  const job=run('T.start(id,place,visit.id)');
+  assert.equal(run('visit.status'),'booked');assert.equal(run('seen.firstMeeting'),false);
+  assert.equal(run('seen.scene.duty'),'如约相见');assert.equal(run('seen.appointment.words'),'本旬可愿见一面？');
+  assert.equal(run('seen.near.length'),0);
+  run('release()');await job;
+  assert.equal(run('visit.status'),'attended');assert.equal(run('calls+paid'),2);
+  assert.equal(run('state.energy'),run('energy'));assert.equal(run('R.person(state,id).stage'),run('stage'));
+  assert.equal(run('sceneCtx.lines[0].text'),'你来了。今儿正得空，坐下慢慢聊。');
+});
+
+test('待开场时取消或读档，旧回包不入册、不扣费、不重放',async()=>{
+  const {run}=game();
+  run(`saveActionProgress(true);const id=actor('garden');Game._place='garden';$('#placeview').classList.add('on');
+    UI.showBusy=UI.hideBusy=()=>{};toast=()=>{};let paid=0,release,signal;
+    storyInk=()=>({});settleTrialInk=()=>paid++;
+    callModel=async(_,opts)=>{signal=opts.signal;const data=JSON.parse(opts.messages.at(-1).content);await new Promise(r=>release=r);
+      return JSON.stringify({...data.format,narrative:'你在园中与他照面。',say:'见过娘娘。'})};
+  `);
+  const job=run("T.start(id,'garden')");
+  run('restoreSave(loadCurrent());release()');await job;
+  assert.equal(run('signal.aborted'),true);assert.equal(run('paid'),0);
+  assert.equal(run('R.met(state,id)'),false);
 });

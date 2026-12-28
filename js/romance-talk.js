@@ -12,11 +12,12 @@ const RomanceTalk=(()=>{
   const aid=id=>"UI.goSheet('NPC详情','"+id+"')";
   const unavailable=id=>R.contactReason(state,id);
   const rejected='你还没有得到确切的答复，请重试。';
-  let draft=null,reviewing=null;
+  let draft=null,reviewing=null,opening=null;
   function reset(){
     draft?.controller?.abort();draft?.unlock?.();draft=null;
     sceneCtx?.romance?.controller?.abort();
     reviewing?.controller.abort();reviewing=null;
+    if(opening){opening.controller.abort();opening=null;UI.hideBusy()}
   }
   // 一次接触、交物或知情处置必须先落入当前档才算生效。自动档副本单独失败不重放。
   function persist(change,focus='',failed){
@@ -237,9 +238,9 @@ const RomanceTalk=(()=>{
   }
   const visitNote=v=>({offer:'你收到一张邀帖，可在「宫务 · 行事」答复。',agree:'你们已说定，可在「宫务 · 行事」赴约。',decline:'你收到婉辞，本旬已用过一帖。'})[v]||'';
   const failure=e=>{console.warn('[私下往来] 请求失败',e.noKey?'无接口':e.invalidJson?'JSON':e.timeout?'超时':e.trialError?'笔墨':e.missingReceipt?'回执':e.name||'未知');return e.noKey?'你尚未在设置里接入接口或选择笔墨。':rejected;};
-  function start(id,place,key){
+  async function start(id,place,key){
     const visit=key&&SocialVisits.get(state,key),feast=place==='feast';
-    if(!R.isId(id)||key&&!visit)return;
+    if(opening||!R.isId(id)||key&&!visit)return;
     if(feast){
       if(!sceneCtx?.banquet||!sceneCtx.departure||key)return;
     }else if(!idle()||!visit&&(place==='gate'?!$('#sheet').classList.contains('on')||$('#sheetTitle').textContent!=='出宫':
@@ -247,17 +248,29 @@ const RomanceTalk=(()=>{
     const guests=feast?sceneCtx.lines.filter(l=>l.who==='npc'&&l.name&&l.text).map(l=>canonicalSceneWho(l.name)):[];
     const why=R.meetingReason(state,id,place,visit);
     if(why){toast(why);return}
-    ensureXunBook();
-    const session=persist(()=>R.open(state,id,place,visit,guests),visit?'赴约':'见礼 · '+R.places[place]);
-    if(!session)return;
+    const c=R.openingContext(state,id,place,visit,guests);
+    if(!c)return;
+    const prior=phase,oldScene=sceneCtx,job=opening={...stamp(),controller:new AbortController()},receipts=[];
+    const live=()=>opening===job&&valid(job)&&sceneCtx===oldScene&&phase==='RESOLVING'&&!job.controller.signal.aborted;
+    phase='RESOLVING';
+    UI.showBusy('铺排中','正在铺排这次相见……',true);
+    let response,session;
+    try{
+      response=await M.opening(c,job.controller.signal,receipts);
+      if(!live())return;
+      if(!response){toast(rejected);return}
+      if(!R.openingCurrent(c,guests)){toast('你们的去处已变，请重新相见。');return}
+      ensureXunBook();
+      session=persist(()=>R.open(state,id,place,visit,guests,response),visit?'赴约':'见礼 · '+R.places[place]);
+      if(!session)return;
+    }catch(e){if(live())toast(failure(e));return}
+    finally{
+      if(opening===job){opening=null;if(valid(job)&&phase==='RESOLVING'){phase=prior;UI.hideBusy()}}
+    }
+    if(!session||!valid(job))return;
     if(visit&&typeof Achievements!=='undefined')Achievements.record(state,'visit',visit);
-    const who=name(id),rank=session.p.rank;
-    const near=session.near.length?'你看见'+npcLifeName(session.near[0],state)+'也在近旁。':'';
-    const line=visit?'你依约来到'+R.places[place]+'，'+who+'已在廊下等你。':
-      '你在'+R.places[place]+'遇见'+session.duty+'的'+rank+who+'。';
-    const offered=session.p.offered?'你记得他曾提过要把「'+R.cast[id].keepsake+'」赠给你。你仍可以婉拒。':'';
-    show({...stamp(),session,feast},id,R.places[place],line+near+offered,session.meeting.greeting);
-    UI.updateStatusbar();
+    show({...stamp(),session,feast},id,R.places[place],response.narrative,response.say);
+    M.settle(receipts);UI.updateStatusbar();
   }
   function show(x,who,where,line,say){
     UI.closeSheet();

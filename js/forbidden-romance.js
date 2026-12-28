@@ -7,42 +7,42 @@ const Romance=(()=>{
       origin:'幼年寄居江南外祖家，回京后仍在搜寻散落的乡志',
       stance:'不肯替宗亲传朝堂的话，珍惜能坦然指出他错处的人',
       goal:'赶在春汛前替沿江三县补齐水道图',ties:'与宗正寺的老校书来往多年，须避储位之争',
-      keepsake:'竹节书签',greeting:'风把图角掀起来了。容我压一压，别让墨沾了你的衣袖。'},
+      keepsake:'竹节书签'},
     'fr-jing':{role:'prince',portrait:71,rank:'靖亲王',age:31,names:['景行','景晖','景川'],home:'京中靖王府',
       duty:'奉旨开仓济民，逢召进宫，在寺观和茶楼走访灾户',
       traits:'健谈而有戒心，不爱奉承。越是要紧的话，越会先问来由。',
       origin:'随母亲在北地长大，亲历过断粮的冬天',
       stance:'顾全府中人的安危，不愿与有家室的人许终身',
       goal:'替城外收容的孤老添置过冬的衣物',ties:'与京郊义仓的管事有旧，不愿欠内廷人情',
-      keepsake:'青石棋子',greeting:'我方才还在算，一车棉衣从城北运到城南，要多付几成脚钱。'},
+      keepsake:'青石棋子'},
     'fr-su':{role:'prince',portrait:73,rank:'肃亲王',age:30,names:['怀峥','怀川','怀远'],home:'京中肃王府',
       duty:'奉旨整饬京营马政，进宫交验马册，出宫访察受伤军士',
       traits:'寡言，处事一板一眼。肯把难处明说，反感有人替他拿主意。',
       origin:'少年随军在西关度过三冬，如今走远路左膝仍会作疼',
       stance:'绝不以军情作谈资，若会连累部属，宁可亲口辞别',
       goal:'查清一批军马接连染病的缘故',ties:'两名昔日亲兵在城南养伤，与经办马料的宗亲不睦',
-      keepsake:'素银鞍扣',greeting:'我才从校场过来，身上还沾着草屑。你不必让路。'},
+      keepsake:'素银鞍扣'},
     'fr-ke':{role:'prince',portrait:74,rank:'恪郡王',age:29,names:['承砚','承晏','承礼'],home:'京中恪王府',
       duty:'承办宗庙礼乐，奉召入苑候旨，出宫访寻能修古乐器的匠人',
       traits:'端方，重诺，不轻易答应旁人。对有不同见解的人格外耐心。',
       origin:'母亲早逝，由守礼的姑母抚育，年少时跟府中的匠人学过制琴',
       stance:'在意礼法，宁愿止于知己，也不肯借一纸虚诺留人',
       goal:'赶在冬祭前修复一架断了弦柱的旧瑟',ties:'与太常寺的乐正常有争论，敬重教过他的老琴工',
-      keepsake:'桐木琴坠',greeting:'你可听见了？刚才风一停，檐下那一枚铃还响了一阵。'},
+      keepsake:'桐木琴坠'},
     'fr-luo':{role:'guard',portrait:69,rank:'羽林侍卫',age:23,names:['罗闻舟','罗远川','罗川'],home:'东值房',
       duty:'验看宫门腰牌，轮值内苑，奉派随行时护送至交接处',
       traits:'直率，心软，遇险先护人。公事一句一答，熟了才愿意玩笑。',
       origin:'出身船户，入营前靠撑渡养活弟妹',
       stance:'重同袍情义，不肯放人越禁或挪动值簿',
       goal:'攒够银子给家里换一条新船',ties:'与守东门的老校尉有师徒之谊，最怕连累同班',
-      keepsake:'旧铜鱼坠',greeting:'这段路背阴，青苔滑。你走里边，我替你看着来往的车马。'},
+      keepsake:'旧铜鱼坠'},
     'fr-shen':{role:'guard',portrait:70,rank:'禁军侍卫',age:28,names:['沈怀朔','沈松筠','沈青岩'],home:'西值房',
       duty:'核对巡更时刻，巡守球场与园门，按值簿接护出行',
       traits:'克制谨慎，答话简短。看重言行一致，受逼迫便后退。',
       origin:'曾在驿路上当差，右肩留着一次落马的伤',
       stance:'以守职为先，不愿凭一时心动许诺，更不能以职权换私情',
       goal:'为受伤的老马寻一处安稳去处',ties:'与马厩的老马夫交好，敬重照料伤兵的军医',
-      keepsake:'乌木马哨',greeting:'换值还有一刻。若是问路，我能指个方向。'}
+      keepsake:'乌木马哨'}
   };
   const ids=Object.keys(cast);
   const isId=id=>typeof id==='string'&&Object.hasOwn(cast,id);
@@ -205,16 +205,28 @@ const Romance=(()=>{
     const maid=activePersonalMaids(s).find(({id})=>RomanceRisk.live(s,id));
     return present?[present]:maid?[maid.id]:[];
   }
-  function open(s,id,place,visit,guests){
+  // 开场请求只读取当时的会面条件。成功绘出后才正式入册、扣精力或标记赴约。
+  function openingContext(s,id,place,visit,guests){
     if(meetingReason(s,id,place,visit))return null;
     const p=person(s,id),near=witnesses(s,place,visit,guests);
+    return {s,id,place,visit,p,near,duty:visit?'如约相见':assignment(s,id,place),
+      date:fmtTime(s.time),turn:time(s),binding:binding(s,p),first:!p.first};
+  }
+  function openingCurrent(c,guests){
+    if(!c||c.s.turn!==c.turn||person(c.s,c.id)!==c.p||binding(c.s,c.p)!==c.binding)return false;
+    const now=openingContext(c.s,c.id,c.place,c.visit,guests);
+    return !!now&&now.duty===c.duty&&now.date===c.date&&JSON.stringify(now.near)===JSON.stringify(c.near);
+  }
+  function open(s,id,place,visit,guests,opening){
+    const c=openingContext(s,id,place,visit,guests);
+    if(!c)return null;
+    const {p,near,duty}=c;
     if(visit)markVisit(s,visit,'attended');
     else s.energy-=cost(place);
-    const duty=visit?'如约相见':assignment(s,id,place);
     const meeting={turn:time(s),place,duty,near,appointment:visit?.id,
       date:{era:s.time.era,year:Number(s.time.year),month:Number(s.time.month),xun:s.time.xun,fastMonth:s.time.fastMonth||undefined},
       observer:near.length?RomanceRisk.identity(s,near[0]):undefined,
-      escort:s.outsidePalace==='pass',greeting:!p.first?cast[id].greeting:undefined};
+      escort:s.outsidePalace==='pass',greeting:opening?.say,narrative:opening?.narrative};
     p.meetings.push(meeting);
     p.first??=meeting;
     p.lastMeeting=time(s);
@@ -477,7 +489,10 @@ const Romance=(()=>{
       const at={time:m.date,outsidePalace:m.escort?'pass':'',lastFestSerial:xunSerial(m.date)};
       const duty=m.appointment?'如约相见':assignment(at,id,m.place);
       if(!duty||duty!==m.duty||m.appointment&&(!result.length||m.near.length||m.place!==placeOf(venueAt(at,id))))continue;
-      result.push(m);seen.add(key);
+      const {greeting,narrative,...saved}=m;
+      if(validText(greeting,180))saved.greeting=greeting;
+      if(validText(narrative,200))saved.narrative=narrative;
+      result.push(saved);seen.add(key);
     }
     return result;
   }
@@ -638,6 +653,6 @@ const Romance=(()=>{
     return reached;
   }
   return {cast,ids,isId,person,label,reserved,labels,places,steps,profileKeys,age,adult,dead,contactReason,met,directory,markVisit,validPost,
-    cost,assignment,venue,placeOf,postKey,meetingReason,visitReason,mailReason,open,ongoing,context,confirmed,
+    cost,assignment,venue,placeOf,postKey,meetingReason,visitReason,mailReason,openingContext,openingCurrent,open,ongoing,context,confirmed,
     validate,material,audited,commit,deliver,tick,cancelVisits,normalize,unread,sealedPost,endings};
 })();

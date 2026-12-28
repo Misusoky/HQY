@@ -34,7 +34,8 @@ async function run(width,height){
         journals.push(text);
       }
       if(input)calls.push(input);
-      const reply=!input?{statePatch:{npcLife:{}}}:input.proposal?input.format:replies.shift()?.(input);
+      const reply=!input?{statePatch:{npcLife:{}}}:input.proposal?input.format:
+        input.format?.id?.startsWith('opening-')?{...input.format,narrative:`你看见${input.profile.name}在${input.scene.where}停步。${input.scene.duty||''}${input.near.map(w=>w.name).join('、')}` ,say:input.firstMeeting?`见过${input.player.address}。今日也来此处走走？`:'你来了，可还记得我们上次所谈之事？'}:replies.shift()?.(input);
       if(!reply)errors.push('意外请求 '+Object.keys(input||{}));
       return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{
         finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply||{})}}]}});
@@ -150,7 +151,12 @@ async function run(width,height){
     await go('garden');
     await guide(/在这里能做什么/,2);
     assert.match(seen.at(-1),/过客/);
+    const openingBefore=calls.length;
     await tap('[data-romance-meet="garden"]');
+    await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&!!sceneCtx?.romance?.session);
+    assert.equal(calls.length,openingBefore+1);
+    assert.equal(calls.at(-1).firstMeeting,true);
+    assert.match(await $('#chatBody').innerText(),/见过/);
     await guide(/自由说话/,3);
     const id=await page.evaluate(()=>sceneCtx.who);
     assert.equal(await page.evaluate(()=>Romance.cast[sceneCtx.who].role),'prince');
@@ -187,7 +193,13 @@ async function run(width,height){
     await dismiss();
     await tap('#sheetBody [onclick*="待办详情"]:has-text("赴约")');
     await guide(/这张帖/,1);
+    const appointmentBefore=calls.length;
     await tap('#sheetBody button:text-is("赴约")');
+    await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&!!sceneCtx?.romance?.session);
+    assert.equal(calls.length,appointmentBefore+1);
+    assert.equal(calls.at(-1).firstMeeting,false);
+    assert.ok(calls.at(-1).appointment);
+    assert.match(await $('#chatBody').innerText(),/你来了/);
     assert.equal(await page.evaluate(()=>sceneCtx?.romance?.session.visit.status),'attended');
     await speak('你最近在忙些什么？',{say:'我来这里走一走。'});
     await end();

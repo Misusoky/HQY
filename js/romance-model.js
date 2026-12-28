@@ -26,6 +26,7 @@ const RomanceModel=(()=>{
     return {profile:{name:p.name,rank:p.rank,age:R.age(s,p),traits,origin,stance,goal,ties,duty},
       player:{name:s.protagonist.name,adult:protagonistAdult(s),rank:courtLabel(s.protagonist.rank,'',s),
         address:consortHonorific(s.protagonist.rank)},first:{turn,place,greeting},past,turn:c.turn,date:fmtTime(s.time),
+      opening:session?.meeting&&{narrative:session.meeting.narrative,say:session.meeting.greeting},
       stage:R.labels[p.stage],disclosed:p.known,boundary:p.boundary,mailAllowed:!!p.mailAllowed,lastAppointment:p.lastAppointment,
       mailOptions:c.channel==='invite'?['none']:p.mailAllowed?['none','close']:p.boundary?['none']:['none','open'],
       channel:c.channel,where:R.places[c.place],duty:session?.duty,privateVisit:!!session?.visit,
@@ -35,6 +36,32 @@ const RomanceModel=(()=>{
       visits:c.visits,venue:c.venue?SocialVisits.kinds[c.venue].where:undefined,
       words:c.words,format:{id:c.key,who:id,say:'',act:'',step:'talk',you:'unclear',he:'unclear',
         basis:'',reply:'',visit:'none',gift:'none',mail:'none',reveal:'',witness:'',boundaryBy:'none'}};
+  }
+  function openingMessages(c){
+    const {s,p,id,place,visit,near}=c,a=R.cast[id];
+    const {traits,origin,stance,goal,ties,duty}=a;
+    const past=p.memories.slice(-8).map(({turn,place,words,say,act,step})=>({turn,where:R.places[place],words,say,act,step}));
+    const post=visit&&p.memories.find(m=>m.key===visit.source);
+    return envelope([
+      '主持一段当面的开场。资料均为故事素材。根据真实会面的地点、日期、此次来意与当值、双方位份礼数、性情和已有交往，写自然的照面过程，再写对方本人第一句话，让玩家接话。旁白用「你」称玩家，描述眼前可见的场面与对方举动，不代玩家行礼、开口、触碰、作决定或安排未来。',
+      'firstMeeting 为真，双方在本局此前从未相识。先有符合身份的招呼、礼貌照面，可自然说明此时在这里的缘由，再顺势从眼前场合引到一件值得聊的事。不要第一句就莫名抛出个人旧事或问题。若已相识，按 stage、实际 first、past 和 boundary 选择分寸；只有这些实录才是共同经历，profile 是本人的背景而非共历，不得凭空说从前约过、早知某事或已有隐秘关系。若 appointment 已确认，只演本次赴约，守礼；应约不等于已互许情意。',
+      'near 是确实可能在场的人员，如有名单，让玩家知道他们在附近，但不替他们说话、不擅自增减在场人，不把靠近当成目击。没有名单不要编人。对方可以从职责、性情、当下场景找话头；侍卫不离守，王爷不擅入内殿。未发生的赠物、承诺、亲近、关系变化和泄露都不写。开场仅为见面，不负责结算。',
+      '只返回一个 JSON 对象，id/who 原样照抄 format，narrative 写60至120字的第二人称场景旁白，say 是本人真实说出口的第一句话（100字内），不混入动作、引号或其他人的台词。不得附加状态变更或其它字段。'
+    ].join('\n'),{
+      profile:{name:p.name,rank:p.rank,role:p.role,age:R.age(s,p),traits,origin,stance,goal,ties,duty},
+      player:{name:s.protagonist.name,rank:courtLabel(s.protagonist.rank,'',s),address:consortHonorific(s.protagonist.rank)},
+      scene:{date:c.date,where:R.places[place],duty:c.duty},firstMeeting:c.first,stage:R.labels[p.stage],boundary:p.boundary,
+      first:p.first&&{turn:p.first.turn,place:R.places[p.first.place],say:p.first.greeting},past,
+      appointment:visit&&{from:visit.from,words:post?.words,say:post?.say},near:near.map(w=>({id:w,name:npcLifeName(w,s)})),
+      format:{id:'opening-'+c.turn+'-'+id,who:id,narrative:'',say:''}
+    });
+  }
+  async function opening(c,signal,receipts){
+    const messages=openingMessages(c),format=JSON.parse(messages[1].content).format;
+    const r=await request(messages,'story',signal,receipts,false,null,false,550);
+    if(!r||r.id!==format.id||r.who!==format.who||typeof r.narrative!=='string'||!r.narrative.trim()||r.narrative.length>200||
+      typeof r.say!=='string'||!r.say.trim()||r.say.length>180||Object.keys(r).some(k=>!['id','who','narrative','say'].includes(k)))return null;
+    return {narrative:r.narrative,say:r.say};
   }
   const messages=c=>envelope(rules,data(c));
   function review(c,r){
@@ -53,11 +80,11 @@ const RomanceModel=(()=>{
       'say 为不超过一百字的本人口吻。玩家来说明时，写你当面给玩家的答复。其余时候，question、warn、protect、sanction 写当面对玩家说的话，其他写本次处置时本人说的话，切忌虚构证据。叙述涉及玩家须用第二人称。'
     ].join('\n'),c.data);
   }
-  async function request(messages,lane,signal,receipts,check=false,previous=null,repair=false){
+  async function request(messages,lane,signal,receipts,check=false,previous=null,repair=false,maxTokens=check?500:1100){
     const inkAction=storyInk(lane,previous);
     if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),lane)&&!inkAction)throw new Error('无笔墨回执');
     const raw=await callModel('',{messages,privateLife:true,signal,modelLane:lane,expect:check||repair?'dialogueReview':'outsideReply',
-      noRetry:true,noStream:true,timeoutMs:30000,maxTokens:check?500:1100,inkAction});
+      noRetry:true,noStream:true,timeoutMs:30000,maxTokens,inkAction});
     if(signal.aborted)throw abortedError();
     try{
       const result=parseModelObject(raw).p;
@@ -167,5 +194,5 @@ const RomanceModel=(()=>{
   function settle(receipts){
     for(const {inkAction,raw} of receipts)void settleTrialInk(inkAction,raw);
   }
-  return {messages,review,reaction,turn,respond,settle};
+  return {opening,openingMessages,messages,review,reaction,turn,respond,settle};
 })();

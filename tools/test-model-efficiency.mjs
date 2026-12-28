@@ -278,8 +278,8 @@ test('妙言生成中手写接话会立即停掉旧请求，手写内容保留�
   replies.push(signal=>new Promise((_,reject)=>signal.addEventListener('abort',()=>{
     cancelled=true;reject(signal.reason);
   })),'{"reply":"这茶香得很。"}');
-  const pending=run("Game.makeMiaoyan('寒暄')");
-  await run("Game.makeMiaoyan('寒暄')");
+  const pending=run("Game.makeMiaoyan('拟一句')");
+  await run("Game.makeMiaoyan('拟一句')");
   assert.equal(calls.length,1);
   run("editor.value='多谢娘娘。';editor.onedit()");
   assert.equal(cancelled,true);
@@ -288,7 +288,7 @@ test('妙言生成中手写接话会立即停掉旧请求，手写内容保留�
   assert.equal(run('editor.onedit'),null);
   assert.equal(run('modelControllers.size'),0);
   assert.equal(run('sceneCtx.miaoyan.busy'),false);
-  await run("Game.makeMiaoyan('寒暄')");
+  await run("Game.makeMiaoyan('拟一句')");
   assert.equal(run('editor.value'),'这茶香得很。');
   assert.equal(calls.length,2);
 });

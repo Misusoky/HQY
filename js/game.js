@@ -1484,17 +1484,19 @@ function plotUrgency(){ // 只读视角：哪些到期、超期、搁置——�
 }
 /* ============================================================ 游戏流程 */
 const MIAOYAN_STYLES=Object.freeze({
-  '随机':'按情境任选一种合适、鲜明的态度，只交一条，不输出态度名。',
-  '润色':'只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。',
-  '寒暄':'从眼前话头接一句自然的客套，不许诺，不另起闲话。',
-  '附和':'认同对方刚说的一个具体观点，但不擅自接受邀约或承诺办事。',
-  '阴阳':'礼数不失，话里带刺，只针对对方刚说或做的事，不捏造把柄。',
-  '告退':'顺着当下的关系和礼数礼貌收束；不替玩家离开，不宣布已经退场。',
-  '追问':'接着当场话头或已知旧事提出一个有具体指向的问题，别把传闻当成实证。',
-  '拒绝':'清楚而合乎身份地拒绝对方眼前的请求、提议或越界言语；若尚无明确请求，可表达自己的保留或界限，不另造邀约。',
-  '示好':'针对真实言行表达欣赏、谢意或关切；分寸符合现有交情，不预设对方心意，不替玩家许下情爱、馈赠或其他承诺。'
+  '恭敬':'按身份礼貌郑重地问或答，不盲从、不代作承诺。',
+  '冷淡':'疏离、平淡而合乎身份，少解释，不凭空挑衅。',
+  '亲昵':'有分寸地表达亲近、关切或欣赏，以真实交情和已有界限为限，不预设对方心意，不承诺情爱。',
+  '阴阳':'礼数不失，话里带刺，只针对真实言行，不捏造把柄。'
 });
-const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。按「态度要求」「我自称」「我称对方」写。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已经说过的话，拟出这个人自己的措辞、分寸与语气；没有身世时依本场言行。随机时让态度符合性情和情境；玩家指定态度、润色原意或当场明确表达的立场优先，性情只影响表达，不替玩家决定行为或承诺，只取主控已见闻或自己说过的事实，转述保留出处。若本场给了私下亲称，可依语气选用。接最近一位对方的原话或举动；该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词标点完整，最多 36 字；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const MIAOYAN_TOPICS=Object.freeze({
+  'NPC':'以所选已知人物为谈资，仍然向眼前的说话对象开口。不把所选人物当成在场，不擅定双方认识、关系或经历；不知情可自然询问。',
+  '近况':'关心眼前之人近日的日常、差事、处境或真实已知近事，找一个具体但未谈透的切口；不凭空认定他刚办过某件事。',
+  '随便聊聊':'根据眼前场合、真实来往、玩家性情展开一句自然有趣的新话头，可聊共同兴趣或能从当下实际情境想到的事，不总是客套或重复上一句。',
+  '告退':'合乎双方身份与眼前关系地辞别；只拟一句话，不替玩家离开，不宣布已经退场。'
+});
+const MIAOYAN_POLISH='只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。';
+const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「话题要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词标点完整，最多36字；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
 const STRATEGY_TIPS=Object.freeze({
   '以退为进':'先让一步，换对方说清条件。',
   '声东击西':'先把话头引向别处，藏住真正的用意。',
@@ -1523,32 +1525,52 @@ function miaoyanAddress(who){
   const a=sceneAddress(who);
   if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称};
 }
-// 话题只提示确有记录的一条话头；不替玩家说话，也不把未读消息或未公开人物档案当材料。
-function miaoyanTopic(s,ctx){
-  if(!s||!ctx?.who)return null;
-  const lines=ctx.lines||[];
-  let archive=[];
-  if(ctx.romance?.session){
-    const p=ctx.romance.session.p;
-    archive=(p?.memories||[]).filter(m=>m.place!=='letter'||s.familyHouse?.mail?.some(x=>x.id===m.key&&x.read))
-      .map(m=>({source:m.place==='letter'?'读过的回信':'上次往来',text:m.say})).reverse();
-  }else if(!ctx.romance)archive=sceneReplyArchive(s,ctx.who);
-  // 初见先看已知旧事；其余接最新一轮，不假定未曾说出口的事。
-  const current=lines.slice().reverse().find(l=>l.who==='npc'&&l.text&&!l.closing&&
-    (!l.name||l.name===ctx.who||canonicalSceneWho(l.name)&&canonicalSceneWho(l.name)===canonicalSceneWho(ctx.who)));
-  const old=archive.find(r=>typeof r.text==='string'&&r.text.trim());
-  const source=!lines.some(l=>l.who==='me')&&old?old:current?{source:current.rumor?'本场转述':'刚才的话',text:current.text}:old;
-  if(!source)return null;
-  const raw=String(source.text||'').trim(),chars=Array.from(raw);
-  if(!raw)return null;
-  return {来源:source.source,摘录:chars.slice(0,38).join('')+(chars.length>38?'…':'')};
+// 只列已经知晓的人物；选择 NPC 是聊及此人，不是切换在场听者。
+function miaoyanKnownPeople(s){
+  const rows=[],npcs=s?.npcs||{},consorts=new Set(palaceConsortIds(s));
+  if(s?.emperor&&!Object.keys(npcs).some(id=>isEmperorInSave(s,id)))rows.push({id:'皇帝',name:'皇帝'});
+  for(const [id,n] of Object.entries(npcs)){
+    if(npcStoryExit(s,id,n)==='已故'||id===s?.protagonist?.name)continue;
+    if(!n?.known&&!n?.servant&&!s?.servantIds?.includes(id)&&!s?.protagonist?.maids?.includes(id)&&
+      !consorts.has(id)&&!Object.hasOwn(s?.relationships||{},id)&&!palaceStaffInfo(s,id)?.public&&
+      !isEmperorInSave(s,id)&&!isDowagerOf(s,id))continue;
+    rows.push({id,name:npcLifeName(id,s)||n.name||id});
+  }
+  for(const h of s?.heirs||[])if(h?.name&&!h.dead&&h.alive!==false&&npcStoryExit(s,h.name)!=='已故')
+    rows.push({id:'heir:'+h.name,name:h.name+' · '+(h.gender||'皇嗣')});
+  const home=s?.familyHouse;
+  if(home){
+    for(const [i,p] of (home.people||[]).entries())if(p&&(p.name||p.role)&&p.status!=='已故'&&!p.dead&&p.alive!==false)
+      rows.push({id:'kin:'+i,name:[p.name,p.role].filter(Boolean).join(' · ')});
+    if(typeof OutsidePalace!=='undefined')for(const id of Object.keys(home.friends||{}).filter(OutsidePalace.isFriend)){
+      const p=OutsidePalace.person(home,id);
+      if(p&&!p.dead&&p.alive!==false&&p.status!=='已故')rows.push({id:'outside:'+id,name:[p.name,p.role].filter(Boolean).join(' · ')});
+    }
+  }
+  if(typeof Romance!=='undefined')for(const id of Romance.directory(s)||[]){
+    const p=Romance.person(s,id);if(p&&!Romance.dead(s,id))rows.push({id,name:p.name+' · '+p.rank});
+  }
+  return [...new Map(rows.map(r=>[r.name,r])).values()];
+}
+function miaoyanSelection(ctx){
+  const frame=miaoyanFrame(ctx);
+  if(!ctx.miaoyanSelection||ctx.miaoyanSelection.frame!==frame)
+    ctx.miaoyanSelection={frame,topic:'随便聊聊',npc:'',attitude:''};
+  return ctx.miaoyanSelection;
 }
 function miaoyanMenuHtml(ctx){
-  const topic=miaoyanTopic(state,ctx);
-  const hint=topic?'<div class="miao-topic"><span>话题 · '+esc(topic.来源)+'</span><span>可从「'+esc(topic.摘录)+'」接着聊。</span></div>':'';
-  const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
+  const pick=miaoyanSelection(ctx),people=miaoyanKnownPeople(state);
+  const person=people.some(r=>r.id===pick.npc)?pick.npc:'';
+  if(pick.topic==='NPC'&&!person){pick.topic='随便聊聊';pick.npc=''}
+  const topic=['近况','随便聊聊','告退'].map(t=>`<button type="button" data-miao-topic="${t}" class="chat-tool" aria-pressed="${pick.topic===t}" onclick="Game.pickMiaoyanTopic('${t}')">${t}</button>`).join('');
+  const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" data-miao-style="${t}" class="chat-tool" aria-pressed="${pick.attitude===t}" onclick="Game.pickMiaoyanStyle('${t}')">${t}</button>`).join('');
   return '<button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button>'+
-    '<div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>'+hint+menu+'</div>';
+    '<div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言" hidden>'+
+    '<div class="miao-topic"><div class="miao-section-label">话题</div><div class="miao-topic-list">'+
+    '<select id="chatMiaoNpc" class="chat-tool miao-npc-select" aria-label="选择NPC" aria-pressed="'+(pick.topic==='NPC')+'" onchange="Game.pickMiaoyanNpc(this.value)"><option value="">选择NPC</option>'+
+    people.map(p=>'<option value="'+escAttr(p.id)+'" '+(p.id===person?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>'+topic+'</div></div>'+
+    '<div class="miao-attitudes"><div class="miao-section-label">态度 <small>可不选</small></div><div class="miao-attitude-grid">'+menu+'</div></div>'+
+    '<div class="miao-actions"><button type="button" class="chat-tool" onclick="Game.makeMiaoyan(\'润色\')">润色</button><button type="button" class="chat-tool miao-highlight" onclick="Game.makeMiaoyan(\'拟一句\')">拟一句</button></div></div>';
 }
 function strategyDraft(ctx,style,visitor){
   const situation=strategyScene(state,ctx,visitor);
@@ -1576,7 +1598,7 @@ function miaoyanFrame(ctx){
     ctx?.courtCaseId,ctx?.plotId,sceneReplyFrame(ctx)]);
 }
 function miaoyanRetryLabel(req){
-  return req?.strategy?'按「'+req.style+'」重新拟一句':'按上次态度重新生成';
+  return req?.strategy?'按「'+req.style+'」重新拟一句':req?.style==='润色'?'按原稿重新润色':'换一句';
 }
 const CHAT_MENUS={miao:['#chatMiaoMenu','#chatMiaoTrigger'],inter:['#chatInter','#chatInterTrigger'],strategy:['#chatStrategyMenu','#chatStrategyTrigger']};
 
@@ -6211,6 +6233,27 @@ const Game={
     this.closeChatMenu('inter',false);
     this.readCourtLetter();
   },
+  refreshMiaoyanPick(){
+    if(!sceneCtx)return;
+    const pick=miaoyanSelection(sceneCtx),panel=$('#chatMiaoMenu'),npc=$('#chatMiaoNpc');
+    for(const b of panel?.querySelectorAll?.('[data-miao-topic]')||[])b.setAttribute('aria-pressed',String(b.dataset.miaoTopic===pick.topic));
+    for(const b of panel?.querySelectorAll?.('[data-miao-style]')||[])b.setAttribute('aria-pressed',String(b.dataset.miaoStyle===pick.attitude));
+    if(npc){npc.value=pick.npc;npc.setAttribute?.('aria-pressed',String(pick.topic==='NPC'));}
+  },
+  pickMiaoyanTopic(topic){
+    if(!sceneCtx||!['近况','随便聊聊','告退'].includes(topic))return;
+    Object.assign(miaoyanSelection(sceneCtx),{topic,npc:''});this.refreshMiaoyanPick();
+  },
+  pickMiaoyanNpc(id){
+    if(!sceneCtx)return;
+    if(id&&!miaoyanKnownPeople(state).some(p=>p.id===id))return;
+    Object.assign(miaoyanSelection(sceneCtx),{topic:id?'NPC':'随便聊聊',npc:id});this.refreshMiaoyanPick();
+  },
+  pickMiaoyanStyle(style){
+    if(!sceneCtx||!Object.hasOwn(MIAOYAN_STYLES,style))return;
+    const pick=miaoyanSelection(sceneCtx);pick.attitude=pick.attitude===style?'':style;
+    this.refreshMiaoyanPick();
+  },
   async makeMiaoyan(style){
     const ctx=sceneCtx,owner=state,editor=$('#chatInput');
     if(!ctx||!editor||phase!=='EVENT_CHOICE'||this._askingCase||ctx.perfBusy||ctx.giftBusy||ctx.incenseBusy||ctx.romance?.done||ctx.romance?.busy)return;
@@ -6222,7 +6265,7 @@ const Game={
     const strategy=Object.hasOwn(STRATEGY_TIPS,selected);
     const privateScene=!!ctx.romance;
     if(strategy&&privateScene)return;
-    if(!strategy&&!Object.hasOwn(MIAOYAN_STYLES,selected))return;
+    if(!strategy&&!['拟一句','润色'].includes(selected))return;
     if(ctx.pendingAct&&selected!=='润色'){
       this.closeChatMenu(strategy?'strategy':'miao');toast('先处理当前互动，或用润色改这句');return;
     }
@@ -6237,14 +6280,19 @@ const Game={
       if(style==='润色'&&!original.trim()){this.closeMiaoyan();toast('先写一句，再点润色');return}
       if(style==='润色'&&original.length>1500){this.closeMiaoyan();toast('这段有点长，先选一小段来润色');return}
       const role=ctx.romance?.session?.p;
-      const speaker=role?.name||ctx.who;
-      const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-14)
+      const speaker=role?.name||ctx.who,pick=miaoyanSelection(ctx);
+      const person=style==='拟一句'&&pick.topic==='NPC'?miaoyanKnownPeople(state).find(p=>p.id===pick.npc):null;
+      if(style==='拟一句'&&pick.topic==='NPC'&&!person){toast('请先选择人物');return}
+      const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-24)
         .map(({who,name,text,rumor})=>({角色:who,人物:role&&name===ctx.who?role.name:name,原话:String(text||'').slice(0,420),转述:!!rumor||who==='quote'}));
       const visible=privateScene?[]:sceneReplyEvidence(state,ctx).filter(r=>r.current&&r.source!=='主控已说').slice(-10)
         .map(r=>({来源:r.source,内容:r.text}));
-      const prompt=JSON.stringify({态度:style,态度要求:MIAOYAN_STYLES[style],说话对象:speaker,称谓:miaoyanAddress(ctx.who),
-        主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,已见:visible,本场对话:dialogue,
-        话题线索:miaoyanTopic(state,ctx),
+      const prompt=JSON.stringify({话题:style==='拟一句'?pick.topic:undefined,
+        话题要求:style==='拟一句'?MIAOYAN_TOPICS[pick.topic]:undefined,谈及人物:person?.name,
+        态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
+        说话对象:speaker,称谓:miaoyanAddress(ctx.who),主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,
+        已见:visible,本场对话:dialogue,
+        已知近况:!privateScene&&style==='拟一句'&&pick.topic==='近况'?sceneReplyArchive(state,ctx.who).map(r=>({来源:r.source,内容:r.text})):undefined,
         私下往来:role?{身份:role.rank,关系:Romance.labels[role.stage],当场差事:ctx.romance.session.duty,
           分寸:role.boundary?'已有明确界限，不能擅自撤回、发展关系或安排亲近。':'不代为承诺、应邀、赠礼或认定对方心意，只拟本人台词。'}:undefined,
         '主控来历·玩家原稿':privateScene?normalizeFamilyBackstory(state.protagonist?.familyBackstory):undefined,
@@ -7259,7 +7307,7 @@ const Game={
           if(gift)this._giftResolve(p,gift,posted);
           else this._perfResolve(p,perf);
           if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,offerScene,{review:rows});
-          this.renderSceneOpts(sopts);
+                this.renderSceneOpts(sopts);
           this.scrollChatEnd();
         })!==false)accept();
         return;
