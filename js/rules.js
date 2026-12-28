@@ -645,6 +645,21 @@ function pendingWorkStep(item,s=state){
     activeCheck?'主动问问':need?'选物提交':'前往办理';
   return {waiting,automatic,otherHandles,need,listening,activeCheck,cost,status,label};
 }
+function pendingLedgerRow(item,s=state,stale=false){
+  const due=item.work?.due,care=!item.work&&hospitalCareRow(item);
+  const date=Number.isInteger(due)?turnDateLabel(due,s):undefined;
+  const title=care?'孕中保养':sceneNameNow(pendText(item),s);
+  let status;
+  if(care)status='太医请脉';
+  else if(!item.work)status=stale?'久未办':'待立为在办';
+  else if(item.dialogueGift?.direction==='receive'){
+    if(item.dialogueGift.stage==='arrived')status='待收礼';
+    else status=date&&due>s.turn?pendingWaitLabel(due,s):'等对方';
+  }else if(isHeirRiteRow(item))status=(date||'按期行礼')+' · 礼仪';
+  else if(feastDutyPending(item))status='席上验收';
+  else status=pendingWorkStep(item,s).status;
+  return {title,status,date,care};
+}
 function pendingDeliveryLabel(d){return d?.invalid?'物品信息待核':d?.name||d?.kind||'物品'}
 function heldItemVisible(s,it){
   return !!it?.name&&s?.inventory?.includes(it)&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
@@ -4629,6 +4644,23 @@ function layoutRelation(s,id){
   const key=npcRelationshipKeys(s,id).find(k=>Object.hasOwn(rs,k))||id;
   const r=rs[key],v=Number(r?.value??r)||0;
   return {key,r,value:r?.type==='仇恨'?-Math.abs(v):v};
+}
+// 人物详情和玩家授权的宫谱预览共用。仇恨两种旧存法都显示深浅，不能当好感。
+function registryRelation(s,who){
+  const staff=palaceStaffInfo(s,who),emperor=isEmperorInSave(s,who);
+  const r=emperor?s.relationships?.[emperorRelKeyIn(s)]:layoutRelation(s,who).r;
+  if(staff&&r==null)return {tag:s.npcs?.[who]?.known?'初识':'未相识',cls:'p-mid',num:0,label:'好感'};
+  const isObj=r&&typeof r==='object';
+  const val=isObj?r.value:r;
+  const num=(typeof val==='number')?val:null;
+  if(isObj&&r.type==='仇恨'){ // 仇恨值是敌意深浅，不能拿好感档位读成"往来密切"
+    const depth=num==null?null:Math.abs(num);
+    const tag=depth==null?'宿怨':(depth>=50?'积怨已深':(depth>=20?'有嫌隙':(depth>0?'不睦':'有隙')));
+    return {tag,cls:'p-bad',num:depth,label:'仇恨'};
+  }
+  const cls=num==null?'p-mid':(num>=50?'p-good':(num>0?'p-mid':'p-bad'));
+  const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
+  return {tag,cls,num,label:emperor?'宠爱':staff||isObj&&r.type==='好感'?'好感':'关系'};
 }
 function layoutRelationChange(s,id,delta){
   const {key,r,value}=layoutRelation(s,id),c=LAYOUT_RULES;

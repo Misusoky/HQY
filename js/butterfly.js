@@ -76,11 +76,18 @@ const ButterflyGuide=(()=>{
   function jsonBody(question,owner,keys){
     return JSON.stringify({提问:question,游戏信息:ButterflySaveConsent.snapshot(owner,keys)},null,2);
   }
+  function session(){
+    const {apiKey,baseUrl,model}=configuredApi(loadSettings(),'other');
+    return {owner:state,player:state.protagonist,turn:state.turn,date:fmtTime(state.time),epoch:runEpoch,apiKey,baseUrl,model};
+  }
+  function sameSession(value){
+    const now=session();
+    return Object.keys(now).every(k=>value[k]===now[k]);
+  }
   function approvedSame(value){
-    if(!value||value.owner!==state||value.epoch!==runEpoch||!el('butterflyUseSave').checked)return false;
-    const config=configuredApi(loadSettings(),'other');
+    if(!value||!sameSession(value)||!el('butterflyUseSave').checked)return false;
     const keys=options();
-    return value.endpoint===ButterflySaveConsent.endpoint(config.baseUrl)&&value.model===config.model&&value.apiKey===config.apiKey&&
+    return value.endpoint===ButterflySaveConsent.endpoint(value.baseUrl)&&
       value.keys.join(',')===keys.join(',')&&value.body===jsonBody(questionText(),state,keys);
   }
   function update(){
@@ -122,10 +129,17 @@ const ButterflyGuide=(()=>{
     update();
     UI.openNativePopup(dlg);
   }
+  function saveChange(undo){
+    try { if(persistCurrent()!==false)return true; }
+    catch(err){ console.error('迷糊蝶进度写入失败',err); }
+    undo();
+    el('butterflyStatus').textContent='存档没写成，这次没有扣分。';
+    return false;
+  }
   function discover(){
     if(active!==state||!available()||!el('butterflyDialog').open||state.butterflyKnown===true)return;
     state.butterflyKnown=true;
-    if(persistCurrent()===false){delete state.butterflyKnown;return}
+    if(!saveChange(()=>{delete state.butterflyKnown}))return;
     el('butterflyMeet').hidden=true;
     el('butterflyForm').hidden=false;
     el('butterflyStatus').textContent=configuredApi(loadSettings(),'other').apiKey?'':'先在设置 → API 设置填好接口，再来问我。';
@@ -161,7 +175,7 @@ const ButterflyGuide=(()=>{
     const body=jsonBody(questionText(),state,keys);
     if(body.length>20000){el('butterflyStatus').textContent='这次选的数据太多。少选几个栏目再预览，不会发送不完整的存档。';update();return}
     const model=config.model;
-    review={owner:state,epoch:runEpoch,keys,body,endpoint,model,apiKey:config.apiKey};
+    review={...session(),keys,body,endpoint};
     el('butterflyReviewDestination').textContent=endpoint+' · '+model;
     el('butterflyReviewPayload').textContent=body;
     el('butterflyReview').hidden=false;
@@ -181,36 +195,38 @@ const ButterflyGuide=(()=>{
   }
   async function submit(approved){
     const question=questionText();
-    if(!question||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return;
-    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return}
-    if(points()<cost){el('butterflyStatus').textContent='积分不足。';return}
-    const run={save:state,epoch:runEpoch,controller:new AbortController()};
+    if(!readyToAsk())return;
+    const run={...session(),controller:new AbortController()};
     request=run;
-    const current=()=>request===run&&active===state&&state===run.save&&run.epoch===runEpoch&&available()&&el('butterflyDialog').open;
+    const current=()=>request===run&&active===state&&state===run.owner&&run.epoch===runEpoch&&available()&&el('butterflyDialog').open;
     const status=el('butterflyStatus'),answerEl=el('butterflyAnswer');
+    const valid=()=>{
+      if(!current())return false;
+      if(state.butterflyKnown&&question===questionText()&&
+          (approved?approvedSame(approved):sameSession(run)&&!el('butterflyUseSave').checked))return true;
+      status.textContent=approved?'接口、问题或存档信息已改变，请重新预览。':'接口、问题或进度已改变，请重新提问。';
+      return false;
+    };
     answerEl.hidden=true;
     status.textContent='朱蝶理了理翅膀……';
     update();
     try{
       const manual=await handbook();
-      if(!current())return;
-      if(approved&&!approvedSame(approved)){
-        status.textContent='接口、问题或存档信息已改变，请重新预览。';return;
-      }
+      if(!valid())return;
       const raw=await callModel(question,{messages:messages(question,manual,approved),expect:'butterflyGuide',background:true,noStream:true,noRetry:true,maxTokens:1400,timeoutMs:30000,signal:run.controller.signal,
         approvedEndpoint:approved?.endpoint,approvedModel:approved?.model});
-      if(!current())return;
+      if(!valid())return;
       const answer=parse(raw);
       if(answer===null){status.textContent='我没找到够准的依据。这问不扣积分。';return}
       const before=points();
       if(before<cost){status.textContent='积分不足，这次没有扣分。';return}
       const original=state.protagonist.points;
       state.protagonist.points=before-cost;
-      if(persistCurrent()===false){state.protagonist.points=original;status.textContent='存档没写成，这次没有扣分。';return}
-      UI.updateStatusbar();
+      if(!saveChange(()=>{run.player.points=original}))return;
       answerEl.textContent=answer;
       answerEl.hidden=false;
       status.textContent='已扣 '+cost+' 积分';
+      try{UI.updateStatusbar()}catch(err){console.error('问答已保存，积分显示刷新失败',err)}
     }catch(err){
       if(current())status.textContent=err.noKey?'先在设置 → API 设置填好接口，再来问我。':'这回没问成，未扣积分。可以再问一次。';
     }finally{

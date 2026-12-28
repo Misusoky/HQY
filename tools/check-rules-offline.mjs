@@ -61,6 +61,8 @@ try{
   },{current,files:[...files]});
   const report=await page.evaluate(async current=>{
     callModel=()=>{throw Error('禁止生成')};
+    for(const id of ['screen-main','butterflyDialog','butterflyDialog/初遇','butterflyDialog/问答','butterflyDialog/手册','butterflyDialog/附档'])
+      localStorage.setItem('hqy.guide.'+id,'1');
     state=normalizeState(buildHeqinOpening());history=[];
     state.protagonist.points=117;
     state.protagonist.silver=27.25;
@@ -116,6 +118,48 @@ try{
     }
   });
   assert.deepEqual(unexpected,[]);
+  // 断网状态下用已缓存手册走授权、改动重审及只扣一次的触屏路径，接口本身只用内存回包。
+  await page.evaluate(()=>{
+    localStorage.setItem(SET_KEY,JSON.stringify({apiKey:'模拟密钥',baseUrl:'https://guide.invalid/v1',model:'演练'}));
+    window.guideCalls=[];
+    callModel=async(question,opts)=>{
+      guideCalls.push({question,messages:opts.messages,endpoint:opts.approvedEndpoint});
+      return JSON.stringify({status:'answer',answer:'请核对待办中的收礼记录。'});
+    };
+  });
+  const tap=selector=>page.locator(selector).tap({timeout:4500});
+  await tap('#hsButterfly');await tap('#butterflyMeet button');
+  await tap('#butterflyManual > summary');
+  await page.locator('#butterflyManualBody details').first().waitFor({state:'visible'});
+  await tap('#butterflyManual > summary');
+  await page.fill('#butterflyQuestion','礼物送到了吗？');
+  await tap('#butterflyUseSave');
+  await tap('#butterflySaveChoices [value=inventory]');await tap('#butterflySaveChoices [value=tasks]');
+  assert.equal(await page.textContent('#butterflyAsk'),'预览本次发送');
+  await tap('#butterflyAsk');
+  const preview=()=>page.textContent('#butterflyReviewPayload');
+  assert.equal(JSON.parse(await preview()).游戏信息.行囊[0].件数,2);
+  await page.evaluate(()=>state.inventory[0].count--);
+  await tap('#butterflySendApproved');
+  assert.equal(await page.evaluate(()=>guideCalls.length),0);
+  assert.match(await page.textContent('#butterflyStatus'),/重新预览/);
+  await tap('#butterflyAsk');
+  const shown=await preview();
+  assert.equal(JSON.parse(shown).游戏信息.行囊[0].件数,1);
+  assert.deepEqual(Object.keys(JSON.parse(shown).游戏信息),['行囊','待办和命途']);
+  await tap('#butterflySendApproved');
+  await page.locator('#butterflyAnswer').waitFor({state:'visible'});
+  const results=await page.evaluate(()=>({calls:guideCalls,points:state.protagonist.points,
+    saved:JSON.parse(localStorage.getItem(SV.cur)).state.protagonist.points,
+    overflow:[...document.querySelectorAll('#butterflyForm,.butterfly-sheet-body,#butterflyAnswer')].some(x=>x.scrollWidth>x.clientWidth+1)}));
+  assert.equal(results.calls.length,1);assert.equal(results.points,115);assert.equal(results.saved,115);assert.equal(results.overflow,false);
+  assert.equal(results.calls[0].endpoint,'https://guide.invalid/v1/chat/completions');
+  assert.equal(results.calls[0].messages.at(-1).content,shown);
+  assert.ok(results.calls[0].messages[0].content.includes(await readFile('docs/butterfly-manual.md','utf8')));
+  assert.doesNotMatch(JSON.stringify(results.calls),/模拟密钥/);
+  await tap('#butterflyDialog .sheet-close');
+  assert.deepEqual(unexpected,[]);
+  console.log('触屏迷糊蝶使用缓存手册，物品变动后要求重新预览，单次确认原文与离线模拟请求一致，实扣 2 积分');
   console.log('375×720，子目录预缓存 '+files.length+' 件，断更回退与补齐后离线重开两次，角色、旬次、银两、积分、物件、手册一致');
 }finally{
   await browser?.close();

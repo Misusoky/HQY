@@ -1022,7 +1022,7 @@ const UI={
     const tail=String(p.id)===DESTINY_PLOT_ID?'不设期限':(p.dueText||(p.latest!=null?'有期限':'缓图'));
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
-    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(p.title)}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">详情›</span></button>`;
+    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">详情›</span></button>`;
   },
   sheetCourtCrisis(){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1177,17 +1177,18 @@ const UI={
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
-    const pStale=new Set((adj.pendStale||[]).map(pendingKey));
+    const pStale=new Set(adj.pendStale||[]);
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
-    const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(sceneNameNow(pendText(item),state))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
-    const pend=pending.filter(x=>!x.work).map(x=>hospitalCareRow(x)?
-      '<button class="itemrow" onclick="UI.goSheet(\'太医院\')"><span>孕中保养</span><span class="cnt">太医请脉</span><span class="go">详情 ›</span></button>':
-      pendingRow(x,pStale.has(pendingKey(x))?'久未办':'待立为在办')).join('');
+    const pendingRow=item=>{
+      const {title,status,care}=pendingLedgerRow(item,state,pStale.has(item));
+      const go=care?"UI.goSheet('太医院')":`UI.goSheet('待办详情','${pendingKey(item)}')`;
+      return `<button class="itemrow" onclick="${go}"><span>${esc(title)}</span><span class="cnt">${esc(status)}</span><span class="go">详情 ›</span></button>`;
+    };
+    const pend=pending.filter(x=>!x.work).map(pendingRow).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
-    const giftReplies=incomingGifts.map(x=>pendingRow(x,x.dialogueGift.stage==='arrived'?'待收礼':pendingWaitLabel(x.work.due)||'等对方')).join('');
-    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,
-      isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':feastDutyPending(x)?'席上验收':esc(pendingWorkStep(x).status))).join('');
+    const giftReplies=incomingGifts.map(pendingRow).join('');
+    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(pendingRow).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -3263,21 +3264,7 @@ const UI={
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}</div>
       <div class="sheet-note" style="margin-top:10px">${it.mat?'入手作料。':'入行囊。'}</div>`;
   },
-  relInfo(who){
-    const staff=palaceStaffInfo(state,who),r=(state.relationships||{})[who]??(staff?layoutRelation(state,who).r:undefined);
-    if(staff&&r==null)return {tag:state.npcs?.[who]?.known?'初识':'未相识',cls:'p-mid',num:0,label:'好感'};
-    const isObj=r&&typeof r==='object';
-    const val=isObj?r.value:r;
-    const num=(typeof val==='number')?val:null;
-    if(isObj&&r.type==='仇恨'){ // 仇恨值是敌意深浅，不能拿好感档位读成"往来密切"
-      const depth=num==null?null:Math.abs(num);
-      const tag=depth==null?'宿怨':(depth>=50?'积怨已深':(depth>=20?'有嫌隙':(depth>0?'不睦':'有隙')));
-      return {tag,cls:'p-bad',num:depth,label:'仇恨'};
-    }
-    const cls=num==null?'p-mid':(num>=50?'p-good':(num>0?'p-mid':'p-bad'));
-    const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签
-    return {tag,cls,num,label:staff||isObj&&r.type==='好感'?'好感':'关系'};
-  },
+  relInfo(who){return registryRelation(state,who)},
   relBadge(who,info=this.relInfo(who)){
     const {tag,cls,num}=info;
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
