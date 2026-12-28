@@ -363,8 +363,8 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   const options=[...markup.matchAll(/<button type="button" class="chat-tool([^"]*)" onclick="Game.makeMiaoyan\('([^']+)'\)">/g)];
   assert.deepEqual(options.map(m=>m[2]),['润色','拟一句']);
   assert.deepEqual(options.filter(m=>m[1].includes('miao-highlight')).map(m=>m[2]),['拟一句']);
-  assert.match(markup,/话题[\s\S]*选择NPC/);
-  assert.deepEqual([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].map(x=>x[1]),['近况','随便聊聊','告退']);
+  assert.match(markup,/内容[\s\S]*选择NPC/);
+  assert.deepEqual([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].map(x=>x[1]),['近况','随便聊聊','追问','反驳','告退']);
   assert.deepEqual([...markup.matchAll(/data-miao-style="([^"]+)"/g)].map(x=>x[1]),['恭敬','冷淡','亲昵','阴阳']);
   assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button type="button" class="go btn btn-paper"/);
   const css=readFileSync('css/game.css','utf8');
@@ -422,7 +422,7 @@ test('妙言手动生成单条草稿，循环复用同一个态度与上下文',
   assert.equal(run('calls.length'),2);
   assert.equal(run('calls[0].msg===calls[1].msg'),true);
   assert.match(run('calls[0].msg'),/桂花糕/);
-  assert.equal(run('JSON.parse(calls[0].msg).话题'),'近况');
+  assert.equal(run('JSON.parse(calls[0].msg).内容'),'近况');
   assert.equal(run('JSON.parse(calls[0].msg).态度'),'恭敬');
   assert.ok(run('calls[0].opts.noRetry && calls[0].opts.background'));
   assert.equal(run('sceneCtx.lines.length'),1);
@@ -529,4 +529,15 @@ test('妙言下拉只列已知人物，选择和取消态度不请求，拟稿�
   assert.equal(run('got[1].原草稿'),'自己改过的原稿');
   await run('Game.makeMiaoyan()');
   assert.equal(run('got[2].原草稿'),'自己改过的原稿');
+});
+
+
+test('妙言追问和反驳是内容而不是态度，选择不调用模型，只在拟一句时生成草稿',async()=>{
+  const {run,get}=fixture();run(readFileSync('js/model.js','utf8'));
+  run(`let calls=[];callModel=async(msg)=>{calls.push(JSON.parse(msg));return JSON.stringify({reply:'娘娘，此事可有旁证？'})};Game.renderSceneOpts([])`);
+  run("Game.pickMiaoyanTopic('追问');Game.pickMiaoyanStyle('恭敬')");assert.equal(run('calls.length'),0);
+  await run("Game.makeMiaoyan('拟一句')");assert.equal(run('calls[0].内容'),'追问');assert.equal(run('calls[0].态度'),'恭敬');assert.match(run('calls[0].内容要求'),/尚未解释/);
+  run("Game.pickMiaoyanTopic('反驳');Game.pickMiaoyanStyle('恭敬')");assert.equal(run('calls.length'),1);
+  await run("Game.makeMiaoyan('拟一句')");assert.equal(run('calls[1].内容'),'反驳');assert.equal(run('calls[1].态度'),undefined);assert.match(run('calls[1].内容要求'),/不同看法/);
+  assert.equal(get('#chatInput').value,'娘娘，此事可有旁证？');assert.equal(run('sceneCtx.lines.length'),1);
 });

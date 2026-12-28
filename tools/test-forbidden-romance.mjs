@@ -706,9 +706,9 @@ test('沈怀朔的妙言话题和态度只取实际话头，生成稿、重试�
   `);
   const markup=get('#chatOpts').innerHTML;
   assert.match(markup,/妙言/);
-  assert.match(markup,/话题[\s\S]*选择NPC/);
+  assert.match(markup,/内容[\s\S]*选择NPC/);
   assert.equal([...markup.matchAll(/data-miao-style="([^"]+)"/g)].length,4);
-  assert.equal([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].length,3);
+  assert.equal([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].length,5);
   assert.doesNotMatch(markup,/未读来信中的秘密|别宫人物的秘密/);
   run("Game.pickMiaoyanTopic('近况');Game.pickMiaoyanStyle('冷淡')");
   assert.equal(run('calls.length'),0);
@@ -719,7 +719,7 @@ test('沈怀朔的妙言话题和态度只取实际话头，生成稿、重试�
   assert.match(run('calls[0].msg'),/沈怀朔/);
   assert.match(run('calls[0].msg'),/性情：爽快、好问/);
   assert.match(run('calls[0].msg'),/换值还有一刻/);
-  assert.equal(run('JSON.parse(calls[0].msg).话题'),'近况');
+  assert.equal(run('JSON.parse(calls[0].msg).内容'),'近况');
   assert.equal(run('JSON.parse(calls[0].msg).态度'),'冷淡');
   assert.doesNotMatch(run('calls[0].msg'),/未读来信中的秘密|别宫人物的秘密|右肩留着一次落马的伤/);
   run('Game.renderSceneOpts([])');

@@ -1490,13 +1490,15 @@ const MIAOYAN_STYLES=Object.freeze({
   '阴阳':'礼数不失，话里带刺，只针对真实言行，不捏造把柄。'
 });
 const MIAOYAN_TOPICS=Object.freeze({
-  'NPC':'以所选已知人物为谈资，仍然向眼前的说话对象开口。不把所选人物当成在场，不擅定双方认识、关系或经历；不知情可自然询问。',
+  'NPC':'以所选已知人物为谈资，仍然向眼前的说话对象开口。不把所选人物当成在场，不擅定双方认识、关系或经历；未知近况时只写对该人物的询问，不把未发生之事当成听说、看见或已经约定。',
   '近况':'关心眼前之人近日的日常、差事、处境或真实已知近事，找一个具体但未谈透的切口；不凭空认定他刚办过某件事。',
   '随便聊聊':'根据眼前场合、真实来往、玩家性情展开一句自然有趣的新话头，可聊共同兴趣或能从当下实际情境想到的事，不总是客套或重复上一句。',
+  '追问':'针对眼前对方刚说的话里尚未解释清楚的一个具体细节，顺势追问原因、条件或后续；不重复已明确回答的问题，也不凭空认定新事实。',
+  '反驳':'回应对方刚提出的观点、判断或要求，找出可质疑的前提或提出不同看法；根据身份与所选态度调整语气，不编造证据或动机。',
   '告退':'合乎双方身份与眼前关系地辞别；只拟一句话，不替玩家离开，不宣布已经退场。'
 });
 const MIAOYAN_POLISH='只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。';
-const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「话题要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词自然、简洁，通常一两句、50字以内；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「内容要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词自然、简洁，通常一两句、50字以内；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
 const STRATEGY_TIPS=Object.freeze({
   '以退为进':'先让一步，换对方说清条件。',
   '声东击西':'先把话头引向别处，藏住真正的用意。',
@@ -1562,11 +1564,11 @@ function miaoyanMenuHtml(ctx){
   const pick=miaoyanSelection(ctx),people=miaoyanKnownPeople(state);
   const person=people.some(r=>r.id===pick.npc)?pick.npc:'';
   if(pick.topic==='NPC'&&!person){pick.topic='随便聊聊';pick.npc=''}
-  const topic=['近况','随便聊聊','告退'].map(t=>`<button type="button" data-miao-topic="${t}" class="chat-tool" aria-pressed="${pick.topic===t}" onclick="Game.pickMiaoyanTopic('${t}')">${t}</button>`).join('');
+  const topic=['近况','随便聊聊','追问','反驳','告退'].map(t=>`<button type="button" data-miao-topic="${t}" class="chat-tool" aria-pressed="${pick.topic===t}" onclick="Game.pickMiaoyanTopic('${t}')">${t}</button>`).join('');
   const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" data-miao-style="${t}" class="chat-tool" aria-pressed="${pick.attitude===t}" onclick="Game.pickMiaoyanStyle('${t}')">${t}</button>`).join('');
   return '<button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button>'+
     '<div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言" hidden>'+
-    '<div class="miao-topic"><div class="miao-section-label">话题</div><div class="miao-topic-list">'+
+    '<div class="miao-topic"><div class="miao-section-label">内容</div><div class="miao-topic-list">'+
     '<select id="chatMiaoNpc" class="chat-tool miao-npc-select" aria-label="选择NPC" aria-pressed="'+(pick.topic==='NPC')+'" onchange="Game.pickMiaoyanNpc(this.value)"><option value="">选择NPC</option>'+
     people.map(p=>'<option value="'+escAttr(p.id)+'" '+(p.id===person?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>'+topic+'</div></div>'+
     '<div class="miao-attitudes"><div class="miao-section-label">态度 <small>可不选</small></div><div class="miao-attitude-grid">'+menu+'</div></div>'+
@@ -6241,7 +6243,7 @@ const Game={
     if(npc){npc.value=pick.npc;npc.setAttribute?.('aria-pressed',String(pick.topic==='NPC'));}
   },
   pickMiaoyanTopic(topic){
-    if(!sceneCtx||!['近况','随便聊聊','告退'].includes(topic))return;
+    if(!sceneCtx||!['近况','随便聊聊','追问','反驳','告退'].includes(topic))return;
     Object.assign(miaoyanSelection(sceneCtx),{topic,npc:''});this.refreshMiaoyanPick();
   },
   pickMiaoyanNpc(id){
@@ -6287,8 +6289,8 @@ const Game={
         .map(({who,name,text,rumor})=>({角色:who,人物:role&&name===ctx.who?role.name:name,原话:String(text||'').slice(0,420),转述:!!rumor||who==='quote'}));
       const visible=privateScene?[]:sceneReplyEvidence(state,ctx).filter(r=>r.current&&r.source!=='主控已说').slice(-10)
         .map(r=>({来源:r.source,内容:r.text}));
-      const prompt=JSON.stringify({话题:style==='拟一句'?pick.topic:undefined,
-        话题要求:style==='拟一句'?MIAOYAN_TOPICS[pick.topic]:undefined,谈及人物:person?.name,
+      const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic:undefined,
+        内容要求:style==='拟一句'?MIAOYAN_TOPICS[pick.topic]:undefined,谈及人物:person?.name,
         态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
         说话对象:speaker,称谓:miaoyanAddress(ctx.who),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,
         本场来意:role?(ctx.romance.session.visit?'已约好赴约':'你自行到此与对方照面，并非奉召或执行差事。'):undefined,

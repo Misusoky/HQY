@@ -1995,7 +1995,9 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .miao-topic,.miao-attitudes{min-width:0}
 .miao-section-label{padding:2px 0 5px;font-size:13px;color:var(--ink-soft)}
 .miao-section-label small{font-size:11px;opacity:.8}
-.miao-topic-list,.miao-attitude-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.miao-topic-list,.miao-attitude-grid{display:grid;gap:5px}
+.miao-topic-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+.miao-attitude-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .miao-npc-select,.miao-topic-list .chat-tool,.miao-attitude-grid .chat-tool{min-width:0;min-height:44px;font-size:13px;letter-spacing:0}
 .miao-npc-select{width:100%;text-overflow:ellipsis;color:var(--ink);background-color:var(--card)}
 .chatview .miao-topic-list .chat-tool,.chatview .miao-attitude-grid .chat-tool{font-size:13px;letter-spacing:0}
