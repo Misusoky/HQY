@@ -894,3 +894,14 @@ test('宫外见闻必须来自已拆阅的真实原信，人物换人或原信�
   run("p(0).name='另一人'");
   assert.equal(run('O.known(state)'),undefined);
 });
+
+test('普通家书只给本人可知的真实家谱名单，特殊身世与故交不泄露其他亲属',()=>{
+  const {run,result}=scene();
+  run("plain()");
+  const h=result("JSON.parse(O.messages(O.context(0,'official','letter'),'家中可好？').at(-1).content)");
+  assert.deepEqual(h.household.map(x=>x.role),result('h().people.map(p=>p.role)'));
+  assert.doesNotMatch(JSON.stringify(h.household),/memories|牵挂|affection/);
+  assert.match(run("O.messages(O.context(0,'official','letter'),'家中可好？')[0].content"),/绝不能仅凭门第/);
+  const special=game('borrowed');
+  assert.equal(special.run("JSON.parse(O.messages(O.context(1,'secret','letter'),'家中可好？').at(-1).content).household"),undefined);
+});
