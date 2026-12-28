@@ -27,7 +27,7 @@ const LifeEndings=(()=>{
   function crowned(s){
     return rankTitleOf(s.protagonist.rank)==='皇后'&&(!s.courtTable||s.topGrant?.office==='中宫');
   }
-  const children=s=>heirMine(s).filter(h=>!h.dead&&h.alive!==false&&!npcStoryExit(s,h.name,h)&&!npcStoryExit(s,h.name)&&!s.npcs?.[h.name]?.lifeArc?.dead);
+  const children=s=>heirMine(s);
   const closeChild=h=>Number(h.growth?.parentVisits)>=3&&Number(h.依赖)>=60;
   const strength=(s,h)=>heirAgeOf(h,s.turn,s)>=3&&['学识','礼仪','体魄'].find(k=>Number(h[k])>=60);
   const grownClose=(s,h)=>closeChild(h)&&strength(s,h);

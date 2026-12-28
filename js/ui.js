@@ -972,18 +972,14 @@ const UI={
   sheetHeirs(index){ // 子女教养：旧入口可看全部，子女房只展开所选的孩子
     const mine=heirMine(state).filter(h=>index===undefined||state.heirs[index]===h);
     if(!mine.length)return `<div class="sec"><div class="sec-cap">子女</div><div class="sheet-note">尚无子女。</div></div>`;
-    const energy=state.energy??0;
     const blocks=mine.map(h=>{
       const i=(state.heirs||[]).indexOf(h);
       const tr=(Array.isArray(h.traits)&&h.traits.length)?h.traits.join('、'):'';
       const tinfo=h.teacher?`${esc(h.teacher.name)} · ${esc(h.teacher.label||'')}`:'未择师';
       const detail=index!==undefined&&heirCanLearn(h)&&phase==='FOCUS_SELECT';
       const acts=HEIR_ACTIONS.filter(a=>a.k!=='bond'||heirAgeOf(h,state.turn)>12).map(a=>{
-        const capped=(Number(h[a.cap])||0)>=100;
-        const young=heirAgeOf(h,state.turn)<a.min;
-        const cost=a.k==='bond'?10:focusEnergyCost('子女教育');
-        const ok=heirCanLearn(h)&&phase==='FOCUS_SELECT'&&!capped&&!young&&energy>=cost&&
-          (a.k!=='bond'||!heirPersonalVisitBlock(h));
+        const {cost=0,capped,young,why}=heirLessonStatus(h,a);
+        const ok=phase==='FOCUS_SELECT'&&!why;
         if(detail&&!ok)return '';
         return `<button class="npcrow" ${ok?'':'disabled style="opacity:.45"'} onclick="Game.trainHeir(${i},'${a.k}')">
           <span class="nr-main"><span class="nr-name">${a.label}</span><span class="nr-role">${capped?'已至顶':(young?`须 ${a.min} 岁`:`${a.cap} ${Number(h[a.cap])||0}/100`)}</span></span>
@@ -3277,11 +3273,11 @@ const UI={
     const parent=id=>id===me&&me?me+'（你）':id?dispName(String(id)):'未载';
     const rows=heirs.map(h=>{
       const age=heirAgeOf(h,state.turn,state);
-      const deceased=h.dead||h.alive===false||npcStoryExit(state,h.name)==='已故';
+      const exit=heirExit(state,h);
       const ageLabel=age<1?'未满周岁':age+'岁';
       const mother='生母：'+parent(h.mother);
       const raised=h.raisedBy&&h.raisedBy!==h.mother?' · 抚养：'+parent(h.raisedBy):'';
-      return `<div class="npcrow"><span class="nr-main"><span class="nr-name">${esc(h.name)} · ${esc(h.gender||'皇嗣')}</span><span class="nr-role">${esc(mother+raised)}</span></span><span class="nr-rel">${esc(ageLabel+(deceased?' · 已故':''))}</span></div>`;
+      return `<div class="npcrow"><span class="nr-main"><span class="nr-name">${esc(h.name)} · ${esc(h.gender||'皇嗣')}</span><span class="nr-role">${esc(mother+raised)}</span></span><span class="nr-rel">${esc(ageLabel+(exit?' · '+exit:''))}</span></div>`;
     }).join('');
     return `<details class="libgroup npcgroup"><summary>皇嗣（${heirs.length}）</summary>${rows||'<div class="sheet-note">宫中尚无皇嗣。</div>'}</details>`;
   },

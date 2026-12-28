@@ -50,6 +50,7 @@ function cancelInFlight(){
   runEpoch++;
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   Game.cancelMindRead();Game._targetPick=null;
+  sceneCtx?.heirFamily?.controller?.abort();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
   if(typeof RomanceTalk!=='undefined')RomanceTalk.reset();
@@ -3372,7 +3373,9 @@ const Game={
     const ctx=sceneCtx,session=ctx?.heirFamily;
     if(!session||session.busy||session.owner!==state||session.epoch!==runEpoch||session.turn!==state.turn||phase!=='EVENT_CHOICE')return;
     const h=session.child;
-    if(state.heirs?.[session.i]!==h||heirFamilyAccess(h,'talk')||!session.charged&&heirFamilyStatus(h,'talk'))return;
+    const access=()=>state.heirs?.[session.i]!==h?'这次相见已结束':session.charged?heirFamilyAccess(h,'talk'):heirFamilyStatus(h,'talk');
+    const blocked=access();
+    if(blocked){session.error=blocked;this.renderSceneOpts([]);return}
     const said=String(choice||'').trim().slice(0,500);
     if(!said)return;
     const age=heirAgeOf(h,state.turn),f=heirFamilyOf(h);
@@ -3381,20 +3384,27 @@ const Game={
     session.busy=true;session.error='';session.draft=said;
     const controller=new AbortController();session.controller=controller;
     phase='RESOLVING';this.chatBusy(true);
-    const inkAction=storyInk('story');
-    if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),'story')&&!inkAction){session.busy=false;session.error='笔墨回执未能建立，请重试。';this.renderSceneOpts([]);return}
-    const valid=()=>sceneCtx===ctx&&state===session.owner&&session.epoch===runEpoch&&session.turn===state.turn&&phase==='RESOLVING'&&!controller.signal.aborted;
+    const current=()=>sceneCtx===ctx&&ctx.heirFamily===session&&state===session.owner&&session.epoch===runEpoch&&
+      session.controller===controller&&phase==='RESOLVING';
     try{
-      const system='你是架空宫廷游戏中一个孩子。本场只有孩子与母妃，按给定实龄、性情、亲密度、已发生的来往和玩家此刻的话自然接话，使用资料中的确切称呼。两至五岁用短小具体的句子，只谈身边生活，年长孩子也有自己的心思，不替成年人作主、不替母妃发言。只描写眼前动作及孩子说的话，不编造已发生的大事或实际数值、赠物、承诺兑现和宫斗决定。允许撒娇、害羞、闹脾气、提出一个小愿望；根据母妃说的话回应，不重复提问。返回 JSON：{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"孩子姓名","parts":[{"type":"act","who":"孩子姓名","text":"动作"},{"type":"say","who":"孩子姓名","text":"一句话"}]}}。总字数不超过100。';
+      const inkAction=storyInk('story');
+      if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),'story')&&!inkAction){session.error='笔墨回执未能建立，请重试。';return}
+      const system='你是架空宫廷游戏中一个孩子。本场只有孩子与母妃，按给定实龄、性情、亲密度、已发生的来往和玩家此刻的话自然接话，使用资料中的确切称呼。两至五岁只谈身边生活，用短小具体的句子，发言段标 childVoice=daily，不代议宫务。年长孩子也有自己的心思。叙述用「你」指玩家，对方自称照常，按给出的称呼叫她，不替她发言。只描写眼前动作及孩子说的话，不编造已发生的大事或实际数值、赠物、承诺兑现和宫斗决定。允许撒娇、害羞、闹脾气、提出一个小愿望；根据母妃说的话回应，不重复提问。返回 JSON：{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"孩子姓名","parts":[{"type":"act","who":"孩子姓名","text":"动作"},{"type":"say","who":"孩子姓名","text":"一句话"}]}}。总字数不超过100。';
       const data=JSON.stringify(snapshot);
       const raw=await callModel(data,{modelLane:'story',maxTokens:350,inkAction,signal:controller.signal,privateLife:true,noRetry:true,messages:[{role:'system',content:system},{role:'user',content:data}]});
-      if(!valid())return;
+      if(!current()||controller.signal.aborted)return;
+      const why=access();
+      if(why||session.turn!==state.turn||snapshot.姓名!==h.name||snapshot.称呼!==heirMotherAddress()||
+         snapshot.生母!==h.mother||snapshot.抚养人!==(h.raisedBy||h.mother)||age!==heirAgeOf(h,state.turn)){
+        session.error=why||'相见时的情形已变，请结束这次聊天。';return;
+      }
       const p=parsePayload(raw),parts=Array.isArray(p.scene?.parts)?p.scene.parts:[];
-      const clean=parts.filter(x=>(x.type==='act'||x.type==='say')&&(!x.who||x.who===h.name)&&typeof x.text==='string'&&x.text.trim())
-        .filter(x=>x.type!=='say'||heirMaySay(state,h.name,x.text)).map(x=>({who:'child',act:x.type==='act',text:x.text.trim().slice(0,120)}));
+      if(p.scene?.who&&p.scene.who!==h.name||parts.some(x=>x?.who&&x.who!==h.name||x?.speaker&&x.speaker!==h.name))
+        throw new Error('回话的人与眼前的孩子不符');
+      const clean=parts.filter(x=>(x?.type==='act'||x?.type==='say')&&typeof x.text==='string'&&x.text.trim())
+        .filter(x=>x.type!=='say'||heirMaySay(state,h.name,x.text,x.childVoice)).map(x=>({who:'child',act:x.type==='act',text:x.text.trim().slice(0,120)}));
       if(!clean.length||!clean.some(x=>!x.act))throw new Error('孩子没有说出有效的回话');
       if(!session.charged){
-        if(heirFamilyStatus(h,'talk'))throw new Error('现在不能继续这次聊天');
         ensureXunBook();
         const before=Math.min(100,Math.max(0,Number(h.依赖)||0)),gain=Math.min(100-before,Math.max(1,paceDelta(heirFamilyRequest(h)?.kind==='talk'?2:1)));
         h.依赖=before+gain;state.energy=Math.max(0,(Number(state.energy)||0)-HEIR_FAMILY_ACTS.talk.cost);
@@ -3413,8 +3423,8 @@ const Game={
       syncActionState();UI.updateStatusbar();
       session.accepted=true;
       if(inkAction)void settleTrialInk(inkAction,raw);
-    }catch(e){if(valid())session.error=e.noKey?'请先在设置里接入接口或选择笔墨。':'这次没听清，重新发送即可。'}
-    finally{if(valid()){session.busy=false;session.controller=null;this.renderSceneOpts([]);if(session.accepted){saveActionProgress(false,true);session.accepted=false;}this.scrollChatEnd();}}
+    }catch(e){if(current()&&!controller.signal.aborted)session.error=e.noKey?'请先在设置里接入接口或选择笔墨。':'这次没听清，重新发送即可。'}
+    finally{if(current()){session.busy=false;session.controller=null;this.renderSceneOpts([]);if(session.accepted){saveActionProgress(false,true);session.accepted=false;}this.scrollChatEnd();}}
   },
   finishHeirTalk(){
     const session=sceneCtx?.heirFamily;if(!session||phase!=='EVENT_CHOICE')return;
@@ -3422,19 +3432,14 @@ const Game={
     phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;
     $('#chatview').classList.remove('on');$('#chatBg').classList.remove('on');
     UI.syncGlobalBar();syncActionState();saveActionProgress();
-    UI.openNurseryHeir(session.i);
+    if(state===session.owner&&state.heirs?.[session.i]===session.child&&heirCanLearn(session.child))UI.openNurseryHeir(session.i);
   },
   trainHeir(i,kind){ // 子女教养：本地结算，不调模型；按年龄开项，按主控才艺与师傅定进益
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const h=(state.heirs||[])[i];if(!h)return;
-    if(!heirCanLearn(h)){toast('这孩子在别人名下抚养，你管不着',2800);return}
     const act=HEIR_ACTIONS.find(a=>a.k===kind);if(!act)return;
-    if(kind==='bond'&&heirPersonalVisitBlock(h)){toast(heirPersonalVisitBlock(h));return}
-    if(heirAgeOf(h,state.turn)<act.min){toast(`${act.label}须 ${act.min} 岁以后再教`,2800);return}
-    const before=Math.max(0,Number(h[act.cap])||0);
-    if(before>=100){toast(`${h.name}的${act.cap}已至顶`);return}
-    const cost=kind==='bond'?10:focusEnergyCost('子女教育');
-    if((state.energy??0)<cost){toast(`精力不足：${act.label}要耗 ${cost} 精力`);return}
+    const {before,cost,why}=heirLessonStatus(h,act);
+    if(why){toast(why,2800);return}
     ensureXunBook();
     const gain=paceDelta(heirGain(h,kind));
     h[act.cap]=Math.min(100,before+gain);
@@ -5787,7 +5792,7 @@ const Game={
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
       // type 由模型结合整段语境判别。不能因句子中有“你”、动作或问号就把旁白改为本人证词。
       if(type==='say'&&!addressed)text=trimNpcSpeech(text);
-      if(text)out.push({type,text,who,...(to?{to}:{}),...(['say','act'].includes(type)&&unverified?{unverified:true}:{})});
+      if(text)out.push({type,text,who,...(p.childVoice!=null?{childVoice:p.childVoice}:{}),...(to?{to}:{}),...(['say','act'].includes(type)&&unverified?{unverified:true}:{})});
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
@@ -5862,7 +5867,7 @@ const Game={
     const fallback=who||(sceneCtx?sceneCtx.who:'');
     const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
     parts=(Array.isArray(parts)?parts:[]).map(p=>Object.assign({},p)).filter(p=>
-      !(['say','quote'].includes(p.type)&&p.who&&!heirMaySay(state,p.who,p.text)));
+      !(['say','quote'].includes(p.type)&&p.who&&!heirMaySay(state,p.who,p.text,p.childVoice)));
     // 缺身份的段只为显示承接同组人物，不从动作中的姓名反推谁有权签收。
     for(let i=1;i<parts.length;i++){
       const p=parts[i],prev=parts[i-1];
@@ -5891,7 +5896,7 @@ const Game={
       }
       // 仅取最终可见的本人台词，在补句号前拼回被动作隔开的半句。
       const speech=[],evidence=[];
-      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>{
+      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text,p.childVoice)).map(p=>{
         if(p.type==='act'){
           const act=sceneActPronoun(speaker,p);
           if(act&&!p.unverified&&!closing)evidence.push({type:'act',text:act,...(p.to?{to:p.to}:{})});

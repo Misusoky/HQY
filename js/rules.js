@@ -1585,7 +1585,7 @@ function courtDocket(turn=state.turn||0,draw=Math.random,reserve){
 }
 // 生母和抚养人沿用子女名册。旧档里的心愿、传闻不能让任何人多出一个养子。
 function courtChildren(id){
-  return (state.heirs||[]).filter(h=>h?.name&&!h.dead&&h.alive!==false&&(h.mother===id||h.raisedBy===id)&&!npcStoryExit(state,h.name));
+  return (state.heirs||[]).filter(h=>h?.name&&!heirExit(state,h)&&(h.mother===id||h.raisedBy===id));
 }
 function courtKinMismatch(text,who,cast){
   if(!text)return false;
@@ -13780,10 +13780,12 @@ function heirDialogueAge(s,who){
   if(!heir&&!/皇嗣|皇子|皇女/.test(String(npc?.rank||'')))return null;
   return npc?.age!=null&&npc.age!==''&&Number.isFinite(Number(npc.age))?Math.max(0,Number(npc.age)):null;
 }
-function heirMaySay(s,who,text){
+function heirMaySay(s,who,text,voice){
   const age=heirDialogueAge(s,who);
   if(age==null||age>=6)return true;
   if(age<2)return false; // 襁褓与学步前的孩子只保留动作，不从模型补台词。
+  // 新回包按整段语境区分孩子问身边小事与代大人办宫务。旧回包保留原幼儿兜底。
+  if(voice!=null)return voice==='daily';
   return !/尚服局|内务府|份例|俸禄|呈奏|上奏|立储|派系|查账|对账|办差|章程|调配物资|(?:为|替)母妃.{0,10}(?:讨|追|申辩)/u.test(String(text||''));
 }
 function refreshHeirAges(s){
@@ -13811,7 +13813,7 @@ function refreshHeirAges(s){
   }
 }
 function heirSummary(s){
-  s=s||state;const list=Array.isArray(s.heirs)?s.heirs:[];
+  s=s||state;const list=Array.isArray(s.heirs)?s.heirs.filter(h=>h?.name&&!heirExit(s,h)):[];
   return list.length?list.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣';
 }
 /* 子女教养：只对主控所生或实际抚养的皇嗣开放；按年龄开项，按主控才艺与师傅定进益，前端结算 */
@@ -13826,14 +13828,18 @@ const HEIR_TEACHERS={
   matron:{name:'教引嬷嬷',subject:'rites',silver:25,label:'习礼'},
   coach:{name:'内廷教习',subject:'body',silver:40,label:'健体'}
 };
+// 皇嗣簿保留故去和离宫的旧人，今日可见名册同时核对皇嗣条目与人物条目。
+function heirExit(s,h){
+  return h?.name&&(npcStoryExit(s,h.name,h)||npcStoryExit(s,h.name))||'';
+}
 function heirMine(s){ // 主控能教养的：亲生或抚养
   const st=s||state,name=st&&st.protagonist&&st.protagonist.name;
   if(!name||!Array.isArray(st.heirs))return [];
-  return st.heirs.filter(h=>h&&h.name&&(h.mother===name||h.raisedBy===name));
+  return st.heirs.filter(h=>h?.name&&(h.mother===name||h.raisedBy===name)&&!heirExit(st,h));
 }
 // 皇嗣长成。只认实际完成的来往，旧档不从年龄、依赖或师傅任期推算次数。
 function heirCanLearn(h){
-  return !!h&&heirMine(state).includes(h)&&!h.dead&&h.alive!==false&&!npcStoryExit(state,h.name);
+  return !!h&&heirMine(state).includes(h);
 }
 // 每个孩子沿用原有依赖值，生活来往单独留下真实记忆。
 const HEIR_FAMILY_ACTS={
@@ -13842,7 +13848,7 @@ const HEIR_FAMILY_ACTS={
   talk:{label:'聊天',min:2,cost:10},
   garden:{label:'同游御花园',min:2,cost:15}
 };
-function heirMotherAddress(){return rankTitleOf(state.protagonist.rank)==='皇后'?'母后':'母妃'}
+function heirMotherAddress(){return rankTitleOf(state.protagonist.rank)==='皇后'&&(!state.courtTable||state.topGrant?.office==='中宫')?'母后':'母妃'}
 function heirFamilyOf(h,create=false){
   if(!h)return {};
   if(create){h.growth??={};h.growth.family??={};return h.growth.family}
@@ -13869,12 +13875,21 @@ function migrateHeirOrders(s){
   if(s.mainLine?.fanScroll?.facts?.noPrivateVisit)s.heirOrdersMigrated=true;
 }
 function heirPersonalVisitBlock(h,s=state){
-  if(h?.raisedBy&&h.raisedBy!==s.protagonist.name)return '孩子由别宫抚养，暂不能自行带走';
+  if(cityTripActive(s))return '你还在宫外，暂不能相见';
+  if(h?.raisedBy&&h.raisedBy!==s.protagonist.name)return '孩子由别宫抚养，暂不能单独相见';
   return heirVisitRestricted(s,h)?'御前有令，暂不能单独相见':'';
+}
+function heirLessonStatus(h,act){
+  if(!act||!heirCanLearn(h))return {why:'眼下不能教养这位孩子'};
+  const before=Math.max(0,Number(h[act.cap])||0),cost=act.k==='bond'?10:focusEnergyCost('子女教育');
+  const young=heirAgeOf(h,state.turn)<act.min,capped=before>=100;
+  const why=heirPersonalVisitBlock(h)||(young?act.label+'须 '+act.min+' 岁以后再教':capped?h.name+'的'+act.cap+'已至顶':
+    !(Number(state.energy)>=cost)?'精力不足：'+act.label+'要耗 '+cost+' 精力':'');
+  return {before,cost,young,capped,why};
 }
 function heirFamilyAccess(h,kind){
   const a=HEIR_FAMILY_ACTS[kind];
-  if(!a||!heirCanLearn(h)||cityTripActive(state))return '眼下不能相见';
+  if(!Object.hasOwn(HEIR_FAMILY_ACTS,kind)||!heirCanLearn(h))return '眼下不能相见';
   const block=heirPersonalVisitBlock(h);if(block)return block;
   const age=heirAgeOf(h,state.turn);
   if(age<a.min||a.max!=null&&age>a.max)return '年龄未到';
@@ -13885,7 +13900,7 @@ function heirFamilyStatus(h,kind){
   const a=HEIR_FAMILY_ACTS[kind],why=heirFamilyAccess(h,kind);
   if(why)return why;
   if(heirFamilyOf(h).used?.[kind]===state.turn)return '本旬已完成';
-  if((state.energy??0)<a.cost)return '精力不足';
+  if(!(Number(state.energy)>=a.cost))return '精力不足';
   return '';
 }
 function heirFamilyActList(h){
@@ -13939,7 +13954,7 @@ function heirFamilyScene(h,kind){
     else{text=pick('你与'+h.name+'在廊下踢毽子。孩子接不到索性笑着追，跑累了才坐回你身旁。',
       h.name+'把几枚木玩意儿摆成一队，指着最大的那枚：「你看，这个便是我！」你陪着孩子玩到日影斜了。');memory='一起在廊下玩耍'}
   }else if(kind==='garden'){
-    const sibling=(state.heirs||[]).filter(x=>x&&x!==h&&!x.dead&&x.alive!==false&&!npcStoryExit(state,x.name)&&heirAgeOf(x,state.turn)>=3&&Math.abs(heirAgeOf(x,state.turn)-age)<=4);
+    const sibling=(state.heirs||[]).filter(x=>x?.name&&x!==h&&!heirExit(state,x)&&!['病重','卧床'].includes(x.health)&&heirAgeOf(x,state.turn)>=3&&Math.abs(heirAgeOf(x,state.turn)-age)<=4);
     const peer=seed%4===0&&sibling.length?sibling[seed%sibling.length]:null;
     const visitor=heirVisitor(h);
     if(visitor&&seed%4===1){text=h.name+'在御花园认出了'+dispName(visitor)+'，欢欢喜喜上前见礼。'+(age>=3&&h.growth?.visits?.some(v=>v.who===visitor&&v.drawings>0)?'还同她说起从前描过的叶子。':'孩子紧紧拉着你的手，不时朝她笑。');memory='在御花园遇见'+dispName(visitor)}
@@ -14027,7 +14042,7 @@ function heirVisitScene(h,v,age){
       {text:'不换！这是小虫子的窗。'},'那就把小窗也画上，给它留着。');
 }
 function heirLeafReady(h){
-  return !h.growth?.leaf&&heirAgeOf(h,state.turn)>=6&&h.teacher?.kind==='scholar'&&
+  return !heirPersonalVisitBlock(h)&&!h.growth?.leaf&&heirAgeOf(h,state.turn)>=6&&h.teacher?.kind==='scholar'&&
     h.growth?.lessons>0&&heirVisitor(h)&&h.growth.visits?.some(v=>v.who===h.growth.visitor&&
       v.realName===h.growth.realName&&v.drawings>=2);
 }
@@ -14058,7 +14073,7 @@ function heirLeafAvailable(h){
   if(!l||l.done||state.turn<=l.turn||heirAgeOf(h,state.turn)<6)return false;
   if(l.role==='teacher')return h.teacher?.kind==='scholar';
   if(l.role==='visitor')return heirVisitor(h)===l.who&&h.growth.realName===l.realName;
-  return l.role==='alone'||(l.role==='parent'&&state.protagonist.name===l.companion);
+  return l.role==='alone'||(l.role==='parent'&&state.protagonist.name===l.companion&&!heirPersonalVisitBlock(h));
 }
 function heirGain(h,kind){
   const at=(state.protagonist&&state.protagonist.attributes)||{};
@@ -14072,7 +14087,7 @@ function heirGain(h,kind){
   if(kind==='body'&&/好动/.test(tr))g++;
   if(kind==='body'&&/体弱/.test(tr))g=Math.max(1,g-1);
   if(h.teacher&&h.teacher.subject===kind)g++;
-  if(Number(h.age)<3&&kind!=='bond')g=Math.min(g,1); // 太小的孩子只认习惯与陪伴
+  if(heirAgeOf(h,state.turn)<3&&kind!=='bond')g=Math.min(g,1); // 太小的孩子只认习惯与陪伴
   return Math.max(1,Math.min(4,g));
 }
 const HEIR_RITE_CLOSE_FALLBACK='本次没有得到明确结果，差事未成，就此结案。';
@@ -14152,7 +14167,7 @@ function tickHeirRites(){
       if(state.npcs?.[h.name])npcLifeIssue(h.name,'皇嗣礼仪/'+kind,line);
       else chronicleAdd(line);
     };
-    if(h.dead||h.alive===false||npcStoryExit(state,h.name,state.npcs?.[h.name]||h)==='已故'){
+    if(heirExit(state,h)==='已故'){
       a.cancelled=true;
       publish('止',a.washDone?'尚未举行的满月礼停办。':a.monthDone?'尚未举行的洗三礼停办。':'尚未举行的洗三与满月礼停办。');
     }else{
