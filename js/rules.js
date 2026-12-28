@@ -1391,7 +1391,7 @@ function courtTension(a,b,previous){
   const cause=recentBond&&PalaceBonds.changes[recentBond.event.kind][0]<0?recentBond.event:null;
   const origin=previous&&cause?.ref.startsWith('case/'+previous.id+'/')?previous.id:undefined;
   // 没有靠山的人也会找出路。对面确能在所求之事上说得上话，才值得押上自己的名字。
-  const seeking=tie>=0&&!x.faction&&!x.lifeArc?.office&&rankScoreOf(x.rank)<rankScoreOf(y.rank)&&
+  const seeking=tie>=0&&!x.faction&&!x.lifeArc?.office&&courtStanding(x.rank)<courtStanding(y.rank)&&
     (office||rising||high)&&npcInterests(state,a).patron;
   if(tie>=0&&(Math.max(courtTie(a,b),courtTie(b,a))>=8||x.faction&&x.faction===y.faction))return;
   const reasons=[
@@ -2060,7 +2060,7 @@ function courtInterest(p){
     const soon=festivalSoon(state.time);
     if(soon&&xunSerial(soon.time)-xunSerial(state.time)>=3&&xunSerial(soon.time)-xunSerial(state.time)<=6)
       add(soon.fest.name+'前由谁先挑进献的花样','花样绢本');
-    const diff=rankScoreOf(a.rank)-rankScoreOf(b.rank);
+    const diff=courtStanding(a.rank)-courtStanding(b.rank);
     if(Math.abs(diff)<=3&&a.favor>0&&b.favor>0)
       add('两宫请安同到，往后由谁先到帘前回话','请安次序单');
     if(Math.abs(diff)>=6&&courtTie(p.a,p.b)<0)
@@ -2153,7 +2153,7 @@ function courtLocalTrick(pair,item,stake,target){
 }
 // 低位无权罚上位长跪。能用的筹码来自经手人的差事、既有担保和物件的去向。
 function courtPressure(c,pair,move,item,target,handler){
-  const higher=id=>rankScoreOf(state.npcs[id]?.rank)>rankScoreOf(state.npcs[pair.a]?.rank);
+  const higher=id=>courtStanding(state.npcs[id]?.rank)>courtStanding(state.npcs[pair.a]?.rank);
   if(move==='逼险'){
     const season=marketSeason(state.time?.month);
     if(higher(pair.b)||season==='冬'||season==='夏'){
@@ -4497,9 +4497,18 @@ function layoutRoll(s,id,created,chance,seed=layoutSeed(s,id,created)){
   const roll=layoutPercent(seed,'布局');
   return {roll,won:roll<chance};
 }
+// 人物索引最优先，旧名关系只在名册中确实唯一时使用。重名或别人占用的旧称不带来关系、处分或死讯。
+function npcRelationshipKeys(s,id,n=s?.npcs?.[id]){
+  const rs=s?.relationships||{},keys=[id];
+  for(const alias of [n?.name,n?.realName]){
+    if(!alias||keys.includes(alias)||!Object.hasOwn(rs,alias)||s.npcs?.[alias])continue;
+    if(!Object.entries(s.npcs||{}).some(([key,x])=>key!==id&&x&&(x.name===alias||x.realName===alias)))keys.push(alias);
+  }
+  return keys;
+}
 function layoutRelation(s,id){
-  const n=s.npcs?.[id],rs=s.relationships||{};
-  const key=[id,n?.name,n?.realName].find(k=>k&&Object.hasOwn(rs,k))||id;
+  const rs=s.relationships||{};
+  const key=npcRelationshipKeys(s,id).find(k=>Object.hasOwn(rs,k))||id;
   const r=rs[key],v=Number(r?.value??r)||0;
   return {key,r,value:r?.type==='仇恨'?-Math.abs(v):v};
 }
@@ -4673,7 +4682,7 @@ function layoutPatron(s,id){
     const tie=Math.min(PalaceBonds.tie(s,id,who),PalaceBonds.tie(s,who,id));
     const kin=f&&f===group;
     if(tie<0||(!kin&&tie<rule.proxyBond))continue;
-    const power=npcFearOf(other,who)-npcFearOf(n,id)+2*(rankScoreOf(other.rank)-rankScoreOf(n.rank));
+    const power=npcFearOf(other,who)-npcFearOf(n,id)+2*layoutRankWeight(other.rank,n.rank);
     if(power<rule.proxyAdvantage||npcFearOf(other,who)+rule.avoidGap<Number(s.protagonist?.attributes?.忌惮))continue;
     const lead=kin&&group.leader===who;
     if(!lead&&tie<rule.proxyBond&&!(bond<0||group?.attitude==='敌对'))continue;
@@ -4701,10 +4710,14 @@ function layoutGrudge(s,id,current){
   const points=rows.reduce((a,r)=>a+layoutInjury(r)*(turn-r.turn>LAYOUT_RULES.historyTurns?0.5:1),0);
   return {rows,points:Math.min(c.cap,points)};
 }
+// 布局旧数值用位号表权重，和行礼、入系等相差几品的资格分开。同品双方没有位差加成。
+function layoutRankWeight(a,b){
+  return courtStanding(a)===courtStanding(b)?0:rankScoreOf(a)-rankScoreOf(b);
+}
 function layoutStanding(s,id){
   const n=s.npcs[id],f=supplyFaction(s,id),c=LAYOUT_RULES.reaction;
   const {value,r}=layoutRelation(s,id);
-  const rank=rankScoreOf(n.rank)-rankScoreOf(s.protagonist?.rank);
+  const rank=layoutRankWeight(n.rank,s.protagonist?.rank);
   const gap=npcFearOf(n,id)-(Number(s.protagonist?.attributes?.忌惮)||0);
   const hostile=f?.attitude==='敌对'||n.stance==='敌对',hate=r?.type==='仇恨'||value<=-20;
   const aligned=!!f&&(f.attitude==='盟友'||f===protagonistFactionOf(s));
@@ -5363,10 +5376,12 @@ function courtPatchRank(s,value){
   return RANK_ORDER.find(title=>RANK_GRADE[title]===grade)||'';
 }
 function courtCount(s,grade){
-  const same=rank=>RANK_GRADE[rankTitleOf(rank)]===grade;
+  const same=rank=>addressGrade(rank)===grade;
   if(grade==='正一品')return Number(same(s.protagonist.rank))+Number(!!occupyingQueen(s));
   return Number(same(s.protagonist.rank))+Object.entries(s.npcs||{}).filter(([id,n])=>
-    n&&same(n.rank)&&!n.lifeArc?.dead&&mlFanActiveOf(s,id,n)).length;
+    // 未识、请假和暂时禁足仍有位号。能否正常走动不是空出名额的依据。
+    n&&isConsortNpc(id,n)&&same(n.rank)&&!npcStoryExit(s,id,n)&&
+      !['废为庶人','废黜','削籍'].includes(n.status)).length;
 }
 function courtVacant(s,title){
   const grade=RANK_GRADE[title],row=s.courtTable?.[grade];
@@ -5448,7 +5463,7 @@ function samePalaceSceneBrief(s,id){
 function samePalaceActions(s,id){
   if(!samePalacePeer(s,id))return [];
   const a=residenceParts(s,residenceOf(s,'player')),b=residenceParts(s,residenceOf(s,id));
-  const me=rankScoreOf(residenceRank(s,'player')),other=rankScoreOf(residenceRank(s,id));
+  const me=courtStanding(residenceRank(s,'player')),other=courtStanding(residenceRank(s,id));
   if(a.hall==='正殿'&&b.hall!=='正殿'&&me>other)return ['summon'];
   if(a.hall!=='正殿'&&b.hall==='正殿'&&other>me)return ['respect','shelter'];
   return [];
@@ -5591,7 +5606,7 @@ function residenceDialogue(s,p,rows,{completed=false,ctx=null}={}){
   if(v.effective===false||v.confirmed===false||disguiseActive(s)||!target||!residenceLiving(s,target)||
     speaker!=='player'&&!dialogueActorAvailable(s,speaker)||speaker==='player'&&courtDetained(s)||
     target!=='player'&&!dialogueKnownActor(s,target)||!residenceAuthority(s,speaker)||v.kind==='build'&&!isEmperorInSave(s,speaker))return '';
-  if(speaker==='player'&&(target==='player'||rankScoreOf(residenceRank(s,target))>=rankScoreOf(residenceRank(s,'player'))))return '';
+  if(speaker==='player'&&(target==='player'||courtStanding(residenceRank(s,target))>=courtStanding(residenceRank(s,'player'))))return '';
   const proof=dialogueTaskProof({op:'add',source:v.source,speaker:v.speaker,quote:v.quote},completed?rows:[rows[dialogueIndex(v.line)]].filter(Boolean),1);
   if(!proof||(speaker==='player'?proof.type!=='player':proof.type!=='say'||!sameNpcName(proof.who,speaker)))return '';
   const i=dialogueIndex(v.line);
@@ -5652,7 +5667,7 @@ function residenceLegacyOrder(s,item){
      !residenceEligible(s,order.target,order.palace)||s.world?.residenceOrders?.some(o=>o.target===order.target))return null;
   if(order.target!=='player'&&!dialogueKnownActor(s,order.target))return null;
   if(order.speaker==='player'&&(courtDetained(s)||order.target==='player'||
-     item.dialogueTask?.npc!==order.target&&!dialogueCarrierEligible(s,item.dialogueTask?.npc)||rankScoreOf(residenceRank(s,order.target))>=rankScoreOf(residenceRank(s,'player'))))return null;
+     item.dialogueTask?.npc!==order.target&&!dialogueCarrierEligible(s,item.dialogueTask?.npc)||courtStanding(residenceRank(s,order.target))>=courtStanding(residenceRank(s,'player'))))return null;
   return order;
 }
 function residencePendingPrompt(s,item){
@@ -5675,7 +5690,7 @@ function residenceTick(s){
     if(o.due>(s.turn||0))continue;
     w.residenceOrders=w.residenceOrders.filter(x=>x!==o);
     const authorized=residenceAuthority(s,o.speaker)&&(!o.build||isEmperorInSave(s,o.speaker))&&
-      (o.speaker!=='player'||!courtDetained(s)&&o.target!=='player'&&rankScoreOf(residenceRank(s,o.target))<rankScoreOf(residenceRank(s,'player')));
+      (o.speaker!=='player'||!courtDetained(s)&&o.target!=='player'&&courtStanding(residenceRank(s,o.target))<courtStanding(residenceRank(s,'player')));
     const text=authorized&&residenceApply(s,o.target,o.palace,{build:!!o.build,reason:'迁宫',speaker:o.speaker});
     if(text)out.push(text);
     else if(residenceOf(s,o.target)!==o.palace+residenceRankHall(residenceRank(s,o.target))){
@@ -5688,11 +5703,13 @@ function residenceTick(s){
 }
 
 function rankWithGrade(title){return title===TOP_PEER?title:(RANK_GRADE[title]||'')+title}
+// 旧数值表以二十九个位号的索引取值。保留同品内部的旧数值，不能用这个索引判断谁有权命令谁。
+// 外部旧档可能将自拟位号直接写在品级后面。两者有出入时，按该品级的内部代表位号取数。
 function rankScoreOf(rank){
   if(rank===TOP_PEER)return RANK_ORDER.length-1;
-  const t=String(rank||'');
-  for(let i=RANK_ORDER.length-1;i>=0;i--)if(t.includes(RANK_ORDER[i]))return i;
-  return 0;
+  const title=rankTitleOf(rank),grade=addressGrade(rank,title);
+  if(grade&&RANK_GRADE[title]!==grade)return Math.max(0,RANK_ORDER.findIndex(t=>RANK_GRADE[t]===grade));
+  return Math.max(0,RANK_ORDER.indexOf(title));
 }
 /* 晋位：门槛与进度全由前端算，模型不得擅自升位。
    四样「晋位之资」——宠爱、忌惮、子嗣、功绩——满足一项即可呈报，每多满足一项多晋一阶
@@ -5710,8 +5727,7 @@ const RANK_GATE=[
 // 按品级逐级提高晋位所需威势；已经与册命一同结算的威势不重复计作新功。
 const RANK_FEAR_GATES=[18,22,26,30,34,38,42,46,50,54,57,60,68,75,82,90,96,999];
 function rankFearNeed(rank,base){
-  const grade=RANK_GRADE[RANK_ORDER[rankScoreOf(rank)]];
-  const index=['从九品',...COURT_GRADES.slice().reverse()].indexOf(grade);
+  const index=addressGradeIndex(rank);
   const need=RANK_FEAR_GATES[Math.max(0,index)];
   if(!Number.isFinite(base))return need;
   return Math.max(need,base>=100?101:Math.min(100,Math.round(base)+6));
@@ -5774,7 +5790,7 @@ function occupyingQueen(s){
     const title=rankTitleOf(n.rank);
     if(n.topGrant&&n.topGrant.office!=='中宫')return false;
     const hasQueenTitle=title==='皇后'||(!title&&/^(?:皇后|中宫)(?:$|[^妃嫔]*氏$)/.test(id));
-    return hasQueenTitle&&npcStoryExit(s,id,n)!=='已故';
+    return hasQueenTitle&&!npcStoryExit(s,id,n);
   })?.[0]||'';
 }
 function repairOccupiedQueenRank(s){
@@ -5804,7 +5820,7 @@ function rankLadder(s,{ignoreHeir=false}={}){
   const cur=String(p.rank||'官女子'),idx=rankScoreOf(cur);
   const queenOccupied=!!occupyingQueen(st);
   const availableRungs=rankPromotionRungs(st).filter(title=>
-    (title!=='皇后'||!queenOccupied)&&rankScoreOf(title)>idx&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[idx]]);
+    (title!=='皇后'||!queenOccupied)&&courtStanding(title)>courtStanding(cur));
   const next=availableRungs[0]||'';
   const gate=RANK_GATE.find(g=>idx<=g.max)||RANK_GATE[RANK_GATE.length-1];
   const at=p.attributes||{},prog=rankProgOf(st),now=xunSerial((st||{}).time||{});
@@ -5967,12 +5983,14 @@ function rankTitleOf(name){
    以「嫔」（从四品）为分水岭：嫔及以上为尊（娘娘／臣妾／本宫），贵人及以下为卑（小主／嫔妾／我）。
    详见世界书 8.5「称呼」；界面与提示词都走这里，别在各处另写一套。 */
 const ADDRESS_GRADES=[...new Set(RANK_ORDER.map(t=>RANK_GRADE[t]))];
-function addressGrade(rank){ // 册命品阶优先；未带品级的旧档使用内部位号。
+function addressGrade(rank,title){ // 册命品阶优先；未带品级的旧档使用内部位号。
   const r=String(rank||'').trim();
   if(CHAMBER_BLOCK.test(r)||EMPEROR_ID_RE.test(r))return '';
-  return /^(?:正|从)[一二三四五六七八九]品/.exec(r)?.[0]||RANK_GRADE[rankTitleOf(r)]||'';
+  return /^(?:正|从)[一二三四五六七八九]品/.exec(r)?.[0]||RANK_GRADE[title??rankTitleOf(r)]||'';
 }
 function addressGradeIndex(rank){return ADDRESS_GRADES.indexOf(addressGrade(rank))}
+// 官女子为第一阶，无妃嫔品级者为零。宫室、派系与交游的上下位共用这把尺。
+function courtStanding(rank){return 1+addressGradeIndex(rank)}
 function addressIsHighRank(rank){return addressGradeIndex(rank)>=ADDRESS_GRADES.indexOf('从四品')}
 function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'} // 宫人当面称妃嫔
 function consortSelfUp(rank){return addressIsHighRank(rank)?'臣妾':'嫔妾'}
@@ -6217,16 +6235,14 @@ function pruneInventedConsorts(s){
 }
 // 关系已缓和、位份不占优、又惮于主控：非主线旧图谋不硬着头皮发动。
 function schemeHostReluctant(s,who){
-  const registry=s?.npcs||{},links=s?.relationships||{};
-  const n=registry[who]||Object.values(registry).find(x=>x&&(x.name===who||x.realName===who));
-  if(!n)return false;
-  const rel=links[who]??links[n.name]??links[n.realName];
-  const rank=n.rank||rankTitleOf(who),me=s.protagonist||{};
-  if(!rankTitleOf(rank)||!rankTitleOf(me.rank))return false;
-  if(rel?.type==='好感'&&Number(rel.value)>=BOND_GATE.deescalate&&Number(me.attributes?.['忌惮'])>=56&&rankScoreOf(rank)<=rankScoreOf(me.rank))return true;
-  const gap=rankScoreOf(me.rank)-rankScoreOf(rank),fear=Number(me.attributes?.['忌惮'])||0;
+  const id=factionNpcKey(s,who),n=s?.npcs?.[id];
+  if(!n||!isConsortNpc(id,n))return false;
+  const {r:rel,value}=layoutRelation(s,id),me=s.protagonist||{};
+  if(!addressGrade(me.rank))return false;
+  const gap=courtStanding(me.rank)-courtStanding(n.rank),fear=Number(me.attributes?.['忌惮'])||0;
+  if(value>=BOND_GATE.deescalate&&fear>=56&&gap>=0)return true;
   const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
-    (f.leader===who||(f.members||[]).some(v=>v===who||v===n.name||v===n.realName))&&Number(f.power)>=50);
+    (factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id))&&Number(f.power)>=50);
   const desperate=rel?.type==='仇恨'&&Math.abs(Number(rel.value)||0)>=65;
   return gap>=4&&fear>=65&&!backing&&!desperate; // 有靠山或死仇可以冒险，但演绎仍须守当面的礼数
 
@@ -6386,7 +6402,7 @@ function sharedLayoutInterest(s,id){
   const rivalry=f&&(f.attitude==='压制'||f.attitude==='敌对'||mine&&mine!==f);
   const {bold,wary}=layoutDisposition(n);
   const seeks=npcInterests(s,id).standing;
-  const standing=rankScoreOf(n.rank)-rankScoreOf(me.rank);
+  const standing=courtStanding(n.rank)-courtStanding(me.rank);
   const peer=Math.abs(standing)<=config.sameRank;
   const favor=mlFavor(s),other=Number(n.favor)||0;
   const contest=favor>=config.minFavor&&other>0&&Math.abs(other-favor)<=config.closeFavor;
@@ -7570,7 +7586,7 @@ function schemeMethodFor(s){
 }
 function schemeSeverity(s,who){
   let sev=1;
-  if(rankScoreOf(((s.npcs||{})[who]&&s.npcs[who].rank)||rankTitleOf(who))>rankScoreOf((s.protagonist||{}).rank))sev++;
+  if(courtStanding(((s.npcs||{})[who]&&s.npcs[who].rank)||rankTitleOf(who))>courtStanding((s.protagonist||{}).rank))sev++;
   const favor=mlFavor(s);
   if(favor>=75)sev++;
   return Math.max(1,Math.min(3,sev));
@@ -8383,7 +8399,7 @@ function factionInScene(fid,text){ // 本场是否真有这一系的人：派系
 }
 function factionMemberRank(name,s=state){
   const rank=name===s?.protagonist?.name||name==='player'?s?.protagonist?.rank:s?.npcs?.[factionNpcKey(s,name)]?.rank;
-  return rank?rankScoreOf(rank):0;
+  return courtStanding(rank);
 }
 function pruneFactionMembers(f,s=state){
   if(!f||!Array.isArray(f.members))return f;
@@ -8392,14 +8408,14 @@ function pruneFactionMembers(f,s=state){
   f.members=f.members.filter(name=>{
     if(!name||name===f.leader)return false;
     if(name===me||name==='player'){
-      if(f.player||seen.has('player')||residenceIsQueen(s.protagonist.rank))return false;
+      if(f.player||seen.has('player')||residenceIsQueen(s.protagonist.rank)||limit>0&&courtStanding(s.protagonist.rank)>limit)return false;
       seen.add('player');return true;
     }
     const id=factionNpcKey(s,name),n=s.npcs?.[id];
     if(!id||!n||id===leader||seen.has(id))return false;
     seen.add(id);
     if(npcStoryExit(s,id,n)||isEmperorInSave(s,id)||isDowagerOf(s,id)||residenceIsQueen(n.rank)||
-        !isConsortNpc(id,n)||(limit>0&&rankScoreOf(n.rank)>limit)){
+        !isConsortNpc(id,n)||(limit>0&&courtStanding(n.rank)>limit)){
       if(n.faction===f.name)n.faction='';
       return false;
     }
@@ -8571,6 +8587,12 @@ function playerFactionName(){ // 系名不能与已有的撞：先取所居宫�
   while(taken.has(base+i))i++;
   return base+i;
 }
+function factionFreeAgent(s,id){
+  const n=s?.npcs?.[id];
+  return !!n?.known&&PalaceBonds.active(s,id)&&!residenceIsQueen(n.rank)&&
+    !(s.factions||[]).some(f=>f&&!f.defunct&&
+      (factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id)||n.faction&&n.faction===f.name));
+}
 function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系的旧人，可能另立门户
   if(!state)return null;
   if((state.turn||0)<6)return null; // 刚入宫不折腾
@@ -8581,23 +8603,17 @@ function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系�
   if(live.length>=5)return null; // 在世最多五系
   if(Math.random()>=0.4)return null;
   const cands=[];
-  for(const id in (state.npcs||{})){
-    const n=state.npcs[id];if(!n||!n.known)continue;
-    if(/皇帝|皇上|太后|皇后/.test(id))continue;
-    if(rankScoreOf(n.rank)<rankScoreOf('嫔')||npcFearOf(n,id)<FACTION_DISSOLVE_BELOW)continue;
-    if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))continue;
-    if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))continue;
-    const joined=(state.factions||[]).some(f=>f&&!f.defunct&&(f.leader===id||(f.members||[]).includes(id)||(f.members||[]).includes(n.name)));
-    if(joined)continue;
-    if((relValueOf(id)||0)<=-20)continue;
+  for(const id of palaceConsortIds(state)){
+    const n=state.npcs[id];
+    if(!factionFreeAgent(state,id)||!addressIsHighRank(n.rank)||npcFearOf(n,id)<FACTION_DISSOLVE_BELOW)continue;
+    if(layoutRelation(state,id).value<=-20)continue;
     cands.push(id);
   }
   if(!cands.length)return null;
-  cands.sort((a,b)=>rankScoreOf((state.npcs[b]||{}).rank)-rankScoreOf((state.npcs[a]||{}).rank));
   const id=cands[0],n=state.npcs[id];
   const trait=normalizePersona((n.profile||{}).traits||[]).join('');
   const stance=/好胜|骄矜|果决|执拗|清傲/.test(trait)?'强硬':(/温厚|柔婉|淡泊/.test(trait)?'主和':'观望');
-  const v=relValueOf(id);
+  const v=factionRelValue(id);
   const f={name:uniqueFactionName((String(n.realName||n.name||'某').charAt(0)||'某')+'氏一系',state),leader:id,stance,
     goal:wlPick(['自立门户，不再看人脸色','把人手拢住，好在六宫里说得上话','与中宫别一别苗头']),
     power:factionPowerOf({leader:id,members:[]},state),attitude:factionAttitudeFrom(v,stance),
@@ -8649,18 +8665,12 @@ function sanitizeFaction(raw,s){
   }
   return out;
 }
-function factionLeaderCandidates(s){ // 旧档没有 factionLeaders 时，从关系账里挑有妃嫔位号的人，位高者先
-  const out=[];
-  for(const who in ((s||{}).relationships||{})){
-    if(/皇帝|太后|皇后/.test(who))continue;
-    if(rankScoreOf(who)<=0)continue;
-    const r=s.relationships[who];
-    if(r&&typeof r==='object'&&r.type==='仇恨')continue;
-    if(/幽禁|冷宫|禁足|已故|薨/.test(String((r&&r.note)||'')))continue;
-    out.push(who);
-  }
-  out.sort((a,b)=>rankScoreOf(b)-rankScoreOf(a));
-  return out;
+function factionLeaderCandidates(s){
+  // 早期关系账没有独立的派系领袖表。只能从真实在册、仍可走动的人里认领袖。
+  return palaceConsortIds(s).filter(id=>{
+    const n=s.npcs[id],{r}=layoutRelation(s,id);
+    return r!=null&&r.type!=='仇恨'&&PalaceBonds.active(s,id)&&!residenceIsQueen(n.rank);
+  });
 }
 function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → 派系账；缺成员从人物归属反推
   if(!s)return [];
@@ -8677,29 +8687,27 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
   }
   for(const f of out){
     if(!f.leader){ // 没有领袖：从本档人物的 faction 字段里找位份最高者
-      const mem=Object.keys(s.npcs||{}).filter(id=>{const n=s.npcs[id];return n&&String(n.faction||'')===f.name});
-      mem.sort((a,b)=>rankScoreOf((s.npcs[b]||{}).rank)-rankScoreOf((s.npcs[a]||{}).rank));
-      if(mem.length)f.leader=(s.npcs[mem[0]]||{}).name||mem[0];
+      const mem=palaceConsortIds(s).filter(id=>s.npcs[id].faction===f.name&&PalaceBonds.active(s,id));
+      if(mem.length)f.leader=mem[0];
     }
     for(const id in (s.npcs||{})){
       const n=s.npcs[id];
       if(!n||String(n.faction||'')!==f.name)continue;
-      const nm=n.name||id;
-      if(nm===f.leader||id===f.leader)continue;
-      if(!f.members.includes(nm))f.members.push(nm);
+      if(id===factionNpcKey(s,f.leader))continue;
+      if(!talkFactionMember(s,f,id))f.members.push(id);
     }
     f.members=f.members.slice(0,12);
     pruneFactionMembers(f,s); // 皇后、太后、帝与位份高于领袖的人，不算成员
   }
   // 旧档兜底：仍无领袖的派系，从关系账里按位份高低认一位领头人（只改一次，之后以账上为准）
-  const need=out.filter(f=>!f.leader);
+  const need=out.filter(f=>!f.defunct&&!f.leader);
   if(need.length){
-    const cands=factionLeaderCandidates(s).filter(w=>!out.some(f=>f.leader===w));
+    const cands=factionLeaderCandidates(s).filter(w=>!out.some(f=>factionNpcKey(s,f.leader)===w||talkFactionMember(s,f,w)));
     for(const f of need){
       const who=cands.shift();
       if(!who)continue;
       f.leader=who;
-      if(!/一系$/.test(f.name))f.name=who+'一系';
+      if(!/一系$/.test(f.name))f.name=npcLifeName(who,s)+'一系';
       const v=factionRelValue(who,s);
       if(!f.goal)f.goal='争宠固位';
       if(f.stance==='观望')f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
@@ -8847,7 +8855,7 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
 
 function activeFactionLeader(s,f){
   const id=f&&!f.defunct&&!f.player&&factionNpcKey(s,f.leader);
-  return id&&!npcStoryExit(s,id)&&!courtInPeril(id,s)?id:'';
+  return id&&PalaceBonds.active(s,id)&&!courtInPeril(id,s)?id:'';
 }
 function currentFactionMove(s){
   const now=xunSerial(s.time);
@@ -8921,31 +8929,23 @@ function unaffiliatedConsortWith(s,min){ // 未入任何派系、好感到达阈
   const st=s||state;if(!st)return null;
   const npcs=st.npcs||{};const me=st.protagonist;
   const meName=String((me&&me.name)||'').trim();
-  const ids=palaceConsortIds(st).filter(id=>{
-    const n=npcs[id];if(!n||!n.known)return false;
-    if(/皇帝|皇上|太后|皇后/.test(id))return false;
-    if(n.dead||/薨|病逝|殁/.test(String(n.health||n.state||'')))return false;
-    if(/幽禁|冷宫|禁足|逐出|出家/.test(String(n.status||'')))return false;
-    if(id===meName||n.name===meName||n.realName===meName)return false;
-    const joined=(st.factions||[]).some(f=>f&&!f.defunct&&(f.leader===id||(f.members||[]).includes(id)||(f.members||[]).includes(n.name)));
-    if(joined)return false;
-    const v=relValueOf(id);return v!=null&&v>=min;
-  });
-  ids.sort((a,b)=>rankScoreOf((npcs[b]||{}).rank)-rankScoreOf((npcs[a]||{}).rank));
-  return ids[0]||null;
+  return palaceConsortIds(st).find(id=>factionFreeAgent(st,id)&&
+    id!==meName&&npcs[id].realName!==meName&&npcs[id].name!==meName&&
+    (factionRelValue(id,st)??-Infinity)>=min)||null;
 }
 function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的妃嫔自动自立一系；位份最高者为首领
   if(!state||!friendId)return {ok:false,msg:'无存档'};
   const me=state.protagonist||{};
-  const n=(state.npcs||{})[friendId]||Object.values(state.npcs||{}).find(x=>x&&(x.name===friendId||x.realName===friendId));
-  if(!n)return {ok:false,msg:'此人未在册'};
+  friendId=factionNpcKey(state,friendId);
+  const n=state.npcs?.[friendId];
+  if(!factionFreeAgent(state,friendId))return {ok:false,msg:'此人眼下不能结伴。'};
   if(protagonistFactionOf(state))return {ok:false,msg:'已有派系'};
-  const meRank=rankScoreOf(me.rank),nRank=rankScoreOf(n.rank);
+  const meRank=courtStanding(me.rank),nRank=courtStanding(n.rank);
   const leadIsMe=meRank>=nRank;
-  const leadName=leadIsMe?String(me.name||'主控'):(n.name||friendId);
+  const leadName=leadIsMe?String(me.name||'主控'):friendId;
   const leadRank=leadIsMe?me.rank:n.rank;
   if(rankScoreOf(leadRank)<rankScoreOf('嫔'))return {ok:false,msg:'位份最高者未至'+courtThreshold('嫔')+'，尚立不起一系'};
-  const follower=leadIsMe?(n.name||friendId):String(me.name||'主控');
+  const follower=leadIsMe?friendId:String(me.name||'主控');
   const name=playerFactionName();
   const f={name,leader:leadName,player:leadIsMe,stance:leadIsMe?'主和':'观望',
     goal:leadIsMe?'把这一系站稳，替自己看住六宫':'与你结伴，在六宫里争一席之地',
@@ -8955,21 +8955,22 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
   state.factions=state.factions||[];state.factions.push(f);
   n.faction=f.name;
   recalcFactionPower(state);
-  chronicleAdd(`自立一系：${f.name}，领袖${leadName}（与你结伴）`);
+  chronicleAdd(`自立一系：${f.name}，领袖${leadIsMe?'你':npcLifeName(friendId)}（与你结伴）`);
   syncFamilySisterFaction();
   logXunAction('自立一系');
   return {ok:true,f};
 }
 function joinFaction(f){ // 自动加入：把主控记进该系成员（须位份不高于领袖）
-  if(!state||!f)return false;
+  if(!state||!f||f.defunct||f.player||!state.factions?.includes(f)||
+    !activeFactionLeader(state,f)||(f.members||[]).length>=12)return false;
   const me=state.protagonist||{};const meName=String(me.name||'').trim();
   if(protagonistFactionOf(state))return false;
   const leadRank=factionMemberRank(f.leader);
-  if(leadRank>0&&rankScoreOf(me.rank)>leadRank)return false;
+  if(!leadRank||residenceIsQueen(me.rank)||courtStanding(me.rank)>leadRank)return false;
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'你加入该派系'}].slice(-4);
   recalcFactionPower(state);
-  chronicleAdd(`你加入了${f.name}（领袖${f.leader||'未明'}）`);
+  chronicleAdd(`你加入了${f.name}（领袖${npcLifeName(factionNpcKey(state,f.leader))}）`);
   syncFamilySisterFaction();
   logXunAction('入系');
   return true;
@@ -8994,12 +8995,9 @@ function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／�
 }
 function factionApproachCandidate(id,own,s=state){
   const n=s.npcs?.[id];
-  if(!n?.known||!npcLifeEligible(id,n)||npcLifeRestricted(n)||rankTitleOf(n.rank)==='皇后')return false;
-  if(rankScoreOf(s.protagonist?.rank)-rankScoreOf(n.rank)<2)return false;
-  const names=[id,n.name,n.realName].filter(Boolean);
-  if((s.factions||[]).some(f=>!f.defunct&&(names.includes(f.leader)||(f.members||[]).some(m=>names.includes(m)))))return false;
-  if(n.faction&&(s.factions||[]).some(f=>!f.defunct&&f.name===n.faction))return false;
-  const rel=names.map(name=>s.relationships?.[name]).find(v=>v!=null);
+  if(!factionFreeAgent(s,id)||npcLifeRestricted(n,s))return false;
+  if(courtStanding(s.protagonist?.rank)-courtStanding(n.rank)<2)return false;
+  const rel=layoutRelation(s,id).r;
   return rel?.type!=='仇恨'&&(Number(rel?.value??rel)||0)>=0&&
     (own.members||[]).length<12;
 }
@@ -9141,11 +9139,17 @@ function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
 /* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
    “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
-const FAN_OUT_MARK=/薨|殁|病逝|已故|亡故|遇害|暴毙|幽禁|圈禁|冷宫|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势/;
+const FAN_OUT_MARK=/^(?:已|现|正|被|现已|奉旨)?(?:幽禁|圈禁|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势)(?:$|中|于|在|[（(]|[一二两三四五六七八九十百\d]+[天日旬月年])/;
+function suspendedFromCourt(s,id,n=s.npcs?.[id]){
+  return [n?.status,n?.state,n?.health,n?.note,n?.profile?.note,
+    ...npcRelationshipKeys(s,id,n).flatMap(k=>{
+      const r=s.relationships?.[k];return [r?.note,r?.state,r?.status];
+    })].some(t=>typeof t==='string'&&FAN_OUT_MARK.test(t.trim()));
+}
 // 離場不是刪檔：宮譜、選角與新戲共用，舊對話／大事記仍保留。
 function npcStoryExit(s,who,n=s?.npcs?.[who]){
   if(!s||!who)return '';
-  const kin=[who,n?.name,n?.realName].filter(Boolean);
+  const kin=npcRelationshipKeys(s,who,n);
   const marks=[n?.status,n?.state,n?.life,n?.health,n?.rank,n?.note,...kin.flatMap(name=>{
     const r=s.relationships?.[name];return [r?.status,r?.state,r?.note];
   })].filter(t=>typeof t==='string').flatMap(t=>t.split(/[。！？；，\n]/)).map(t=>t.trim());
@@ -9154,7 +9158,7 @@ function npcStoryExit(s,who,n=s?.npcs?.[who]){
   if(marks.some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:$|幽禁|禁足|囚禁|中|[（(]|已)|(?:幽禁|废黜)[（(]冷宫)/.test(t)))return '冷宫';
   // 只取身份状态。短暂外出、转述“离宫”和尚未到期的药效都不是永久退场。
   if(n?.left===true||n?.servant?.status==='已遣出'||[n?.status,n?.state,n?.lifeArc?.status].some(x=>
-    ['离宫','已离宫','已遣出','遣出宫','出宫归家','削籍'].includes(x)))return '离宫';
+    ['离宫','已离宫','已遣出','遣出宫','出宫归家','离宫为尼','削籍','逐出宫','逐出宫廷','出家为尼'].includes(x)))return '离宫';
   return '';
 }
 function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧称；已换人的同姓位号不能误杀新人。
@@ -9190,42 +9194,20 @@ function mlFanOwnFactions(s){
 function mlFanOwnSet(s){
   const own=new Set();
   for(const f of mlFanOwnFactions(s)){
-    if(f.leader)own.add(String(f.leader));
-    for(const m of (f.members||[]))own.add(String(m));
+    for(const m of [f.leader,...(f.members||[])]){
+      const id=factionNpcKey(s,m);
+      if(id)own.add(id);
+    }
   }
   return own;
 }
-function mlFanActiveOf(s,who,n,names){
-  if(n&&(n.alive===false||n.dead))return false;
-  if(n&&/已死|身死|亡故/.test(String(n.life||'')))return false;
-  const rels=(s||{}).relationships||{};
-  const noteOf=nm=>{const r=rels[nm];return r&&(r.note||r.state)||''};
-  if(npcStoryExit(s,who,n))return false;
-  const txt=[n&&n.status,n&&n.state,n&&n.health,n&&n.note,
-    n&&n.profile&&n.profile.note,noteOf(who),
-    ...(names||[]).map(noteOf)].filter(Boolean).join(' ');
-  return !FAN_OUT_MARK.test(txt);
+function mlFanActiveOf(s,who,n){
+  return !npcStoryExit(s,who,n)&&!suspendedFromCourt(s,who,n);
 }
-function palaceConsortIds(s){ // 六宫妃嫔名册的唯一来源：宫谱与翻手为云的清册都从这里取，保证名单一致
-  s=s||state;if(!s)return [];
-  const npcs=s.npcs||{},rels=s.relationships||{};
-  const out=[],seen=new Set();
-  const add=(id,n)=>{
-    if(!id)return;
-    const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
-    if(!names.length)return;
-    if(names.some(x=>/皇帝|皇上|太后/.test(x)))return;
-    if(names.some(x=>seen.has(x)))return;
-    if(rankScoreOf((n&&n.rank)||rankTitleOf(id))<=0)return; // 宫女、女官、太医等无妃嫔位号者不算
-    names.forEach(x=>seen.add(x));out.push(names[0]);
-  };
-  for(const id in npcs)add(id,npcs[id]);
-  for(const who in rels)if(!npcs[who])add(who,null);
-  out.sort((a,b)=>{
-    const na=npcs[a]||{},nb=npcs[b]||{};
-    return rankScoreOf(nb.rank||rankTitleOf(b))-rankScoreOf(na.rank||rankTitleOf(a))||String(a).localeCompare(String(b),'zh');
-  });
-  return out;
+function palaceConsortIds(s=state){
+  // 以稳定的名册键列人。同名异人都须保留。关系账里的旧称只在读档修复时查证，不能自行变出一人。
+  return Object.keys(s?.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id]))
+    .sort((a,b)=>courtStanding(s.npcs[b].rank)-courtStanding(s.npcs[a].rank)||a.localeCompare(b,'zh'));
 }
 function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的妃嫔；只算有位份的女性
   s=s||state;if(!s)return [];
@@ -9236,8 +9218,8 @@ function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的�
     const n=npcs[id];
     const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
     if(me&&names.indexOf(me)>=0)return false;
-    if(names.some(x=>own.has(x)))return false; // 自己这一系的人不算
-    return mlFanActiveOf(s,id,n,names); // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
+    if(own.has(id))return false; // 自己这一系的人不算
+    return mlFanActiveOf(s,id,n); // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
   });
 }
 
@@ -10555,7 +10537,7 @@ function applyDialogueEffect(s,npc,e){
   if(e.kind==='rank'){
     const title=courtPatchRank(s,e.rank),before=s.protagonist.rank;
     if(!isEmperorInSave(s,npc)||!title||!RANK_ORDER.includes(title)||title==='皇后'||s.rankProg?.rankChangedTurn===s.turn)return '';
-    if(rankScoreOf(title)>rankScoreOf(before)){
+    if(courtStanding(title)>courtStanding(before)){
       const ladder=rankLadder(s);
       if(!ladder.canPush||RANK_GRADE[promotionResult(ladder)]!==RANK_GRADE[title])return '';
     }else if(title!==courtLower(s,rankTitleOf(before)))return '';
@@ -11112,7 +11094,7 @@ function talkFactionSource(s,id){
 function talkFactionDestination(s,id){
   const own=protagonistFactionOf(s);
   if(!own||!(own.player||own.leader===s.protagonist?.name)||(own.members||[]).length>=12||
-     rankScoreOf(s.protagonist?.rank)<factionMemberRank(id,s))return null;
+     courtStanding(s.protagonist?.rank)<factionMemberRank(id,s))return null;
   return own;
 }
 // 不根据哪种说法推断去留。模型只可在本人实录上给出决议，归属和接纳资格由这里复核。
@@ -12520,7 +12502,7 @@ function npcLifeRankReview(){
     // 与主控共用四项门槛与晋阶表；后位另议，普通册命不抢已占的专属位。
     const occupied=title=>state.courtTable?!courtVacant(state,title):['贵妃','皇贵妃'].includes(title)&&(rankTitleOf(state.protagonist?.rank)===title||
       Object.entries(state.npcs).some(([other,npc])=>npcLifeEligible(other,npc)&&rankTitleOf(npc.rank)===title));
-    const steps=PROMOTION_RUNGS.filter(title=>rankScoreOf(title)>i&&title!=='皇后'&&RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[i]]);
+    const steps=rankPromotionRungs(state).filter(title=>title!==TOP_PEER&&title!=='皇后'&&courtStanding(title)>courtStanding(n.rank));
     const dest=steps.slice(0,met).filter(title=>!occupied(title)).at(-1);
     if(dest)qualified.push({id,higher:dest,score:met,favor,fear});
   }
@@ -13176,7 +13158,7 @@ function sceneReplyAudience(s,who){
     ||(typeof UI!=='undefined'&&typeof UI.isEmperorId==='function'&&UI.isEmperorId(name));
   const rank=s?.protagonist?.rank||'';
   const npcRank=s?.npcs?.[name]?.rank||rankTitleOf(name);
-  const above=emperor||/太后|皇后/.test(name)||!!(name&&name===occupyingQueen(s))||!!(npcRank&&rank&&rankScoreOf(npcRank)>rankScoreOf(rank));
+  const above=emperor||isDowagerOf(s,name)||!!(name&&name===occupyingQueen(s))||!!(npcRank&&rank&&courtStanding(npcRank)>courtStanding(rank));
   return {emperor,above,self:consortSelfUp(rank)};
 }
 function sceneReplyFitsAudience(option,s,who){
@@ -15023,12 +15005,13 @@ function ordinaryVisitorAvailable(s,id,firstCall=false){
   if(!n||!firstCall&&!(n.known===true||n.known==null&&s.relationships?.[id]!=null)||!isConsortNpc(id,n)||
      rankTitleOf(n.rank)==='皇后'||n.topGrant?.office==='中宫'||npcStoryExit(s,id,n)||
      npcLifeRestricted(n,s)||courtInPeril(id,s)||dg&&(id===dg.who||id===dg.name))return false;
-  const blocked=/^(?:现已|奉旨|正|已)?(?:幽禁|圈禁|冷宫|禁足|病重|卧床|待罪|失势)/;
+  if(suspendedFromCourt(s,id,n))return false;
+  const blocked=/^(?:现已|奉旨|正|已)?(?:病重|卧床)/;
   return ![n.status,n.state,n.health,n.note,s.relationships?.[id]?.note].some(x=>typeof x==='string'&&blocked.test(x.trim()));
 }
 function rankGapToMe(id){ // 对方位份比主控高几级：正数=高于主控，负数=低于主控
   const n=(state.npcs||{})[id]||{};
-  return rankScoreOf(n.rank||rankTitleOf(id))-rankScoreOf((state.protagonist||{}).rank);
+  return courtStanding(n.rank||rankTitleOf(id))-courtStanding(state.protagonist?.rank);
 }
 
 function consortVisitIds(){
@@ -19381,7 +19364,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   state.npcs[name]=npc;
   state.relationships=state.relationships||{};
   secretAssign(name,traits); // 新人自带一两条隐秘：日后查证与读心的交付物
-  const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&rankScoreOf(f.leader)>=rankScoreOf(rank));
+  const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&factionMemberRank(f.leader,state)>=courtStanding(rank));
   if(cands.length&&Math.random()<0.4){ // 有现成靠山就挂进去；没有就暂不入派系
     const f=wlPick(cands);
     npc.faction=f.name;

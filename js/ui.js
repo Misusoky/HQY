@@ -3469,8 +3469,9 @@ const UI={
       const ls=f.leader?factionMemberRank(f.leader):0;
       const mem=(f.members||[]).filter(m=>{ // 显示前再挡一道：皇后、太后与位份高于领袖的人不列
         const n=factionNpc(m);if(!n||!n.known)return false;
-        if(/皇帝|皇上|太后|皇后/.test(m))return false;
-        const sc=rankScoreOf(n.rank);return !(sc>0&&ls>0&&sc>ls);
+        const id=factionNpcKey(state,m);
+        if(!isConsortNpc(id,n)||residenceIsQueen(n.rank)||npcStoryExit(state,id,n))return false;
+        const sc=courtStanding(n.rank);return !(sc>0&&ls>0&&sc>ls);
       });
 
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
