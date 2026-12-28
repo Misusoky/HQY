@@ -202,7 +202,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   // 剧情台账：进行中的全留，已结的只留最近 5 条（内部旬号不送：模型只会照抄出错的数字）
   if(Array.isArray(s.plots)){
     const privateCases=new Set((s.schemes||[]).filter(ordinaryScheme).map(sc=>sc.id).filter(Boolean));
-    const eligible=s.plots.filter(p=>p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
+    const eligible=s.plots.filter(p=>p.stage!=='已归档'&&p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
     const done=retain(eligible.filter(p=>p.stage!=='进行中')).slice(-5);
     out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const c=Object.assign({},p,{note:String(p.note||'').slice(0,100),next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24)});

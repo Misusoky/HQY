@@ -599,6 +599,31 @@ function normalizeCourtBook(s,book){
   if(d&&(d.turn!==s.turn||book.resolved===s.turn||!Array.isArray(d.cast)||!Array.isArray(d.pairs)||
     !d.pairs.every(p=>p?.a&&p.b&&p.a!==p.b&&Array.isArray(p.moves))||!Number.isInteger(d.roll)))delete book.deliberation;
 }
+// 曾经的命途考只供本地回看。未演完的旧考不应在下一旬自动判负，也不算一次真实敌对行动。
+function archiveDestinyCases(s){
+  const prior=Array.isArray(s.archivedDestinyCases)?s.archivedDestinyCases:[];
+  const ids=new Set(prior.map(x=>x?.id).filter(Boolean));
+  s.schemes=s.schemes.filter(sc=>{
+    if(!sc?.mainLine||sc.supply)return true;
+    if(sc.response){
+      // 带实际应对案卷的合并旧档，按案卷原有的进度接手。
+      delete sc.mainLine;
+      return true;
+    }
+    if(sc.id)ids.add(sc.id);
+    if(sc.done||sc.stage==='已了'||sc.receipt){sc.done=true;return true}
+    if(!sc.id||!prior.some(old=>old?.id===sc.id))prior.push(sc);
+    return false;
+  });
+  if(prior.length)s.archivedDestinyCases=prior;
+  else delete s.archivedDestinyCases;
+  for(const sc of s.schemes)if(sc?.supply||sc?.response)ids.delete(sc.id);
+  for(const p of Array.isArray(s.plots)?s.plots:[]){
+    if(!p||p.id!==DESTINY_PLOT_ID&&!ids.has(p.schemeId||p.id))continue;
+    if(p.stage==='进行中')p.stage='已归档';
+    if(p.stage==='已归档'||p.id===DESTINY_PLOT_ID){p.latest=null;p.dueText=''}
+  }
+}
 function normalizeLayoutBook(s){
   const seen=new Set();
   const textRows=rows=>Array.isArray(rows)?rows.filter(t=>typeof t==='string'&&t.trim()):[];
@@ -739,6 +764,7 @@ function normalizeState(s){
   s.time=s.time||{era:'元朔',year:1,month:3,xun:'上旬'};
   if(!s.plotLedgerV1){migratePlotLedger(s);s.plotLedgerV1=true} // 一次性迁移须先于 pending 归一：此时剧情类条目还是字符串，模式才匹配得上；归一后再迁永远命中不了
   if(!Array.isArray(s.schemes))s.schemes=[];
+  archiveDestinyCases(s);
   normalizeLayoutBook(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
@@ -902,10 +928,6 @@ function normalizeState(s){
   if(s.tutorialOpening&&s.mainLine&&typeof s.mainLine==='object'&&!Object.keys(s.mainLine).length)delete s.mainLine;
   const ml=s.mainLine;
   if(ml?.id==='dan')ml.id='fan';
-  for(const legacy of s.plots.filter(p=>p?.id===DESTINY_PLOT_ID)){
-    if(legacy.stage==='进行中')legacy.stage='已归档';
-    legacy.latest=null;legacy.dueText='';
-  }
   if(ml&&typeof ml==='object'){
     ml.openingSettled=true;
     if(MAIN_LINE_IDS.includes(ml.id)){

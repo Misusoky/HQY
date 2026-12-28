@@ -1050,6 +1050,7 @@ const UI={
     if(!p)return back+'<div class="sec"><div class="sheet-note">这条已不在账上。</div></div>';
     const now=xunSerial(state.time);
     const left=plotTimeLeft(state,p);
+    if(p.stage==='已归档')return back+`<div class="sec"><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">已归档</div></div>`;
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
     const endShort=p.latest!=null?serialTimeText(p.latest).replace(/^.*?年/,''):'';
     const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬截止':`${endShort||'本旬'}截止`)):(p.dueText?`${p.dueText}截止`:'不设期限');

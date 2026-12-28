@@ -7591,7 +7591,10 @@ function spawnScheme(s,who,method){
   const now=xunSerial(s.time);
   const clueAt=now+1; // 起念次旬即见征兆
   const fireAt=clueAt+(m.id==='accounts'?1:1+Math.floor(Math.random()*2));
-  const sc={id:`sc-${now}-${(s.schemes||[]).length}`,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
+  let serial=(s.schemes||[]).length,id;
+  const taken=new Set([...(s.schemes||[]),...(s.archivedDestinyCases||[]),...(s.plots||[])].map(x=>x?.id));
+  do id=`sc-${now}-${serial++}`;while(taken.has(id));
+  const sc={id,who,aim:m.name,target:m.target,method:m.id,methodName:m.name,
     severity:schemeSeverity(s,who),stage:'布子',start:now,clueAt,fireAt,firedTurn:null,clueShown:false,
     exposed:false,done:false,result:'',clues:m.clues.slice(),note:'尚未显形'};
   if(['medicine','frame'].includes(m.id)){
@@ -12738,7 +12741,7 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
   if(!palaceNoticesActive()||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
   initPalaceNotices(state);
-  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&p.stage!=='已作废'); // 暗流镜像、派系棋、已作废一律不弹
+  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!['已作废','已归档'].includes(p.stage)); // 暗流镜像、派系棋、已作废一律不弹
   if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
     meta.plotNoticeV1=true;
     meta.seenMain=list.map(p=>p.id);
