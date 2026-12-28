@@ -5022,12 +5022,9 @@ const Game={
       !bigEvent&&!opts?._schemePop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
     const visitCue=shareNews&&canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
     const writing=opts?.freeAction&&!bigEvent?opts.mode.text:'';
-    const attempt=writing?planCourtMove(writing):null;
-    const counsel=writing?planCourtCounsel(writing,'',attempt):null;
-    const courtMove=counsel?.act&&counsel.level<2?null:attempt;
-    const replyDraft=courtMove?courtReplyDraft(courtMove):null;
-    const planTask=opts?._lifeOpening?courtPlanRequest('旬首'):replyDraft?.prompt;
-    msg+=courtCueBrief(visitCue,true)+courtMoveBrief(courtMove)+courtCounselBrief(counsel);
+    const book=courtOrderBook(state,writing);
+    const planTask=opts?._lifeOpening?courtPlanRequest('旬首'):book?.plan?.prompt;
+    msg+=courtCueBrief(visitCue,true)+courtOrderPrompt(book);
     if(canLookTalk&&!visitCue)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!!(opts?._pendingWork?.finalReply||opts?._pendingWork?.activeCheck)||!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
@@ -5037,7 +5034,6 @@ const Game={
     const taskEntries=dialogueTaskEntries(state,{who:openingWho,pendingWork:opts?._pendingWork});
     if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)msg+=dialogueTaskPrompt(taskEntries,noScene)+(!noScene?residenceDialoguePrompt(state,openingWho)+dialogueFactPrompt(state,{who:openingWho}):'');
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId})+layoutWitnessBrief(state,opts.visitId,recall);
-    const shortAction=courtMove&&courtActionRequest(courtMove,planTask,opts,adj,taskEntries,spyPrompt);
     const settle=p=>settleAtXun(()=>{
       if(opts?.teaMonth){
         const gain=this.settleTeahouse(opts.teaMonth);
@@ -5087,23 +5083,20 @@ const Game={
       UI.hideBusy();
       soldNotes=[];lastUseIdx=null;
       p._courtCue=visitCue;p._courtMove=false;p._courtVisit=!!opts?.visitId;
-      if(courtMove&&!p._exitBlocked){
-        const report=commitCourtMove(courtMove);
-        if(report){
-          keepCourtReply(replyDraft,p._courtPlan);
-          p.statePatch={log:report};p.changes=[];p.todo=[];p.dossier=[];
-          p._courtMove=report;
-          p._courtCaseId=courtMove.c.id;
-          if(p.hasEvent&&p.scene&&!timelineTextKey(p.narrative).includes(timelineTextKey(report)))p.narrative=[p.narrative,report].filter(Boolean).join('\n');
-        }
-      }
       delete p._counsel;
-      if(counsel&&!courtMove&&!p._exitBlocked){
-        const missed=/未见到|没见到|不见客|谢绝见客|不肯相见|拒见|没能(?:见|送|递|传)|未能(?:见|送|递|传)|没(?:送|递|传)到|未(?:送|递|传)到|信被拦|原封退回|不得其门|不在宫中/.test(p.narrative)||
-          ['refused','away','waiting'].includes(p.visitReception)||
-          p.hasEvent&&!castSetOf(p).has(counsel.who)&&!courtSaidName(String(p.narrative),counsel.who);
-        p._counsel=commitCourtCounsel(counsel,[],null,{missed,delivered:p.narrative});
-        if(p._counsel&&p.hasEvent)p.narrative=[p.narrative,p._counsel].filter(Boolean).join('\n');
+      const submitted=book&&!p.hasEvent&&Array.isArray(p.courtOrders)&&p.courtOrders.length;
+      const orders=courtOrderReceipt(book,p);
+      delete p.courtOrders;
+      const official=orders.find(r=>r.key);
+      if(submitted){
+        const report=orders.map(r=>r.report).join('\n');
+        // 案件处分、劝动分量及关系由专账执行。无效、撤回的请求也不能退回通用数值入口。
+        p.statePatch=report?{log:report}:{};
+        p.changes=[];p.todo=[];p.dossier=[];
+        if(official){
+          p._courtMove=report;
+          p._courtCaseId=official.caseId;
+        }else p._counsel=report;
       }
       p._ordinaryVisit=ordinaryVisit;
       p._npcLifeCandidate=visitCue?null:lifeCandidate;
@@ -5217,7 +5210,7 @@ const Game={
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
         if(p._courtMove){
           const story=filterText(p.narrative);
-          UI.actResult(courtActionTitle(courtMove.key),story,[],timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);
+          UI.actResult(orders.length>1?focus:courtActionTitle(official.key),story,[],timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);
         }else UI.actResult(focus,filterText(p.narrative),gardenFind?['获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||[]),p._counsel,!!p._counsel); // 待续归局面页，不在结果弹窗重复
       }
     });
@@ -5255,11 +5248,11 @@ const Game={
       }
       phase='NARRATING';UI.showBusy('铺排中','正在铺排本旬剧情……',true);
       lastRequest=request;request.busy=true;
-      const job=shortAction||{kind:reqKind,review,planTask,openingForm,openingWho};
+      const job={kind:reqKind,review,planTask,openingForm,openingWho};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
       callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
         if(state!==owner||lastRequest!==request)return;
-        const p=shortAction?courtActionPayload(raw,courtMove):parsePayload(raw,inkAction&&storyAction);
+        const p=parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
           if(!SocialVisits.canCommit(opts.socialAppointment)||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,opts.whoHint))throw new Error('尚未铺排好相见的场景，请重试');
           p.scene.where=opts.socialAppointment.where;
@@ -7724,10 +7717,10 @@ const Game={
     const subjNote=subject?`\n【认人】话里提到「${dispName(subject)}」，但提到不等于要见她：本场对上的应是这件事真正要对上的那个人（经手人、当差的人、管事，或确实要当面见的那位）；她只是被查、被送、被议论的那一方时，不得让她凭空出场自己交代，要写主控去问经手人，或交代自己宫里的人去办。`:'';
     const leadHint=hits.length?`\n【呼应引线】此事与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。挑真相关的推进或了结：能兑现的当旬兑现并回写台账；暂不能的让此事与之产生实质关联（新信息、态度变化、埋下下一步）即可。每条引线最多被提示 ${ECHO_LEAD_TOTAL} 次，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】此事与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。这是本旬的一件实际安排，按下列两种方式之一结算，由你依指令判断：
+    const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。按整段指令的实际来意识别询问、意向、改口和行动，多项分别核对。依需选择：
 【普通交代】若只是独自办事、派人去办、递话、查账、领料、写家书、抄经、整理妆奁等不必长时间当面周旋的事：hasEvent=false，完整结算；正文写清谁去办、怎么办、办到什么程度、最终成没成，办不成要写卡在哪一步。
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 为空数组），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
-无论走哪一路，此事都必须真正影响剧情：普通交代在本次结算里、当面详演在收场那一轮里，statePatch 必须写 log 一句话，并至少落下一项实质结果（银两、关系或恩宠、才艺、行囊、待续 pending、剧情账 plots 的推进或新立、状态、情报、机会）。办不成、被推诿、扑空、逾矩受斥同样是结果：写明卡在哪一步，并留下代价或后患（欠人情、走漏风声、失掉时机、被人记恨、下人抱怨等）；不得只写一段没有下文的过程，也不得把没请示过的事写成既成事实。${subjNote}${leadHint}${pendHint}`;
+普通交代以本次实际结果为准，当面详演按完整对白和最终选择结算。询问、闲谈、暂缓、被拒或扑空可以没有数值变化，说明真实进展即可。不得为交差编造代价、欠情、泄密、暗流或待办。已有专账的事不再用 statePatch 结算一次。${subjNote}${leadHint}${pendHint}`;
     UI.closeSheet();
     UI._focusDraft=null;
     this.round1(msg,`吩咐·${t.length>12?t.slice(0,12)+'…':t}`,cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),allowScene:true,freeAction:true,mode:{kind:'act',text:t,who:'',ctx,ids:hits.map(p=>p.id)}});

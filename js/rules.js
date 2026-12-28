@@ -3367,8 +3367,8 @@ function adjustCourtPosition(c,key,who){
 
 // 只有实作才借这一次行动（或拜访收尾）的请求问当事人如何应对。
 // 先用不写档的副本列出合法手段。行动落地才可暂存，换旬按新局势再审一次。
-function courtReplyDraft(move){
-  const c=move?move.c:courtCurrents().findLast(c=>c.trail.at(-1)?.input&&c.trail.at(-1).turn===state.turn);
+function courtReplyDraft(move,current=null){
+  const c=move?move.c:current||courtCurrents().findLast(c=>c.trail.at(-1)?.input&&c.trail.at(-1).turn===state.turn);
   const turn=state.turn;
   if(c?.kind!=='free'||c.closed!=null||c.replyTurn===turn||c.due!==turn+1||c.limit<=turn+1||
       c.inquest||c.claim||c.hazard||move?.key==='exposed'||state.butterflyEnd)return;
@@ -3771,6 +3771,7 @@ function hearCourtCounsel(row){
   if(row.journalFact)hearJournalNews(row,r.who);
 }
 
+// 旧档文本与打字时的风险预览。猜中也不能作为积案的提交凭据。
 function planCourtMove(text,listener=''){
   if(!text||!courtCurrents().length||disguiseActive(state)||courtDetained()||state.butterflyEnd)return;
   const input=String(text).trim();
@@ -9326,7 +9327,11 @@ function factionInvitationReplyPending(s){
 function dialogueCourtOptions(s,ctx,who){
   if(s!==state||!dialogueActiveScene(ctx)||ctx.banquet||ctx.pendingWork||ctx.chamber||
      !dialogueActorAvailable(s,who)||courtDetained()||s.butterflyEnd)return [];
-  const options=[],agent=dialogueCarrierEligible(s,who);
+  return courtActionOptions(s,who,dialogueCarrierEligible(s,who));
+}
+// 宫务传令与当面吩咐共用已读案卷、能否接触原件、证人与重审资格。
+function courtActionOptions(s,who,agent,order=false){
+  const options=[];
   for(const c of courtCurrents(s)){
     const last=c.trail?.findLast(r=>r.notice&&r.heard!=null);
     if(!last||!c.id||!c.moves)continue;
@@ -9340,9 +9345,10 @@ function dialogueCourtOptions(s,ctx,who){
     if(c.kind==='free'){
       const lead=publicCourtLead(c,last);
       if(!lead)continue;
-      if(lead.review){if(who===lead.w)add('review',who);continue}
+      if(lead.review){if(order||who===lead.w)add('review',lead.w);continue}
       if(c.closed!=null)continue;
-      if(!q&&!c.claim&&!c.hazard&&!m.warn&&[actor,victim].includes(who))add('warn',who);
+      if(!q&&!c.claim&&!c.hazard&&!m.warn)
+        for(const id of [actor,victim])if(order||id===who)add('warn',id);
       if(lead.hurt&&!m.rescue&&(who===lead.hurt||agent))add('rescue',lead.hurt);
       const handler=lead.w;
       if(!agent&&who!==handler)continue;
@@ -9357,7 +9363,7 @@ function dialogueCourtOptions(s,ctx,who){
     }
     if(c.closed!=null||!['gate','seal','school','death'].includes(c.kind))continue;
     const step=c.step||0,seal=c.kind==='seal';
-    if(!q&&!step&&!m.warn&&who===victim)add('warn',victim);
+    if(!q&&!step&&!m.warn&&(order||who===victim))add('warn',victim);
     if(c.kind==='gate'&&!q&&step===1&&!m.rescue&&(who===victim||agent))add('rescue',victim);
     if(!agent&&who!==witness)continue;
     const handler=publicId(witness)&&npcLifeEligible(witness)&&!m.silence?witness:'';
@@ -9367,6 +9373,106 @@ function dialogueCourtOptions(s,ctx,who){
     if(!m.exposed)add('destroy',handler||victim);
   }
   return options;
+}
+// 吩咐只列现在可做的事，不从问句、代词或转述预判已动手。索引只在提交这次安排时有效。
+function courtOrderBook(s,input,prepare=true){
+  if(!input||s!==state||disguiseActive(s)||courtDetained(s)||s.butterflyEnd)return null;
+  const cases=courtCurrents(s),entries=[];
+  const named=Object.keys(s.npcs||{}).filter(id=>dialogueKnownActor(s,id)&&dialogueCounselReady(s,id)&&
+    [id,npcLifeName(id,s),s.npcs[id].realName].some(n=>n?.length>1&&input.includes(n)&&courtNpcKey(s,n)===id));
+  const actions=courtActionOptions(s,'',true,true);
+  const add=(opt,c,kind='',rival='')=>{
+    const who=opt.target;
+    const hearing=kind?courtCounselHearing(who,false,c,kind,rival):null;
+    const action=opt.action;
+    const stage=hearing?['refused','partial','done'][hearing.level]:'done';
+    const ref='C'+(entries.length+1);
+    const view={ref,事由:opt.subject||undefined,行动:kind===action?kind:courtActionTitle(action),
+      对象:npcLifeName(who,s),相关人:rival?npcLifeName(rival,s):undefined,
+      送达后:stage,封存后动手会露馅:opt.sealed||undefined};
+    entries.push({opt,c,hearing,kind,rival,view});
+  };
+  for(const opt of actions){
+    const c=cases.find(c=>c.id===opt.caseId);
+    const kind=c?.kind==='free'&&dialogueCounselReady(s,opt.target)&&['warn','testify','review'].includes(opt.action)?
+      opt.action==='warn'?'示警':'相助':'';
+    add(opt,c,kind,kind&&opt.action!=='review'?[c.actor,c.victim].find(id=>id!==opt.target&&
+      c.trail.some(r=>r.notice&&r.heard!=null&&r.about?.includes(id)))||'':'');
+  }
+  for(const target of named){
+    const heard=(c,id)=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about?.includes(id));
+    const open=cases.filter(c=>c.kind==='free'&&c.closed==null&&!c.inquest);
+    for(const action of COURT_COUNSEL_KINDS){
+      const rivals=named.filter(id=>id!==target);
+      for(const rival of action==='请援'?rivals:['',...rivals]){
+        const linked=open.filter(c=>action==='请援'?[c.actor,c.victim].includes(rival)&&heard(c,rival):
+          [c.actor,c.victim,c.witness].includes(target)&&heard(c,target)&&(!rival||heard(c,rival)));
+        for(const c of linked.length?linked:[null]){
+          add({action,target,subject:courtPublicSubject(c),caseId:c?.id,revision:c?.trail.length},c,action,rival);
+        }
+      }
+    }
+  }
+  if(!entries.length)return null;
+  const touched=[...new Set(entries.map(x=>x.c).filter(c=>c?.kind==='free'&&c.item&&input.includes(c.item)))];
+  return {owner:s,turn:s.turn,input,entries,plan:prepare&&touched.length===1?courtReplyDraft(null,touched[0]):null};
+}
+function courtOrderPrompt(book){
+  if(!book)return '';
+  const groups=new Map();
+  for(const {view:v} of book.entries){
+    const group=JSON.stringify([v.事由,v.对象,v.相关人]);
+    if(!groups.has(group))groups.set(group,{事由:v.事由,对象:v.对象,相关人:v.相关人,可选:{}});
+    groups.get(group).可选[v.ref]=v.行动+' '+v.送达后+(v.封存后动手会露馅?'，封条破损会露馅':'');
+  }
+  return '\n【已读案卷与传话】只在本次吩咐确实付诸行动、无需当面续谈时给顶层 courtOrders 数组。完整理解原意与最后改口，询问、转述、打算、撤回均不报。不把听说当证实。逐项填 {ref,quote:本次吩咐的连续原文,receipt:本回正文中落实此事的连续原文,stage}。每案本次只报最后实际行动；送达后的回应照表（done办成、partial只听进一半、refused婉拒），传话未到为missed。只写眼前经过，不代判下旬、生死、处分或加扣数值。其余事项仍按各自规则。候选不是已发生的事实：'+JSON.stringify([...groups.values()]);
+}
+function courtOrderReceipt(book,p){
+  if(!book||book.owner!==state||book.turn!==state.turn||book.closed||state.butterflyEnd||courtDetained()||
+     disguiseActive(state)||p?._exitBlocked||p?.hasEvent||!Array.isArray(p?.courtOrders))return [];
+  book.closed=true;
+  const current=courtOrderBook(state,book.input,false);
+  if(!current)return [];
+  const rows=[],used=new Set();
+  // 从最后一项起核对。没有实作或凭据时不准拿前文补成一项成功。
+  for(const r of p.courtOrders.slice().reverse()){
+    if(state.butterflyEnd||courtDetained())break;
+    const entry=book.entries.find(e=>e.view.ref===r?.ref);
+    if(!entry)continue;
+    const {opt,c,hearing,kind,rival,view}=entry;
+    const {action,target:who}=opt;
+    const key=kind===action?who:c;
+    if(used.has(key))continue;
+    used.add(key);
+    if(!current.entries.some(e=>e.c===c&&e.rival===rival&&e.kind===kind&&e.opt.target===who&&
+       e.opt.action===action&&e.opt.revision===opt.revision&&!!e.opt.sealed===!!opt.sealed&&
+       e.view.对象===view.对象&&e.view.相关人===view.相关人&&e.view.事由===view.事由&&e.view.送达后===view.送达后))continue;
+    if(typeof r.quote!=='string'||r.quote.trim().length<2||!book.input.includes(r.quote)||
+       typeof r.receipt!=='string'||r.receipt.trim().length<3||!String(p.narrative||'').includes(r.receipt)||
+       r.stage!==view.送达后&&!(kind&&r.stage==='missed'))continue;
+    const counsel=kind===action;
+    if(counsel&&(!courtSaidName(r.quote,who)||rival&&!courtSaidName(r.quote,rival)))continue;
+    if(!counsel&&!courtSaidName(r.quote,who)&&!r.quote.includes(opt.subject)&&
+       book.entries.some(e=>e.c&&e.c!==c))continue;
+    if(hearing&&(counsel||r.stage!=='done')){
+      const d={turn:book.turn,face:false,who,rival,c,step:c?.step,input:r.quote,kind,act:counsel?undefined:action,...hearing};
+      const report=commitCourtCounsel(d,[],null,{missed:r.stage==='missed',witnessed:true});
+      if(report)rows.push({kind,report});
+      continue;
+    }
+    const keyAction=opt.sealed?'exposed':action;
+    const fact=courtActionFact(c,opt,keyAction);
+    const report=commitCourtMove({c,key:keyAction,who,turn:book.turn,beats:opt.revision,input:r.quote.slice(0,120),fact});
+    if(!report)continue;
+    if(book.plan?.c===c&&p._courtPlan&&keyAction!=='exposed')keepCourtReply(courtReplyDraft(null,c),p._courtPlan);
+    rows.push({key:keyAction,caseId:c.id,report});
+  }
+  return rows.reverse();
+}
+function courtActionFact(c,match,action){
+  if(action==='warn'&&c.kind==='free')return courtWarningFact(c,match.target);
+  return match.subject+' · '+npcLifeName(match.target)+' · '+courtActionTitle(action)+
+    (action==='exposed'?'，封条破损，当场被指认。':'。');
 }
 function dialogueCounselReady(s,who){
   return npcJournalEnabled()&&dialogueActorAvailable(s,who)&&npcLifeEligible(who)&&
@@ -9519,8 +9625,7 @@ function settleDialogueCourt(s,ctx,f,rows){
     if(result!=null)return receipt(result);
   }
   const action=match.sealed?'exposed':match.action;
-  const fact=action==='warn'&&c.kind==='free'?courtWarningFact(c,match.target):match.subject+' · '+npcLifeName(match.target,s)+' · '+courtActionTitle(action)+
-    (action==='exposed'?'，封条破损，当场被指认。':'。');
+  const fact=courtActionFact(c,match,action);
   const report=commitCourtMove({c,key:action,who:match.target,input:input.text.slice(0,120),turn:s.turn,beats:match.revision,fact});
   if(report)ctx.courtMove=true;
   return receipt(report);

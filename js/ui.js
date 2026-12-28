@@ -320,14 +320,14 @@ const UI={
     if(move?.c.kind==='free'&&move.key==='exposed')return courtSealWarning(move.c.item);
     if(move?.c.kind==='free')return courtActionTitle(move.key)+' · '+move.c.item;
     if(!lead||!courtSubjectMention(lead.c,text))return '';
-    if(!listener)return '未认出干预，按普通行事办理';
+    if(!listener)return '涉及'+lead.c.item+'，是否出手以原案回执为准';
     return /打听|想问|请问|[吗么？?]|听说|听闻|查清了|有眉目/.test(text)?'只接话 · 打听消息，不会动手':'只接话 · 未认出干预';
   },
   focusCostLabel(value){
     const text=value.trim();
     if(!text)return '按所写事项扣精力';
     const cost=focusEnergyCost(text),hint=this.courtDraftLabel(text);
-    return '耗精力 '+cost+(cost>state.energy?' · 将晕倒':'')+(hint?' · '+hint:'');
+    return '耗精力 '+cost+(cost>state.energy?' · 将晕倒':'')+(hint?' · 若实际执行，'+hint:'');
   },
   editFocus(text){
     this._focusDraft={owner:state,turn:state.turn,text};

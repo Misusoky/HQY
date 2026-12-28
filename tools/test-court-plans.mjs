@@ -1955,3 +1955,65 @@ test('经手人受压后真正交出记录才算相助，拒绝作证不会虚�
     assert.doesNotMatch(r('UI.sheetPalaceBonds()'),/作保|盟友|施压|何贵人/);
   }
 });
+
+// 吩咐在同一次剧情回包中核对实作。旧版文本预览和后台计划都不能提交案件。
+test('吩咐依同一次回执核实原文和公开案卷，不凭行动字眼、暗账或已过期的计划出手',()=>{
+  const r=game();
+  r(`step(base,false);const c=latest(),text='赤缎保结请分别保管，稍后再看要不要追问。';
+    const sheet=()=>courtOrderBook(state,text),before=sheet();
+    const received=(book,action,patch={},proof='正副两份已各有签押。')=>({
+      narrative:proof,courtOrders:[{ref:book.entries.find(x=>x.opt.action===action).view.ref,
+        quote:'赤缎保结请分别保管',receipt:proof,stage:'done',...patch}]});
+    read();const proposal=sheet();`);
+  assert.equal(r('before'),null);
+  assert.doesNotMatch(r('courtOrderPrompt(proposal)'),/北仓雪案|针孔|旧部|迫她撤名/);
+  assert.equal(r('courtOrderReceipt(proposal,{narrative:"赤缎保结已经封存。" }).length'),0);
+  for(const bad of ["{stage:'withdrawn'}","{ref:'C99999'}","{receipt:'暗中另押一份'}","{quote:'把原件丢进火里'}"]){
+    assert.equal(r(`{const page=sheet();courtOrderReceipt(page,received(page,'protect',${bad})).length}`),0);
+  }
+  assert.ok(!r('c.moves.protect'));
+  r(`const old=sheet(),done=received(old,'protect');c.trail.push({title:'新证',fact:'经手人已经更换。'});`);
+  assert.equal(r('courtOrderReceipt(old,done).length'),0);
+  assert.ok(!r('c.moves.protect'));
+  r(`c.trail.pop();const accepted=sheet(),payload=received(accepted,'protect');`);
+  assert.match(r('courtOrderReceipt(accepted,payload)[0].report'),/封存凭据/);
+  assert.equal(r('courtOrderReceipt(accepted,payload).length'),0);
+  assert.equal(r("c.trail.filter(t=>t.move==='protect').length"),1);
+  assert.equal(r("sheet().entries.some(x=>x.opt.action==='protect')"),false);
+});
+
+test('封条处分只接已执行的原单，询问、最后撤回、读档换人和旧单重放均不罚',()=>{
+  const r=game();
+  r(`step(base);act('把赤缎保结封好');
+    const orderBook=()=>courtOrderBook(state,'把赤缎保结投井。');
+    const request=order=>({narrative:'绳结断了，当差的撞见了。',courtOrders:[{
+      ref:order.entries.find(x=>x.opt.sealed).view.ref,quote:order.input,receipt:'绳结断了',stage:'done'}]});
+    const change=orderBook(),reply=request(change);reply.courtOrders.push({...reply.courtOrders[0],stage:'withdrawn'});
+    const waiting=orderBook(),waitingResult=request(waiting);`);
+  assert.equal(r('courtOrderReceipt(change,reply).length'),0);
+  assert.equal(r('courtOrderReceipt(orderBook(),{narrative:"她问要不要投井",courtOrders:[]}).length'),0);
+  assert.equal(r('mlFavor(state)'),10);
+  r('refresh()');
+  assert.equal(r('courtOrderReceipt(waiting,waitingResult).length'),0);
+  r('const take=orderBook(),result=request(take)');
+  assert.match(r('courtOrderReceipt(take,result)[0].report'),/宠爱 −8，忌惮 −5/);
+  assert.equal(r('courtOrderReceipt(take,result).length'),0);
+  assert.equal(r('mlFavor(state)'),2);
+  assert.equal(r("mlAttr(state,'忌惮')"),15);
+});
+
+test('递话未达、劝说受阻及多位当事人分开核实，出现会面只等亲口回应',()=>{
+  const r=game();
+  r(`state.npcLife={currents:[],news:[]};const note='告诉桑嫔我愿出面，另请祁妃消气。';
+    const draft=()=>courtOrderBook(state,note);
+    const row=(page,id,action,stage,receipt)=>({ref:page.entries.find(x=>x.opt.target===id&&x.kind===action&&!x.rival).view.ref,
+      quote:note,stage,receipt});
+    const first=draft(),missed=row(first,W,'相助','missed','信尚未送到桑嫔手上');
+    const denied=row(first,A,'劝和','refused','祁妃不肯罢休');
+    const p={narrative:'信尚未送到桑嫔手上。祁妃不肯罢休。',courtOrders:[missed,denied]};`);
+  assert.equal(r('courtOrderReceipt(first,{...p,hasEvent:true}).length'),0);
+  assert.equal(r('courtOrderReceipt(draft(),p).length'),2);
+  assert.ok(r('state.npcLife.counsels.find(x=>x.who===W).failed'));
+  assert.equal(r('state.npcLife.counsels.find(x=>x.who===A).level'),0);
+  assert.equal(r("courtOrderReceipt(draft(),{...p,courtOrders:[{...denied,stage:'done'}]}).length"),0);
+});
