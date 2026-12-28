@@ -58,7 +58,7 @@ const morning=(outcome,bond,patch)=>speech('天亮了，朕记着你昨夜的话
 
 test('未成年人、缺龄、矛盾年龄与不适宜的状态一律不能靠传召道具绕开',()=>{
   const {run}=fixture();
-  assert.equal(run("Array.from({length:100},()=>{crRollAge();return cr.age}).every(a=>a>=18&&a<=21)"),true);
+  assert.equal(run("crRollAll();Object.hasOwn(cr,'age')"),false);
   run('const original=JSON.stringify(state)');
   for(const change of ['state.protagonist.age=17','delete state.protagonist.age','state.protagonist.age=true',
     'state.world.emperor.age=17','delete state.world.emperor.age','state.npcs.皇帝.age=15','state.npcs[state.world.emperor.name]={age:16}',
@@ -525,4 +525,21 @@ test('导入恢复后自动档同步为当前进度，保留独立手动档与�
   assert.equal(run('JSON.parse(localStorage.getItem(SV.auto)).state.turn'),20);
   assert.equal(run('JSON.parse(localStorage.getItem(SV.manual(1))).state.turn'),20);
   assert.equal(run('loadCurrent().state.turn'),20);
+});
+
+test('新主角明确成年无具体年龄；旧档仅按可靠日历成长，模型不得改成年状态',()=>{
+  const {run,read}=fixture();
+  run("const original=JSON.stringify(state);delete state.protagonist.age;state.protagonist.adult=true");
+  assert.ok(run("chamberAdults(state)"));
+  assert.equal(run("Object.hasOwn(compactState(state,'拜访').protagonist,'age')"),false);
+  run("delete state.protagonist.adult");
+  assert.equal(run("chamberAdults(state)"),false);
+  run("applyPatch({'protagonist.adult':true,protagonist:{adult:true}})");
+  assert.equal(run("chamberAdults(state)"),false);
+  run("state=JSON.parse(original);state.protagonist.age=17;state.time.year=state.world.year+2;state.time.month=11;state.turn=65");
+  assert.ok(run("chamberAdults(state)"));
+  run("state.turn=1");
+  assert.equal(run("chamberAdults(state)"),false);
+  run("state.turn=65;state.time.era='其他年号'");
+  assert.equal(run("chamberAdults(state)"),false);
 });

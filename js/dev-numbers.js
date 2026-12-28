@@ -48,6 +48,7 @@ const DevNumbers=(()=>{
     const seen=new WeakSet(), out=[];
     const walk=(v,path)=>{
       if(['courtTable','epithetPetition','skills'].includes(path[0]))return;
+      if(path[0]==='protagonist'&&path[1]==='age')return;
       if(path[0]==='protagonist'&&path[1]==='attributes'&&['才华','慧心'].includes(path[2]))return;
       if(typeof v==='number'&&Number.isFinite(v)){
         if(path[0]==='protagonist'&&path[1]==='skills')return;

@@ -110,7 +110,8 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     out.world={...out.world,emperor:{...s.world.emperor,persona:emperorPersonaText(s)}};
   }
   if(out.protagonist&&typeof out.protagonist==='object'){
-    out.protagonist=Object.assign({},s.protagonist);
+    out.protagonist=Object.assign({},s.protagonist,{adult:protagonistAdult(s)});
+    delete out.protagonist.age;
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
     if(s.courtTable){
       out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
@@ -507,7 +508,7 @@ function chamberSystem(n,morning=false){
   const context={time:n.time,when:morning?'次日清晨':chamberTime(n),location:n.where,
     route:n.visit?'帝驾临你的住处，次晨由你送驾':'你奉召前往养心殿寝殿，次晨才离殿回宫',
     reason:n.source==='incense'?'敬事房奉旨传召，帝今夜召你相见。':n.source==='intercept'?'帝改了原定的牌子，今夜召你相见。':CHAMBER_REASONS[n.source],original:n.intercept?.success?n.intercept.who:undefined,
-    protagonist:{name:p.name,rank:courtLabel(p.rank),age:p.age},address:sceneAddress('皇帝'),
+    protagonist:{name:p.name,rank:courtLabel(p.rank),adult:protagonistAdult(state)},address:sceneAddress('皇帝'),
     emperor:{name:w.name,age:w.age,persona:emperorPersonaText(state)||w.traits,health:w.health,hobby:w.hobby,
       hisState:e.hisState,relationship:empTier(),memories:emperorRecall(e,12)},
     pending:(state.pending||[]).filter(row=>dialogueKnownPending(row,emperorKey())).slice(-5).map(pendText),
@@ -777,7 +778,7 @@ function buildSceneSystem(who,interaction=false,choice){
     time:fmtTime(),sceneTime:sceneCtx?.meta?.when||undefined,
     location:sceneCtx?.meta?.where||(sceneCtx?.banquet?undefined:state.location),
     residence:Game.homeLocation(), // 住处只是档案信息，不是本场地点
-    protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,age:p.age,personality:normalizePersona(p.personality),stance:presenceCue(state)},
+    protagonist:{name:p.name,rank:state.courtTable?courtLabel(p.rank):p.rank,rankEpithet:protagonistRankParts(state).epithet||undefined,adult:protagonistAdult(state),personality:normalizePersona(p.personality),stance:presenceCue(state)},
     outsidePalace:cityTripActive(state)||undefined,
     npc:{name:dispName(who),realName:n.realName,residence:n.residence||undefined,rank:state.courtTable?courtLabel(n.rank,who):n.rank,age:heirDialogueAge(state,who)??n.age,faction:n.faction,
       familyKin:familySisterBrief(who)||undefined,

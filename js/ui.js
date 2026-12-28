@@ -865,7 +865,7 @@ const UI={
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=!adults?'你与皇帝都须年满十八岁，年龄不明时也不能承宠。':chamberCurrent()?'今夜已有安排。':revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':!nightSummonAllowed()?'你气血不足，今夜不宜承宠。':lowE?'精力不足十点，本旬无法打点争取。':'';
+    const hint=!adults?'仅在双方明确成年时开放承宠。':chamberCurrent()?'今夜已有安排。':revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':!nightSummonAllowed()?'你气血不足，今夜不宜承宠。':lowE?'精力不足十点，本旬无法打点争取。':'';
     return this.chamberIntelHtml()+`<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
       ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}

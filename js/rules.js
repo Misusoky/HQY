@@ -12998,11 +12998,29 @@ function nightMeWeight(intent){
   if(intent&&intent.mode==='strive'&&intent.paid)w*=1.12;
   return Math.max(0,w);
 }
-// 只认本档明载的年龄。旧档缺失或另有未成年记录时，不从位份或外貌推断成年。
+// 新主角明确为成年人，不设置具体年龄。旧档以原记载和实际日历为准，不能凭空认定成年。
+function chamberAgeYears(value){
+  return (typeof value==='number'||typeof value==='string'&&/^\d+$/.test(value))&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;
+}
+function protagonistAdult(s){
+  const p=s?.protagonist;
+  if(!p)return false;
+  if(p.age==null)return p.adult===true;
+  const age=chamberAgeYears(p.age);
+  if(age==null)return false;
+  if(age>=18)return true;
+  const t=s.time,w=s.world;
+  const start=Number(w?.year),year=Number(t?.year),month=Number(t?.month);
+  if(!w?.era||w.era!==t?.era||!Number.isSafeInteger(start)||start<1||
+    !Number.isSafeInteger(year)||!Number.isSafeInteger(month)||month<1||month>12)return false;
+  const months=(year-start)*12+month-3;
+  if(!Number.isSafeInteger(s.turn)||months<0||months>s.turn)return false;
+  return age+Math.floor(months/12)>=18;
+}
 function chamberAdults(s,partner=s?.protagonist){
-  const adult=age=>(typeof age==='number'||typeof age==='string'&&/^\d+$/.test(age))&&Number.isSafeInteger(Number(age))&&Number(age)>=18;
+  const adult=age=>(chamberAgeYears(age)??-1)>=18;
   const emperor=s?.world?.emperor;
-  return adult(partner?.age)&&adult(emperor?.age)&&
+  return (partner===s?.protagonist?protagonistAdult(s):adult(partner?.age))&&adult(emperor?.age)&&
     ['皇帝',emperor.name,emperorRelKeyIn(s)].every(k=>s.npcs?.[k]?.age==null||adult(s.npcs[k].age));
 }
 function nightSummonAllowed(s=state){
@@ -13186,7 +13204,7 @@ function conceptionChance(){
   const p=state.protagonist||{},at=p.attributes||{};
   let c=0.10+(Number(at['体质'])||50)/2*0.0035; // 孕率＝体质一半
   if(nightCharmActive())c+=0.14;
-  if((Number(p.age)||18)<=20)c+=0.04;
+  c+=0.04; // 成年主角不按年龄另分孕率档
   const ti=Number(at['体质'])||50;
   if(ti<50)c-=0.08;if(ti<35)c-=0.07;
   if(chamberFavor()>=70)c+=0.03;
@@ -16317,7 +16335,6 @@ function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才
   return _crNameDeck.pop();
 }
 function crRollName(){cr.name=crDrawName()}
-function crRollAge(){cr.age=18+Math.floor(Math.random()*4)} // 新档以成年入宫，不改旧档年龄
 function crRollFamily(){cr.family=Math.floor(Math.random()*CR_FAMILIES.length)}
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
 const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 体质／才华／外貌各 60 起，另给 10 点自由分配
@@ -16332,7 +16349,7 @@ function crRollAttrs(){
   syncPregRate(cr.attrs);
 }
 function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
-function crRollAll(){crRollName();crRollAge();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
+function crRollAll(){crRollName();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -17394,7 +17411,7 @@ const SHOP_CATALOG = {
   '承恩香': {kind:'consumable', mode:'instant', cost:60,
     desc:'一匣暗红香末，甜暖里带一点辛，据说是前朝教坊司流出来的方子。',
     usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。',
-    fx:'本旬末你将获夜召，是否共寝由你们决定。你与皇帝都须年满十八岁，有孕、产后、气血亏虚或帝不进后宫时用不得。'},
+    fx:'本旬末你将获夜召，是否共寝由你们决定。双方须明确成年，有孕、产后、气血亏虚或帝不进后宫时用不得。'},
   '壮骨膏': {kind:'consumable', mode:'scene', cost:60,
     desc:'黑亮膏药一方，药气辛辣，专治筋骨亏虚。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
@@ -17852,7 +17869,7 @@ function craftBuildPayload(data){
   return {
     time:fmtTime(),
     place:(state&&state.location)||'',
-    protagonist:{name:p.name,rank:courtLabel(p.rank),age:p.age,personality:normalizePersona(p.personality),skills:relevant},
+    protagonist:{name:p.name,rank:courtLabel(p.rank),adult:protagonistAdult(state),personality:normalizePersona(p.personality),skills:relevant},
     kind:(data.materials[0]&&data.materials[0].kind)||'杂', // 本次手作类别：同类不混用，取材料类
     materials:data.materials.map(m=>({name:m.name,count:m.count,kind:m.kind,tier:m.tier,tags:m.tags})),
     energy:data.energy,
@@ -18316,7 +18333,7 @@ function cookBuildPayload(data){
   for(const k in sk)if(/烹饪|药理|医术/.test(k))relevant[k]=sk[k];
   return {
     time:fmtTime(),place:'小厨房',
-    protagonist:{name:p.name,rank:courtLabel(p.rank),age:p.age,personality:normalizePersona(p.personality),skills:relevant},
+    protagonist:{name:p.name,rank:courtLabel(p.rank),adult:protagonistAdult(state),personality:normalizePersona(p.personality),skills:relevant},
     materials:data.materials.map(m=>({name:m.name,count:m.count,tier:m.tier,tags:m.tags})),
     cook:data.cook?{name:data.cook.name,skill:data.cook.skill,delegated:true}:{name:p.name,skill:cookSkillValue(),delegated:false},
     energy:data.cook?20:data.energy,inspiration:data.inspiration
@@ -18995,7 +19012,7 @@ function heqinOpeningReply(route){
 function buildHeqinOpening(table=null,emperorPersona=''){
   const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
-  const s=buildOpeningWorld({emperorPersona,name:'闻人令仪',age:20,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
+  const s=buildOpeningWorld({emperorPersona,name:'闻人令仪',adult:true,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]},table).state;
   const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);

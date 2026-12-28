@@ -481,7 +481,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   delete patch['protagonist.rank'];
   delete patch['protagonist.rankEpithet']; // 普通剧情及晋位不能另赐或抹掉封号
   if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {name,age,rank,rankEpithet,dead,alive,points,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,familyBackstory,origin,pregnancy,...rest}=patch.protagonist;
+    const {name,age,adult,rank,rankEpithet,dead,alive,points,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,familyBackstory,origin,pregnancy,...rest}=patch.protagonist;
     patch.protagonist=rest;
   }
   if(patch.rankBreak!=null){
@@ -513,7 +513,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(['protagonist','world','protagonist.attributes','protagonist.skills'].includes(k)&&
       (!patch[key]||typeof patch[key]!=='object'||Array.isArray(patch[key])))continue;
     if(k==='world'){
-      const {emperor,heirs,residence,mainPalace,mainConsort,extraPalaces,residenceRegistry,residenceOrders,residenceHistory,...world}=patch[key];
+      const {emperor,year,era,heirs,residence,mainPalace,mainConsort,extraPalaces,residenceRegistry,residenceOrders,residenceHistory,...world}=patch[key];
       patch[key]=world;
     }
     if(/^world\.(?:residence|mainPalace|mainConsort|extraPalaces|residenceRegistry|residenceOrders|residenceHistory)(?:\.|$)|^residenceMove(?:\.|$)/.test(k))continue;
@@ -522,7 +522,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
     if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
     if(dgNow&&(/^relationships(?:\.|$)/.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
-    if(/^(?:mainBeat|lifeScroll|endingSeen|turn|time|paceTrail|world\.emperor|protagonist\.(?:name|age|dead|alive))(?:\.|$)/.test(k))continue; // 身份、年龄和结局由本地规则判定
+    if(/^(?:mainBeat|lifeScroll|endingSeen|turn|time|paceTrail|world\.(?:emperor|year|era)|protagonist\.(?:name|age|adult|dead|alive))(?:\.|$)/.test(k))continue; // 身份、年龄和结局由本地规则判定
     if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
       const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(paceValue(old,obj[w]));if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
       continue}
@@ -2001,7 +2001,7 @@ const Game={
       return;
     }
     sanitizeAttrs(cr.attrs); // 只留体质／才华／外貌／忌惮，孕率按体质重算
-    this._createdProtagonist={name:cr.name.trim()||'无名氏',age:cr.age,rank,
+    this._createdProtagonist={name:cr.name.trim()||'无名氏',adult:true,rank,
       family:`${fam.k}：${fam.d}`,origin:cr.origin,
       familyBackstory:story||undefined,
       openingFamilyRoster:story?this._openingRank.family:undefined,
@@ -2352,7 +2352,7 @@ const Game={
   setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(courtDetained()){toast('禁足期间已撤牌');return}
-    if(!chamberAdults(state)){toast('你与皇帝都须年满十八岁才能承宠');return}
+    if(!chamberAdults(state)){toast('仅在双方明确成年时开放承宠');return}
     if(state.pregnancy){toast('有孕在身，太医嘱咐静养，不宜承宠');return}
     if((Number(state.postpartumUntil)||0)>(state.turn||0)){toast('产后调养未满，暂不宜承宠');return}
     const turn=state.turn||0;
@@ -9782,7 +9782,7 @@ const Game={
     if(Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     if(it.name==='同心结'){this.openKnotPick(i);return}
     if(it.name==='承恩香'){ // 只定相见，不能替双方同意
-      if(!chamberAdults(state)){toast('你与皇帝都须年满十八岁才能使用承恩香');return}
+      if(!chamberAdults(state)){toast('仅在双方明确成年时可用承恩香');return}
       if(!nightSummonAllowed()){toast('今夜不宜承宠（有孕、产后或气血太虚）');return}
       const e0=state.emperor||{};
       if(e0.absence&&String(e0.absence.reason||'').trim()){toast('帝这几日不进后宫');return}
