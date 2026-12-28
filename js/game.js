@@ -1221,12 +1221,19 @@ function dialogueWorkOrder(item){
     scope:gift?'gift':task.scope||task.kind||'legacy',target:gift?.npc||task?.target||null,
     ...(task?.draftOnly?{draftOnly:true}:{}),...(gift?{item:gift.item,count:dialogueQuantity(gift)}:{})};
 }
+// 承领凭据可能同时提到多项不同委办。尚无进展时只提供本单的已核实阶段，避免把整句多项承诺当成各单都在办。
+function pendingTaskProgress(item){
+  const task=item?.dialogueTask;
+  if(task?.actor==='npc'&&ordinaryDutyScope(task.scope)&&task.stage==='promised')
+    return '原承办人已明确承领这一项差事，尚无已核实的实质进展。';
+  return item?.work?.note||'';
+}
 function dialogueWorkGuide(order,scene=false){
   if(!order)return '';
   return '\n【仅办理这张原单】'+JSON.stringify(order)+'。在 pendingOutcome 中逐项复制上述身份和数量，另填 status、success，'+
     (scene?'line 对应本人已演出的 say/act 行号，不能用收场新写的话。':'completionEvidence 填正文中确实呈现的承办人或当事人本次答复原文。')+
     (order.draftOnly?'原单只准准备草稿、名单或报价，只核准备结果，不能代发或动用银物。':'')+
-    '请示完成只证明已按原委办取得答复，未获准或失败照实写明，不得越权颁令、改档或改变当事人。递交物品仅在本人实际收下原物时填 accepted:true。';
+    '当前只说所选事项本身的具体结果。承领原话可能同时列了多个任务，其他事项与已撤回事项均不自动算已办；不补写无关的行走、请示、递话或交割。请示完成只证明已按原委办取得答复，未获准或失败照实写明，不得越权颁令、改档或改变当事人。递交物品仅在本人实际收下原物时填 accepted:true。';
 }
 function verifiedDialogueOutcome(item,out,story,rows){
   const order=dialogueWorkOrder(item);
@@ -1288,7 +1295,7 @@ function finalPendingReply(act,item,payload,played=[]){
 }
 function finalPendingReplyMessages(msg,extra='',order=null){
   return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
-用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
+以本单的事项名与承办人为唯一回话主题。若先前引文同时列出其他差事，其他差事只是历史语境，不能由此推断其已执行或犹在办理；尤其不要写先前已取消、未获准或无关事项的行踪。用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
 只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true,"completionEvidence":"逐字照抄正文中确认结果的完整原话"}}。有原单时同时照抄其所有身份和数量字段。没办成用布尔值 false，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。仅当原委办对应实际迁居时，按照附加迁居契约给出 residenceMove。`},
     {role:'user',content:msg+(extra||'')+dialogueWorkGuide(order)}];
 }
@@ -7824,7 +7831,8 @@ const Game={
     UI.closeSheet();
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;
     this._lastFocus=(listening?'回话·':activeCheck?'问进度·':'办理·')+text.slice(0,16);
-    const ask=listening?`【到期最终回话】当下是${fmtTime()}。事项「${text}」。承办人：${dispName(item.dialogueTask?.npc)||'原承办人'}。已知进展：${note||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论，不能下旬再报。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
+    const relatedProgress=pendingTaskProgress(item);
+    const ask=listening?`【到期最终回话】当下是${fmtTime()}。事项「${text}」。承办人：${dispName(item.dialogueTask?.npc)||'原承办人'}。已知进展：${relatedProgress||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论，不能下旬再报。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
     const boundary=item.dialogueTask?.scope?'\n'+dutyAuthorityPrompt(state)+'此单只办理原约范围 '+item.dialogueTask.scope+'。'+DUTY_SCOPE_RULES:'';
     const order=dialogueWorkOrder(item);
     this.round1(ask+boundary+(!listening?dialogueWorkGuide(order):''),this._lastFocus,0,{skipDice:true,allowScene:!listening&&!activeCheck,

@@ -2058,3 +2058,15 @@ test('退款被误报为撤回另一原单时必须保留原单；经手人反�
     {more:[{taskClosures:[{id:taskRef,stage:'unchanged'}]}]});
   assert.equal(f.s.pending.length,1);
 });
+
+test('尚在承领阶段的独立差事复命不把同场其他任务的原话当作已执行进展',()=>{
+  const f=fixture();
+  const x={dialogueTask:{actor:'npc',scope:'inquiry',stage:'promised'},work:{note:'先请皇后再查膳食，两件都应下。'}};
+  f.run('globalThis.testDuty='+JSON.stringify(x));
+  const p=f.run('pendingTaskProgress(testDuty)');
+  assert.match(p,/尚无已核实的实质进展/);
+  assert.doesNotMatch(p,/皇后/);
+  f.run("testDuty.dialogueTask.stage='working';testDuty.work.note='已向内务府核实一份清单。'");
+  assert.equal(f.run('pendingTaskProgress(testDuty)'),'已向内务府核实一份清单。');
+  assert.match(f.run("finalPendingReplyMessages('仅查膳食')[0].content"),/其他差事只是历史语境/);
+});
