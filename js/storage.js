@@ -955,7 +955,7 @@ function plotItemEligible(it){
 function linkLegacyPlotItems(s){
   const plots=s.plots||[];
   for(const it of s.inventory||[]){
-    if(it.plotId||!plotItemEligible(it)||it.pawnable||String(it.name).length<4)continue;
+    if(it.pieceId||it.plotId||!plotItemEligible(it)||it.pawnable||String(it.name).length<4)continue;
     if(/御赐|赏赐|所赐|太后|所赠|回礼|收藏|留念/.test([it.name,it.src,it.note].join(' ')))continue;
     const quotes=[`「${it.name}」`,`『${it.name}』`,`《${it.name}》`,`“${it.name}”`];
     const matches=plots.filter(p=>p&&p.id&&['进行中','已兑现'].includes(p.stage)
@@ -988,7 +988,7 @@ function isStudioInventoryEcho(it,s,fromModel=false){
   // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
   return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
 }
-function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false,added=null}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false,added=null,receipt=null}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
@@ -998,24 +998,33 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
-    const jewelry=fromModel&&dressingOrnaments().length&&Dressing.match(raw)&&dressingAllowed({count:1,...raw});
+    const jewelry=fromModel&&!(Number(raw.count)<0)&&dressingOrnaments().length&&Dressing.match(raw)&&dressingAllowed({count:1,...raw});
     const it=itemFlags(jewelry?{...raw,...Dressing.stock(raw.name),count:1,note:[raw.src,raw.note].filter(Boolean).join(' · ')||'赠礼'}:
       Object.assign({count:1,note:''},raw));
     delete it.displayed;
+    delete it.pieceId;
     const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
     it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
-    let key=state.inventory.findIndex(o=>o.name===it.name&&o.note===it.note&&rankGiftOf(o)===rankGiftOf(it)&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
+    if(!fromModel&&receipt&&Keepsakes.eligible(it,receipt)){
+      // Each confirmed piece has its own identity even if several arrived together.
+      for(let i=0;i<it.count;i++){
+        const piece={...it,count:1};Keepsakes.receive(state,piece,receipt);
+        state.inventory.push(piece);if(added)added.push(piece);if(!announced)acquiredThisTurn.push(piece);
+      }
+      continue;
+    }
+    let key=state.inventory.findIndex(o=>!o.pieceId&&o.name===it.name&&o.note===it.note&&rankGiftOf(o)===rankGiftOf(it)&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
     if(key<0&&it.count<0){
-      key=state.inventory.findIndex(o=>o.name===it.name&&o.plotId===it.plotId);
+      key=state.inventory.findIndex(o=>!o.pieceId&&o.name===it.name&&o.plotId===it.plotId);
       if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具
-        const matches=state.inventory.filter(o=>o.name===it.name);
+        const matches=state.inventory.filter(o=>!o.pieceId&&o.name===it.name);
         if(matches.length===1)key=state.inventory.indexOf(matches[0]);
       }
     }
     if(key>=0){
       const ex=state.inventory[key];
-      if(rankGiftOf(ex))continue;
+      if(rankGiftOf(ex)||ex.pieceId)continue;
       if(fromModel&&ex.src==='御赐'&&ex.bag==='fabric'&&String(ex.note).startsWith('晋位 · '))continue;
       ex.count=(Number(ex.count)||0)+it.count;
       if(it.count>0&&it.note)ex.note=it.note;
@@ -1065,3 +1074,84 @@ function pawnPrice(it){ // 典卖估价：手作与小厨房菜式按「料钱�
   if(/镇纸|错金|刀|墨|砚|笔|香露|香膏|灯|羹|冬衣|簪|珠|扇|镜/.test(s))return 6;
   return 3;
 }
+
+// 单件跟随原物进出行囊、梳妆栏和代送待办。账本只在交割成功后写入，不从旧备注反推。
+const Keepsakes=(()=>{
+  const lookup=(s,it)=>s?.keepsakeBook?.records?.find(r=>r.id===it?.pieceId&&r.item.name===it.name);
+  const date=s=>s.time?fmtTime(s.time):'第'+(s.turn||0)+'旬';
+  function eligible(it,receipt){
+    return !!receipt?.npc&&!it.pieceId&&!it.mat&&!it.cook&&!it.usable&&!it.plotId&&it.kind!=='妆品'&&it.kind!=='食物'&&it.bag!=='fabric'&&Number.isSafeInteger(it.count)&&it.count>0&&
+      (it.kind==='首饰'||['衣物','佩饰','首饰'].includes(receipt.category));
+  }
+  function receive(s,it,receipt){
+    if(!eligible(it,receipt)||it.count!==1)return;
+    const book=s.keepsakeBook??={records:[]};
+    let n=book.records.length+1;while(book.records.some(r=>r.id==='K'+n))n++;const id='K'+n;
+    it.pieceId=id;
+    const {npc,reason,proof,witnesses=[]}=receipt;
+    const origin={npc,name:npcLifeName(npc,s),turn:s.turn,date:date(s),reason,proof};
+    book.records.push({id,item:{...it},origin,known:[...new Set([npc,...witnesses])],owner:'player',events:[]});
+  }
+  function canMove(s,it,from='player'){return !it?.pieceId||lookup(s,it)?.owner===from;}
+  function move(s,it,to,kind,proof,from='player'){
+    const r=lookup(s,it);
+    if(!r)return !it?.pieceId;
+    if(!to||r.owner!==from||from===to)return false;
+    r.events.push({from,to,kind,turn:s.turn,date:date(s),proof});
+    if(s.dressLayers?.hairPiece===r.id)delete s.dressLayers.hairPiece;
+    r.owner=to;
+    return true;
+  }
+  function line(s,it){
+    const r=lookup(s,it);
+    if(!r)return '';
+    const o=r.origin;
+    return o.date+'，'+o.name+(it.src==='御赐'?'赐下了这件'+it.name:'将这件'+it.name+'赠给了你')+(o.reason?'（'+o.reason+'）':'')+'。';
+  }
+  // 内测自由梳妆只存引用，物品仍在行囊。回退点也须实际持有才能绑定。
+  function bindHair(s,id){
+    delete s.dressLayers.hairPiece;
+    if(!id||!s.dressLayers.hair||s.dressLayers.hair==='original'||Dressing.exclusive.has(s.dressLayers.hair))return;
+    const it=s.inventory?.find(x=>x.pieceId===id);
+    if(it&&lookup(s,it)?.owner==='player'&&dressingAllowed(it,'hair'))s.dressLayers.hairPiece=id;
+  }
+  function learn(s,it,who,proof){
+    const r=lookup(s,it);
+    if(!r||r.owner!=='player'||r.origin.npc!==proof.giver||!who||r.known.includes(who))return false;
+    r.known.push(who);
+    (r.reports??=[]).push({who,turn:s.turn,proof});
+    return true;
+  }
+  function context(s,people){
+    if(!s.keepsakeBook||typeof Dressing==='undefined')return;
+    const worn=Object.keys(Dressing.heads).map(part=>Dressing.active(s,part)?.item);
+    for(const it of s.inventory||[]){
+      if(!it.pieceId||!(it.count>0))continue;
+      const gift=rankGiftOf(it),layers=s.dressLayers;
+      const selected=it.pieceId===layers?.hairPiece&&dressingAllowed(it,'hair')&&
+        layers.hair!=='original'&&Object.hasOwn(Dressing.heads.hair,layers.hair);
+      const exclusive=gift&&gift.hair===layers?.hair&&!Dressing.active(s,'hair');
+      if(selected||exclusive||it.durable&&it.equipped===true)worn.push(it);
+    }
+    const visible=[];
+    for(const it of new Set(worn)){
+      const r=lookup(s,it);
+      if(!r||r.owner!=='player')continue;
+      const known=[];
+      for(const who of new Set(people.filter(Boolean))){
+        const id=canonicalSceneWho(who)||who;
+        if(r.known.includes(id)||isEmperorInSave(s,id)&&isEmperorInSave(s,r.origin.npc)){
+          const {name,date,reason}=r.origin;
+          known.push({人物:id,赠者:name,收下时:r.reports?.some(x=>x.who===id)?undefined:date,缘由:id===r.origin.npc?reason:undefined});
+        }
+      }
+      visible.push({物件:it.name,知情:known});
+    }
+    if(visible.length)return {穿戴:visible,分寸:'只见此刻穿戴。知情仅限对应本人，其他人只见外观。不得推知行囊、交易、赠者或补旧事。是否认出、提及及情绪与关系变化由人设、交情和语境决定，可略过，沿用本场结算。'};
+  }
+  function returns(s,people){
+    return s.keepsakeBook?.records.filter(r=>people.includes(r.owner)&&r.events.at(-1)?.kind==='交付')
+      .map(r=>({id:r.id,item:r.item.name,holder:r.owner}));
+  }
+  return {eligible,receive,canMove,move,line,context,returns,lookup,bindHair,learn};
+})();

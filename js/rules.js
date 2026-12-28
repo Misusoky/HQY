@@ -9215,7 +9215,8 @@ function dialogueGiftFinish(s,g,stage,row=null,offer=null){
   if(stage==='done'){
     const source=dialogueGiftHolding(s,npc,item,stock,count);
     if(!source||!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))return '';
-    const received=deliverDialogueGift(s,npc,stock,!!row,count);
+    const evidence=offer?.keepsakeProof||g.keepsakeProof||{};
+    const received=deliverDialogueGift(s,npc,stock,!!row,count,evidence);
     if(!received)return '';
     if(offer)offer.received=received;
     if(source.held&&(source.held.count-=count)===0)source.inventory.splice(source.inventory.indexOf(source.held),1);
@@ -9304,7 +9305,7 @@ function giftWitness(rows,actionLine,sender,actorLine){
   return actor>=first&&actor<=last&&who(actor)===npc?{npc,actor,action:i}:null;
 }
 function receivedOfferId(ctx,item){
-  const k=ctx.incoming?.findLastIndex(g=>g.closed==='done'&&g.received===item);
+  const k=ctx.incoming?.findLastIndex(g=>g.closed==='done'&&(g.received===item||Array.isArray(g.received)&&g.received.includes(item)));
   return k>=0?'G'+(k+1):undefined;
 }
 function validOutgoingItem(ctx,rows,v,item,recipient,facts){
@@ -9354,6 +9355,8 @@ function dialogueItemReturn(s,ctx,rows,v){
     !['act','say'].includes(rows[i]?.type)||prior.scene===ctx.dialogueScene&&i<=prior.acceptance||
     !dialoguePlayerLine(rows,v.answerLine,npc)||dialogueIndex(v.answerLine)<=i)return '';
   const count=prior.original.count;
+  if(!Keepsakes.canMove(s,prior.original,npc)||prior.original.pieceId&&s.inventory.some(it=>it.pieceId===prior.original.pieceId))return '';
+  if(!Keepsakes.move(s,prior.original,'player','退回',{line:i,answer:dialogueIndex(v.answerLine)},npc))return '';
   s.inventory.push(itemFlags({...prior.original}));
   prior.returned=true;
   delete prior.original;
@@ -9413,7 +9416,15 @@ function settleIncomingGifts(s,ctx,rows,facts){
     if(!prior)list.push(g);
     if(g.handLine!=null&&(Math.max(i,actor)<Math.min(g.handLine,g.actorLine??g.handLine)||f.stage==='proposed'))continue;
     Object.assign(g,{item:f.item,name:stock.name,keepsake:stock.keepsake===true,count,part,stage:f.stage,handed:f.handed===true});
-    if(g.handed){g.handLine=i;g.actorLine=actor}
+    if(g.handed){
+      g.handLine=i;g.actorLine=actor;
+      const reason=typeof f.reason==='string'&&f.reason.length<=36&&rows[actor].text.includes(f.reason)?f.reason:undefined;
+      const witnesses=(Array.isArray(f.witnessLines)?f.witnessLines:[]).flatMap(ref=>{
+        const k=dialogueIndex(ref),r=rows[k],who=canonicalSceneWho(r?.who);
+        return k>i&&k<=j+1&&who&&who!==npc&&['say','act'].includes(r?.type)?[who]:[];
+      });
+      g.keepsakeProof={category:f.category,reason,witnesses,proof:{action:i,actor,answer:j,part}};
+    }
     if(answered)g.answerLine=j;
     if(['proposed','working'].includes(f.stage))continue;
     const text=dialogueGiftFinish(s,row?.dialogueGift||g,f.stage,row,g);
@@ -10453,7 +10464,7 @@ function dialogueGiftPromises(s,scene,raw,rows){
   }
   return out;
 }
-function deliverDialogueGift(s,id,stock,promised=true,quantity=1){
+function deliverDialogueGift(s,id,stock,promised=true,quantity=1,evidence={}){
   const src=npcLifeName(id,s)+'赠';
   const item={...stock,count:quantity,src,note:src+(promised?' · 依约送来':' · 当面收下')};
   if(stock.kind==='首饰'||stock.kind==='妆品'){
@@ -10469,8 +10480,8 @@ function deliverDialogueGift(s,id,stock,promised=true,quantity=1){
   if(!Number.isSafeInteger(before+quantity)||!Number.isSafeInteger(quantity)||quantity<1)return false;
   // 只认入库函数实际新增或合并的那一堆，不靠备注反查同名旧藏。
   const added=[];
-  addToInventory([item],{added});
-  return count()===before+quantity&&added[0];
+  addToInventory([item],{added,receipt:{...evidence,npc:id,reason:evidence.reason||(promised?'依约送来':undefined)}});
+  return count()===before+quantity&&(added.length>1?added:added[0]);
 }
 function dialogueGiftArrivalTick(){
   const turn=state.turn||0;
@@ -18123,6 +18134,7 @@ function buildOpeningWorld(proto,table=null){
     nextStep:'从住处安排第一旬生活重心'
   };
 
+  for(const it of inventory)if(it.rankGift)Keepsakes.receive(state,it,{npc:'皇帝',reason:'初封',proof:it.rankGift});
   /* 开局按身份、年龄与性情为 NPC 分配头像 */
   {const heirCat={};heirs.forEach(h=>heirCat[h.name]=heirAvatarCat(h));
    const assign=[];

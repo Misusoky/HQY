@@ -2828,7 +2828,7 @@ const UI={
     const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
     const picker=this.itemPickerCategory('物品',null,entries);
     const list=this.itemRows(picker.rows.map(({it,i})=>{
-      const sub=[giftAllowed(it)?'':'仅可展示',it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
+      const sub=[giftAllowed(it)?'':'仅可展示',Keepsakes.line(state,it)||it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;
@@ -2912,11 +2912,12 @@ const UI={
         <p class="sheet-note">出门 → 内务府 → 司衣坊</p></div>`;
     }
     const gift=rankGiftOf(it);
+    const origin=Keepsakes.line(state,it);
     const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
     const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
     if(gift)return `<div class="sec rank-gift"${canDress?' data-guide-page="御赐试梳"':''}>
       <div class="sec-cap">${esc(gift.name)}</div><p>${esc(gift.desc)}</p>
-      <div class="itemrow"><span>御赐</span><span class="cnt">${esc(it.note)}</span></div>
+      <div class="itemrow"><span>御赐</span><span class="cnt">${esc(origin||it.note)}</span></div>
       ${canDress?'<p>专属发式 · '+esc(gift.style)+'。'+esc(gift.look)+'</p>':''}
       ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
     const display=displayKind(it);
@@ -2972,9 +2973,9 @@ const UI={
       <div class="itemrow"><span>行囊</span><span class="cnt">${esc(bagLabel)}</span></div>
       ${craftedBlock}
       ${it.durable?'':`<div class="itemrow"><span>${'件数'}</span><span class="cnt num">${'×'+esc(it.count)}</span></div>`}
-      ${it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}
+      ${origin?`<p class="piece-origin" data-guide-page="信物来历">${esc(origin)}</p>`:it.src?`<div class="itemrow"><span>来历</span><span class="cnt">${esc(it.src)}</span></div>`:''}
       ${it.durable?`<div class="itemrow"><span>状态</span><span class="cnt">${it.equipped!==false?'佩戴中 · 效用生效':'已收存 · 效用暂停'}</span></div>`:''}
-      ${it.note?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">备注</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(it.note)}</span></div>`:''}
+      ${it.note&&!origin?`<div class="rowline" style="align-items:flex-start"><span style="flex:none">备注</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(it.note)}</span></div>`:''}
       ${display?`<div class="itemrow"><span>陈设</span><span class="cnt">${it.displayed?'已陈设在住处':'未陈设'}</span></div>`:''}
       ${it.name==='邂逅笺'&&state.gardenMeetWhom?`<div class="itemrow"><span>已记之人</span><span class="cnt">${esc(dispName(state.gardenMeetWhom))} · 下次御花园必遇</span></div>`:''}
       ${cat.usage?wide('用法',cat.usage):''}

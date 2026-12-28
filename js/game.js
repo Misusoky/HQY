@@ -432,7 +432,7 @@ function grantPromotionGifts(rank,localGrant){
   if(!Array.isArray(state.inventory))state.inventory=[];
   const held=state.inventory.some(it=>rankGiftOf(it)===gift&&it.count>0);
   const items=held?[cloth]:[rankOrnament(gift,'晋位'),cloth];
-  addToInventory(items,{announced:!!localGrant});
+  addToInventory(items,{announced:!!localGrant,receipt:{npc:emperorKey(),reason:'晋位',proof:gift.grade}});
   state.protagonist.silver=(Number(state.protagonist.silver)||0)+silver;
   const list=items.map(it=>it.name).concat('白银'+silver+'两');
   chronicleAdd('晋位御赐 · '+courtLabel(rank)+'，赐'+list.join('、')+'。');
@@ -442,7 +442,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
-  for(const key of Object.keys(patch))if(key==='scrollProgress'||key.startsWith('scrollProgress.'))delete patch[key];
+  for(const key of Object.keys(patch))if(['scrollProgress','keepsakeBook','dressLayers'].includes(key.split('.')[0]))delete patch[key];
   if(patch.emperor&&typeof patch.emperor==='object'){
     for(const field of ['contact','intimacy','memories','absence','hisState','privateMood']){
       const key='emperor.'+field;
@@ -4524,6 +4524,8 @@ const Game={
     if(opts?.visitId&&npcVisitedThisXun(opts.visitId)){toast('本旬已拜访此人');return}
     ensureXunBook(); // 先记本旬起点，再发起行动
     sceneWhoHint=(opts&&opts.whoHint)||null; // 每次行动重置：只有拜访类行动才带兜底说话人
+    const visibleKeepsakes=Keepsakes.context(state,[opts?.visitId||opts?.meetWho||opts?.displayGuest||opts?.whoHint]);
+    if(visibleKeepsakes)msg+='\n眼前衣饰：'+JSON.stringify(visibleKeepsakes);
     if(opts?.whoHint)msg+=relOpeningNote(opts.visitId||opts.whoHint);
     if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
@@ -6008,9 +6010,9 @@ const Game={
       it.paper?`纸墨：${it.paper}`:'',
       Array.isArray(it.traits)&&it.traits.length?`特质：${it.traits.join('、')}`:'',
       it.description?`形貌：${(inscription?String(it.description).split('题款：「')[0]:String(it.description)).slice(0,120)}`:'',
-      it.note?`备注：${String(it.note).slice(0,80)}`:'',
+      !it.pieceId&&it.note?`备注：${String(it.note).slice(0,80)}`:'',
       it.effect?`效用：${String(it.effect).slice(0,80)}`:'',
-      it.src?`来历：${it.src}`:''
+      !it.pieceId&&it.src?`来历：${it.src}`:''
     ].filter(Boolean).join('；');
     const prevGifts=(sceneCtx?.gifts||[]).filter(g=>!g.kind||g.kind==='gift').length;
     return [
@@ -6087,7 +6089,7 @@ const Game={
       this.bubble('sys','','代送未登记：这件药只托送给正在养病的妃嫔，物品仍在行囊。');
       return false;
     }
-    if(!dialogueTransferable(it,count)||!state.inventory?.includes(it)||!consumeInventoryRef(it,count))return false;
+    if(!dialogueTransferable(it,count)||!state.inventory?.includes(it)||!Keepsakes.canMove(state,it)||!consumeInventoryRef(it,count))return false;
     if(sceneCtx.pendingGift?.item===it)sceneCtx.pendingGift=null;
     const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(carrierId);
     state.pending=state.pending||[];
@@ -6097,6 +6099,7 @@ const Game={
     const item={id:'proxy-gift-'+now+'-'+seq,t:'托'+carrier+'送「'+name+'」给'+person,touch:now,staleMiss:0,createdTurn:now,
       proxyGift:{carrier:carrierId,target,item:{...it,count},gift:v.gift},
       work:{status:'waiting',note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+wait}};
+    Keepsakes.move(state,it,item.id,'代送',{carrier:carrierId,target,authorization,acceptance});
     state.pending.push(item);
     (sceneCtx.gifts||(sceneCtx.gifts=[])).push({turn:now,name,who:carrierId,delta:0,type:'好感',kind:'hand',removed:true,proxy:true,item:it,count,target,
       recipient:carrierId,authorization,acceptance,part:v.part,deliveryId:item.id});
@@ -6196,6 +6199,7 @@ const Game={
     const usedCount=craftRecoveryUsed(offer,v)?v.usedCount??1:0;
     // 收件与用药是两个结果。收到多件时，服用数量有歧义须先补清复命，避免把已服下的也记成可退。
     if(!returned&&item.craftFx==='recovery'&&v.usedBy===target&&v.useQuote&&!usedCount)return false;
+    if(!Keepsakes.canMove(state,item,entry.id)||!Keepsakes.move(state,item,returned?'player':target,returned?'退回':'交付',v.quote,entry.id))return false;
     state.pending=state.pending.filter(x=>x!==entry);
     const deltas=[];
     if(returned){
@@ -6316,7 +6320,7 @@ const Game={
   },
   sceneItemReviewPrompt(candidates){
     return '\n【全场物品复核】只有实录能唯一确定的原件才报 itemTransfers；按最后去向核对。'+
-      JSON.stringify(candidates.map(({id,item,recent})=>({id,名称:item.name,数量:item.count,类别:item.category||item.kind,出处:item.src,近期合成:recent||undefined})));
+      JSON.stringify(candidates.map(({id,item,recent})=>({id,名称:item.name,数量:item.count,类别:item.category||item.kind,出处:item.pieceId?undefined:item.src,近期合成:recent||undefined})));
   },
   settleSceneItemReview(p,ctx,candidates,rows){
     if(!ctx||ctx.heirFamily||p._exitBlocked||!reviewedDialoguePayloads.has(p)||!Array.isArray(p.sceneItemTransfers))return [];
@@ -6335,6 +6339,22 @@ const Game={
     }
     const out=[],flags=new Map(candidates.map(({item})=>[item.name,false]));
     for(const v of p.sceneItemTransfers){
+      if(['informed','lost','destroyed'].includes(v?.action)){
+        const it=candidates.find(c=>c.id===v.id)?.item;
+        const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
+        if(!it?.pieceId||it.pieceId!==v.pieceId||!state.inventory.includes(it)||!Keepsakes.canMove(state,it)||i<=j)continue;
+        if(v.action==='informed'){
+          const who=canonicalSceneWho(v.who);
+          if(dialoguePlayerLine(rows,v.basis,who)&&rows[i]?.type==='say'&&canonicalSceneWho(rows[i].who)===who&&dialogueActorAvailable(state,who))
+            Keepsakes.learn(state,it,who,{giver:v.giver,said:rows[j].text,reply:rows[i].text});
+        }else if(it.count===1&&rows[j]?.type==='player'&&rows[i]?.type==='narr'&&ctx.pendingWork?.delivery?.it!==it){
+          if(!Keepsakes.move(state,it,v.action,v.action==='lost'?'遗失':'销毁',{action:j,result:i}))continue;
+          consumeInventoryRef(it);
+          if(ctx.pendingGift?.item===it)ctx.pendingGift=null;
+          flags.set(it.name,true);out.push({name:it.name,item:it});
+        }
+        continue;
+      }
       if(v?.stage!=='done'||typeof v.gift!=='boolean'||typeof v.id!=='string')continue;
       const item=candidates.find(x=>x.id===v.id)?.item,whoId=canonicalSceneWho(v.recipient);
       if(!item||dialogueStopped(ctx,'item',whoId,v.basis,v.part,v.id)||
@@ -6356,7 +6376,8 @@ const Game={
         }
         continue;
       }
-      if(!consumeInventoryRef(item,count))continue;
+      if(!Keepsakes.canMove(state,item)||!consumeInventoryRef(item,count))continue;
+      Keepsakes.move(state,item,whoId,'交付',{authorization:j,acceptance:i});
       if(ctx.pendingGift?.item===item)ctx.pendingGift=null;
       flags.set(item.name,true);
       const who=giftRelationKey(whoId),before=relNumOf(who)??0,giftProof=v.gift,decisive=whoId;
@@ -7959,7 +7980,8 @@ const Game={
       return;
     }
     if(success){
-      if(delivery&&!consumeInventoryRef(it,quantity))return;
+      if(delivery&&(!Keepsakes.canMove(state,it)||!consumeInventoryRef(it,quantity)))return;
+      if(delivery)Keepsakes.move(state,it,item.dialogueGift?.npc||item.work?.who||'delivered','交付',item.id);
       if(delivery&&item.dialogueGift?.direction==='give')
         dialogueItemReceipt(state,sceneCtx||{},item.dialogueGift.npc,it,quantity,true);
       state.energy=Math.max(0,(Number(state.energy)||0)-cost);
@@ -8807,7 +8829,7 @@ const Game={
     if(pts){p.points=(Number(p.points)||0)+pts;deltas.push(`积分 +${pts}`)}
     const prize=feastOrnament(state,tier);
     if(prize){
-      addToInventory([{...Dressing.stock(prize.name),count:1,src:'御赐',note:'御赐 · '+fest.name+'献艺',pawnable:false}]);
+      addToInventory([{...Dressing.stock(prize.name),count:1,src:'御赐',note:'御赐 · '+fest.name+'献艺',pawnable:false}],{receipt:{npc:emperorKey(),reason:fest.name+'献艺',proof:prize.name}});
       deltas.push('御赐「'+prize.name+'」×1');
       flushAcquired();
     }
@@ -9553,9 +9575,10 @@ const Game={
     const it=(state.inventory||[])[i];if(!it||it.displayed||!it.pawnable||it.count<=0)return;
     ensureXunBook();
     const price=pawnPrice(it);
+    if(!Keepsakes.move(state,it,'pawn','典当',{price}))return;
     it.count-=1;if(it.count<=0)state.inventory.splice(i,1);
     state.protagonist.silver=Number(state.protagonist.silver||0)+price;
-    soldNotes.push(`「${it.name}」典卖得银 ${price} 两`);
+    if(!it.pieceId)soldNotes.push(`「${it.name}」典卖得银 ${price} 两`);
     logXunAction(`典当·${it.name}`);
     syncActionState();UI.updateStatusbar();
     toast(`已典当「${it.name}」，银两变化记入旬末小结`);

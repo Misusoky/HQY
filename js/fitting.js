@@ -26,7 +26,7 @@ const Fitting=(()=>{
   panel.addEventListener('close',syncTop);
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',syncTop);
   let owner,worn,draft,part,inspected=null,swatchObserver=null;
-  let accessory=null,maid=null,pending=null,suggestionNote='';
+  let selectedPiece=null,accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
     if(Object.hasOwn(Wardrobe.dyes,id))return Wardrobe.unlocked(id);
     return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
@@ -43,10 +43,11 @@ const Fitting=(()=>{
     owner=state;stageKey='';part=null;zoom=0;view.hidden=true;
     worn=equipped(state);
     draft={...worn};
+    selectedPiece=owner.dressLayers?.hairPiece||null;
     accessory=internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)?item:null;
     // 只有品阶专属首饰直接试梳固定发式，不调选款接口，也不覆盖妆面。
     const fixed=rankGiftOf(accessory);
-    if(fixed){draft.hair=fixed.hair;accessory=null}
+    if(fixed){draft.hair=fixed.hair;selectedPiece=null;accessory=null}
     maid=accessory?wlPick(activePersonalMaids(owner)):null;
     if(fixed||accessory)tab(fixed?'hair':Dressing.partOf(accessory));
     else tab(worn.full?'full':'top');
@@ -405,7 +406,7 @@ const Fitting=(()=>{
         find('#fitState').textContent='预览失败';
       });
   }
-  const hasChanges=()=>Object.keys(draft).some(key=>draft[key]!==worn[key]);
+  const hasChanges=()=>selectedPiece!==(owner.dressLayers?.hairPiece||null)||Object.keys(draft).some(key=>draft[key]!==worn[key]);
   function updateState(){
     panel.querySelectorAll('nav button').forEach(btn=>{
       const key=btn.dataset.fitHead;
@@ -450,6 +451,7 @@ const Fitting=(()=>{
     if(internal&&!Dressing.available(state,draft.hair))return;
     if(changedClothes)state.wardrobeOwned=[...Wardrobe.owned(state)];
     state.dressLayers={...previous,...draft};
+    if(internal)Keepsakes.bindHair(state,selectedPiece);
     if(!persistCurrent()){
       state.dressLayers=previous;
       if(previousOwned===undefined)delete state.wardrobeOwned;else state.wardrobeOwned=previousOwned;
@@ -465,6 +467,7 @@ const Fitting=(()=>{
       }
       // 内测发妆不依赖旬首是否已经拥有这件衣服，也不复制本旬新取得的物品。
       if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:Dressing.available(safePoint.state,draft.hair)?draft.hair:safePoint.state.dressLayers?.hair,makeup:draft.makeup};
+      if(internal)Keepsakes.bindHair(safePoint.state,selectedPiece);
     }
     // 细绘图只用于试穿，确认后和重新读档共用原头像合成。
     current=shown.detail?null:{key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
@@ -477,6 +480,8 @@ const Fitting=(()=>{
     if(headPart(part)){
       if(!internal||!Object.hasOwn(heads[part],id)||!Dressing.available(owner,id))return;
       stopDressing();
+      if(part==='hair')selectedPiece=id!=='original'&&!Dressing.exclusive.has(id)&&accessory?.pieceId&&
+        owner.inventory.includes(accessory)&&dressingAllowed(accessory,'hair')?accessory.pieceId:null;
     }else{
       if(!Object.hasOwn(groups[part],id)||!canWear(owner,id))return;
       if(inspected!==id){inspected=id;render();return}
@@ -487,6 +492,7 @@ const Fitting=(()=>{
   function reset(){
     if(!owner)return;
     draft={...worn};
+    selectedPiece=owner.dressLayers?.hairPiece||null;
     tab(headPart(part)?part:worn.full?'full':part==='full'?'top':part);
   }
   return {open,close,confirm,tab,refreshAvatars,dressingEnabled:internal,freeLooks:internal,dress,choose,reset};
