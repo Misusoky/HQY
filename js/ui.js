@@ -3453,11 +3453,11 @@ const UI={
     const row=(who,badge='')=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',badge);
     const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup${badge==='已故'?' court-departed':''}"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
     const contacts=typeof RomanceTalk!=='undefined'?RomanceTalk.registry():'';
-    if(!top.length&&!consorts.length&&!others.length&&!cold.length&&!departed.length)return contacts+'<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>'+this.sheetHeirRegistry();
+    if(!top.length&&!consorts.length&&!others.length&&!cold.length&&!departed.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>'+this.sheetHeirRegistry()+contacts;
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
     const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
     return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
-      +contacts+block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('其他宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
+      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故')+contacts+block('其他宫人',others,false);
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();

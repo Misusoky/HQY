@@ -15341,8 +15341,8 @@ const AVATAR_META={
   66:{cat:'consortMid',sex:'f',age:[19,30],persona:['机敏','骄矜','好胜','风趣'],avoid:['怯懦','孤傲'],note:'金花斜簪，绛红绣花，眼带笑意'},
   67:{cat:'guard',sex:'m',age:[24,38],persona:['坚忍','果决','执拗'],avoid:['怯懦'],note:'红绦武冠，深蓝甲胄，浓眉严肃'},
   68:{cat:'physician',sex:'m',age:[42,62],persona:['细腻','温厚','风趣'],avoid:['孤傲'],note:'青袍乌纱，短须含笑，眼尾细纹'},
-  69:{cat:'guard',exclusive:'fr-luo',pending:true,sex:'m',age:[21,29],persona:['爽直','温厚'],avoid:[],note:'银纹束发冠，眉眼清朗，右侧眼下小痣，银灰护肩'},
-  70:{cat:'guard',exclusive:'fr-shen',pending:true,sex:'m',age:[23,34],persona:['谨慎','坚忍'],avoid:[],note:'红绳黑帽，神情严肃，金兽护肩，深蓝甲胄'},
+  69:{cat:'guard',exclusive:'fr-luo',sex:'m',age:[21,29],persona:['爽直','温厚'],avoid:[],note:'银纹束发冠，眉眼清朗，右侧眼下小痣，银灰护肩'},
+  70:{cat:'guard',exclusive:'fr-shen',sex:'m',age:[23,34],persona:['谨慎','坚忍'],avoid:[],note:'红绳黑帽，神情严肃，金兽护肩，深蓝甲胄'},
   71:{cat:'royalMan',exclusive:'fr-jing',pending:true,sex:'m',age:[24,34],persona:['机敏','风趣'],avoid:[],note:'金冠斜玉簪，眼下小痣，含笑，绛色团花袍'},
   72:{cat:'royalMan',exclusive:'fr-yun',pending:true,sex:'m',age:[20,30],persona:['温厚','细腻'],avoid:[],note:'白花金冠，双垂珠，浅青白花袍，神情温和'},
   73:{cat:'royalMan',exclusive:'fr-su',pending:true,sex:'m',age:[25,36],persona:['坚忍','果决'],avoid:[],note:'金边黑冠嵌青玉，浓眉，深蓝金纹袍，正面龙首'},
@@ -17063,9 +17063,9 @@ function servantRecord(entry,opt){
   const dowry=entry.role==='maid'&&opt.dowry===true;
   return {poolId:entry.id,role:entry.role,job:opt.job||'闲差',skill:entry.skill==='守门'?'照应':entry.skill,
     ...(entry.stewardSkill?{stewardSkill:true}:{}),
-    ...(dowry?{dowry:true}:{}),origin:dowry?'从府中随你入宫的陪嫁侍女':entry.origin,lore:0,warn:'',mood:'',
+    ...(dowry?{dowry:true}:{}),origin:dowry?SERVANT_DOWRY_ORIGIN:entry.origin,lore:0,warn:'',mood:'',
     story:dowry?`入宫前已在你身边侍奉，最熟的是${entry.skill||'照应起居'}。她也有自己在意的人和事。`:entry.story,
-    wisdom:servantWisdomValue({poolId:entry.id,origin:entry.origin}),want:entry.want,fear:entry.fear,secret:dowry?'入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。':entry.secret,
+    wisdom:servantWisdomValue({poolId:entry.id,origin:entry.origin}),want:entry.want,fear:entry.fear,secret:dowry?SERVANT_DOWRY_SECRET:entry.secret,
     voice:entry.voice,since:Number(opt.since)||0,lastTouch:null,
     lastRewardTurn:null,lastProbeTurn:null,lastReprimandTurn:null,mole:null,status:'在册',legacy:!!opt.legacy};
 }
@@ -17076,7 +17076,24 @@ function servantAutoJob(sv,taken,senior){
   for(const job of order)if((taken[job]||0)<SERVANT_JOBS[job].cap){taken[job]=(taken[job]||0)+1;return job}
   return '闲差';
 }
-function servantOpeningSeeds(rank,usedNames,withDowry=true){
+// 初始贴身岗位与入宫前的共同经历是两件事。自拟原稿不附会一段未写明的旧主仆经历。
+function openingServantMode(p={},s=null){
+  if(s?.openingRoute?.id==='heqin')return 'yan';
+  if(normalizeFamilyBackstory(p.familyBackstory)){
+    const original=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(normalizeFamilyBackstory(p.familyBackstory));
+    return original?.yan?'yan':'palace';
+  }
+  if(String(p.family||'').startsWith('雁国遗族'))return 'yan';
+  if(['平民','平民：'+CR_FAMILIES[0].d].includes(p.family))return 'palace';
+  return 'dowry';
+}
+const SERVANT_DOWRY_ORIGIN='从府中随你入宫的陪嫁侍女';
+const SERVANT_YAN_ORIGIN='从雁国随你来朝的陪嫁侍女';
+const SERVANT_DOWRY_SECRET='入宫那日，她把从前留用的小物件悄悄带来了，未同旁人提起。';
+const SERVANT_DOWRY_HINT='入宫前已侍奉主控，熟悉她平日的习惯';
+const SERVANT_PALACE_HINT='刚分到新主子，且看主子待下人如何';
+const SERVANT_PALACE_BIO='你入宫时，由宫中拨到你身边当差。';
+function servantOpeningSeeds(rank,usedNames,mode='dowry'){
   const quota=servantQuota(rank),taken={},pools=new Set(),seeds=[];
   const plan=['matron'];
   if(quota>=5)plan.push('eunuch');
@@ -17092,9 +17109,14 @@ function servantOpeningSeeds(rank,usedNames,withDowry=true){
       do{name=entry.name+extra[i++%extra.length]}while(usedNames.has(name)&&i<20);
     }
     usedNames.add(name);
-    const dowry=withDowry&&role==='maid'&&(taken['贴身']||0)<SERVANT_JOBS['贴身'].cap;
+    const personal=role==='maid'&&(taken['贴身']||0)<SERVANT_JOBS['贴身'].cap;
+    const dowry=personal&&(mode==='dowry'||mode==='yan');
     const sv=servantRecord(entry,{since:0,dowry});
-    if(dowry){sv.job='贴身';taken['贴身']=(taken['贴身']||0)+1}
+    if(personal){
+      sv.job='贴身';taken['贴身']=(taken['贴身']||0)+1;
+      sv.assignment=dowry?'companion':'palace';
+      if(dowry&&mode==='yan')sv.origin=SERVANT_YAN_ORIGIN;
+    }
     else sv.job=servantAutoJob(sv,taken,role==='matron');
     seeds.push({entry,sv,name,role});
   }
@@ -17112,6 +17134,45 @@ function syncServantMaids(s=state){
   if(!s||!s.protagonist)return;
   s.protagonist.maids=servantRows(s).filter(r=>r.sv.role==='maid').sort((a,b)=>
     Number(servantHasJob(b.sv,'贴身'))-Number(servantHasJob(a.sv,'贴身'))).map(r=>r.n.name||r.id);
+}
+function servantOriginBrief(sv){
+  if(servantIsDowry(sv))return '入宫前随侍：按真实来历和已确认的共同经历叙述，不捏造具体服侍年数或旧府往事。';
+  if(sv?.assignment==='palace')return '宫中拨属：若无原稿指名或实录，不把她写作入宫前的旧侍；旧对白与当前实际来历冲突，只是当时的说法，不再当共同经历。';
+  return '宫中当差：贴身差事或好感并不证明入宫前的旧交；共同经历须有原稿或实录依据。';
+}
+function repairServantOpeningOrigin(s,mode){
+  // 只修过往程序自动生成的陪嫁资料；真正发生的对白、好感、差事、底账一律保留。
+  if(!['palace','yan'].includes(mode))return;
+  for(const [id,n] of Object.entries(s.npcs||{})){
+    const sv=n?.servant;
+    if(!servantIsDowry(sv)||sv.origin!==SERVANT_DOWRY_ORIGIN)continue;
+    const bio=n.profile?.biography;
+    const seed=Array.isArray(bio)&&bio.some(b=>b?.src==='亲见'&&b.text===SERVANT_DOWRY_ORIGIN);
+    if(mode==='yan'){
+      sv.origin=SERVANT_YAN_ORIGIN;
+      sv.assignment='companion';
+      if(seed)for(const b of bio)if(b?.src==='亲见'&&b.text===SERVANT_DOWRY_ORIGIN)b.text=SERVANT_YAN_ORIGIN;
+      continue;
+    }
+    // 若并非旧版固定的种子，不能凭字段一词否定后来确认的往来。
+    if(!seed&&!(n.hidden?.对主控===SERVANT_DOWRY_HINT))continue;
+    const entry=(typeof SERVANT_LIB!=='undefined'?SERVANT_LIB:[]).find(e=>e.id===sv.poolId&&e.role==='maid');
+    const seedStory=`入宫前已在你身边侍奉，最熟的是${entry?.skill||'照应起居'}。她也有自己在意的人和事。`;
+    const neutralStory=seedStory.replace('最熟的是传话。','平日帮你照应起居。');
+    if(sv.story===seedStory||sv.story===neutralStory||sv.story===`入宫前已在你身边侍奉，最熟的是${sv.skill||'照应起居'}。她也有自己在意的人和事。`)
+      sv.story=entry?.story||'她如今在你宫中照应起居，也有自己在意的人和事。';
+    if(sv.secret===SERVANT_DOWRY_SECRET&&sv.lore<3)sv.secret=entry?.secret||'';
+    delete sv.dowry;sv.assignment='palace';
+    sv.origin=entry?.origin||'宫中拨来的侍女';
+    if(n.hidden?.对主控===SERVANT_DOWRY_HINT)n.hidden.对主控=SERVANT_PALACE_HINT;
+    if(seed)for(const b of bio)if(b?.src==='亲见'&&b.text===SERVANT_DOWRY_ORIGIN)b.text=SERVANT_PALACE_BIO;
+    // 此六次会面只来自旧开局种子。扣掉虚构的入宫前会面，不动入宫后真实次数。
+    if(seed&&s.npcMeetsV&&Number.isFinite(s.npcMeets?.[id])){
+      const actual=Math.max(0,Number(s.npcMeets[id])-6);
+      s.npcMeets[id]=actual;
+      if(!actual&&n.profile?.depth==='相熟')n.profile.depth='初识';
+    }
+  }
 }
 function ensureServants(s){
   if(!s||typeof s!=='object')return;
@@ -17136,7 +17197,7 @@ function ensureServants(s){
     if(n.servant||maids.includes(id)||maids.includes(n.name)||(!s.servantIds.length&&/^(宫女|掌事姑姑|嬷嬷|太监)$/.test(rank)))candidates.push(id);
   }
   if(!s.servantIds.length&&!candidates.length){ // 极端旧档：连配属宫人都没有，按当前位份补一队
-    const seeds=servantOpeningSeeds(s.protagonist.rank||'',new Set(Object.keys(s.npcs)),false);
+    const seeds=servantOpeningSeeds(s.protagonist.rank||'',new Set(Object.keys(s.npcs)),'palace');
     for(const seed of seeds){
       s.npcs[seed.name]={known:false,metAt:fmtTime(s.time),name:seed.name,realName:'',
         rank:seed.role==='eunuch'?'太监':seed.role==='matron'?'掌事姑姑':'宫女',faction:'',
@@ -17182,6 +17243,11 @@ function ensureServants(s){
       if((filled[job]||0)>=SERVANT_JOBS[job].cap)return false;
       filled[job]=(filled[job]||0)+1;return true;
     }));
+  }
+  if(!s.servantMeta.originMode){
+    const mode=openingServantMode(s.protagonist,s);
+    repairServantOpeningOrigin(s,mode);
+    s.servantMeta.originMode=mode;
   }
   if(!alreadyUnified)repairCombinedServantFallout(s);
   for(const id of s.servantIds)if(servantOf(id,s))mergeServantAffinity(s,id,alreadyUnified);
@@ -17347,7 +17413,7 @@ function servantFocusBrief(speaker){
   const role=SERVANT_ROLE_LABEL[sv.role]||'宫人';
   const bond=servantAffinity(id);
   const tier=servantTier(servantEffectiveLoyalty(id));
-  const known=[`身份：${role}`,`差事：${servantJobLabel(sv)}`,`好感：${bond}（忠诚状态：${tier}）`];
+  const known=[`身份：${role}`,`差事：${servantJobLabel(sv)}`,servantOriginBrief(sv),`好感：${bond}（忠诚状态：${tier}）`];
   if(sv.lore>=1)known.push(`来历：${sv.story}`);
   if(sv.lore>=2)known.push(`所求：${sv.want}`);
   if(sv.lore>=3)known.push(`底细：${sv.secret}`);
@@ -17362,7 +17428,7 @@ function servantSceneBrief(who){
   const sv=n&&n.servant;if(!sv)return null;
   const id=canonicalSceneWho(who)||who,bond=servantAffinity(id);
   return {name:n.name||who,role:SERVANT_ROLE_LABEL[sv.role]||'宫人',job:servantJobLabel(sv),
-    affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,
+    affinity:bond,tier:servantTier(servantEffectiveLoyalty(id)),origin:sv.origin,relationshipOrigin:servantOriginBrief(sv),
     known:{story:sv.lore>=1?sv.story:'',want:sv.lore>=2?sv.want:'',secret:sv.lore>=3?sv.secret:'',warn:servantVisibleWarning(id)},
     hidden:{want:sv.want,fear:sv.fear,secret:sv.secret,voice:sv.voice},
     mole:sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?{who:sv.mole.who}:null};
@@ -18777,7 +18843,8 @@ function buildOpeningWorld(proto,table=null){
   const eunuch=wlPick(WORLD_LIB.eunuchs);
   const guard=wlPick(WORLD_LIB.guards);
   const physician=wlPick(WORLD_LIB.physicians);
-  const servantSeeds=servantOpeningSeeds(proto.rank,used);
+  const originMode=openingServantMode(proto);
+  const servantSeeds=servantOpeningSeeds(proto.rank,used,originMode);
   const headSeat=servantSeeds.find(s=>s.sv.job==='掌事')||servantSeeds[0];
   const headMaid=headSeat?{name:headSeat.name,personality:headSeat.entry.traits.join('，')}:wlPick(WORLD_LIB.headMaids);
   const maids=servantSeeds.filter(s=>s.role==='maid').map(s=>({name:s.name,personality:s.entry.traits.join('，')}));
@@ -18844,8 +18911,11 @@ function buildOpeningWorld(proto,table=null){
       if(s.sv.dowry){
         npcs[s.name].known=true;
         npcs[s.name].profile.depth='相熟';
-        npcs[s.name].hidden.对主控='入宫前已侍奉主控，熟悉她平日的习惯';
+        npcs[s.name].hidden.对主控=SERVANT_DOWRY_HINT;
         npcs[s.name].profile.biography.push({time:metAt,text:s.sv.origin,src:'亲见'});
+      }else if(s.sv.assignment==='palace'){
+        npcs[s.name].known=true;
+        npcs[s.name].profile.biography.push({time:metAt,text:SERVANT_PALACE_BIO,src:'亲见'});
       }
       addRel(s.name,'好感',servantStartingAffinity(s.sv));
     }
@@ -18897,7 +18967,7 @@ function buildOpeningWorld(proto,table=null){
       heirs:heirs.length?heirs.map(h=>`${h.gender}${h.name}（${h.age}岁，生母${h.mother}）`).join('；'):'暂无皇嗣',
       keyServants:[eunuch.name,guard.name,headMaid.name,physician.name]
     },
-    protagonist, npcs, servantIds:servantSeeds.map(s=>s.name), servantMeta:{affinityUnified:true},
+    protagonist, npcs, servantIds:servantSeeds.map(s=>s.name), servantMeta:{affinityUnified:true,originMode},
     relationships:rels, npcMeets:Object.fromEntries(servantSeeds.filter(row=>row.sv.dowry).map(row=>[row.name,6])), npcMeetsV:1, // 陪嫁入宫前已相熟，其他人的新档会面账从零起
     system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:ownPalace?[]:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理

@@ -679,6 +679,55 @@ test('一次草稿的并发发送只请求一次；独立复核未通过不推�
   assert.equal(run('x.words'),'');
 });
 
+test('沈怀朔的妙言九宫格只取实际话头，生成稿、重试和重绘均不触发对白结算',async()=>{
+  const {run,get}=game();
+  get('#actChip').remove=()=>{};
+  run(`let se;
+    for(let i=0;i<12&&!se;i++){
+      if(R.assignment(state,'fr-shen','polo'))se=open('polo','fr-shen');
+      else next();
+    }
+    if(!se)throw Error('未遇沈侍卫');
+    const id=se.id,x={owner:state,turn:state.turn,epoch:runEpoch,session:se};
+    const greeting='换值还有一刻。若是问路，我能指个方向。';
+    sceneCtx={romance:x,who:id,lines:[{who:'npc',name:id,text:greeting}],meta:{where:'马球场'}};
+    se.p.memories.push({key:'sealed-mail',place:'letter',say:'未读来信中的秘密'});
+    state.familyHouse.mail.push({id:'sealed-mail',contact:id,read:false});
+    state.protagonist.familyBackstory='性情：爽快、好问，凡事讲究来龙去脉。';
+    state.recentConfirmedFacts=['别宫人物的秘密'];
+    let calls=[],sent=0;
+    Game.previewCourtReply=()=>{throw Error('私下拟稿不调用朝堂预告')};
+    Game.bubble=()=>{throw Error('拟稿不应发进对白')};
+    Game.sceneRound=()=>{sent++};
+    toast=()=>{};
+    callModel=async(msg,opts)=>{calls.push({msg,opts});return JSON.stringify({reply:calls.length===1?'沈侍卫，换值以后还须去何处？':'沈侍卫，球场今日可还有人练马？'})};
+    Game.renderSceneOpts([]);
+    const beforeMiao=JSON.stringify(state);
+  `);
+  const markup=get('#chatOpts').innerHTML;
+  assert.match(markup,/妙言/);
+  assert.match(markup,/话题 · 刚才的话/);
+  assert.match(markup,/换值还有一刻/);
+  assert.equal([...markup.matchAll(/Game.makeMiaoyan\('([^']+)'\)/g)].length,9);
+  assert.doesNotMatch(markup,/未读来信中的秘密|别宫人物的秘密/);
+  await run("Game.makeMiaoyan('追问')");
+  assert.equal(get('#chatInput').value,'沈侍卫，换值以后还须去何处？');
+  assert.equal(run('calls.length'),1);
+  assert.equal(run('calls[0].opts.privateLife'),true);
+  assert.match(run('calls[0].msg'),/沈怀朔/);
+  assert.match(run('calls[0].msg'),/性情：爽快、好问/);
+  assert.match(run('calls[0].msg'),/换值还有一刻/);
+  assert.doesNotMatch(run('calls[0].msg'),/未读来信中的秘密|别宫人物的秘密|右肩留着一次落马的伤/);
+  run('Game.renderSceneOpts([])');
+  assert.equal(get('#chatInput').value,'沈侍卫，换值以后还须去何处？');
+  await run('Game.makeMiaoyan()');
+  assert.equal(get('#chatInput').value,'沈侍卫，球场今日可还有人练马？');
+  assert.equal(run('calls[0].msg===calls[1].msg'),true);
+  run('T.captureDraft("我亲自写的话");Game.renderSceneOpts([])');
+  assert.equal(get('#chatInput').value,'我亲自写的话');
+  assert.equal(run('JSON.stringify(state)===beforeMiao&&sceneCtx.lines.length===1&&sent===0'),true);
+});
+
 test('对话或知情回包在读档后到达，取消旧请求，不能换档结算、扣费或推动下一旬',async()=>{
   for(const risk of [false,true]){
     const {run}=game();
@@ -910,6 +959,11 @@ test('六张专属像按个人键登记，缺图用本人姓氏，常规发像�
       assert.equal(run('avatarOf(who)'),'');
       assert.ok(run('avatarHtml(who).includes("av-fb")&&avatarHtml(who).includes(R.label(state,who)[0])'));
     }
+    else {
+      const jpeg=readFileSync('assets/avatars/'+id+'.jpg');
+      assert.ok(jpeg.length>1024&&jpeg[0]===0xff&&jpeg[1]===0xd8);
+      assert.equal(run('avatarOf(who)'),'assets/avatars/'+id+'.jpg');
+    }
     // 仅在隔离的 VM 放开登记位，验证同一笔绑定的显示路径，不写任何图片。
     run('meta.pending=false;load();load()');
     assert.equal(run('avatarOf(who)'),'assets/avatars/'+id+'.jpg');
@@ -929,4 +983,13 @@ test('普通试探无需捏造行动凭据，拒绝者由模型明确报告并�
   assert.equal(await run('mode="refuse";M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
   assert.equal(run('se.p.boundary.by'),'you');
   assert.equal(run('calls'),3);
+});
+
+test('宗室与宿卫在宫谱妃嫔及皇嗣之后、其他宫人之前',()=>{
+  const {run}=game();
+  run('open()');
+  const html=run('UI.sheetNpcs()');
+  assert.ok(html.indexOf('皇嗣（')>=0);
+  assert.ok(html.indexOf('皇嗣（')<html.indexOf('宗室与宿卫（'));
+  assert.ok(html.indexOf('其他宫人（')<0||html.indexOf('宗室与宿卫（')<html.indexOf('其他宫人（'));
 });

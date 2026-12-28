@@ -283,8 +283,14 @@ const RomanceTalk=(()=>{
     const input=$('#chatInput'),venue=R.venue(state,s.id);
     const text=kind==='visit'&&venue?'不知你本旬可愿在'+SocialVisits.kinds[venue].where+'见一面？':prompts[kind];
     if(typeof text!=='string')return;
+    sceneCtx.miaoyan?.controller?.abort();
     input.value+=(input.value?'\n':'')+text;
+    captureDraft(input.value);
     input.focus();
+  }
+  function captureDraft(value){
+    const x=sceneCtx?.romance;
+    if(valid(x)&&!x.busy&&!x.done)x.words=String(value||'');
   }
   function gift(it){
     if(!sceneCtx?.romance?.session)return;
@@ -294,18 +300,21 @@ const RomanceTalk=(()=>{
   }
   function render(){
     const x=sceneCtx.romance,p=x.session?.p;
+    const req=sceneCtx.miaoyan,canRetry=req&&req.frame===miaoyanFrame(sceneCtx)&&!req.strategy;
+    const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const option=(kind,text)=>'<button type="button" class="chat-tool" onclick="RomanceTalk.stage(\''+kind+'\')">'+text+'</button>';
     const menu=p?'<button type="button" id="chatInterTrigger" class="chat-tool gift" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>'+
       '<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>'+
       option('gift','物品')+(p.boundary?option('ease','缓和'):option('probe','试探心意')+
         (!R.visitReason(state,p.id)&&!x.session.visit?option('visit','私下相约'):'')+
         (p.stage==='secret'?option('touch','亲近'):'')+option('stop','退一步'))+'</div>':'';
-    const controls='<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">'+menu+
+    const controls='<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">'+(x.done?'':miaoyanMenuHtml(sceneCtx))+menu+
       '<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)">结束对话</button></div>';
     $('#chatOpts').innerHTML=(x.error?'<div class="chat-warn" role="status">'+esc(x.error)+'</div>':'')+controls+
       (x.done?'':'<div class="chat-act" id="chatDraft" data-guide-page="'+(p?'私下往来':'说明原委')+'"><div class="chat-compose">'+
-        '<textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你的话或动作" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div>'+
-        '<button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div>');
+        '<textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你的话或动作" oninput="RomanceTalk.captureDraft(this.value)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea>'+
+        '<button id="chatMiaoRetry" type="button" class="miao-retry" title="'+esc(retryLabel)+'" aria-label="'+esc(retryLabel)+'" '+(canRetry?'':'hidden')+' '+(req?.busy?'disabled':'')+' onclick="Game.makeMiaoyan()">↻</button></div>'+
+        '<button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>');
     if(!x.done){$('#chatInput').value=x.words||'';Game.renderActChip()}
   }
 
@@ -320,6 +329,7 @@ const RomanceTalk=(()=>{
   async function say(words,item){
     const ctx=sceneCtx,x=ctx?.romance;
     if(!valid(x)||x.busy||x.done||phase!=='EVENT_CHOICE')return;
+    ctx.miaoyan?.controller?.abort();
     if(!words||words.length>500){toast('请写下你的话或动作，至多五百字。');return}
     const c=x.session?R.context(state,x.session.id,words,'face',x.session,item):K.context(state,x.trace,words);
     if(!c){toast('你眼下不便再谈，先核对去处和物件。');return}
@@ -420,5 +430,5 @@ const RomanceTalk=(()=>{
     }
   }
   return {reset,persist,registry,detail,controls,mailRow,mailReply,openPost,meeting,escortHint,invitations,appointment,cancel,
-    compose,restoreForm,send,start,stage,gift,render,say,finish,respond,ledger,restNotice,beforeRest};
+    compose,restoreForm,send,start,stage,captureDraft,gift,render,say,finish,respond,ledger,restNotice,beforeRest};
 })();

@@ -361,11 +361,15 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   assert.match(markup,/id="chatMiaoTrigger"[^>]*aria-expanded="false"[^]*?<div class="miao-panel"[^>]*role="group"[^>]*hidden/);
   assert.doesNotMatch(markup,/aria-modal|miao-overlay/);
   const options=[...markup.matchAll(/<button type="button" class="chat-tool([^"]*)" onclick="Game.makeMiaoyan\('([^']+)'\)">/g)];
-  assert.deepEqual(options.map(m=>m[2]),['随机','润色','寒暄','附和','阴阳','告退']);
+  assert.deepEqual(options.map(m=>m[2]),['随机','润色','寒暄','附和','阴阳','告退','追问','拒绝','示好']);
   assert.deepEqual(options.filter(m=>m[1].includes('miao-highlight')).map(m=>m[2]),['随机','润色']);
+  assert.match(markup,/话题 · 刚才的话/);
+  assert.match(markup,/御前那封家书的章程/);
+  assert.doesNotMatch(markup,/onclick="[^"]*话题/);
   assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button type="button" class="go btn btn-paper"/);
   const css=readFileSync('css/game.css','utf8');
   assert.match(css,/\.miao-panel\{position:absolute;[^}]*bottom:calc\(100%/);
+  assert.match(css,/#chatMiaoMenu\{grid-template-rows:repeat\(3,44px\)\}/);
   assert.match(css,/\.miao-retry\{position:absolute;[^}]*background:transparent/);
   run('Game.openMiaoyan()');
   assert.equal(get('#chatMiaoMenu').hidden,false);

@@ -6,7 +6,7 @@ import vm from 'node:vm';
 function fixture(){
   const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector(){return {}}},
     window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
-  for(const n of ['content','rules','storage','model','ui','game'])
+  for(const n of ['content','rules','family-origins','storage','model','ui','game'])
     vm.runInContext(readFileSync('js/'+n+'.js','utf8'),ctx);
   const run=c=>vm.runInContext(c,ctx);
   run(`state={turn:8,time:{era:'绍兴',year:1,month:5,xun:'上旬'},protagonist:{name:'闻人令仪',rank:'妃',silver:100,attributes:{}},world:{},npcs:{
@@ -219,4 +219,52 @@ test('禁足时补领按钮禁用、有原因且保留期限，解禁后按原�
   assert.equal(run('state.energy'),95);
   assert.equal(run('state.allowance.shortfall.status'),'recovered');
   assert.equal(run('state.allowance.materials[0].count'),1);
+});
+
+test('清贫农家、八款特殊身世与自拟原稿不再自动有陪嫁，仍保留两名贴身宫女',()=>{
+  const run=fixture();
+  for(const key of ['surrender','convict','borrowed','minister','star','orphan','pact','witness','own']){
+    run(`state=buildOpeningWorld({
+      name:'岑清妍',adult:true,rank:'官女子',family:'官家',attributes:{},skills:{},
+      familyBackstory:${key==='own'?JSON.stringify('我原是山野农户，家中只有老母。'):`FamilyOrigins.draft('${key}')`}
+    }).state;ensureServants(state);const personal${key}=servantRows().filter(({sv})=>servantHasJob(sv,'贴身'));`);
+    assert.equal(run(`personal${key}.length`),2);
+    assert.equal(run(`personal${key}.every(({id,sv,n})=>sv.assignment==='palace'&&!servantIsDowry(sv)&&servantAffinity(id)===20&&meetCountOf(id)===0&&n.profile.depth==='初识')`),true);
+    assert.equal(run(`personal${key}.every(({id})=>servantSceneBrief(id).relationshipOrigin.includes('宫中拨属'))`),true);
+    assert.doesNotMatch(run(`buildSceneSystem(personal${key}[0].id)`),/从府中随你入宫的陪嫁侍女|入宫前已侍奉主控/);
+  }
+  run("state=buildOpeningWorld({name:'岑清妍',rank:'官女子',family:'平民：'+CR_FAMILIES[0].d,attributes:{},skills:{}}).state");
+  assert.equal(run("servantRows().filter(({sv})=>servantHasJob(sv,'贴身')&&!servantIsDowry(sv)).length"),2);
+});
+
+test('特殊身世旧档修正固定来历；留住真实好感、会面次数、差事和旧实录，不重复扣历史',()=>{
+  const run=fixture();
+  run(`state=buildOpeningWorld({name:'岑清妍',adult:true,rank:'官女子',family:'官家',attributes:{},skills:{}}).state;
+    state.protagonist.familyBackstory=FamilyOrigins.draft('star');
+    delete state.servantMeta.originMode;
+    const oldId=activePersonalMaids()[0].id, otherId=activePersonalMaids()[1].id;
+    const oldPortrait=state.npcs[oldId].avatar;
+    const oldPool=servantOf(oldId).poolId;
+    setServantAffinity(oldId,57);
+    state.npcMeets[oldId]=8;
+    state.npcs[oldId].profile.biography.push({time:'今旬',text:'你托她去查了份例。',src:'亲见'});
+    state.npcs[oldId].profile.recent.push('玩家问过采买事宜。');
+    servantOf(oldId).lore=2;
+    state=normalizeState(JSON.parse(JSON.stringify(state)));
+    state=normalizeState(JSON.parse(JSON.stringify(state)));
+  `);
+  assert.equal(run("state.servantMeta.originMode"),'palace');
+  assert.equal(run("servantIsDowry(servantOf(oldId))"),false);
+  assert.equal(run("servantOf(oldId).origin===SERVANT_LIB.find(x=>x.id===oldPool).origin"),true);
+  assert.equal(run("servantAffinity(oldId)"),57);
+  assert.equal(run("meetCountOf(oldId)"),2);
+  assert.equal(run("meetCountOf(otherId)"),0);
+  assert.equal(run("state.npcs[otherId].profile.depth"),'初识');
+  assert.equal(run("servantOf(oldId).lore"),2);
+  assert.equal(run("state.npcs[oldId].avatar===oldPortrait"),true);
+  assert.equal(run("servantHasJob(servantOf(oldId),'贴身')"),true);
+  assert.equal(run("state.npcs[oldId].profile.biography.some(b=>b.text==='你托她去查了份例。')"),true);
+  assert.equal(run("state.npcs[oldId].profile.recent.includes('玩家问过采买事宜。')"),true);
+  assert.match(run("buildSceneSystem(oldId)"),/宫中拨属/);
+  assert.doesNotMatch(run("buildSceneSystem(oldId)"),/从府中随你入宫的陪嫁侍女|入宫前已侍奉主控/);
 });
