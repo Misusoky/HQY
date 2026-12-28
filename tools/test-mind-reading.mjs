@@ -6,13 +6,13 @@ import vm from 'node:vm';
 function fixture(impression){
   const requests=[], notices=[];
   const ctx=vm.createContext({
-    navigator:{}, setTimeout(){}, window:{addEventListener(){}}, location:{search:''},
-    localStorage:{getItem(){return null}}, document:{addEventListener(){}}, console,
+    navigator:{}, AbortController, setTimeout(){}, window:{addEventListener(){}}, location:{search:''},
+    localStorage:{getItem(){return null}}, document:{documentElement:{dataset:{}},addEventListener(){}}, console,
     callModel(_,opts){requests.push(opts);return Promise.resolve(JSON.stringify({impression}))},
     recordNotice(msg){notices.push(msg)}
   });
   const run=code=>vm.runInContext(code,ctx);
-  for(const p of ['js/content.js','js/rules.js','js/ui.js','js/game.js'])
+  for(const p of ['js/content.js','js/rules.js','js/storage.js','js/ui.js','js/game.js'])
     vm.runInContext(readFileSync(p,'utf8'),ctx,{filename:p});
   run(`state={turn:13,time:{year:1,month:5,xun:'中旬'},openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃',rankEpithet:'宁'},npcs:{
     x:{name:'谢澧兰',rank:'正六品 美人',hidden:{note:'旧日尚是低位时相识'},profile:{}}},relationships:{x:2},

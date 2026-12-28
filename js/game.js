@@ -34,7 +34,6 @@ function craftQuestHint(){ // 手作/书画成品可能对应任务：相赠收�
 }
 let craftResult=null;       // 最近一次手作成品（结果页展示）
 let abortCtrl=null;
-let lastUseIdx=null;          // 使用道具的件数回滚索引（调用失败时恢复）
 let sceneCtx=null;            // 剧情场景状态：{who,round,lastOptions,lines}
 function emperorInScene(){
   return !!(sceneCtx&&(sceneCtx.chamber||UI.isEmperorId(sceneCtx.who)||sceneCtx.cast?.some(who=>UI.isEmperorId(who))));
@@ -50,6 +49,7 @@ function abortedError(){const e=new Error('已中止本次生成');e.name='Abort
 function cancelInFlight(){
   runEpoch++;
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
+  Game.cancelMindRead();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
   if(typeof RomanceTalk!=='undefined')RomanceTalk.reset();
@@ -1317,6 +1317,30 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
   }
   return out;
 }
+// 行囊使用、茶钱与市集买卖都由玩家点击的入口结账。模型只补本次经历。
+function guardActionCosts(p,opts){
+  const patch=p?.statePatch;
+  if(!patchRecord(patch))return;
+  if(opts?.cityOuting||opts?.foodFx)guardSceneSilver(p);
+  if(opts?.cityOuting||opts?.useRef){
+    for(const k of Object.keys(patch)){
+      if(k.startsWith('items.')){delete patch[k];continue}
+      if(k!=='inventory.add')continue;
+      patch[k]=[patch[k]].flat().filter(it=>{
+        const name=typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name;
+        return name&&name!==opts.useRef?.name&&(!opts.cityOuting||it.plotId&&activePlots().some(x=>x.id===it.plotId));
+      });
+    }
+  }
+  if(!opts?.foodFx)return;
+  // 吃食的体质、容貌与精力都来自成品和实际掷点，收场不再改同一项。
+  for(const k of ['体质','外貌']){
+    delete patch['protagonist.attributes.'+k];
+    for(const attrs of [patch.protagonist?.attributes,patch['protagonist.attributes']])if(patchRecord(attrs))delete attrs[k];
+  }
+  delete patch['protagonist.constitutionBase'];
+  if(patchRecord(patch.protagonist))delete patch.protagonist.constitutionBase;
+}
 function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
   if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text);
@@ -2183,7 +2207,7 @@ const Game={
     UI.show('#screen-main');
     state=null;history=[];
     const stream=$('#stream');if(stream)stream.innerHTML='';cardCount=0;
-    soldNotes=[];lastUseIdx=null;sceneCtx=null;
+    soldNotes=[];sceneCtx=null;
     UI.showBusy('正在生成初始时代背景与宫册名录','从世界书库中抽取时代、帝后、妃嫔与派系——不必等模型落笔。',false);
     const request=lastRequest={type:'newgame'},epoch=runEpoch;
     const player=this._createdProtagonist,table=this.openingTable;
@@ -5039,6 +5063,16 @@ const Game={
     if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck)msg+=dialogueTaskPrompt(taskEntries,noScene)+(!noScene?residenceDialoguePrompt(state,openingWho)+dialogueFactPrompt(state,{who:openingWho}):'');
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId})+layoutWitnessBrief(state,opts.visitId,recall);
     const settle=p=>settleAtXun(()=>{
+      p=guardExitedStory(p,state);
+      if(p._exitBlocked&&!opts?._xunPop&&!adj.fest){
+        phase='FOCUS_SELECT';UI.hideBusy();
+        UI.errCard('这次相遇涉及已离场的人，未消耗物件或精力，可重试。');
+        return false;
+      }
+      if(used&&(!canUse()||!consumeInventoryRef(used))){
+        UI.hideBusy();this.errBackHome();toast('原物已不在囊中或无法使用');return false;
+      }
+      guardActionCosts(p,opts);
       if(opts?.teaMonth){
         const gain=this.settleTeahouse(opts.teaMonth);
         if(gain===null){phase='FOCUS_SELECT';UI.hideBusy();this.renderPlaceActs();toast(this.teahouseBlock(opts.teaMonth));return}
@@ -5060,12 +5094,10 @@ const Game={
         opts.teaDeltas=['银两 −'+TEAHOUSE_FEE,'精力 −'+TEAHOUSE_ENERGY,...(gain?['慧心 +'+gain]:[])];
       }
       if(opts?.incense){
-        this.spendIncense();
         p._incense=opts.incense;
         p.hasEvent=true;
         p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
       }
-      guardExitedStory(p,state);
       if(opts?.visitId&&!adj.fest) this.recoverVisitOpening(p,opts.visitId);
       if(!adj.fest&&p.scene)guardScenePresence(p);
       if(adj.schemeFire?.length)keepCourtSettlement(p);
@@ -5085,7 +5117,7 @@ const Game={
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
       UI.hideBusy();
-      soldNotes=[];lastUseIdx=null;
+      soldNotes=[];
       p._courtCue=visitCue;p._courtMove=false;p._courtVisit=!!opts?.visitId;
       delete p._counsel;
       const submitted=book&&!p.hasEvent&&Array.isArray(p.courtOrders)&&p.courtOrders.length;
@@ -5238,24 +5270,23 @@ const Game={
       }
     };
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。
-    const owner=state,used=lastUseIdx==null?null:state.inventory[lastUseIdx];
+    const owner=state,epoch=runEpoch,atTurn=state.turn,used=opts?.useRef;
+    const live=()=>state===owner&&runEpoch===epoch&&state.turn===atTurn;
+    const canUse=()=>state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
+      !used.displayed&&!used.durable&&(!opts.foodFx||Number(state.energy)<ENERGY_MAX);
     const openingForm=adj.fest?'banquet':
       (opts?.visitId||opts?._pendingWork||opts?.socialAppointment)&&!adj.schemeFire?.length&&!adj.empDue&&!adj.due?.length&&!adj.overdue?.length?'appointment':'';
     const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId||opts?.socialAppointment?'visit':'';
     const request={type:'r1',run:()=>{
-      if(state!==owner||request.accepted||request.busy)return;
+      if(!live()||request.accepted||request.busy)return;
       if(opts?.teaMonth){const reason=this.teahouseBlock(opts.teaMonth);if(reason){phase='FOCUS_SELECT';this.renderPlaceActs();toast(reason);return}}
-      if(used&&lastUseIdx==null){
-        const i=state.inventory.indexOf(used);
-        if(i<0||used.count<=0){this.errBackHome();return}
-        lastUseIdx=i;used.count--;
-      }
+      if(used&&!canUse()){this.errBackHome();return}
       phase='NARRATING';UI.showBusy('铺排中','正在铺排本旬剧情……',true);
       lastRequest=request;request.busy=true;
       const job={kind:reqKind,review,planTask,openingForm,openingWho};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
-        if(state!==owner||lastRequest!==request)return;
+      return callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
+        if(!live()||lastRequest!==request)return;
         const p=parsePayload(raw,inkAction&&storyAction);
         if(opts?.socialAppointment){
           if(!SocialVisits.canCommit(opts.socialAppointment)||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,opts.whoHint))throw new Error('尚未铺排好相见的场景，请重试');
@@ -5267,11 +5298,11 @@ const Game={
         if(lastRequest===request)lastRequest=null;
         if(inkAction&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)void settleTrialInk(inkAction,raw);
       }).catch(e=>{
-        if(e.name==='AbortError'||lastRequest!==request)return;
+        if(e.name==='AbortError'||!live()||lastRequest!==request)return;
         UI.hideBusy();this.handleCallErr(e);
       }).finally(()=>{request.busy=false});
     }};
-    request.run();
+    return request.run();
   },
   /* 御花园强制偶遇不只看 scene.who：目标人物至少要有一句亲口台词 */
   _gardenMeetMissed(p,who){
@@ -8631,7 +8662,6 @@ const Game={
   },
   handleCallErr(e){
     if(e.name==='AbortError')return;
-    if(lastUseIdx!=null){const it=(state.inventory||[])[lastUseIdx];if(it){it.count=(Number(it.count)||0)+1;syncActionState()}lastUseIdx=null} // 使用失败，件数回滚
     if(e.trialError){UI.errCard(e.message,e.detail);return}
     if(e.noKey){UI.errCard('尚未填写 API Key',null);return}
     if(e.empty){UI.errCard('生成失败：模型连续返回空内容（接口 JSON 模式偶发，已自动重试）',e.detail||'');return}
@@ -8703,7 +8733,7 @@ const Game={
     }catch(e){console.error('[脱困] 回退失败',e)}
 
     phase='FOCUS_SELECT';
-    currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;lastUseIdx=null;
+    currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;
     impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
     Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;Game._plotCraft=null;
     Game._pendingScheme=null;
@@ -9864,17 +9894,19 @@ const Game={
       glow:!!it.cookGlow,
       dark:!!it.dark
     }:null;
-    it.count-=1;const gone=it.count<=0;lastUseIdx=i;
+    // 等回包通过身份、场景、当前档与原物验证后再扣，失败、取消和重试无需补造一件。
+    const remaining=Number(it.count)-1,gone=remaining===0;
+    if(!Number.isSafeInteger(remaining)||remaining<0)return;
     const label=food?`吃用「${it.name}」`:`使用「${it.name}」`;
     const cost=food?0:focusEnergyCost('使用道具');
     const cat=SHOP_CATALOG[it.name];
     const fxNote=cat?`此物效用：${cat.fx}`:(it.effect?`此物效用：${it.effect}${Array.isArray(it.traits)&&it.traits.length?`（特质：${it.traits.join('、')}；品质：${it.quality||'—'}）`:''}`:'');
     UI.closeSheet();
-    const tail=`（${gone?'已用尽':'尚余 '+it.count+' 件'}${it.note?'；'+it.note:''}）。${fxNote}`;
+    const tail=`（${gone?'已用尽':'尚余 '+remaining+' 件'}${it.note?'；'+it.note:''}）。${fxNote}`;
     const msg=food
       ? `第${xunNo()}旬第一轮：玩家${label}，不耗精力${tail}${it.dark?'这道菜看相不对，吃下去是福是祸尚未可知，演绎时留出悬念，不要先行写定结果；':''}演绎吃用的具体过程——怎么取来、就着什么茶、与谁分食，吃罢神色如何；精力与身体的回补或损伤由前端结算，不必写数值。然后决定是否触发剧情（hasEvent）。`
       : `第${xunNo()}旬第一轮：玩家消耗精力 ${cost} ${label}${tail}演绎使用此物的具体过程与其效果，然后决定是否触发剧情（hasEvent）。`;
-    this.round1(msg,label,cost,{mode:{kind:'act',text:label},foodFx});
+    return this.round1(msg+'本次道具由游戏扣取，勿再回写库存或费用。',label,cost,{mode:{kind:'act',text:label},foodFx,useRef:it});
   },
   useHiddenFormula(who){
     if(phase!=='FOCUS_SELECT')return;
@@ -10035,7 +10067,7 @@ const Game={
     Game._incenseItemIdx=null;
     const name=dispName(who);
     UI.closeSheet();
-    this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
+    this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,useRef:it,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
   },
   spendIncense(){
     const inv=state.inventory||[];
@@ -10107,14 +10139,22 @@ const Game={
     toast(`已典当「${it.name}」，银两变化记入旬末小结`);
     if(it.count<=0)UI.sheetBack();else UI.renderSheet('物品详情',i);
   },
+  cancelMindRead(){
+    const job=this._mindRequest;
+    if(!job)return;
+    this._mindRequest=null;
+    job.controller.abort();
+    if(impView[job.id]==='…')impView[job.id]=job.before;
+  },
   readMind(id){ // 印象只当场给看，确实学到的隐秘单独入账。
-    if(abortCtrl){toast('已有请求进行中，稍候再试');return}
-    const owner=state,inv=state.inventory||[];
-    const idx=inv.findIndex(it=>it.name==='读心笺'&&(Number(it.count)||0)>0);
+    if(abortCtrl||this._mindRequest){toast('已有请求进行中，稍候再试');return}
+    const owner=state,inv=state.inventory||[],epoch=runEpoch,turn=state.turn;
+    const idx=inv.findIndex(it=>it.name==='读心笺'&&!it.displayed&&Number(it.count)>0);
     if(idx<0){toast('囊中没有读心笺，可在商城以积分购得');return}
     const npc=(state.npcs||{})[id];
-    if(!npc){toast('此人尚无档案，无从窥起');return}
-    inv[idx].count-=1;if(inv[idx].count<=0)inv.splice(idx,1);
+    if(!npc||npcStoryExit(state,id,npc)){toast('此人已无法窥心');return}
+    const item=inv[idx],job=this._mindRequest={id,controller:new AbortController(),before:impView[id]??null};
+    const live=()=>this._mindRequest===job&&state===owner&&runEpoch===epoch;
     impView[id]='…';
     UI.renderSheet('NPC详情',id);
     const prof=npc.profile||{};
@@ -10131,12 +10171,16 @@ const Game={
     const msg=`请写「${name}」的心声。${name}是被窥的人，${court.player.name}才是主控。资料如下：\n`+JSON.stringify(payload);
     const review=({impression}={})=>!impression||!mindReadPerspective(impression,court)||!mindReadOriginConsistent(impression,origins,court)||!mindReadRankConsistent(impression,court)
       ?'请重写：只写被窥人物的心里原话。「我」是被窥者，「你」是主控。不交换身世、身份和想法。若不能确定谁的家世，改写她对这次来访或劝慰的反应。':'';
-    callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review,strictReview:true})
+    return callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review,strictReview:true,signal:job.controller.signal})
       .then(raw=>{
-        if(state!==owner)return;
+        if(!live())return;
+        if(state.turn!==turn||state.npcs?.[id]!==npc||npcStoryExit(state,id,npc)||
+           JSON.stringify(mindReadCourt(state,id))!==JSON.stringify(court))throw Error('人物境况已有变化，未耗读心笺');
         const {impression}=parseMindImpression(raw);
         if(!mindReadOriginConsistent(impression,origins,court)||!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
         if(!mindReadRankConsistent(impression,court))throw new Error('所见与当前位份不符，读心笺已退回');
+        if(item.name!=='读心笺'||item.displayed||!consumeInventoryRef(item))throw Error('原来的读心笺已不在囊中');
+        this._mindRequest=null;job.committed=true;
         const sec=mindSecretFor(state,id);
         if(sec&&!sec.learned)secretLearn(sec.id);
         const found=sec&&mindLeverage(state,sec);
@@ -10146,10 +10190,11 @@ const Game={
         syncActionState();UI.renderSheet('NPC详情',id);
       })
       .catch(e=>{
-        if(state!==owner)return;
-        impView[id]=null;
-        addToInventory([{name:'读心笺',count:1,note:'系统道具：窥一人此刻对你的真实心意',usable:false,pawnable:false,src:'宫斗系统'}]); // 失败原数退回
-        syncActionState();UI.renderSheet('NPC详情',id);
+        if(job.committed)throw e;
+        if(!live())return;
+        this._mindRequest=null;
+        impView[id]=job.before;
+        UI.renderSheet('NPC详情',id);
         if(e.name!=='AbortError')toast('窥心失败：'+(e.message||e));
       });
   },

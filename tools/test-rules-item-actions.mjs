@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture} from './rules-audit-fixture.mjs';
+
+function room(){
+  const f=fixture();
+  f.run(`cleanStart();
+    state.energy=30;state.protagonist.attributes.体质=55;state.protagonist.attributes.外貌=52;
+    const a='许常在',b='殷贵人';
+    for(const [id,rank] of [[a,'常在'],[b,'贵人']])
+      state.npcs[id]={name:id,rank:rankWithGrade(rank),known:true,lifeArc:{},profile:{traits:[]}};
+    const jobs=[],drawn=[],errors=[];
+    callModel=(q,o)=>new Promise((resolve,reject)=>jobs.push({signal:o.signal,answer:o=>resolve(JSON.stringify(o)),reject}));
+    const read=id=>Game.readMind(id);
+    const answer={impression:'我瞧你倒是个细心人。'};
+    const card={name:'读心笺',count:2,note:'原件',usable:false};
+    const cake={name:'薄荷凉糕',count:2,cook:true,usable:true,cookQi:true};
+    state.inventory=[card,cake];state.secrets=[{who:a,kind:'隐私',id:'a1',text:'她怕打雷。'}];
+    const food={hasEvent:false,narrative:'你舀了两勺，入口清凉。',changes:[],statePatch:{
+      'inventory.add':[{name:'薄荷凉糕',count:-1}], 'items.others':['薄荷凉糕'],
+      'protagonist.attributes.体质':95,protagonist:{silver:55,attributes:{外貌:87}},energy:0}};
+    const readPhase=()=>[card.count,cake.count,state.energy,state.protagonist.silver,
+      state.protagonist.attributes.体质,state.protagonist.attributes.外貌];
+    Object.assign(UI,{hideBusy(){},showBusy(){},updateStatusbar(){},flashDeltas(){},
+      renderTurnCard(){},actResult(){},errCard(t){errors.push(t)},renderSheet(name,id){drawn.push(id)}});
+    schedulePalaceNotices=toast=Game.backHome=()=>{};`);
+  return f;
+}
+
+test('读心笺两次点击只发一次，关闭后换人，迟来的旧话不覆盖或泄露隐私',async()=>{
+  const {run,json}=room();
+  const earlier=run('read(a)');
+  run('read(a); UI.closeSheet()');
+  assert.equal(run('jobs.length'),1);
+  assert.equal(run('jobs[0].signal.aborted'),true);
+  const later=run('read(b)');
+  run('jobs[1].answer(answer)');
+  await later;
+  run('jobs[0].answer(answer)');
+  await earlier;
+  assert.deepEqual(json('[card.count,impView[a],impView[b].text,drawn.at(-1),!!state.secrets[0].learned]'),
+    [1,null,'我瞧你倒是个细心人。','殷贵人',false]);
+});
+test('读心失败、换旬、换档、人物离宫、道具被移走都不误扣或补造',async()=>{
+  for(const change of ["jobs[0].reject(Error('超时'))","state.turn++","cancelInFlight();cleanStart()",
+      'state.npcs[a].lifeArc.dead=true','state.inventory.shift()']){
+    const {run}=room();
+    const pending=run('read(a)');
+    run(change+';jobs[0].answer(answer)');
+    await pending;
+    assert.equal(run('card.count'),2,change);
+    assert.equal(run('state.inventory.some(x=>x.name==="读心笺"&&x!==card)'),false,change);
+    assert.equal(run('!!impView[a]'),false,change);
+  }
+});
+test('吃食等待回复时不预扣，网络错误重试和回包重写库存、体质、外貌、银两只按实际效果结一次',async()=>{
+  const {run,json}=room();
+  const pending=run('Game.useItem(1)');
+  run('Game.useItem(1);jobs[0].reject(Error("offline"))');
+  await pending;
+  assert.equal(run('jobs.length'),1);
+  assert.deepEqual(json('readPhase()'),[2,2,30,30,55,52]);
+  assert.match(run('errors[0]'),/offline/);
+  const retry=run('lastRequest.run()');
+  run('lastRequest.run();jobs[1].answer(food)');
+  await retry;
+  assert.equal(run('jobs.length'),2);
+  assert.equal(run('lastRequest'),null);
+  assert.deepEqual(json('readPhase()'),[2,1,30+run('FOOD_ENERGY_GAIN'),30,56,52]);
+  assert.equal(run('state.inventory.length'),2);
+});
+test('慢回包跨档或人物已退场，行动不托管给另一件物品，不扣精力或改历史',async()=>{
+  for(const change of ['cancelInFlight();cleanStart()', 'state.npcs[a].lifeArc.dead=true;food.scene={who:a,state:"ongoing",line:"蒙你惦念。"};food.hasEvent=true']){
+    const {run}=room();
+    run("cake.name='素笺';cake.cook=false");
+    const pending=run('Game.useItem(1)');
+    run(change+';jobs[0].answer(food)');
+    await pending;
+    assert.equal(run('cake.count'),2);
+    assert.equal(run('history.length'),0);
+    if(change.includes('dead'))assert.equal(run('state.energy'),30);
+  }
+});

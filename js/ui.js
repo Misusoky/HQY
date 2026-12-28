@@ -2185,6 +2185,7 @@ const UI={
   },
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
+    Game.cancelMindRead?.();
     Game._workshopDraft?.abort();
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
@@ -2197,6 +2198,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    if(typeof Game!=='undefined'&&Game._mindRequest&&(name!=='NPC详情'||param!==Game._mindRequest.id))Game.cancelMindRead();
     if((name==='命途'||name==='结局'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
       return LifeEndingUI.open();
@@ -3539,7 +3541,7 @@ const UI={
     <div class="sec"><div class="sec-cap">态度五档</div>
       <div class="sheet-note" style="line-height:1.9">盟友／拉拢／观望／压制／敌对。近四旬动过手至少「压制」，近四旬两次或远八旬三次即「敌对」；只有关系转亲厚才从「敌对」松一档。</div></div>`;
   },
-  mindSection(id){ // 对方对你：默认不可知；印象位即按钮，点击即耗读心笺一张即时生成，不落档
+  mindSection(id){ // 对方对你：默认不可知；印象位即按钮，当场见到心声才耗读心笺一张，不落档
     const ta=npcSexOf(state,id)==='m'?'他':'她';
     const v=impView[id];
     if(v==='…')return `<div class="sheet-note">笺上火光一闪，${ta}的影子正在笺上聚拢……</div>`;
