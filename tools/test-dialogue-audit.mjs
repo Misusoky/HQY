@@ -1963,3 +1963,15 @@ test('信物知情属于独立语义事实，实际告知只写给真实听者�
   assert.equal(f.s.inventory[0].count,1);
   assert.equal(f.s.keepsakeBook.records[0].reports.length,1);
 });
+test('玩家跨轮转赠信物，原赠主与现收件人不混淆，实际收下前原件留在行囊',async()=>{
+  const f=fixture('沈美人');
+  f.run(`const piece={name:'玉佩',count:1,kind:'首饰',pawnable:true,usable:false};Keepsakes.receive(state,piece,{npc:'方嫔'});state.inventory.push(piece)`);
+  const sent={recipient:'沈美人',item:'玉佩',id:'I1',count:1,gift:true,status:'handed',line:'L1'};
+  await f.audit([player('这枚方嫔送的玉佩，我想赠你。','沈美人'),say('我还没有想好。','沈美人')],{playerItemTransfers:[sent]});
+  assert.equal(f.s.inventory.length,1);
+  await f.audit([player('（把玉佩递到她手边）请收下。','沈美人'),say('好，我收下了。','沈美人')],
+    {playerItemTransfers:[{...sent,status:'accepted',answerLine:'L4'}]},{end:true});
+  assert.equal(f.s.inventory.length,0);
+  assert.equal(f.s.keepsakeBook.records[0].owner,'沈美人');
+  assert.equal(f.s.keepsakeBook.records[0].origin.npc,'方嫔');
+});
