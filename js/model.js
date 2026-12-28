@@ -14,6 +14,10 @@ function storyAudienceAllows(s,ids,who){
   if(!Array.isArray(ids))return true;
   return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
 }
+function biographyKnownTo(s,rows,who){
+  if(!Array.isArray(rows))return [];
+  return rows.filter(b=>b&&!b.doubt&&!['传闻','听说'].includes(b.src)&&storyAudienceAllows(s,b.knownTo,who));
+}
 function storyRecordKnown(s,row,who){
   if(!row||!storyAudienceAllows(s,row.knownTo,who)||retiredHeqinRecord(s,row))return false;
   // 无知情范围的旧版固定纪事，继续在本地展示，不作角色共同经历。
@@ -296,12 +300,13 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
-        if(Array.isArray(pr.biography))pr.biography=retain(pr.biography).slice(-5);
+        if(Array.isArray(pr.biography))pr.biography=retain(biographyKnownTo(s,pr.biography,speaker)).slice(-5);
         if(Array.isArray(pr.recent))pr.recent=retain(pr.recent).slice(-2);
         if(pr.impressions&&typeof pr.impressions==='object'){
           const im={};
           for(const who in pr.impressions){
             const v=pr.impressions[who];
+            if(!storyAudienceAllows(s,v?.knownTo,speaker))continue;
             im[who]=(v&&typeof v==='object')?Object.assign({},v,{note:String(v.note||'').slice(0,60)}):String(v).slice(0,60);
           }
           pr.impressions=im;
@@ -832,7 +837,7 @@ function buildSceneSystem(who,interaction=false,choice){
       traits:(isEmp&&empPersonaOn)?[]:normalizePersona(prof.traits),act:(isEmp&&empPersonaOn)?'':personaActText(prof.traits),hidden,relationship,
       rel:isEmp?undefined:(function(){const t=relTier(who);return {label:t.label,value:t.value,allow:t.allow,deny:t.deny}})(),
       emp:isEmp?empTier():null,arc:recall&&!recall.keep(arc)?'':String(arc),office:n.lifeArc?.office,expecting:n.lifeArc?.pregnancy?.confirmed||undefined,
-      biography:Array.isArray(prof.biography)?prior(prof.biography).slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
+      biography:Array.isArray(prof.biography)?prior(biographyKnownTo(state,prof.biography,who)).slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prior(prof.recent).slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&!x.schemeId&&!x.rivalry&&x.id!==DESTINY_PLOT_ID&&

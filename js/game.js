@@ -813,48 +813,103 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   try{if(Object.keys(__snap.at).length)UI.flashDeltas(statDeltaList(__snap))}catch(e){console.warn('[数值] 变动提示失败',e)}
   return majors;
 }
-function applyDossier(list){
-  if(!Array.isArray(list))return;
-  for(const d of list){
-    if(!d||!d.npc)continue;
-    if(typeof Romance!=='undefined'&&[d.npc,d.name,d.realName].some(name=>Romance.reserved(state,name)))continue;
-    const id=canonicalSceneWho(d.npc)||d.npc;
-    if(!state.npcs[id]){
-      const title=rankTitleOf(d.rank||id);
-      if((title&&RANK_ORDER.includes(title))||courtAliasGrade(state,d.rank)||
-        (state.courtTable&&COURT_GRADES.some(g=>state.courtTable[g].names.some(t=>id.endsWith(t)))))continue; // 名册之外不得新造妃嫔：需要高位就用存档里已有的人
-      state.npcs[id]={known:true,metAt:fmtTime(),name:id,realName:d.realName||'',rank:normalizeNpcRank(d.rank||''),faction:d.faction||'',age:Number(d.age)||null,
-        profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:d.hidden||{}};
-      secretAssign(id,d.traits||[]);
-    }
-    const npc=state.npcs[id];
-    if(d.rank&&!isConsortNpc(id,npc)&&!rankTitleOf(d.rank)&&!courtAliasGrade(state,d.rank))npc.rank=normalizeNpcRank(d.rank); // 妃嫔升降只收前端正式册命
-    if(d.faction)npc.faction=String(d.faction);
-    if(d.realName&&(!isConsortNpc(id,npc)||!npc.realName))npc.realName=String(d.realName);
-    const heir=state.heirs?.find(h=>h&&h.name===id);
-    if(heir)npc.age=heirAgeOf(heir,state.turn);
-    else if(d.age!=null&&!isEmperorInSave(state,id)&&!isConsortNpc(id,npc))npc.age=Number(d.age)||npc.age;
-    npc.fear=npcFearOf(npc,id);
-    ensureNpcSkills(npc,id); // 新人物补才艺，供往后求师
-    const prof=npc.profile=npc.profile||{traits:[],biography:[],impressions:{},recent:[],depth:'初识'};
-    npc.known=true; // 模型在 dossier 里报到，说明主控已听说/见到，立即解锁
-    if(!state.relationships[id])state.relationships[id]={type:'好感',value:0};
-    if(d.hidden&&typeof d.hidden==='object')npc.hidden=Object.assign(npc.hidden||{},d.hidden);
-    const dt=Array.isArray(d.traits)?d.traits:(d.traits?[d.traits]:[]);
-    for(const t of dt)prof.traits=addPersonaTrait(prof.traits,t);
-    syncNpcAvatar(state,id);
-    if(Array.isArray(d.learned))for(const text of d.learned){
-      addBiographyEntry(prof.biography,{time:fmtTime(),text:String(text),src:d.src||'亲见',doubt:d.src==='传闻'});
-    }
-    if(d.impressions)for(const who in d.impressions){
-      const prev=prof.impressions[who]||{};
-      const val=d.impressions[who];
-      prof.impressions[who]=typeof val==='string'?Object.assign(prev,{note:val}):Object.assign(prev,val);
-    }
-    const n=prof.biography.length+(prof.traits.length);
-    prof.depth=n>=10?'时常见面':n>=6?'往来渐多':n>=3?'打过交道':'初识'; // 只描述来往频次，不用心腹/相知等带感情色彩的词
+// 小传只记录本轮可见事实。身份与派系由名册和专账维护，人物被提及不代表在场。
+function dossierRows(p,ctx){
+  if(!p||p._exitBlocked)return [];
+  if(ctx)return Game.sceneItemReviewRows(ctx).filter(r=>r.type!=='player');
+  const rows=Game.sceneParts(p.scene||{})||[];
+  if(!rows.length&&p.scene?.line)rows.push({type:'say',who:p.scene.who,text:p.scene.line});
+  if(typeof p.narrative==='string')rows.push({type:'narr',text:p.narrative});
+  if(typeof p.haremNews==='string')rows.push({type:'narr',text:p.haremNews,rumor:true});
+  return rows.filter(r=>typeof r.text==='string'&&!r.unverified).map(r=>
+    ['act','say'].includes(r.type)&&!r.who?{...r,who:p.scene?.who}:r);
+}
+function rosterMention(text,id){
+  const n=state.npcs?.[id];
+  if(!n)return !!id&&text.includes(id);
+  return [n.name,n.realName,dispName(id)].some(name=>name?.length>=2&&canonicalSceneWho(name)===id&&text.includes(name));
+}
+function dossierWitness(rows,id,src,quote){
+  if(typeof quote!=='string'||!quote.trim()||quote.length>500)return null;
+  for(const r of rows){
+    if(!witnessQuoteMatches(r,quote.trim()))continue;
+    const actor=canonicalSceneWho(r.who)||r.who;
+    const direct=dialogueWitnessFor(r)&&actor===id;
+    if(src==='亲见'){
+      if(direct||r.type==='narr'&&!r.rumor&&rosterMention(quote,id))return {direct,actor:direct?actor:''};
+    }else if(['听说','传闻'].includes(src)&&rosterMention(quote,id)&&
+      (r.type==='narr'||r.type==='quote'||r.type==='say'&&dialogueWitnessFor(r)&&
+        dialogueActorAvailable(state,actor)))return {direct:false,actor:r.type==='say'?actor:''};
   }
-  ensureNpcRealNames(state); // 新登场人物若是称谓式名讳，补一个稳定本名
+  return null;
+}
+const DOSSIER_ROLES=['宫人','太医','宗室','外臣','宫外'];
+function dossierNewRole(d,p,ctx){
+  if(d.firstMet!==true||ctx?.banquet||p?._fest||d.src!=='亲见')return '';
+  const role=d.role||d.rank;
+  if(!DOSSIER_ROLES.includes(role))return '';
+  const names=[d.npc,d.name,d.rank,d.realName].filter(Boolean);
+  if(names.some(t=>typeof t!=='string'||t!==t.trim()||t.length>24||isEmperorInSave(state,t)||isDowagerOf(state,t)||
+      RANK_ORDER.includes(rankTitleOf(t))||courtAliasGrade(state,t)||state.courtTable&&
+      COURT_GRADES.some(g=>state.courtTable[g]?.names?.some(name=>name&&t.endsWith(name)))))return '';
+  for(const name of [d.npc,d.realName].filter(Boolean)){
+    if(isPlaceholderWho(name)||DOSSIER_ROLES.includes(name)||ANON_BANQUET_CAST.includes(name)||name.length<2||scenePlayerAliases(state).has(name)||
+      !/^[\p{L}·]+$/u.test(name)||Object.hasOwn(Object.prototype,name)||Object.hasOwn(state.npcs,name)||
+      Object.values(state.npcs).some(n=>n?.name===name||n?.realName===name)||
+      (state.heirs||[]).some(h=>h?.name===name))return '';
+  }
+  return role;
+}
+function applyDossier(list,p,ctx=null,fest=null){
+  if(!Array.isArray(list)||!list.length||!p||p._exitBlocked)return;
+  const rows=dossierRows(p,ctx);
+  for(const d of list){
+    if(!patchRecord(d)||typeof d.npc!=='string'||isPlaceholderWho(d.npc))continue;
+    if(typeof Romance!=='undefined'&&[d.npc,d.name,d.realName].some(name=>typeof name==='string'&&Romance.reserved(state,name)))continue;
+    const id=canonicalSceneWho(d.npc)||d.npc;
+    if(Object.hasOwn(Object.prototype,id)||npcStoryExit(state,id))continue;
+    const proof=dossierWitness(rows,id,d.src,d.quote);
+    if(!proof)continue;
+    let n=state.npcs[id];
+    if(!n){
+      const rank=!fest&&dossierNewRole(d,p,ctx);
+      if(!rank||!proof.direct&&!rosterMention(d.quote,id))continue;
+      const realName=d.realName&&d.quote.includes(d.realName)?d.realName:id;
+      n=state.npcs[id]={known:false,name:id,realName,rank,faction:'',age:Number.isInteger(d.age)&&d.age>0?d.age:null,
+        profile:{traits:[],biography:[],impressions:{},recent:[],depth:'初识'},hidden:{}};
+      n.fear=npcFearOf(n,id);ensureNpcSkills(n,id);
+      secretAssign(id,Array.isArray(d.traits)?d.traits:[]);
+      syncNpcAvatar(state,id);
+    }
+    if(n.known===false&&d.firstMet!==true)continue;
+    const heard=d.src!=='亲见';
+    if(n.known===false)unlockNpc(id,heard?'听说':'初识');
+    if(!heard&&!n.metAt)n.metAt=fmtTime();
+    const prof=n.profile??={};
+    if(!Array.isArray(prof.biography))prof.biography=[];
+    const fixed=n.servant||isEmperorInSave(state,id)&&state.world?.emperor?.persona;
+    if(!fixed&&proof.direct&&Array.isArray(d.traits)){
+      for(const t of d.traits)if(typeof t==='string'&&PERSONA_ALL.includes(t))prof.traits=addPersonaTrait(prof.traits,t);
+    }
+    const audience=proof.actor?[proof.actor]:[];
+    for(const text of Array.isArray(d.learned)?d.learned:[]){
+      if(typeof text!=='string'||!text.trim()||text.length>160||!witnessQuoteMatches({type:'narr',text:d.quote},text.trim()))continue;
+      const key=timelineTextKey(text);
+      if(!key||prof.biography.some(b=>b&&timelineTextKey(b.text||b)===key&&
+        (heard||!b.doubt&&!['听说','传闻'].includes(b.src))))continue;
+      addBiographyEntry(prof.biography,{time:fmtTime(),text:text.trim(),src:d.src,doubt:heard,knownTo:audience});
+    }
+    if(proof.direct&&patchRecord(d.impressions)){
+      if(!patchRecord(prof.impressions))prof.impressions={};
+      for(const [who,v] of Object.entries(d.impressions)){
+        const other=canonicalSceneWho(who),note=typeof v==='string'?v:v?.note;
+        if(other&&other!==id&&state.npcs[other]&&state.npcs[other].known!==false&&!npcStoryExit(state,other)&&
+            typeof note==='string'&&note.trim()&&note.length<=80&&witnessQuoteMatches({type:'narr',text:d.quote},note.trim())&&rosterMention(note,other))
+          prof.impressions[other]={note,knownTo:audience};
+      }
+    }
+    return id; // 每轮只记一个有据可核的人。
+  }
 }
 function isMajorTurn(patch,payload){
   if(!patch)return false;
@@ -1409,7 +1464,7 @@ function plotWitnesses(payload,ctx){
   if(!ctx&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
   return seen;
 }
-function plotResultQuoted(r,quote){
+function witnessQuoteMatches(r,quote){
   if(!quote||r.type==='player')return false;
   if(r.text.trim()===quote)return true;
   if(r.type!=='narr')return false;
@@ -1442,7 +1497,7 @@ function plotChangesFor(payload,ctx,action,leadIds=[],plan=null){
     const raised=plotRequestIndex(ctx,proof,x);
     const offAgenda=old&&!current&&(ctx||plan);
     if(offAgenda&&(raised<0||old.factionId||Game._sceneBookings.get(ctx)?.plots.some(p=>p.id===old.id)))continue;
-    if((ctx||old)&&!proof.some((r,i)=>(!offAgenda||i>raised)&&plotResultQuoted(r,quote)))continue;
+    if((ctx||old)&&!proof.some((r,i)=>(!offAgenda||i>raised)&&witnessQuoteMatches(r,quote)))continue;
     if(old&&!terminal&&x.dueText!==undefined&&x.dueText!==old.dueText){
       const date=dueRangeFromText(x.dueText);
       if(!date||date.latest<=xunSerial(state.time)||typeof x.note!=='string'||!x.note.trim()||x.note===old.note)continue;
@@ -1485,7 +1540,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
     const plot=activePlots().find(p=>p.id===x.plotId);
     if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||plotPastGrace(state,plot)||
       (ctx?!scenePlotIncludes(ctx,plot.id):!leadIds.includes(plot.id)))continue;
-    const line=proof.find(r=>plotResultQuoted(r,quote)&&(x.source==='witness'?
+    const line=proof.find(r=>witnessQuoteMatches(r,quote)&&(x.source==='witness'?
       r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
       ['narr','act'].includes(r.type)));
     if(!line)continue;
@@ -1836,7 +1891,7 @@ function finalize(payload,meta){
       autoSettleDuePlots(meta?.adj);
       autoExpireStalePlots(meta?.adj);
     }
-    try{applyDossier(payload.dossier)}catch(e){console.warn('[dossier] 人物档案回写失败',e)} // 单条人物档案出错不拖垮整旬结算
+    applyDossier(payload.dossier,payload,sceneCtx,meta?.adj?.fest);
     const intelChanged=syncSkillIntel(state); // 交好到相熟：补记已知才艺
     const summary=String((payload.statePatch&&payload.statePatch.log)||'').trim();
     const knownTo=free?sceneRecordAudience(sceneCtx):awaitsChoice?[canonicalSceneWho(payload.scene?.who)].filter(Boolean):
@@ -6278,7 +6333,16 @@ const Game={
     if(entered&&ctx.departed?.includes(entered)&&sceneEntered(payload,entered)){
       ctx.departed=ctx.departed.filter(id=>id!==entered);
     }
-    this.noteCast((parts||[]).filter(x=>!x.unverified&&['act','say'].includes(x.type)).map(x=>x.who));
+    const actors=(parts||[]).filter(x=>!x.unverified&&!x.rumor&&['act','say'].includes(x.type)).map(x=>x.who||sc.who);
+    if(!parts?.length&&sc.line)actors.push(sc.who);
+    this.noteCast(actors);
+    if(!payload._exitBlocked)for(const who of actors){
+      const id=canonicalSceneWho(who),n=state.npcs?.[id];
+      if(!n||ctx.envoy?.from===id||ctx.departed?.includes(id)||npcStoryExit(state,id))continue;
+      if(n.known===false)unlockNpc(id,'初识');
+      if(n.profile?.depth==='听说')n.profile.depth='初识';
+      if(!n.metAt)n.metAt=fmtTime();
+    }
     this.countMeeting(payload,parts);
   },
   sceneDepart(sc,parts){
@@ -7201,7 +7265,7 @@ const Game={
     }
     if(patch.plots)patch.plots=plotChangesFor({...p,statePatch:patch},ctx);
     applyPatch(patch,castSetOf(p));
-    applyDossier(p.dossier);
+    applyDossier(p.dossier,p,sceneCtx);
     flushAcquired();
     if(!posted.some(g=>g.item===gift.item)){
       const name=gift.item.name;
@@ -10227,7 +10291,7 @@ const Game={
     guardDialoguePatch(p,sceneCtx);
     p=stripStandaloneGrowth(p); // 献艺／对弈／问诊只结算关系与任务，不结算才艺与属性成长
     applyPatch(settlementPatch(p),castSetOf(p));
-    applyDossier(p.dossier);
+    applyDossier(p.dossier,p,sceneCtx);
     flushAcquired(); // 献艺／问诊当场得的赏赐与回礼当场报
     const pc=perf.piece;
     const kind=perf.kind||'perform';
