@@ -329,6 +329,7 @@ const PanelGuides=(()=>{
       已结份例案:historyOnly
     },
     剧情详情:{
+      两派争执:tip(['@先问','.sheet-note'],'先听谁说？','见到当事人花 15 精力，还可以再决定帮谁、说合或告辞。想让两方都知情，要当面把话说清。'),
       已结案:historyOnly,
       份例案:caseHelp
     },

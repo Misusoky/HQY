@@ -1025,7 +1025,7 @@ const UI={
     const stale=!!(adj&&Array.isArray(adj.stale)&&adj.stale.some(s=>String(s.id)===String(p.id)));
     const soon=!!(adj&&Array.isArray(adj.due)&&adj.due.some(s=>String(s.id)===String(p.id)));
     const now=xunSerial(state.time);
-    const overdue=p.latest!=null&&now>p.latest;
+    const overdue=plotTimeLeft(state,p)<0;
     const tail=String(p.id)===DESTINY_PLOT_ID?'不设期限':(p.dueText||(p.latest!=null?'有期限':'缓图'));
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
@@ -1056,7 +1056,7 @@ const UI={
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p)return back+'<div class="sec"><div class="sheet-note">这条已不在账上。</div></div>';
     const now=xunSerial(state.time);
-    const left=p.latest!=null?p.latest-now:null;
+    const left=plotTimeLeft(state,p);
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
     const endShort=p.latest!=null?serialTimeText(p.latest).replace(/^.*?年/,''):'';
     const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬截止':`${endShort||'本旬'}截止`)):(p.dueText?`${p.dueText}截止`:'不设期限');
@@ -1069,9 +1069,12 @@ const UI={
     const cost=focusEnergyCost('宫务');
     let actions='';
     if(!active)actions='';
-    else if(p.rivalry)actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.intervene(this.dataset.id,'a')">帮 ${esc(p.rivalry.sideA||p.rivalry.a||'')} · ${INTERVENE_ENERGY} 精力</button></div>
-      <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.intervene(this.dataset.id,'b')">帮 ${esc(p.rivalry.sideB||p.rivalry.b||'')}</button></div>
-      <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">不插手，先观望</button></div>`;
+    else if(p.rivalry){
+      const ref=rivalryMeeting(state,p,'a');
+      const visit=side=>`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.intervene(this.dataset.id,'${side}')" ${state.energy>=INTERVENE_ENERGY?'':'disabled'}>先问${esc(dispName(ref[side]))} · ${INTERVENE_ENERGY} 精力</button></div>`;
+      actions=(ref?visit('a')+visit('b'):'<div class="sheet-note">双方眼下无法对谈。</div>')+
+        '<div class="setbtns"><button class="btn btn-line" onclick="UI.sheetBack()">不插手，先观望</button></div>';
+    }
     else if(p.rumor||bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotChase(this.dataset.id)">追查，立为在办</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不追查</button></div>`;
     else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotAct(this.dataset.id)">去办 · ${cost} 精力</button></div>
@@ -1089,7 +1092,7 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">下一步建议</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
-        ${!active?'':`<div class="sheet-note">也可在宫务·行事里自己安排。需交物时，当面说清原件与收取人，核对回执。</div>`}
+        ${!active?'':p.rivalry?'<div class="sheet-note" data-guide-page="两派争执">先找一方听听缘由，见面后再决定帮谁、劝和或告辞。双方都听见并回应了你的做法，才算插手。</div>':`<div class="sheet-note">也可在宫务·行事里自己安排。需交物时，当面说清原件与收取人，核对回执。</div>`}
         ${actions}
       </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">绘卷</button></div>`:''}
@@ -3504,7 +3507,7 @@ const UI={
     <div class="sec"><div class="sec-cap">自动自立</div>
       <div class="sheet-note" style="line-height:1.9">忌惮 >50，且与一位未入任何派系的妃嫔好感 ≥${BOND_GATE.factionFound}，旬首自动与她自立一系，位份最高者为首领（首领须为${esc(courtThreshold("嫔"))}及以上）。</div></div>
     <div class="sec"><div class="sec-cap">派系互斗 · 传闻</div>
-      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。插手助一方：帮的一边好感 +10~15；对立派好感 −6~10。</div></div>
+      <div class="sheet-note" style="line-height:1.9">别的派系之间会为差事、份例、体面、宫务彼此争斗，在「宫务 · 行事 · 传闻」里可见。派系实力是领袖与成员的忌惮之和，低于 50 时瓦解。见面耗 ${INTERVENE_ENERGY} 精力。双方当面确认相助结果后，受助一方好感 +${paceDelta(10)} 至 +${paceDelta(15)}，另一方 −${paceDelta(6)} 至 −${paceDelta(10)}。仇恨按相反方向增减。</div></div>
     <div class="sec"><div class="sec-cap">态度五档</div>
       <div class="sheet-note" style="line-height:1.9">盟友／拉拢／观望／压制／敌对。近四旬动过手至少「压制」，近四旬两次或远八旬三次即「敌对」；只有关系转亲厚才从「敌对」松一档。</div></div>`;
   },

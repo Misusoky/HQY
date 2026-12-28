@@ -33,7 +33,7 @@ function court(){
     };
     Object.assign(Game,{applySceneBg(){},setChatBg(){},bubble(...x){notes.push(x)},quoteBubble(){},scrollChatEnd(){},
       handleCallErr(e){errors.push(e.stack)},errBackHome(){phase='FOCUS_SELECT'}});
-    Object.assign(UI,{markHtml:x=>x,closeSheet(){},syncGlobalBar(){},renderSheet(){},updateStatusbar(){},renderTurnCard(){},
+    Object.assign(UI,{goHome(){},markHtml:x=>x,closeSheet(){},syncGlobalBar(){},renderSheet(){},updateStatusbar(){},renderTurnCard(){},
       showBusy(){},hideBusy(){},flashDeltas(){},actResult(){},errCard(x){errors.push(x)}});
     const rows=()=>[{type:'say',who:a,text:'画室的灯油，今日先别领了。'},{type:'player',listener:a,text:'请把话讲清楚。'},
       {type:'say',who:a,text:quote}];`);
@@ -97,4 +97,116 @@ test('玩家刚拒绝来客，不另派一系敲门。已定节宴不冒充受�
     run("schedule();let daily=0;Game.offerGateVisit=(who,yes)=>{yes(false);return true};Game._runNpcLife=()=>daily++;"+setup+";Game._xunStartPop()");
     assert.deepEqual(json('[daily,calls.length]'),[1,0]);
   }
+});
+
+function sides(){
+  const f=court();
+  f.run(`const claimId='p-rivalry-'+now;
+    state.relationships[a]={type:'好感',value:35};
+    const p={id:claimId,line:'支线',title:'领绢争执',stage:'进行中',earliest:now,latest:null,rumor:true,touch:now,
+      note:'有人在值房听说两人先后领过同批绢。',rivalry:{a:one,b:two,sideA:a,sideB:b,cause:'春绢的交割'}};
+    state.plots.push(p);
+    const opening=(who=a)=>{const m=packet(who);m.scene.parts.push({type:'say',who:who===a?b:a,text:'也请听我说一句。'});
+      m.statePatch={relationships:{[a]:100,[b]:99},'protagonist.silver':900,'protagonist.attributes.忌惮':99};
+      return m};
+    const final=(outcome='helpB')=>({narrative:'你踏出值房。',scene:{state:'resolve'},
+      rivalryResult:{id:claimId,outcome,through:'L4',a:{basis:'L4',line:'L5'},b:{basis:'L4',line:'L6'}},
+      statePatch:{plots:[{id:p.id,stage:'已兑现',evidence:'罢了。'}],relationships:{[a]:90,[b]:80}}});
+    const actions=()=>{
+      Game.recordLine('me','我本想向着王贵妃。');
+      Game.recordLine('me','看清两处凭据，我愿替陈妃作证。');
+      const reply={listeners:[a,b],parts:[{type:'say',who:a,text:'罢了。'},{type:'say',who:b,text:'有你作证，我领情。'}]};
+      Game.dialogueAudience(sceneCtx,reply,reply.parts);
+      Game.sayParts(reply.parts);
+    };
+    const watch=()=>[p.stage,state.energy,relNumOf(a),relNumOf(b),state.protagonist.points,state.protagonist.silver];
+    const start=()=>{answers.push(opening());return Game.intervene(claimId,'a')};`);
+  return f;
+}
+test('两派互斗先问的一方与最后实际相助的一方可以不同，收场按原行和最终态度结一次',async()=>{
+  const {run,json}=sides();
+  const original=json('watch()');
+  const html=run('UI.sheetPlotDetail(claimId)');
+  assert.equal((html.match(/15 精力/g)||[]).length,2);
+  const first=run('start()');
+  run("Game.intervene(claimId,'b')");
+  assert.deepEqual(json('watch()'),original);
+  await first;
+  assert.deepEqual(json('errors'),[]);
+  assert.equal(run('calls.length'),1);
+  assert.deepEqual(json('watch()'),['进行中',50,...original.slice(2)]);
+  assert.doesNotMatch(run('calls[0][0]'),/当场领情|替她对付/);
+  run('Game.incidentGo();actions();answers.push(final())');
+  assert.deepEqual(json("Game.sceneItemReviewRows(sceneCtx).map(r=>r.type)"),['say','say','player','player','say','say']);
+  await run('Game.sceneEnd()');
+  assert.deepEqual(json('errors'),[]);
+  assert.match(run("JSON.stringify(calls[1][1].messages)"),/rivalryResult/);
+  const [status,energy,x,y,points,money]=json('watch()');
+  assert.equal(status,'已兑现');
+  assert.equal(energy,50);
+  assert.ok(x>=25&&x<=29,x);
+  assert.ok(y>=42&&y<=47,y);
+  assert.deepEqual([points,money],original.slice(4));
+  run("Game.retry();reload();Game.sceneDone();Game.intervene(claimId,'a')");
+  assert.deepEqual(json('[state.plots.find(v=>v.id===claimId).stage,state.energy,relNumOf(a),relNumOf(b),calls.length]'),[status,50,x,y,2]);
+});
+
+test('点选、改口、收场提示和单边知情不能代替双方见证。劝和也要双方应允',async()=>{
+  for(const change of ["q.outcome='refused'","q.outcome='withdrawn'","q.outcome='suggested'","q.id='旧事'",
+    "q.through='L3'","q.a.line='L6'","q.b.basis='L3'","q.a.line='L1'","sceneCtx.lines[3].listeners=[a]",
+    "sceneCtx.lines[4].rumor=true","sceneCtx.lines[5].unverified=true","sceneCtx.lines[5].who='quote'",
+    "Game.recordLine('me','作证一事先算了。')","state.npcs[b].left=true","p.rivalry={...p.rivalry}","A().leader=c",
+    "B().defunct=true","state.turn++","reload()"]){
+    const {run,json}=sides();
+    run('const ref=rivalryMeeting(state,p,"a");const q=final().rivalryResult;sceneCtx={who:a,cast:[a,b],lines:[{who:"npc",name:a,text:"怎么了？"},{who:"npc",name:b,text:"请讲。"}]};actions();'+change);
+    assert.equal(run('applyIntervention(ref,q,Game.sceneItemReviewRows(sceneCtx))'),null,change);
+    assert.deepEqual(json('watch().slice(0,4)'),['进行中',65,35,32],change);
+  }
+  for(const outcome of ['peace','withdrawn']){
+    const {run,json}=sides();
+    await run('start()');
+    run(`Game.incidentGo();Game.recordLine('me','我来打听一下。');Game.recordLine('me','可愿就此说开？');
+      const r={listeners:[a,b],parts:[{type:'say',who:a,text:'我愿意。'},{type:'say',who:b,text:'好。'}]};
+      Game.dialogueAudience(sceneCtx,r,r.parts);Game.sayParts(r.parts);answers.push(final('${outcome}'))`);
+    await run('Game.sceneEnd()');
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('watch().slice(0,4)'),[outcome==='peace'?'已兑现':'进行中',50,35,32]);
+  }
+});
+
+test('争执会面的精力仅在选定本人真实出现后扣，原物、原人和原期限在重试时重验',async()=>{
+  for(const setup of ["state.energy=14","state.npcs[a]={...state.npcs[a]}","state.npcs[b].dead=true",
+    "p.stage='已作废'","B().leader=c","state.plots=[{...p}]","state.turn++","cancelInFlight()","state=normalizeState(JSON.parse(JSON.stringify(state)))",
+    "wrong","quote","none"]){
+    const {run}=sides();
+    run(`let respond;callModel=()=>new Promise(resolve=>respond=v=>resolve(JSON.stringify(v)));
+      const ready=Game.intervene(claimId,'a')`);
+    if(!['wrong','quote','none'].includes(setup))run(setup);
+    run(setup==='wrong'?'respond(packet(b))':setup==='quote'?"{const v=packet();v.scene.parts[0].type='quote';respond(v)}":
+      setup==='none'?"respond({narrative:'今日没见到人。'})":"respond(opening())");
+    await run('ready');
+    assert.equal(run('state.energy'),setup==='state.energy=14'?14:65,setup);
+  }
+  const {run,json}=sides();
+  await run("Game.intervene(claimId,'b')");
+  assert.deepEqual(json('[state.energy,calls.length,errors.length]'),[65,1,1]);
+  await run("B().defunct=true;Game.retry()");
+  assert.deepEqual(json('[state.energy,calls.length]'),[65,1]);
+});
+
+test('互斗按传闻自然过期，普通剧情不得冒办、重开、延期或越级领奖。任一派瓦解则销案',()=>{
+  const {run,json}=sides();
+  run(`const before=state.protagonist.points;
+    const done={id:claimId,stage:'已兑现',evidence:'原案结束。'};
+    applyPatch({plots:[done]});state.plots=mergePlots(state.plots,[{...done,stage:'已作废'}],now)`);
+  assert.deepEqual(json('[p.stage,state.protagonist.points-before]'),['进行中',0]);
+  assert.equal(run("plotChangesFor({narrative:'原案结束。',statePatch:{plots:[done]}}).length"),0);
+  run("state.time.month+=3;const adj=adjudicatePlots(true)");
+  assert.equal(run("adj.stale.length+plotUrgency().stale.length"),0);
+  assert.equal(run("plotBucketOf(p)"),'rumor');
+  run("state.time.month++;autoExpireStalePlots(adj)");
+  assert.equal(run('p.stage'),'已作废');
+  const other=sides();
+  other.run('retireFaction(state,B())');
+  assert.equal(other.run('p.stage'),'已作废');
 });
