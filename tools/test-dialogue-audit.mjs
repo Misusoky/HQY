@@ -2007,7 +2007,7 @@ test('银款已退后的两件独立委办，分流错引行号不吞掉原有�
   assert.deepEqual(list(f.s.pending.map(r=>r.t)),['请示皇后明日请安','查膳食份例明细']);
   const entries=f.run('dialogueTaskEntries(state,sceneCtx)');
   const id=entries.find(x=>x.row.t==='请示皇后明日请安').ref;
-  await f.audit(pair('抱琴'),{taskUpdates:[{op:'done',id,stage:'withdrawn',result:'failed',effective:true,line:'L7'}]});
+  await f.audit(pair('抱琴'),{taskUpdates:[{op:'done',id,stage:'withdrawn',result:'failed',effective:true,line:'L7'}]},{more:[{taskClosures:[{id,stage:'withdrawn',line:'L7'}]}]});
   assert.deepEqual(list(f.s.pending.map(r=>r.t)),['查膳食份例明细']);
   assert.equal(f.s.protagonist.silver,20);
 });
@@ -2038,4 +2038,23 @@ test('代银旁白不得借跨轮或其他人身份冒认退款',()=>{
   f.run('globalThis.testRows='+JSON.stringify(r)+';globalThis.testOrder='+JSON.stringify(d)+';globalThis.testResult='+JSON.stringify(v));
   assert.equal(f.run('deliveryDecision(testOrder,[testResult],testRows)'),null);
   assert.equal(f.run("deliveryDecision(testOrder,[{...testResult,actorLine:'L4'}],testRows)"),null);
+});
+
+test('退款被误报为撤回另一原单时必须保留原单；经手人反问不能自行撤令',async()=>{
+  const f=fixture('抱琴');
+  const task={...duty,topic:'查膳食份例明细',scope:'inquiry',wait:2};
+  await f.audit(pair('抱琴'),{taskUpdates:[task]});
+  const taskRef=f.run('dialogueTaskEntries(state,sceneCtx)[0].ref');
+  await f.audit(pair('抱琴'),{payments:[{...pay,status:'held',basis:'L3',line:'L4',target:'方嫔',carrier:'抱琴',wait:2}]});
+  const deliveryId=f.s.pending.find(r=>r.proxyGift).id;
+  const closure={op:'done',id:taskRef,stage:'withdrawn',result:'failed',effective:true,line:'L5'};
+  await f.audit([player('只撤回方才那笔银子。','抱琴'),say('原数奉还。娘娘是改了主意吗？','抱琴')],
+    {deliveryResults:[{deliveryId,status:'returned',line:'L6'}],taskUpdates:[closure]},
+    {more:[{taskClosures:[{id:taskRef,stage:'unchanged'}]}]});
+  assert.equal(f.s.protagonist.silver,20);
+  assert.deepEqual(list(f.s.pending.map(r=>r.t)),['查膳食份例明细']);
+  assert.ok(f.run('requests.some(r=>r.candidates?.some(c=>c.id===\"'+taskRef+'\"))'));
+  await f.audit([say('娘娘是不是改了主意？','抱琴')],{taskUpdates:[{...closure,line:'L7'}]},
+    {more:[{taskClosures:[{id:taskRef,stage:'unchanged'}]}]});
+  assert.equal(f.s.pending.length,1);
 });
