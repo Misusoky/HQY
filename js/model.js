@@ -1332,7 +1332,14 @@ async function reviewSilverRouting(result,data,rows,action){
       const origin=dialogueIndex(route.origin),source=dialogueIndex(v.basis??v.line);
       const part=route.part??v.part;
       if(!rows[origin]||origin!==source||!Number.isInteger(part)||part<1||part>16||
-         v.part!=null&&v.part!==part){dialogueTrace('task-route-origin');return}
+         v.part!=null&&v.part!==part){
+        // 两次模型均已确认其为独立委办；二次分流只核对交割关系，不能用错引的行号或分项毁掉原本有效的承领凭据。
+        const original=independent(v)&&v.op==='add'&&v.actor==='npc'&&v.effective===true&&
+          rows[source]?.type==='player'&&['say','act'].includes(rows[dialogueIndex(v.line)]?.type)&&
+          ordinaryDutyScope(v.scope)&&Number.isInteger(v.part??1)&&(v.part??1)>0&&(v.part??1)<=16;
+        if(original){keep.add(v);dialogueTrace('task-route-preserved');return}
+        dialogueTrace('task-route-origin');return;
+      }
       v.part=part;
       // 仅采用本次逐项复核明确给出的承领结论，仍需绑定委托和承领两行。
       if(v.op==='add'&&v.effective==null&&(v.actor==null||v.actor==='npc')&&v.basis!=null){

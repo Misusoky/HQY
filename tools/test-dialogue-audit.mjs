@@ -1989,3 +1989,25 @@ test('退还原信物必须真实退回且玩家接回，保留赠主和唯一�
   assert.equal(f.s.keepsakeBook.records[0].origin.npc,'方嫔');
   assert.equal(f.s.keepsakeBook.records[0].owner,'player');
 });
+
+test('银款已退后的两件独立委办，分流错引行号不吞掉原有有效承领；撤回一件不影响另一件',async()=>{
+  const f=fixture('抱琴');
+  const held={...pay,status:'held',target:'方嫔',carrier:'抱琴',wait:2};
+  await f.audit(pair('抱琴'),{payments:[held]});
+  const deliveryId=f.s.pending[0].id;
+  await f.audit(pair('抱琴'),{deliveryResults:[{deliveryId,status:'returned',line:'L4'}]});
+  assert.equal(f.s.protagonist.silver,20);
+  const first={...duty,basis:'L5',line:'L6',part:1,topic:'请示皇后明日请安',scope:'petition',wait:1};
+  const second={...duty,basis:'L5',line:'L6',part:2,topic:'查膳食份例明细',scope:'inquiry',wait:1};
+  await f.audit(pair('抱琴'),{taskUpdates:[first,second]},{more:[{routes:[
+    {ref:1,kind:'task',scope:'petition',effective:true,origin:'L3',part:1},
+    {ref:2,kind:'task',scope:'inquiry',effective:true,origin:'L5',part:1}],payments:[],deliveryResults:[]}]});
+  assert.ok(f.run('requests.some(r=>r.drafts?.some(d=>d.topic==="查膳食份例明细"))'));
+  assert.equal(f.s.pending.length,2);
+  assert.deepEqual(list(f.s.pending.map(r=>r.t)),['请示皇后明日请安','查膳食份例明细']);
+  const entries=f.run('dialogueTaskEntries(state,sceneCtx)');
+  const id=entries.find(x=>x.row.t==='请示皇后明日请安').ref;
+  await f.audit(pair('抱琴'),{taskUpdates:[{op:'done',id,stage:'withdrawn',result:'failed',effective:true,line:'L7'}]});
+  assert.deepEqual(list(f.s.pending.map(r=>r.t)),['查膳食份例明细']);
+  assert.equal(f.s.protagonist.silver,20);
+});
