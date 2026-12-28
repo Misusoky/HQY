@@ -165,7 +165,12 @@ const RomanceRisk=(()=>{
     if(t.via)peers.push(find(s,t.via).holder);
     const ties=PalaceBonds.brief(s,who,peers,true);
     const receipt='见闻-'+(all(s).indexOf(t)+1)+'-'+s.turn+'-'+t.status;
-    const data={receipt,who,name:npcLifeName(who,s),role:n.servant?.job||n.rank,
+    const address=sceneAddress(who,{currentRankOnly:true});
+    const playerName=s.protagonist.name,speakerName=npcLifeName(who,s);
+    const issueParticipant=t.via?'转述的听者':t.kind==='letter'?speakerName+'本人奉'+playerName+'之命亲手递封好的信给'+R.label(s,t.person)+'；知道谁吩咐、亲自经手和收信人；不知道封内原文。':speakerName+'本人亲历这件事，不是听旁人转述。';
+    const data={receipt,who,name:speakerName,role:n.rank,job:n.servant?.job,
+      playerIdentity:{name:playerName,rank:courtLabel(s.protagonist.rank,'',s),address:address?.callMe},
+      speakerSelf:emp?'朕':address?.对方自称,issueParticipant,
       traits:n.hidden?.真实性情||n.profile?.traits,position:n.faction,goal:n.hidden?.当前目标||n.servant?.want||n.goal,
       concern:n.servant?.fear,voice:n.servant?.voice,attitude:n.hidden?.对主控,ties:ties||undefined,relation:s.relationships?.[who]?.value,
       loyalty:n.servant?servantEffectiveLoyalty(who,s):undefined,emperor:emp?emperorPersonaText(s):undefined,

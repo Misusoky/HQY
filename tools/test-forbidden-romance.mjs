@@ -993,3 +993,21 @@ test('宗室与宿卫在宫谱妃嫔及皇嗣之后、其他宫人之前',()=>{
   assert.ok(html.indexOf('皇嗣（')<html.indexOf('宗室与宿卫（'));
   assert.ok(html.indexOf('其他宫人（')<0||html.indexOf('宗室与宿卫（')<html.indexOf('其他宫人（'));
 });
+
+test('真实赠物动作与关系阶段分别分类；坏格式可低温纠错，仍需独立核对再交割',async()=>{
+  const {run}=game();
+  run('const se=open(),id=se.id;state.inventory.push({name:"绣梅荷包",kind:"礼物",count:2,crafted:true});const it=state.inventory.at(-1);const c=R.context(state,id,"这枚绣梅荷包是我送给你的，请收下。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(calls===1)return "回包不完整";if(msg.proposal)return JSON.stringify(msg.format);if(opts.expect!=="dialogueReview"||!msg.valid.step.includes("talk")||!msg.valid.gift.includes("give"))throw Error("没有纠错选项");return JSON.stringify({...msg.context.format,say:"我收下了。",act:"他伸手接过荷包。",step:"talk",gift:"give",you:"yes",he:"yes",basis:msg.context.words,reply:"我收下了。"})}');
+  assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
+  assert.equal(run('calls'),3);
+  assert.equal(run('state.inventory.find(i=>i.name==="绣梅荷包").count'),1);
+  assert.equal(run('se.p.stage'),'known');
+});
+
+test('递信宫女本人亲历与玩家身份明确，封中原文不进入知情核对',()=>{
+  const {run}=game();
+  run('const id=linked();next();const m=privateMail(id,"未公开的信文");const t=K.next(state);const c=K.context(state,t);');
+  assert.match(run('c.data.issueParticipant'),/本人奉.*之命亲手递封好的信/);
+  assert.equal(run('c.data.speakerSelf'),'奴婢');
+  assert.match(run('c.data.playerIdentity.address'),/小主|娘娘/);
+  assert.doesNotMatch(run('JSON.stringify(c.data)'),/未公开的信文/);
+});
