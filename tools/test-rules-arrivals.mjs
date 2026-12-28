@@ -233,3 +233,97 @@ test('旧档缺席字段统一到实际身份，帝的任一档案明确身故�
   run("e.absence=null;state.world.emperor.dead=true");
   for(const kind of ['择人','迷香','赠结'])assert.equal(run("courtItemTargets(state,'"+kind+"').includes(ruler)"),false);
 });
+
+function visiting(){
+  const f=opening();
+  f.run(`state.openingWoo.done=true;state.energy=80;
+    state.protagonist.rank=rankWithGrade('妃');state.world.residence='玉堂殿正殿';
+    n.rank=rankWithGrade('常在');n.residence='玉堂殿侧殿';n.known=true;
+    state.relationships[guest]={type:'好感',value:12};
+    const visit=(kind='visit')=>Game.visitNpc(guest,kind),cash=state.protagonist.silver;
+    const held=(where=n.residence)=>({...packet(guest,where),visitReception:'met'});
+    const after=()=>[state.energy,npcVisitedThisXun(guest),state.npcMeets[guest]||0,relValueOf(guest),state.protagonist.silver-cash];
+    Game.maybeIncomingVisit=()=>false;Game._endXunOpening=()=>false;`);
+  return f;
+}
+
+test('正殿传召与普通串门地点不同，收到错误宫室、错误殿位和人物时不覆盖原文、不占次数',async()=>{
+  for(const [kind,bad] of [['summon','held()'],['visit',"held('长信宫侧殿')"],['visit',"held('玉堂殿正殿')"],
+    ['visit',"held('御花园')"],['visit',"packet(peer,n.residence)"],['visit',"{...held(),visitReception:'refused'}"]]){
+    const {run,json}=visiting();
+    run(`const where=${JSON.stringify(kind)}==='summon'?state.world.residence:n.residence;
+      const rejected=${bad},wrong=JSON.stringify(rejected);results.push(rejected,held(where))`);
+    await run("visit('"+kind+"')");
+    assert.equal(run('errors.length'),1,kind+bad);
+    assert.deepEqual(json('after()'),[80,false,0,12,0]);
+    assert.equal(run('JSON.stringify(rejected)===wrong'),true);
+    await run('Game.retry()');
+    assert.equal(run('Game._pendingEvent?.scene.where===where'),true,kind+bad);
+    run('Game.incidentGo()');
+    assert.deepEqual(json('after()'),[75,true,1,12,0]);
+    run("sceneCtx=null;phase='FOCUS_SELECT';visit();Game.retry()");
+    assert.deepEqual(json('after()'),[75,true,1,12,0]);
+    assert.equal(run('calls.length'),2);
+  }
+});
+
+test('明确拒见、不在与等候是一次登门，不能凭这次回包冒领见面收益、代交钱物或立新差事',async()=>{
+  for(const status of ['refused','away','waiting']){
+    const {run,json}=visiting();
+    run(`results.push({hasEvent:false,visitReception:'${status}',narrative:'门上回了话，你便先回去。',
+      changes:['银两 −20','好感 +8'],statePatch:{relationships:{[guest]:{value:20}},protagonist:{silver:10},
+        'pending.add':['冒领的差事'],'inventory.add':[{name:'冒领的玉佩',count:1}]}})`);
+    await run('visit()');
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('after()'),[75,true,0,12,0],status);
+    assert.equal(run("state.inventory.some(x=>x.name==='冒领的玉佩')||state.pending.some(x=>pendText(x)==='冒领的差事')"),false);
+    assert.equal(run('!!Game._pendingEvent'),false);
+    run("phase='FOCUS_SELECT';visit('summon')");
+    assert.equal(run('calls.length'),1);
+  }
+});
+
+test('拜访回包前迁居、主位更换、对方换职、同名替换、禁足、精力不足和跨旬都不扣',async()=>{
+  for(const mutation of ["state.world.residence='青鸾宫正殿'","state.protagonist.rank=rankWithGrade('常在')",
+    "n.residence='玉堂殿配殿'","n.rank='宫女'","n.realName='另一个人'","n.status='禁足两旬'",
+    "state.npcs[guest]={...n}","state.energy=3","state.turn++","state=normalizeState(JSON.parse(JSON.stringify(state)))"]){
+    const {run,json}=visiting();
+    run(`let back;const p=held(state.world.residence);results.push(()=>new Promise(resolve=>back=resolve));
+      const job=visit('summon');${mutation};const before=JSON.stringify(after());back(p)`);
+    await run('job');
+    assert.deepEqual(json("after()"),JSON.parse(run('before')),mutation);
+    assert.equal(run('!!Game._pendingEvent'),false);
+  }
+});
+
+test('太医名册认当前官职与当值情况，不借旧人名、正数仇恨、已故者或关系账造出可信见证',()=>{
+  const {run,json}=visiting();
+  run(`state.npcs={旧侍卫:{name:'杜青',rank:'太医',known:true},林守拙:{name:'林守拙',rank:'侍卫',known:true},
+    秦狰:{name:'秦狰',rank:'正五品贵人',known:true},曾太医:{name:'曾太医',rank:'宫女',known:true},
+    吕医官:{name:'吕医官',rank:'医官',known:true,dead:true},孙御医:{rank:'御医',known:true,status:'病休'}};
+    state.relationships={回太医:50,杜青:{type:'仇恨',value:68}};
+    const witness=()=>hospitalCaseOptions().witness;`);
+  assert.deepEqual(json('hospitalPhysicians()'),['旧侍卫']);
+  assert.equal(run('witness().wait'),1);
+  assert.match(run("UI.sheetVisit('医')"),/旧侍卫/);
+  assert.doesNotMatch(run("UI.sheetVisit('医')"),/曾太医|林守拙|回太医|吕医官|孙御医/);
+  assert.match(run("UI.sheetVisit('妃')"),/秦狰/);
+  run("state.relationships.杜青={type:'好感',value:15}");
+  assert.deepEqual(json("[witness().wait,witness().physician]"),[0,'旧侍卫']);
+  run("state.npcs.旧侍卫.left=true");
+  assert.equal(run('witness().wait'),1);
+});
+
+test('漏写事件标志不能夹带别宫妃嫔、已离宫或仍在禁足的人，转述保留',()=>{
+  const {run}=visiting();
+  run(`state.npcs.掌事={rank:'宫女',name:'掌事'};const wrong=(who,type='say')=>{
+    const p=held();p.hasEvent=false;p.scene.parts.push({type,who,text:'还请稍待。'});
+    return Game.visitOpeningCastIssue(p,guest);
+  }`);
+  assert.equal(run("wrong('掌事')"),'');
+  assert.equal(run("wrong(peer,'quote')"),'');
+  for(const mutate of ["state.npcs.掌事.status='禁足'","state.npcs.掌事.status='离宫'","state.npcs.掌事.dead=true"]){
+    assert.match(run(mutate+";wrong('掌事')"),/相见人物/);
+  }
+  assert.match(run("wrong(peer)"),/相见人物/);
+});

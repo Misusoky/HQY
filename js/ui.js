@@ -2673,11 +2673,11 @@ const UI={
     const locations=residencePalaces(state);
     if(!locations.includes(palace))return '<div class="sec"><div class="sec-cap">各宫</div>'+
       locations.map(name=>`<button class="itemrow" data-palace="${escAttr(name)}" onclick="UI.renderSheet('六宫',this.dataset.palace)"><span>${esc(name)}</span><span class="cnt">${residenceResidents(state,name).length||'空置'}</span><span class="go">详情 ›</span></button>`).join('')+'</div>';
-    const residents=residenceResidents(state,palace),dg=disguiseActive(state);
+    const residents=residenceResidents(state,palace);
     const rows=residents.map(r=>{
       if(r.id==='player')return `<div class="itemrow"><span>你的住处</span><span class="cnt">${esc(r.hall)}</span></div>`;
       const card=this.npcCard(r.id);
-      const unavailable=dg&&(r.id===dg.who||r.id===dg.name)?'不便拜访':courtInPeril(npcVisitKey(r.id))?'病危谢客':npcVisitedThisXun(r.id)?'本旬已拜访':'';
+      const unavailable=npcVisitBlock(state,r.id)||(npcVisitedThisXun(r.id)?'本旬已拜访':'');
       const actions=samePalaceActions(state,r.id).filter(kind=>kind==='summon'),cost=npcVisitEnergy(state,r.id);
       const actionLabels={summon:'传召'};
       const disabled=!!unavailable||phase!=='FOCUS_SELECT'||courtDetained()||(samePalacePeer(state,r.id)&&(state.energy??0)<cost);
@@ -2689,15 +2689,13 @@ const UI={
   },
   sheetVisit(kind){ // 出门拜访：kind='妃'（六宫）/'医'（太医院）/缺省=全部相识
     const npcs=state.npcs||{};
-    const all=[...new Set([...Object.keys(npcs).filter(id=>npcs[id].known),...Object.keys(state.relationships||{})])];
-    const dg=disguiseActive(state);
-    const doctors=kind==='医'?new Set(hospitalPhysicians()):null;
-    const dowagerAbsent=dowagerUnavailable(state);
-    const exits=storyExitAliases(state);
-    const ids=(kind?all.filter(who=>doctors?doctors.has(who):npcKind(who)===kind):all)
-      .filter(who=>!exits.has(who)&&!(dg&&(who===dg.who||who===dg.name))&&!(dowagerAbsent&&isDowagerOf(state,who)));
+    const ids=Object.keys(npcs).filter(id=>{
+      const n=npcs[id];
+      if(!n||!n.known&&layoutRelation(state,id).r==null||kind&&npcKind(id,n)!==kind)return false;
+      return !npcVisitStatus(state,id).hidden;
+    });
     const empty=kind==='医'?'暂无相识的太医。':(kind==='妃'?'尚无相识的妃嫔。<br>往来多了，六宫自然会熟。':'尚无相识可拜访。');
-    const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,courtInPeril(npcVisitKey(who))?'病危谢客':npcVisitedThisXun(who)?'本旬已拜访':'');
+    const row=who=>this.npcRowHtml(who,`Game.visitNpc('${esc(who)}')`,npcVisitBlock(state,who)||(npcVisitedThisXun(who)?'本旬已拜访':''));
     return (ids.length?`<div class="sec"><div class="sec-cap">可拜访的人物（${ids.length}）</div>${ids.map(row).join('')}</div>`:`<div class="sec"><div class="sheet-note">${empty}</div></div>`)+
       `<div class="sheet-note">${kind==='医'?'拜访耗精力 '+focusEnergyCost('社交拜访'):'同宫往来耗5精力，其他拜访耗'+focusEnergyCost('社交拜访')+'精力'}，每人每旬一次。</div>`;
   },

@@ -13672,9 +13672,13 @@ const HOSPITAL_CASE={title:'药房错旬簿',reward:6,routes:{
   witness:{label:'问当值医官',cost:5,proof:'医官核过交班簿，认出抄录时沿用了上一旬的日期，愿在更正条上署名。'}
 }};
 const HOSPITAL_PREG_PENDING='孕中保养：太医请脉、忌骑射出宫';
+function physicianOnDuty(s,id){
+  const n=s.npcs?.[id];
+  return n&&npcKind(id,n,s)==='医'&&!npcStoryExit(s,id,n)&&!suspendedFromCourt(s,id,n)&&
+    !courtInPeril(id,s)&&!['告老','告老还乡','病休','停职','停职中','离任'].includes(n.status);
+}
 function hospitalPhysicians(){
-  return Object.keys(state.npcs||{}).filter(id=>npcKind(id,state.npcs[id])==='医'&&
-    !/死|薨|殁|逐出|告老|离宫|病休|停职/.test(state.npcs[id]?.status||''));
+  return Object.keys(state.npcs||{}).filter(id=>physicianOnDuty(state,id));
 }
 function hospitalState(s=state){
   if(!s.hospital||typeof s.hospital!=='object'||Array.isArray(s.hospital)){
@@ -13706,7 +13710,7 @@ function hospitalReview(title){
 function hospitalCaseOptions(){
   const sk=state.protagonist.skills||{};
   const trained=Number(sk[skillKeyIn(sk,'医术')])>=20;
-  const physician=hospitalPhysicians().find(id=>(relValueOf(id)||0)>=BOND_GATE.trustedPhysician);
+  const physician=hospitalPhysicians().find(id=>layoutRelation(state,id).value>=BOND_GATE.trustedPhysician);
   return {
     archive:{...HOSPITAL_CASE.routes.archive,wait:trained?0:1},
     witness:{...HOSPITAL_CASE.routes.witness,wait:physician?0:1,physician}
@@ -15135,14 +15139,43 @@ function inviteRefusalText(who,kind='home'){ // 相邀落空：写好的回绝�
 }
 const MAID_TALK_COST=5;
 function npcVisitKey(who){
-  return UI.isEmperorId(who)?'皇帝':canonicalSceneWho(who)||String(who||'').trim();
+  return canonicalSceneWho(who)||String(who||'').trim();
 }
-function npcVisitedThisXun(who){
-  const book=state?.xunBook;
-  if(!book||book.turn!==state.turn)return false;
-  const id=npcVisitKey(who);
-  return book.visits?.includes(id)||(book.actions||[]).some(({focus})=>
-    focus?.startsWith('拜访·')&&npcVisitKey(focus.slice(3))===id);
+function npcVisitRoom(s,id,kind='visit'){
+  if(kind==='summon')return residenceOf(s,'player')||'';
+  return residenceOf(s,id)||palaceStaffInfo(s,id)?.where||(isEmperorInSave(s,id)?PLACES.yangxin.name:'');
+}
+function npcVisitStatus(s,id){
+  const n=s?.npcs?.[id],dg=disguiseActive(s);
+  if(dg&&(id===dg.who||id===dg.name))return {hidden:true,block:'不便拜访'};
+  const exit=npcStoryExit(s,id,n);
+  if(exit)return {hidden:true,block:exit==='冷宫'?'此人已入冷宫，无法拜访':exit==='离宫'?'此人已离宫，无法拜访':'此人已故，无法拜访'};
+  if(courtInPeril(id,s))return {peril:true,block:'病危谢客'};
+  if(isEmperorInSave(s,id))return {block:activeEmperor(s)&&!s.emperor?.absence?'':'圣驾暂不接见'};
+  if(!n||n.servant||s.servantIds?.includes(id)||heirDialogueAge(s,id)!=null||
+     typeof Romance!=='undefined'&&Romance.reserved(s,id))return {hidden:true,block:'不在拜访名册'};
+  if(suspendedFromCourt(s,id,n))return {block:'暂不见客'};
+  if(npcKind(id,n,s)==='医'&&!physicianOnDuty(s,id))return {hidden:true,block:'未当值'};
+  return {block:''};
+}
+function npcVisitBlock(s,id){return npcVisitStatus(s,id).block}
+function npcVisitPlan(s,id,kind='visit'){
+  const n=s.npcs?.[id];
+  return {room:npcVisitRoom(s,id,kind),cost:npcVisitEnergy(s,id),who:n?.realName,rank:n?.rank,
+    callerRank:s.protagonist.rank,callerRoom:residenceOf(s,'player'),targetRoom:residenceOf(s,id)};
+}
+function visitPlanCurrent(s,id,kind,original){
+  if(courtDetained(s)||npcVisitBlock(s,id)||npcVisitedThisXun(id,s)||kind!=='visit'&&!samePalaceActions(s,id).includes(kind))return false;
+  const next=npcVisitPlan(s,id,kind);
+  return Object.keys(next).every(k=>next[k]===original[k])&&
+    Number(s.energy)>=0&&(!samePalacePeer(s,id)||s.energy>=next.cost);
+}
+function npcVisitedThisXun(who,s=state){
+  const book=s?.xunBook;
+  if(!book||book.turn!==s.turn)return false;
+  const key=w=>courtNpcKey(s,w)||String(w||'').trim(),id=key(who);
+  return book.visits?.some(v=>key(v)===id)||(book.actions||[]).some(({focus})=>
+    focus?.startsWith('拜访·')&&key(focus.slice(3))===id);
 }
 function focusEnergyCost(focus){ // 各类行动精力消耗
   const f=String(focus||'');
@@ -17250,9 +17283,10 @@ function completeNpcSpeech(text){ // 只补已明确结束的台词段；不改�
 function fixEmperorMention(t){ // 人物台词里第三人称提到天子：一律称“陛下”（叙述仍称“帝”）；避开皇帝/先帝/帝京等固定词
   return String(t||'').replace(/(^|[^皇先])帝(?=[问说道命让看赐召在已曾要会不也都又便就正还却竟可未没亲自身跟前所之的])/g,'$1陛下');
 }
-function npcKind(who,npc){ // 粗略分类：妃（六宫）/医（太医院）/其他
-  if(/太医|院判|医官|御医|林守拙|秦狰/.test(`${who} ${npc?.rank||''}`))return '医';
-  if(/皇帝|皇上|陛下|帝|皇后|太后|贵妃|贵嫔|妃$|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|嫔$|贵人|美人|才人|宝林|常在|选侍|答应|更衣|采女|官女子/.test(who))return '妃';
+function npcKind(who,npc=state?.npcs?.[who],s=state){ // 按当前官职、册命分册，不再拿本名或初封猜身份。
+  if(!npc)return '其他';
+  if(!npc.servant&&/太医|院判|医官|御医/.test(npc.rank||''))return '医';
+  if(isConsortNpc(who,npc)||isEmperorInSave(s,who)||isDowagerOf(s,who))return '妃';
   return '其他';
 }
 function clamp01_100(v){return Math.max(0,Math.min(100,Math.round(v)))}

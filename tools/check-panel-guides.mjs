@@ -12,8 +12,8 @@ const browser=await chromium.launch({
   executablePath:process.env.CHROMIUM_PATH||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)
 });
 const errors=[];
-const scene=(who,line)=>({hasEvent:true,visitReception:'met',narrative:'',scene:{
-  state:'ongoing',who,where:'中宫',parts:[{type:'say',who,text:line}]},statePatch:{},changes:[]});
+const scene=(who,line,where)=>({hasEvent:true,visitReception:'met',narrative:'',scene:{
+  state:'ongoing',who,where,parts:[{type:'say',who,text:line}]},statePatch:{},changes:[]});
 const end=()=>({hasEvent:false,narrative:'你告辞回了住处。',changes:[],statePatch:{},scene:{state:'resolve',parts:[]}});
 const replies=[];
 async function routeRequest(route){
@@ -152,7 +152,9 @@ async function run(save){
     });
     assert.equal(await page.evaluate(id=>samePalacePeer(state,id),who),false);
     const name=await page.evaluate(id=>dispName(id),who);
-    replies.push(scene(name,'你来了，坐下说说话吧。'),scene(name,'我喜欢甜口的桂花糕。'));
+    const where=await page.evaluate(id=>residenceOf(state,id),who);
+    assert.ok(where);
+    replies.push(scene(name,'你来了，坐下说说话吧。',where),scene(name,'我喜欢甜口的桂花糕。',where));
     await tap('#sheetBody [onclick*="'+who+'"]');
     await tap('#incidentModal button:has-text("前往应对")');
     await tour('05-chat',3);
