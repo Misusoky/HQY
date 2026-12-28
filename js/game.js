@@ -57,7 +57,7 @@ function cancelInFlight(){
   Game.cancelOpeningWork();
   resetWorkshopDrafts();
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
-  Game.cancelMindRead();Game._targetPick=null;Game._hiddenFormulaItem=null;
+  Game.cancelMindRead();Game._targetPick=null;
   if(Game._shiftItem)Game.closeShiftCharm();
   if(typeof UI!=='undefined')UI._stockView=UI._itemPicker=null;
   Game._familyRequest?.cancel();
@@ -10611,8 +10611,7 @@ const Game={
       return;
     }
     if(it0.hiddenFormula&&it0.usable!==false){
-      this._hiddenFormulaItem=it0;
-      UI.goSheet('密用');
+      this.openTargetPick(i,it0.name,'密用');
       return;
     }
     if(SHOP_INSTANT.has(it0.name)){this.useInstant(i);return} // 即时之物：前端即结，不占本旬、不耗精力
@@ -10649,15 +10648,14 @@ const Game={
   },
   useHiddenFormula(who){
     if(phase!=='FOCUS_SELECT')return;
-    const item=this._hiddenFormulaItem;
-    const entry=hiddenFormulaProduct(item?.hiddenFormula);
-    if(!entry||!state.inventory.includes(item)||!hiddenFormulaTargetAllowed(who,entry.product))return;
-    if(Number(state.energy)<HIDDEN_FORMULA_USE_COST){toast('精力不足');return}
+    const item=this.selectedTargetItem('密用',who),entry=heldFormula(item);
+    if(!entry)return;
+    if(!Number.isFinite(Number(state.energy))||Number(state.energy)<HIDDEN_FORMULA_USE_COST){toast('精力不足');return}
     const target=npcLifeName(who);
     if(!confirm(`将「${item.name}」用在${target}身上？${entry.product.effect}`))return;
     ensureXunBook();
     if(!applyHiddenFormula(item,who))return;
-    this._hiddenFormulaItem=null;
+    this._targetPick=null;
     logXunAction('密用·'+item.name);
     syncActionState();UI.updateStatusbar();UI.closeSheet();
     UI.actResult('密用 · '+item.name,`这件东西已用在${target}身上。`,[entry.product.effect]);
@@ -10723,19 +10721,25 @@ const Game={
   openTargetPick(i,name,page){
     if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
     const item=state.inventory?.[i];
-    if(!courtConsumable(item,name)){toast('此物当前不能使用');return}
+    if(page==='密用'?!heldFormula(item):!courtConsumable(item,name)){toast('此物当前不能使用');return}
     if(name==='同心结'&&state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
-    this._targetPick={owner:state,turn:state.turn,item,page,name};
+    this._targetPick={owner:state,turn:state.turn,item,page,name,original:JSON.stringify(item)};
     UI.goSheet(page);
   },
-  selectedTargetItem(page,id){
+  targetStock(page){
     const pick=this._targetPick;
     if(!pick||pick.page!==page||phase!=='FOCUS_SELECT')return;
-    const {owner,turn,item,name}=pick;
-    if(state!==owner||turn!==state.turn||!owner.inventory?.includes(item)||!courtConsumable(item,name)){
-      this._targetPick=null;toast('原物已不在囊中或不能使用');return;
+    const {owner,turn,item,name,original}=pick;
+    if(state!==owner||turn!==state.turn||!owner.inventory?.includes(item)||JSON.stringify(item)!==original||
+        (page==='密用'?!heldFormula(item):!courtConsumable(item,name)))return;
+    return item;
+  },
+  selectedTargetItem(page,id){
+    const item=this.targetStock(page);
+    if(!item){toast('原物已不在囊中或不能使用');return}
+    if(page==='密用'?!hiddenFormulaTargetAllowed(id,heldFormula(item).product):!courtItemTargets(state,page).includes(id)){
+      toast('此人眼下不可选');return;
     }
-    if(!courtItemTargets(owner,page).includes(id)){toast('这时无法与此人相见');return}
     return item;
   },
   openKnotPick(i){this.openTargetPick(i,'同心结','赠结')},

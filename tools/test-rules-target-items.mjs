@@ -161,3 +161,65 @@ test('常规偶遇遵守当旬冷却，即使候选池空也不拉来不在场�
   run('state.turn=12');
   assert.equal(run('Game._gardenMeetPick()'),'许嫔');
 });
+
+function screen(f,sheet='sheetHiddenFormulaTargets',who='许嫔'){
+  const {run}=f;
+  run('UI.npcCard=id=>({name:id,role:""})');
+  const html=run(`UI.${sheet}()`);
+  const onclick=html.match(new RegExp('data-id="'+who+'" onclick="([^"]+)"'))?.[1];
+  assert.ok(onclick,sheet+' 应能选中 '+who);
+  return ()=>run(`(function(){${onclick}}).call({dataset:{id:'${who}'}})`);
+}
+
+test('四种择人实际按钮只认当前人选列表，重新选物、换人、旧档及已关闭的名单不触发下一次操作',()=>{
+  for(const [name,sheet] of [['同心结','sheetKnotTargets'],['邂逅笺','sheetMeetTargets'],
+    ['迷魂香','sheetIncenseTargets'],['薄霜篆','sheetHiddenFormulaTargets']]){
+    const f=shop(),{run,json}=f;
+    run(`state.npcs[a].spy={active:true};confirm=()=>true;
+      let rounds=0;Game.round1=()=>rounds++;
+      const start=()=>{const i=state.inventory.push(${name==='薄霜篆'?
+        "{name:'薄霜篆',count:1,hiddenFormula:'incenseWeak',usable:true}":
+        "itemFlags({name:'"+name+"',count:1,src:'商城购入'})"})-1;Game.useItem(i)};
+      const signature=()=>[state.inventory,state.npcs,state.energy,state.relationships,state.gardenMeetWhom,notices,rounds];
+      start()`);
+    for(const change of ['start()', 'state.npcs[a]={...state.npcs[a]}', 'state.npcs[a].realName="易名"',
+      'Game._targetPick.item.count++','state.turn++','UI.closeSheet()','state=normalizeState(JSON.parse(JSON.stringify(state)))']){
+      const click=screen(f,sheet);
+      run(change);
+      const before=json('signature()');
+      click();
+      assert.deepEqual(json('signature()'),before,name+' '+change);
+      run('start()');
+    }
+    const click=screen(f,sheet);
+    const count=run('state.inventory.length');
+    click();click();
+    if(name==='迷魂香')assert.equal(run('rounds'),1);
+    else assert.equal(run('state.inventory.length'),count-1,name);
+  }
+});
+
+test('密用核对方名、状态、在岗眼线和精力。取消可再选，拒绝和旧单均不预扣',()=>{
+  const f=shop(),{run,json}=f;
+  run(`const agent=state.npcs[a].spy={active:true};
+    const formula={name:'薄霜篆',count:2,hiddenFormula:'incenseWeak',usable:true};
+    const begin=()=>{state.inventory=[{...formula}];Game.useItem(0)};
+    const cost=HIDDEN_FORMULA_USE_COST;begin();confirm=()=>false`);
+  const click=screen(f);click();
+  assert.deepEqual(json('[state.inventory[0].count,state.energy]'),[2,80]);
+  run('confirm=()=>true;agent.exposed=true');click();
+  run('agent.exposed=false;state.energy=cost-1');click();
+  assert.deepEqual(json('[state.inventory[0].count,state.energy,state.npcs[a].secretFormulaEffects]'),[2,run('cost')-1,null]);
+  run('state.energy=80');
+  for(const patch of ["{name:'孤烬丸'}","{hiddenFormula:'medicineDeath'}",'{count:0}',"{pieceId:'K0'}",'{displayed:true}',
+    '{pawned:true}','{plotId:"案"}','{mat:true}','{equipped:true}','{durable:true}','{usable:false}']){
+    run('state.inventory=[{...formula,...'+patch+'}]');
+    assert.equal(run('applyHiddenFormula(state.inventory[0],a)'),false,patch);
+  }
+  run('begin();state.energy=Infinity');
+  assert.equal(run('applyHiddenFormula(state.inventory[0],a)'),false);
+  run('state.energy=cost;begin();confirm=()=>false');
+  const okay=screen(f);
+  okay();run('confirm=()=>true');okay();okay();
+  assert.deepEqual(json('[state.inventory[0].count,state.energy,agent.poisonAssisted,state.npcs[a].secretFormulaEffects.weak.left]'),[1,0,true,3]);
+});

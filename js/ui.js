@@ -2169,7 +2169,6 @@ const UI={
     Game.cancelMindRead?.();
     this._stockView=null;
     if(Game._shiftItem)Game.closeShiftCharm();
-    Game._hiddenFormulaItem=null;
     Game._targetPick=null;
     Game._workshopDraft?.abort();
     if($('#sheetTitle')?.textContent==='墨妙斋')studioResult=null;
@@ -2185,7 +2184,6 @@ const UI={
   },
   renderSheet(name,param,keepScroll){
     this._stockView=null;
-    if(typeof Game!=='undefined'&&name!=='密用')Game._hiddenFormulaItem=null;
     if(typeof Game!=='undefined'&&Game._targetPick?.page!==name)Game._targetPick=null;
     if(typeof Game!=='undefined'&&Game._mindRequest&&(name!=='NPC详情'||param!==Game._mindRequest.id))Game.cancelMindRead();
     if((name==='命途'||name==='结局'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
@@ -3083,12 +3081,26 @@ const UI={
       ${cat.fx?wide('效用',cat.fx):''}</div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}${useNow}</div>`;
   },
+  // 上一次择人的按钮，即使人物编号相同，也不能消费这一次才选中的另一件物品。
+  targetButtons(page,ids){
+    const pick=Game._targetPick;
+    const id=this._targetSerial=(this._targetSerial||0)+1;
+    if(pick?.page===page)pick.view={id,people:new Map(ids.map(w=>[w,dialogueCastGuard(state,{who:w})]))};
+    return 'if(UI.targetCurrent('+id+',this.dataset.id))';
+  },
+  targetCurrent(id,who){
+    const view=Game._targetPick?.view;
+    if(view?.id===id&&view.people.get(who)?.())return true;
+    toast('人选或物品有变，请重新选择');
+    return false;
+  },
   sheetMeetTargets(){ // 邂逅笺：择定下一次园中必遇之人
     const ids=courtItemTargets(state,'择人');
+    const guard=this.targetButtons('择人',ids);
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role; // 帝的档案可能不在 npcs 里，别在名字下写“只知名讳”
-      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.pickMeetTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
+      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="${guard}Game.pickMeetTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
     }).join('');
     const pending=state.gardenMeetWhom;
     return `<div class="sheet-note" style="margin-top:0">下一次往御花园，必遇此人。${pending?`<br>当前已记：<b>${esc(dispName(pending))}</b>，重择即作废。`:''}</div>
@@ -3098,22 +3110,24 @@ const UI={
   sheetIncenseTargets(){ // 迷魂香：择定要迷的人；位份越高越难成，也越容易败露
     const npcs=state.npcs||{};
     const ids=courtItemTargets(state,'迷香');
+    const guard=this.targetButtons('迷香',ids);
     ids.sort((a,b)=>rankScoreOf((npcs[b]||{}).rank)-rankScoreOf((npcs[a]||{}).rank)); // 高位在前：迷谁也在这里看分量
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role;
       const risk='成算 '+Math.round(incenseChance(id)*100)+'%';
-      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.pickIncenseTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${esc(risk)}</span></button>`;
+      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="${guard}Game.pickIncenseTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${esc(risk)}</span></button>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">迷谁</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetKnotTargets(){ // 同心结：择一人相赠
     const ids=courtItemTargets(state,'赠结');
+    const guard=this.targetButtons('赠结',ids);
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role;
-      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.giveKnot(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
+      return `<button class="npcrow" data-id="${escAttr(id)}" onclick="${guard}Game.giveKnot(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
     }).join('');
     return `<div class="sheet-note" style="margin-top:0">择一人相赠，通常好感 +${paceDelta(2)}，赠帝宠爱 +${paceDelta(1)}。与本旬其他即效之物共用一次，不耗精力。</div>
       <div class="sec"><div class="sec-cap">可赠之人</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>
@@ -3150,11 +3164,12 @@ const UI={
         <span class="nr-rel">${g.price} 两</span></button>`).join('')}</div>`;
   },
   sheetHiddenFormulaTargets(){
-    const item=Game._hiddenFormulaItem;
-    const entry=hiddenFormulaProduct(item?.hiddenFormula);
-    if(!entry||!state.inventory.includes(item))return '<div class="sheet-note">此物已不在囊中。</div>';
-    const rows=Object.keys(state.npcs||{}).filter(id=>hiddenFormulaTargetAllowed(id,entry.product)).map(id=>
-      `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.useHiddenFormula(this.dataset.id)">
+    const item=Game.targetStock('密用'),entry=heldFormula(item);
+    if(!entry)return '<div class="sheet-note">此物已不在囊中。</div>';
+    const ids=Object.keys(state.npcs||{}).filter(id=>hiddenFormulaTargetAllowed(id,entry.product));
+    const guard=this.targetButtons('密用',ids);
+    const rows=ids.map(id=>
+      `<button class="npcrow" data-id="${escAttr(id)}" onclick="${guard}Game.useHiddenFormula(this.dataset.id)">
         <span class="nr-name">${esc(npcLifeName(id))}</span></button>`).join('');
     return `<div class="sec"><div class="sec-cap">${esc(item.name)}</div><div class="sheet-note">${entry.product.effect}</div>
       ${hiddenFormulaNeedsSpy(entry.product)?'<div class="sheet-note">密用此物需在对方宫里有仍在运作的眼线；成功后该眼线的败露风险此后每旬增加 10 个百分点，不叠加。</div>':''}

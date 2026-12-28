@@ -15781,10 +15781,16 @@ function hiddenFormulaTargetAllowed(id,product){
   if(product.kind==='fertility'&&n.lifeArc?.pregnancy)return false;
   return !n.secretFormulaEffects?.[product.kind];
 }
-function applyHiddenFormula(item,id){
+function heldFormula(item,s=state){
   const entry=hiddenFormulaProduct(item?.hiddenFormula);
-  if(!entry||item.usable===false||!hiddenFormulaTargetAllowed(id,entry.product)||
-    (Number(state.energy)||0)<HIDDEN_FORMULA_USE_COST||!consumeInventoryRef(item))return false;
+  return entry&&entry.product.name===item.name&&heldItemVisible(s,item)&&item.usable!==false&&
+    !item.plotId&&!item.pieceId&&!item.keepsake&&!item.rankGift&&!item.heqinRelic&&!item.durable&&
+    !item.equipped&&!item.cook&&!item.mat?entry:null;
+}
+function applyHiddenFormula(item,id){
+  const entry=heldFormula(item),energy=Number(state.energy);
+  if(!entry||!hiddenFormulaTargetAllowed(id,entry.product)||!Number.isFinite(energy)||
+    energy<HIDDEN_FORMULA_USE_COST||!consumeInventoryRef(item))return false;
   const turn=Number(state.turn)||0, n=state.npcs[id], product=entry.product;
   const effects=n.secretFormulaEffects??(n.secretFormulaEffects={});
   if(product.kind==='weak')effects.weak={next:turn+1,left:3,loss:product.loss};
