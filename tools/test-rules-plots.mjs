@@ -449,3 +449,48 @@ test('旧派系排期只走原裁决。已失联的排期读档清除，不凭�
   run("state.plots=state.plots.filter(p=>p.id!=='A');load();load()");
   assert.deepEqual(json('[current().stepPlotId,current().esc,state.protagonist.points]'),['',0,0]);
 });
+
+test('原单范围贯穿开场、接话和收尾，编号相同的替换案及场外凭证不会随行囊带入',()=>{
+  const {run}=incident();
+  run(`const on={...make('A','请核对青笺'),note:'写着雨后方取。'};
+    const off={...make('B','请转交黄笺'),note:'写着未时方取。'};
+    state.plots=[on,off,{...make('C','暗室案'),schemeId:'C'},
+      {...make('D','针脚案'),paid:true},{...make('E','茶盏案'),rivalry:{}},{...make('F','夜探案'),factionId:'瑶'},
+      {...make('G','旧信封'),stage:'已兑现'}];
+    state.inventory=[{name:'青玉扣',note:'雨后交还',count:1,plotId:'A'},
+      {name:'黄玉扣',note:'未时交还',count:1,plotId:'B'},{name:'冷香丸',count:1,plotId:'C'}];
+    state.schemes=[{id:'C',supply:{},who:friend,stage:'发难',note:'未揭供词'}];
+    const relevant=()=>JSON.stringify(buildSettleMessages('已告辞'));
+    const opening=JSON.stringify(buildMessages('请去御花园。',{kind:'event',openingWho:friend,plotIds:['A']}));
+    arrive({leadIds:['A','B']},{},['A']);`);
+  for(const expr of ['opening','relevant()']){
+    assert.match(run(expr),/请核对青笺/);
+    assert.match(run(expr),/青玉扣/);
+    assert.doesNotMatch(run(expr),/请转交黄笺|黄玉扣|冷香丸|未时方取|未时交还|未揭供词/);
+  }
+  run("Game.recordLine('me','另有一张黄笺，你可曾转交？')");
+  assert.match(run('relevant()'),/请转交黄笺/);
+  assert.doesNotMatch(run('relevant()'),/黄玉扣|未时方取|未时交还|暗室案|针脚案|茶盏案|夜探案|旧信封/);
+  run("state.plots[0]={...on,title:'另案重号',note:'替换后的证词'}");
+  assert.doesNotMatch(run('relevant()+buildSceneSystem(friend)'),/另案重号|替换后的证词|青玉扣/);
+  assert.equal(run('scenePlotIds(state,sceneCtx).length'),0);
+});
+
+test('同名仍按原始键识别。旧行动和临时提到的同名者不能给听者带入私心、近况和暗账',()=>{
+  const {run}=incident();
+  run(`state.npcs.甲妃={name:'甲妃',realName:'陶雨',rank:'妃',known:true,
+    hidden:{在意:'留给甲的字条'},profile:{recent:['折过一支凌霄']}};
+    state.npcs.乙嫔={name:'乙嫔',realName:'陶雨',rank:'嫔',known:true,
+      hidden:{在意:'留给乙的扇面'},profile:{recent:['折过一支芍药']}};
+    Game._lastFocus='布局·甲妃';sceneCtx=null;sceneWhoHint='甲妃';history=[];
+    const ids=[...npcFocusIds('今又说起陶雨',state,new Set(),friend)];
+    const prompt=k=>JSON.stringify(buildMessages('甲妃、乙嫔和陶雨都可认得这花？',{kind:'event',openingWho:k,plotIds:[]}));
+    const closingText=k=>{sceneCtx={who:k,cast:[k,'甲妃','乙嫔'],lines:[],standalone:true};return JSON.stringify(buildSettleMessages('甲妃乙嫔'))};`);
+  assert.deepEqual([...run("ids.filter(id=>['甲妃','乙嫔'].includes(id))")],[]);
+  for(const expr of ['prompt(friend)','closingText(friend)'])assert.doesNotMatch(run(expr),/留给甲的字条|留给乙的扇面|折过一支/);
+  for(const expr of ["prompt('甲妃')","closingText('甲妃')"]){
+    assert.match(run(expr),/留给甲的字条/);
+    assert.match(run(expr),/折过一支凌霄/);
+    assert.doesNotMatch(run(expr),/留给乙的扇面|折过一支芍药/);
+  }
+});

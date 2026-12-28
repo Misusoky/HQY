@@ -23,18 +23,19 @@ function npcFocusIds(msg,s,exits=storyExitAliases(s),speaker=dialogueFocus()){ /
     if(!n||exits.has(id)||npcStoryExit(s,id,n))continue;
     for(const a of [id,n.name,n.realName,(s.courtTable||n.lifeArc?.rankChanged)?npcLifeName(id,s):'']){
       const name=String(a||'').trim();
-      if(name&&!names.has(name))names.set(name,id);
+      if(!name)continue;
+      if(!names.has(name))names.set(name,id);
+      else if(names.get(name)!==id)names.set(name,courtNpcKey(s,name));
     }
   }
   const add=who=>{const id=names.get(String(who||'').trim());if(id)focus.add(id)};
   add(sceneCtx?.who);
-  add(sceneWhoHint);
-  for(const who of sceneCtx?.cast||[])add(who);
-  if(typeof Game!=='undefined')add(String(Game._lastFocus||'').split(/[·：]/).pop());
+  add(speaker);
+  for(const who of sceneCtx?.cast||[])if(!sceneCtx.departed?.includes(who))add(who);
   const mentions=text=>{
     for(const [name,id] of names){
       if(focus.size>=8)break;
-      if(name.length>=2&&text.includes(name))focus.add(id);
+      if(id&&name.length>=2&&text.includes(name))focus.add(id);
     }
   };
   mentions(String(msg||''));
@@ -81,7 +82,7 @@ function playerKnownChronicle(s,who=dialogueFocus()){
   return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>storyRecordKnown(s,row,who)&&!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
 }
 const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意。回忆与近况仅是备用谈资，普通相见可以从眼前寒暄、共同兴趣开始，不必自陈近况或提出请托；话题有了自然由头才引入一件。';
-function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
+function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
   const retain=rows=>recall?rows.filter(recall.keep):rows;
@@ -90,6 +91,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   for(const k of ['time','location','energy','world','protagonist']){
     if(s[k]!==undefined)out[k]=s[k];
   }
+  const scope=Array.isArray(plotIds)?new Set(plotIds):null;
   const lastNode=knownLastNode(s,speaker);
   if(lastNode)out.lastNode=lastNode;
   if(s.palaceOffice){
@@ -143,7 +145,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   const text=String(focusMsg||'');
   if(Array.isArray(s.inventory)){
     const livePlots=new Set((s.plots||[]).filter(p=>p.stage==='进行中').map(p=>p.id));
-    const items=promptItems(s.inventory.filter(it=>!it?.pieceId&&!it?.heqinRelic),text,12,it=>it.equipped===true||
+    const items=promptItems(s.inventory.filter(it=>!it?.pieceId&&!it?.heqinRelic&&(!it?.plotId||!scope||scope.has(it.plotId))),text,12,it=>it.equipped===true||
       (it.plotId&&(livePlots.has(it.plotId)||text.includes(it.plotId))));
     if(items.length<s.inventory.length)out.inventoryOmitted=s.inventory.length-items.length;
     out.inventory=items.map(it=>{
@@ -182,10 +184,10 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     }
     out.relationships=rels;
   }
-  // 剧情台账：进行中的全留，已结的只留最近 5 条（内部旬号不送：模型只会照抄出错的数字）
+  // 剧情台账：指定原单的请求只留当场的记录。无指定范围的历史接口最多附五条已结旧事。
   if(Array.isArray(s.plots)){
     const privateCases=new Set((s.schemes||[]).filter(ordinaryScheme).map(sc=>sc.id).filter(Boolean));
-    const eligible=s.plots.filter(p=>p.stage!=='已归档'&&p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
+    const eligible=s.plots.filter(p=>(!scope||scope.has(p.id))&&p.stage!=='已归档'&&p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
     const done=retain(eligible.filter(p=>p.stage!=='进行中')).slice(-5);
     out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const c=Object.assign({},p,{note:String(p.note||'').slice(0,100),next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24)});
@@ -193,9 +195,10 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       return c;
     });
   }
-  // 普通发难整案留在本地。命途与宫权专案保留原场景所需的信息。
+  // 普通发难整案留在本地。份例专案也只在对证时传给当场主持人。
   if(Array.isArray(s.schemes)){
-    out.schemes=s.schemes.filter(sc=>sc&&!ordinaryScheme(sc)&&sc.stage!=='已了'&&!exits.has(sc.who)).slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
+    out.schemes=s.schemes.filter(sc=>sc&&(!scope||sc.id&&[sceneCtx?.scheme?.id,sceneCtx?.supplyHearing?.id].includes(sc.id))&&
+      !ordinaryScheme(sc)&&sc.stage!=='已了'&&!exits.has(sc.who)).slice(-4).map(sc=>({id:sc.id,who:sc.who,aim:sc.aim,target:sc.target,
       stage:sc.stage,severity:sc.severity,exposed:!!sc.exposed,clues:(sc.clues||[]).slice(0,2),note:String(sc.note||'').slice(0,80),
       insider:sc.insider?String(((s.npcs||{})[sc.insider]||{}).name||sc.insider):undefined}));
   }
@@ -238,7 +241,8 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   if(s.npcs&&typeof s.npcs==='object'){
     const npcs={},focus=npcFocusIds(focusMsg,s,exits,speaker);
     if(speaker)focus.add(speaker);
-    const goalOf=(id,n)=>n.lifeArc?.rev||isEmperorInSave(s,id)?'':String(npcCurrentAim(s,id)).slice(0,100);
+    const belongs=id=>!scope||!speaker||speaker===id;
+    const goalOf=(id,n)=>!belongs(id)||n.lifeArc?.rev||isEmperorInSave(s,id)?'':String(npcCurrentAim(s,id)).slice(0,100);
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
       const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
@@ -252,7 +256,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
         const h=promptNpcHidden(s,id,n);
         npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction,age:n.age,known:false,
           traits:usePersona?[]:normalizePersona((n.profile&&n.profile.traits)||[]),
-          trueNature:String(h.真实性情||'').slice(0,100),
+          trueNature:belongs(id)?String(h.真实性情||'').slice(0,100):undefined,
           goal:goalOf(id,n)};
         continue;
       }
@@ -260,7 +264,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
         const pr=n.profile||{};
         npcs[id]={...publicLife,realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,faction:n.faction||undefined,age:n.age,known:n.known!==false,
           traits:usePersona?[]:normalizePersona(pr.traits),
-          recent:pr.recent?.length&&(!recall||recall.keep(pr.recent.at(-1)))?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
+          recent:belongs(id)&&pr.recent?.length&&(!recall||recall.keep(pr.recent.at(-1)))?[String(pr.recent.at(-1)).slice(0,60)]:undefined,
           goal:goalOf(id,n)||undefined};
         continue;
       }
@@ -273,14 +277,16 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.favorBasis;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
-      c.visibleActivity=sceneReplyArchive(s,id,recall);
-      if(a?.rev)c.arc=a.privateAt!=null&&a.privateAt===a.observedTurn&&id!==speaker?'':a.observed||'';
+      if(belongs(id))c.visibleActivity=sceneReplyArchive(s,id,recall);
+      else{delete c.hidden;delete c.arc;delete c.goal;delete c.visibleActivity}
+      if(a?.rev&&belongs(id))c.arc=a.privateAt!=null&&a.privateAt===a.observedTurn&&id!==speaker?'':a.observed||'';
       if(recall&&!recall.keep(c.arc))delete c.arc;
       delete c.avatar;delete c.avatarCat;delete c.rumors;delete c.spy;delete c.servant;
       if(c.profile&&typeof c.profile==='object'){
         const pr=Object.assign({},c.profile);
         if(Array.isArray(pr.biography))pr.biography=retain(biographyKnownTo(s,pr.biography,speaker)).slice(-5);
-        if(Array.isArray(pr.recent))pr.recent=retain(pr.recent).slice(-2);
+        if(!belongs(id))delete pr.recent;
+        else if(Array.isArray(pr.recent))pr.recent=retain(pr.recent).slice(-2);
         if(pr.impressions&&typeof pr.impressions==='object'){
           const im={};
           for(const who in pr.impressions){
@@ -432,8 +438,7 @@ function familyBackstoryContext(messages,save,expect='payload'){
   return out;
 }
 function openingState(s,msg,kind,recall=null,speaker=dialogueFocus(),plotIds=null){
-  const out=compactState(s,msg,recall,speaker);
-  if(Array.isArray(plotIds)&&out.plots)out.plots=out.plots.filter(p=>plotIds.includes(p.id));
+  const out=compactState(s,msg,recall,speaker,plotIds);
   if(String(msg||'').includes('【寻常相见】')){
     for(const n of Object.values(out.npcs||{})){
       delete n.arc;delete n.goal;
@@ -684,8 +689,17 @@ function buildSettleSystem(){
 function buildSettleMessages(userMsg,planTask=''){
   if(sceneCtx?.night)return [{role:'system',content:buildSettleSystem()},{role:'user',content:String(userMsg)}];
   const emperorScene=emperorOpening();
+  // 只带本场仍有效的原单与实物。临场另提时，主持人可以核对短索引，不读其他原单的案情。
+  const ids=sceneCtx?scenePlotIds(state,sceneCtx):null;
+  const summary=compactState(state,userMsg,null,dialogueFocus(),ids);
+  if(ids&&sceneMayRaisePlot(sceneCtx)){
+    const agenda=typeof Game!=='undefined'&&Game._sceneBookings?.get(sceneCtx);
+    const candidates=(state.plots||[]).filter(p=>p?.id&&!p.rivalry&&!p.factionId&&!ids.includes(p.id)&&
+      !agenda?.plots.some(x=>x.id===p.id)&&activeScenePlot(state,p.id)===p).map(p=>({id:p.id,title:p.title}));
+    if(candidates.length)summary.备查原单=candidates;
+  }
   return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state,dialogueFocus())+chronicleContinuity(state,userMsg,dialogueFocus())
-      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state,userMsg))+(dialogueFocus()||!sceneCtx?secretsBrief():'')
+      +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(summary)+(dialogueFocus()||!sceneCtx?secretsBrief():'')
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
       +'\n\n'+addressBrief(state,dialogueFocus())
@@ -820,7 +834,7 @@ function buildSceneSystem(who,interaction=false,choice){
       recent:Array.isArray(prof.recent)?prior(prof.recent).slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&!x.schemeId&&!x.rivalry&&x.id!==DESTINY_PLOT_ID&&
-      (sceneCtx?.plotId===x.id||sceneCtx?.plotIds?.includes(x.id))&&keep(x.who,x.actor,x.title,x.note,x.next))
+      scenePlotIncludes(sceneCtx,x.id)&&activeScenePlot(state,x.id)===x&&keep(x.who,x.actor,x.title,x.note,x.next))
       .map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
     castAddress:sceneCastAddress(state,who,sceneCtx?.cast),

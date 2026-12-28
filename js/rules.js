@@ -391,6 +391,19 @@ function dedupePlots(s){ // 原单号是旧档唯一可靠的关联键，同题�
 function activeScenePlot(s,id){
   return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&p.id!==DESTINY_PLOT_ID&&!plotPastGrace(s,p));
 }
+function scenePlotIncludes(ctx,id,s=state){
+  if(!id||!(ctx?.plotId===id||Array.isArray(ctx?.plotIds)&&ctx.plotIds.includes(id)))return false;
+  const agenda=typeof Game!=='undefined'&&Game._sceneBookings?.get(ctx);
+  return !agenda||agenda.owner===s&&agenda.turn===s.turn&&agenda.plots.includes(activeScenePlot(s,id));
+}
+function scenePlotIds(s,ctx){
+  const ids=[ctx?.plotId,...(Array.isArray(ctx?.plotIds)?ctx.plotIds:[])];
+  return [...new Set(ids)].filter(id=>id&&activeScenePlot(s,id)&&scenePlotIncludes(ctx,id,s));
+}
+function sceneMayRaisePlot(ctx){
+  return !!ctx?.lines?.some(r=>r.who==='me'&&!sceneUnverified(r)&&!r.closing&&!r.layoutHelp)&&
+    !ctx.banquet&&!ctx.pendingWork&&!ctx.scheme&&!ctx.intrigue&&!ctx.rivalry&&!ctx.supplyHearing&&!ctx.investigation;
+}
 function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
 // 快进月上下旬同场到期。面板只读，与旬首判定共用同一个期限窗口。
 function plotTimeLeft(s,p){
