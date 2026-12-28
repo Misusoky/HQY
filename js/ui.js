@@ -1065,17 +1065,16 @@ const UI={
     const bucket=plotBucketOf(p,now);
     if(supply)return back+`<div class="sec" data-guide-page="${supply.done?'已结案':'份例案'}"><div class="nd-nm">${esc(p.title)}</div>
       <div class="nd-rk">${supply.done?'已结案':esc(when)}</div></div>`+this.supplyActionRows(supply,p);
-    const item=destiny?'':(state.inventory||[]).find(it=>it&&Number(it.count)>0&&String(p.next||'').includes(String(it.name||'')));
+    const active=activeScenePlot(state,p.id)===p;
     const cost=focusEnergyCost('宫务');
     let actions='';
-    if(destiny)actions='';
+    if(!active)actions='';
     else if(p.rivalry)actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.intervene(this.dataset.id,'a')">帮 ${esc(p.rivalry.sideA||p.rivalry.a||'')} · ${INTERVENE_ENERGY} 精力</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.intervene(this.dataset.id,'b')">帮 ${esc(p.rivalry.sideB||p.rivalry.b||'')}</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">不插手，先观望</button></div>`;
-    else if(bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotChase(this.dataset.id)">追查，立为在办</button></div>
+    else if(p.rumor||bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotChase(this.dataset.id)">追查，立为在办</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不追查</button></div>`;
     else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotAct(this.dataset.id)">去办 · ${cost} 精力</button></div>
-      ${item?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotAct(this.dataset.id)">交出${esc(item.name)}</button></div>`:''}
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不处理，承担后果</button></div>`;
     return back+`<div class="sec">
         <div class="nd-nm">${esc(p.title)}</div>
@@ -1090,11 +1089,11 @@ const UI={
       </div>
       <div class="sec"><div class="sec-cap">下一步建议</div>
         <div class="sheet-note" style="margin:0;line-height:1.9;color:var(--ink)">${esc(p.next||'尚无。')}</div>
-        ${destiny?'':`<div class="sheet-note">也可以到宫务·行事里自己安排。</div>`}
+        ${!active?'':`<div class="sheet-note">也可在宫务·行事里自己安排。需交物时，当面说清原件与收取人，核对回执。</div>`}
         ${actions}
       </div>
       ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">绘卷</button></div>`:''}
-      ${p.stage==='进行中'&&!p.schemeId&&!destiny?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="UI.dropPlot(this.dataset.id)">与实情不符，作废此条</button></div>`:''}`;
+      ${active?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="UI.dropPlot(this.dataset.id)">与实情不符，作废此条</button></div>`:''}`;
   },
   supplyActionRows(sc,plot){
     const c=sc.supply,now=xunSerial(state.time);
@@ -1141,8 +1140,8 @@ const UI={
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(sc.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不处理</button></div>`;
   },
   dropPlot(id){ // 玩家自行作废一条剧情账：模型硬编出来的主线、与标题不符的旧条目，不必留着膈应自己
-    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
-    if(!p||p.stage!=='进行中')return;
+    const p=activeScenePlot(state,id);
+    if(!p||phase!=='FOCUS_SELECT')return;
     if(!confirm(`作废「${p.title}」？作废后不再出现在「要紧事」与到期裁决里。`))return;
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」

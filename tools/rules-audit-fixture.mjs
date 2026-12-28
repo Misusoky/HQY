@@ -18,7 +18,7 @@ export function fixture(seed=247){
         classList:{add:(...xs)=>xs.forEach(x=>classes.add(x)),remove:(...xs)=>xs.forEach(x=>classes.delete(x)),
           toggle(x,on=!classes.has(x)){if(on)classes.add(x);else classes.delete(x);return on},contains:x=>classes.has(x)},
         querySelector:selector=>node(id+' '+selector),querySelectorAll:()=>[],addEventListener(){},setAttribute(){},
-        removeAttribute(){},toggleAttribute(){},focus(){},scrollTo(){},appendChild(){},
+        remove(){nodes.delete(id)},removeAttribute(){},toggleAttribute(){},focus(){},scrollTo(){},appendChild(){},
         open:false,showModal(){this.open=true},close(){this.open=false}});
     }
     return nodes.get(id);

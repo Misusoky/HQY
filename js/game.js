@@ -884,7 +884,7 @@ function guardDialoguePatch(p,ctx){
     const [root,prop]=key.split('.');
     // 剧情只准按 id 合并，不能直接改数组下标。收场也不发放本旬养成。
     // 在办查证线从专用凭据核验实物和证言。自由对白中的秘密仍只认整场复核。
-    if(key==='secrets'&&ctx?.plotId&&!ctx.pendingWork?.order&&activePlots().some(x=>x.id===ctx.plotId&&x.investigation!==false))continue;
+    if(key==='secrets'&&ctx?.plotId&&!ctx.pendingWork?.order&&activePlots().some(x=>scenePlotIncludes(ctx,x.id)&&x.investigation!==false))continue;
     const unsupported=ctx&&!DIALOGUE_FREE_FIELDS.has(key)&&!['relationships','emperor'].includes(root);
     if(unsupported||DIALOGUE_MANAGED_ROOTS.has(root)||root==='plots'&&key!=='plots'||
        root==='rankProg'&&(!ctx?.plotId||key!=='rankProg.merit')||
@@ -925,7 +925,7 @@ function guardDialoguePatch(p,ctx){
       if(patch.emperor&&typeof patch.emperor==='object')delete patch.emperor.memories;
       // 未核回包的叙事、提案不得以旁观者人物小传或新任务重新写入。
       if(ctx&&patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots])
-        .filter(r=>r?.id&&r.id===ctx.plotId&&activePlots().some(x=>x.id===r.id));
+        .filter(r=>r?.id&&scenePlotIncludes(ctx,r.id)&&activeScenePlot(state,r.id));
     }
   }
   // 同一笔钱的好感只从收据发出。不能另从关系整表、点路径、宫人心绪领第二份。
@@ -1256,6 +1256,35 @@ function keepCourtSettlement(payload){
   }
   if(Array.isArray(payload.changes))payload.changes=payload.changes.filter(t=>!/忌惮|宠爱|帝宠/.test(t));
 }
+// 只把本轮真实排定或玩家明确选中的原单交给场景。关联提示是素材，不等同于受理。
+function openingPlotPlan(s,opts,adj){
+  const direct=opts?.plotRef;
+  const allowed=!adj?.fest&&!adj?.schemeFire?.length&&!opts?._pendingWork&&!opts?.envoy;
+  const scheduled=allowed?[...(adj?.overdue||[]),...(adj?.due||[]),...(adj?.stale||[])]:[];
+  const refs=[...new Set([direct,...scheduled,...(allowed?opts?.leadIds||[]:[]).map(id=>activeScenePlot(s,id))])]
+    .filter(p=>p&&activeScenePlot(s,p.id)===p);
+  const required=refs.includes(direct)?direct:opts?._xunPop&&scheduled.length===1&&!opts?.whoHint?scheduled[0]:null;
+  const brief=refs.length?'\n【本场原单】'+JSON.stringify(refs.map(p=>({id:p.id,title:p.title})))+
+    '。scene.plotIds 只列开场确实涉及的原单 id，按实际主次排列。凑巧同名、仅提到人物或地点，不算承接。开场不结账。':'';
+  return {refs,required,direct,brief};
+}
+function bookSceneAgenda(p,plan,adj,focus){
+  const claims=Array.isArray(p.scene?.plotIds)?p.scene.plotIds:[p.scene?.plotId];
+  const plots=[...new Set([plan.required,...claims.map(id=>plan.refs.find(r=>r.id===id))])]
+    .filter(r=>r&&activeScenePlot(state,r.id)===r);
+  const agenda={owner:state,turn:state.turn,adj,focus,plots,direct:!!plan.direct};
+  Game._sceneBookings.set(p,agenda);
+  return agenda;
+}
+function scenePlotIncludes(ctx,id){
+  return !!id&&(ctx?.plotId===id||Array.isArray(ctx?.plotIds)&&ctx.plotIds.includes(id));
+}
+function scenePlotAsk(ctx){
+  const ids=[...new Set([ctx?.plotId,...(ctx?.plotIds||[])])].filter(id=>id&&activeScenePlot(state,id));
+  if(!ids.length)return '';
+  return (ctx.plotDirect?'玩家选「去办」的原单':'本场实际承接的原单')+JSON.stringify(ids)+
+    '。按整场实录逐件回写 statePatch.plots，以 evidence 逐字引述非转述的结果。达到原条件才兑现，改期须写可核的新期限与缘由；暂缓、被拒或未着手不得虚构进展、代价或玩家答应。收尾旁白不能补证。';
+}
 // 原单、实录和当场结果共同决定是否能推进。有效标记只保存在本轮内存，不能随回包伪造。
 const checkedPlotResults=new WeakSet();
 function plotWitnesses(payload,ctx){
@@ -1275,6 +1304,9 @@ function plotChangesFor(payload,ctx,action){
     const old=open.find(p=>p.id===x.id);
     if(known.has(x.id)&&(!old||old.paid||old.schemeId))continue;
     const terminal=x.stage==='已兑现'||x.stage==='已作废';
+    const quote=typeof x.evidence==='string'?x.evidence.trim():'';
+    if((terminal||ctx&&old)&&(!quote||!proof.some(r=>r.text.includes(quote))))continue;
+    if(ctx&&old&&ctx.plotId&&!scenePlotIncludes(ctx,x.id))continue;
     if(!old){
       if(space<=0||terminal||x.factionId||x.rivalry||x.seed||x.line==='主线'||
         ![x.title,x.next,x.tie].every(t=>typeof t==='string'&&t.trim()))continue;
@@ -1286,8 +1318,6 @@ function plotChangesFor(payload,ctx,action){
       if(typeof x[key]==='string'&&(key!=='line'||x[key]!=='主线'))row[key]=x[key];
     if(!old)row.investigation=x.investigation===true;
     if(terminal){
-      const quote=typeof x.evidence==='string'?x.evidence.trim():'';
-      if(!quote||!proof.some(r=>r.text.includes(quote)))continue;
       if(['foiled','landed'].includes(x.outcome))row.outcome=x.outcome;
       checkedPlotResults.add(row);
     }
@@ -1305,7 +1335,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
     const who=canonicalSceneWho(x.who),text=x.text.trim(),quote=x.quote.trim();
     const plot=activePlots().find(p=>p.id===x.plotId);
     if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||
-      (ctx?ctx.plotId!==plot.id:!leadIds.includes(plot.id)))continue;
+      (ctx?!scenePlotIncludes(ctx,plot.id):!leadIds.includes(plot.id)))continue;
     const line=proof.find(r=>r.text.includes(quote)&&(x.source==='witness'?
       r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
       ['narr','act'].includes(r.type)));
@@ -1670,7 +1700,7 @@ function miaoyanFrame(ctx){
     ctx?.cast,ctx?.departed,ctx?.pendingAct?.text,actor.id,actor.rank,actor.name,actor.gone,
     actor.role?.stage,actor.role?.boundary,miaoyanAddress(actor.id),p?.name,p?.rankEpithet,p?.rank&&courtLabel(p.rank,'',state),
     ctx?.intrigue?.key,ctx?.scheme?.id,ctx?.investigation?.id,ctx?.investigation?.stepId,ctx?.supplyHearing?.id,
-    ctx?.courtCaseId,ctx?.plotId,sceneReplyFrame(ctx)]);
+    ctx?.courtCaseId,ctx?.plotId,ctx?.plotIds,sceneReplyFrame(ctx)]);
 }
 function miaoyanRetryLabel(req){
   return req?.strategy?'按「'+req.style+'」重新拟一句':req?.style==='润色'?'按原稿重新润色':'换一句';
@@ -1806,6 +1836,7 @@ const paidLessons=new WeakMap();
 const reviewedDialoguePayloads=new WeakSet();
 const STALE_DIALOGUE_REVIEW=Symbol('过期的对白复核');
 const Game={
+  _sceneBookings:new WeakMap(), // 简报和收场共享这次裁决，本地会面不继承上次暗流和到期原单。
   _place:null, // 当前所处的场景页（PLACES 的键）；为空即已回住处
   _placeCloseAfterResult:false, // 场景里的行动已结算：结果弹窗先压在景上，关闭弹窗再收场景页
   /* 开局 */
@@ -3351,7 +3382,6 @@ const Game={
     const line=opener.replaceAll('母妃',heirMotherAddress());
     const family={owner:state,epoch:runEpoch,turn:state.turn,i,child:h,lines:[{who:'child',text:line}],charged:false,busy:false};
     UI.closeSheet();
-    this._lastAdj=null;this._lastPlot=null;this._pendingScheme=null;
     this.openScene({eventSource:h.name,narrative:'',scene:{state:'ongoing',who:h.name,when:fmtTime(),where:'子女的房间',parts:[{type:'say',who:h.name,text:line}]}},{localOpening:true,heirFamily:family});
   },
   async sendHeirTalk(choice){
@@ -3405,7 +3435,7 @@ const Game={
   finishHeirTalk(){
     const session=sceneCtx?.heirFamily;if(!session||phase!=='EVENT_CHOICE')return;
     session.controller?.abort();
-    phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;this._pendingScheme=null;this._lastPlot=null;
+    phase='FOCUS_SELECT';sceneCtx=null;currentEvent=null;
     $('#chatview').classList.remove('on');$('#chatBg').classList.remove('on');
     UI.syncGlobalBar();syncActionState();saveActionProgress();
     UI.openNurseryHeir(session.i);
@@ -3933,7 +3963,6 @@ const Game={
     UI.closeSheet();
     state.energy-=MAID_TALK_COST;
     logXunAction('问话·'+name);
-    Game._lastAdj=null; // 宫务对话不跑剧情裁决与剧情骰：到期/发酵引线留给本旬后续行动的 round1 照常强制
     const greetHonor=consortHonorific(state.protagonist&&state.protagonist.rank);
     const servantSelf=servant.role==='eunuch'?'奴才':servant.role==='matron'?'老奴':'奴婢';
     const greet=[
@@ -4579,7 +4608,6 @@ const Game={
     const who=[...officers,emperorSceneId()].find(id=>id&&mlFanActiveOf(state,id,state.npcs?.[id])&&!caseParticipant(state,sc,id));
     if(!who){toast('眼下无人能主持对证，案卷仍为你保留。');return}
     UI.closeSheet();
-    Game._pendingScheme=null;Game._lastAdj=null;Game._lastPlot=null;
     Game._lastFocus='份例案·对证';
     const c=sc.supply;
     const proof=['库房副册：押记与领用簿对不上',c.witness?'经手人证词：已核过副册、签字作证':'',
@@ -5054,7 +5082,7 @@ const Game={
     if(opts&&opts.meetWho)adj.gardenMeet=opts.meetWho; // 御花园偶遇命中：本轮必须触发与这个人的 scene 事件
     for(const sc of (adj.schemeFire||[]))if(sc.firedTurn==null)sc.firedTurn=state.turn; // 发难已交给本轮：同旬不再重复强弹，下一旬没应对才结账
     for(const sc of (adj.schemeClue||[]))sc.clueShown=true;
-    Game._lastAdj=adj;Game._lastFocus=focus; // 供剧情场景收尾与纪事摘要
+    const plotPlan=openingPlotPlan(state,opts,adj);
     const craftHint=craftQuestHint();
     if(craftHint)msg+='\n【手作·新成品】'+craftHint;
     const namedVisit=!!(opts?.visitId||opts?.socialAppointment||opts?._pendingWork||opts?.meetWho||opts?.displayGuest||
@@ -5067,6 +5095,7 @@ const Game={
     const bigEvent=!!((adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
+    msg+=plotPlan.brief;
     if(adj.fest&&!courtDetained())msg+='\n【公开场合人物】'+SCENE_PUBLIC_CAST_RULE;
     const conflictAsked=!!(adj.schemeFire?.length||[...adj.due,...adj.overdue].some(p=>p.esc||p.line==='敌对'));
     const recall=opts?.visitId&&!conflictAsked?settledCourtContext(state):null;
@@ -5290,7 +5319,11 @@ const Game={
       if(opts?.teaDeltas){this.renderPlaceActs();if(p.hasEvent)UI.flashDeltas(opts.teaDeltas)}
       if(p.hasEvent&&p.scene&&opts?.lesson&&!p._exitBlocked&&opts.lesson.turn===state.turn)
         paidLessons.set(p,opts.lesson);
-      if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){if(adj.fest)p._fest=adj.fest;this.showIncident(p,{atHome:!!opts?.hostGuest})} // 先弹"事件"简报，确认后进剧情对话
+      if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){
+        if(adj.fest)p._fest=adj.fest;
+        bookSceneAgenda(p,plotPlan,adj,focus);
+        this.showIncident(p,{atHome:!!opts?.hostGuest});
+      } // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
@@ -5329,6 +5362,9 @@ const Game={
     const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId||opts?.socialAppointment?'visit':'';
     const request={type:'r1',run:()=>{
       if(!live()||request.accepted||request.busy)return;
+      if(plotPlan.direct&&activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
+        this.errBackHome();toast('这条已不在账上');return;
+      }
       if(opts?.teaMonth){const reason=this.teahouseBlock(opts.teaMonth);if(reason){phase='FOCUS_SELECT';this.renderPlaceActs();toast(reason);return}}
       if(used&&!canUse()){this.errBackHome();return}
       phase='NARRATING';UI.showBusy('铺排中','正在铺排本旬剧情……',true);
@@ -5338,6 +5374,13 @@ const Game={
       return callModel(msg,{...job,inkAction,storyAction,strictReview:adj.schemeFire?.length?true:visitCastWho?p=>!!this.visitOpeningCastIssue(p,visitCastWho):false,reviewError:visitCastWho?'这次相见的人物未能铺排正确，请重试。':'这次暗流铺排未能和实际剧情状态一致，请重试。' }).then(raw=>{
         if(!live()||lastRequest!==request)return;
         const p=parsePayload(raw,inkAction&&storyAction);
+        if(plotPlan.direct){
+          if(activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
+            this.errBackHome();toast('这条已不在账上');return;
+          }
+          if(!p.hasEvent||p.scene?.state!=='ongoing'||!this.sceneParts(p.scene)?.length&&!p.scene.line)
+            throw new Error('这次未能与经手人见面，尚未扣精力。');
+        }
         if(opts?.socialAppointment){
           if(!SocialVisits.canCommit(opts.socialAppointment)||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,opts.whoHint))throw new Error('尚未铺排好相见的场景，请重试');
           p.scene.where=opts.socialAppointment.where;
@@ -5473,11 +5516,11 @@ const Game={
     el.classList.add('on');
   },
   showIncident(p,{atHome=false}={}){ // 事件简报：说明发生了什么事，确认后进全屏对话应对
-    const adj=Game._lastAdj||{due:[],overdue:[]};
+    const agenda=this._sceneBookings?.get(p);
+    const adj=agenda?.adj||{};
     const sc=p.scene||{};
     const scheme=(adj.schemeFire&&adj.schemeFire[0])||null;
-    Game._pendingScheme=scheme; // 进对话后由 openScene 认领：这场戏要按暗流结算
-    const plot=[...(adj.overdue||[]),...(adj.due||[])][0]||(adj.stale||[])[0];
+    const plot=agenda?.plots[0];
     const who=sceneSpeaker(p,sc);
     if(isPlaceholderWho(sc.who))sc.who=who; // 回写兜底说话人，进入对话时不再丢
     const meta=[sc.when,sc.where].filter(Boolean).join('｜');
@@ -5502,14 +5545,19 @@ const Game={
     $('#incidentModal').classList.add('on');
   },
   incidentGo(){ // 简报确认：进入剧情对话界面
+    const p=Game._pendingEvent;
+    if(!p)return;
+    Game._pendingEvent=null;
     $('#incidentModal').classList.remove('on');
     this.applySceneBg();
-    const p=Game._pendingEvent;Game._pendingEvent=null;
-    if(!p){phase='FOCUS_SELECT';this.leavePlace();UI.goHome();this._endXunOpening();return}
+    const agenda=this._sceneBookings.get(p);
+    if(agenda&&(state!==agenda.owner||state.turn!==agenda.turn))return;
     if(p.scene){this.openScene(p);return}
     if(Array.isArray(p.options)&&p.options.length){ // 模型没给 scene：也走多轮对话，别一句应答就把人送走
       const who=sceneSpeaker(p,{});
-      this.openScene(Object.assign({},p,{narrative:'',scene:{line:this.chatLead(p),who,state:'ongoing',when:fmtTime(),where:state&&state.location}}));
+      const line=this.chatLead(p);
+      p.narrative='';p.scene={line,who,state:'ongoing',when:fmtTime(),where:state&&state.location};
+      this.openScene(p);
       return;
     }
     if(p._pendingWork)this.settlePendingResult(p); // 标了有戏却没有可应对内容：待办仍按本轮结果落账
@@ -5983,10 +6031,11 @@ const Game={
     if(!local?.heirFamily&&!p._fest)guardScenePresence(p);
     const parts0=this.sceneParts(sc);
     const who0=sceneSpeaker(p,sc);
+    const agenda=this._sceneBookings.get(p);
+    const adj=agenda?.adj||{};
     sceneCtx={who:canonicalSceneWho(who0)||(isPlaceholderWho(who0)?'':who0)||'宫中来人',round:1,lastOptions:local?.localOpening?[]:scenePayloadReplies(p),offered:[],lines:[],ledger:[],meta:{when:'',where:''},cast:[],
-      scheme:Game._pendingScheme||null,schemeDone:false};
-    Game._pendingScheme=null; // 只认本场：下一场不继承
-    const adj0=Game._lastAdj||{};
+      scheme:adj.schemeFire?.[0]||null,schemeDone:false};
+    if(agenda)this._sceneBookings.set(sceneCtx,agenda);
     sceneCtx.promotion=!!p._promotion;
     sceneCtx.lesson=paidLessons.get(p);
     sceneCtx.envoy=sceneEnvoy(p);
@@ -6000,21 +6049,22 @@ const Game={
     if(!local?.heirFamily&&!sceneCtx.envoy&&!sceneCtx.banquet&&state&&state.npcMeets&&sceneCtx.who&&!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))){ // 会面账：亲疏档位据此封顶（宴席上人来人往，不算单独会面）
       state.npcMeets[sceneCtx.who]=(Number(state.npcMeets[sceneCtx.who])||0)+1;
     }
-    { // 戏核：每轮都带上"要争什么、谁在阻止、失败失去什么"，模型才不会靠琐事续命
-      const adj=Game._lastAdj||{};
-      const plot=Game._lastPlot||[...(adj.overdue||[]),...(adj.due||[]),...(adj.stale||[])][0]||null;
-      const sch=sceneCtx.scheme, fest=adj.fest||null;
+    {
+      const plots=(agenda?.plots||[]).filter(r=>activeScenePlot(state,r.id)===r),plot=plots[0];
+      const sch=sceneCtx.scheme,fest=sceneCtx.banquet;
       const kind=sch?'scheme':plot?'plot':fest?'festival':adj.gardenMeet?'encounter':'social';
       const lowRel=!(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))&&(function(){const t=relTier(sceneCtx.who);return t.key==='new'||t.key==='cold'||t.key==='feud'})(); // 交情不到：本场不得由对方开口求助
       const stake=sch?(SCHEME_TARGET_TEXT[sch.target]||sch.target||''):'';
       let question='',opponent='';
       if(kind==='scheme'){opponent=sch.who;question=`面对${sch.who}的${sch.methodName||'发难'}，主控要保住${stake||'自身'}：她为什么现在出手，主控愿意或必须付出什么代价？`}
-      else if(kind==='plot'){question=`「${plot.title}」：主控要推进或了结此事；谁在阻止，失败会失去什么？`}
+      else if(kind==='plot'){question=`「${plot.title}」：依眼前的来意、条件和玩家实际行动回应，不预设阻挠、成功或失败。`}
       else if(kind==='festival'){opponent=fest.host||'';question=`「${fest.name}」：这场宴怎么过——主控在席上想留下什么、与谁说上话；若有人来搭话，她把话递到哪一步、主控怎么应。`}
       else if(kind==='encounter'){opponent=who0;question=`与${who0}偶遇，依双方来意和交情回应眼下的话或举动。${lowRel?'生人照面可以只是打个招呼。':''}`}
       else{opponent=sceneCtx.envoy?sceneCtx.who:p.eventSource||sceneCtx.who;question=`按${opponent}眼下的来意和双方交情回应。${lowRel?'普通来往可以就此收住。':''}`}
       sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
-      sceneCtx.plotId=plot?String(plot.id):''; // 本场要办／要了结的那条剧情账：收场时据此推进
+      sceneCtx.plotId=plot?.id||'';
+      sceneCtx.plotIds=plots.map(r=>r.id);
+      sceneCtx.plotDirect=!!plot&&agenda.direct;
     }
     if(local?.heirFamily){sceneCtx.heirFamily=local.heirFamily;sceneCtx.standalone=true;sceneCtx.logged=true;sceneCtx.scheme=null;sceneCtx.plotId='';}
     if(local?.supplyHearing){
@@ -7558,7 +7608,7 @@ const Game={
     const rumorNote=npcRumorPrompt(npcRumorTopics());
     const banquet=!!sceneCtx.banquet;
     const b=sceneCtx.brief;
-    const strongBrief=b&&!banquet&&(b.kind==='scheme'||b.kind==='plot'); // 宴席不是冲突场：不逼它每轮推进一个"核心问题"
+    const strongBrief=b&&!banquet&&b.kind==='scheme'; // 宴席不是冲突场：不逼它每轮推进一个"核心问题"
     const briefNote=b&&b.question?(banquet
       ?`【本场】${b.question}${b.note?`（背景：${b.note}）`:''}`
       :`【本场戏核】${b.question}${b.note?`（背景：${b.note}）`:''}${b.stake?`（得失：${b.stake}）`:''}${strongBrief?'核心问题若还悬着，就给一条新信息、条件、决定或后果；若已有结果，只回应玩家这一刻的言行。':'一次自然的回应就够；话已说完，可让场面停在这里。'}`):'';
@@ -7676,7 +7726,7 @@ const Game={
         (sceneCtx.intrigue?'主控布局的目的、数值和处分由游戏按原目标处理。不另判失势，不写数值变动。':'另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。'),
       '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({type:r.who,who:r.name,rumor:r.rumor||undefined,text:r.text})))
     ].join('\n'):'';
-    const plotAsk=sceneCtx.plotId?`本场是玩家点「去办」要办的要紧事（id "${sceneCtx.plotId}"）：收场必须把它真正往前推一大步——statePatch.plots 里这一条的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，别让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。`:'';
+    const plotAsk=scenePlotAsk(sceneCtx);
     const promiseMentioned=(sceneCtx.lines||[]).some(l=>!l.rumor&&['me','npc'].includes(l.who));
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
@@ -7769,7 +7819,9 @@ const Game={
       row.gain+=g.delta;
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
-    finalize(p,{focus:Game._lastFocus||'剧情',choice:'剧情应对',adj:Game._lastAdj,playerWords:scenePlayerWords(sceneCtx)});
+    const agenda=this._sceneBookings.get(sceneCtx);
+    finalize(p,{focus:agenda?.focus||Game._lastFocus||'剧情',choice:'剧情应对',adj:agenda?.adj,playerWords:scenePlayerWords(sceneCtx)});
+    this._sceneBookings.delete(sceneCtx);
     if(sceneCtx?.banquet){
       if(feastJob()){
         this.bubble('sys','',settleFeast());
@@ -7799,7 +7851,7 @@ const Game={
     const outside=cityTripActive(state);
     if(!outside)this.backHome(); // 宫内戏散即回殿，宫外戏散还在京城
     this.leavePlace(); // 场景页也收起：下一场从住处重新出门
-    sceneCtx=null;currentEvent=null;Game._pendingScheme=null;Game._lastPlot=null;
+    sceneCtx=null;currentEvent=null;
     $('#chatview').classList.remove('on');
     $('#chatBg').classList.remove('on');
     UI.syncGlobalBar();
@@ -7839,23 +7891,22 @@ const Game={
   plotAct(id){ // 任务卡直接办理：走一轮真实生成（不是本地结算，也不直接改数值）；对上谁由模型按事理定，前端不预设
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.collapse();return}
-    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
-    if(!p||p.stage!=='进行中')return;
+    const p=activeScenePlot(state,id);
+    if(!p||p.rivalry)return;
     if(p.rumor){toast('先把这条追查起来');return}
     const cost=focusEnergyCost('宫务');
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
     const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办要紧事「${p.title}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。当前进展：${p.note||'尚无'}。这一步要办的是：${p.next||p.goal||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位）。必须用剧情对话 scene 结构开场、让主控当场见到人、说上话：scene.who 填这一步真正要对上的那个人（经手人、管事、领差的自己人、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 只交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词（肯不肯应、提什么条件，按性情、立场、交情与位份礼制写），顶层 options 为空数组，就此停下、不结算应对后果。
 【认人】事项里被查、被送、被提及的人不是当然的对话人：这一步是查问旁人的情形，就写主控交代自己宫里的当差人去问、或去问经手人，不得让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
-收场那一轮统一结算：把这一条真正往前推一大步——statePatch.plots 里它的 next 换成新的下一步（或 stage 改「已兑现」），note 写这一步实际发生了什么；条件已满足就当场兑现，不要让卡停在旧一步。办不成、被推诿、扑空同样是结果，写明卡在哪一步并留下代价。当场亲自动手验技才考较，提及物名、递送成品或交代旁人不考。`;
+收场按实际对话和交割逐项结算；有进展才更新下一步，未办成的照实说明原因，不替玩家答应。当场亲自动手验技才考较，提及物名、递送成品或交代旁人不考。`;
     const hits=[p.id];
-    Game._lastPlot=p; // 进对话框后，openScene 据此把本场标成「办这件事」，收场据此推进这一条
     UI.closeSheet();
-    this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,leadIds:hits,mode:{kind:'act',text:t,who:null,ctx:[p.title,p.next||'',p.note||''],ids:hits},forceScene:true});
+    return this.round1(msg,`办理·${String(p.title).slice(0,10)}`,cost,{skipDice:true,plotRef:p,leadIds:hits,mode:{kind:'act',text:t,who:null,ctx:[p.title,p.next||'',p.note||''],ids:hits},forceScene:true});
   },
   plotChase(id){ // 传闻 → 正在办理：玩家主动追查
-    const p=(state.plots||[]).find(x=>String(x.id)===String(id));
-    if(!p||p.stage!=='进行中')return;
+    const p=activeScenePlot(state,id);
+    if(phase!=='FOCUS_SELECT'||!p||p.rivalry||!p.rumor&&!p.factionId)return;
     const now=xunSerial(state.time);
     p.rumor=false;
     if(p.factionId)delete p.factionId; // 玩家主动追这条，就不再只是别人的酝酿
@@ -7919,7 +7970,7 @@ const Game={
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
     const who=step.who,where='御花园',name=dispName(who);
-    this._lastAdj=null;this._lastPlot=null;this._lastFocus='追查·'+row.title;
+    this._lastFocus='追查·'+row.title;
     UI.closeSheet();
     this.openScene({eventSource:who,scene:{who,state:'ongoing',when:fmtTime(),where,
       parts:[{type:'narr',text:'你寻到'+name+'，引她到园中僻静处。'}]},options:[]},
@@ -8271,7 +8322,7 @@ const Game={
     const evidence=leverageEvidenceRows(item);
     const mark={key,npc,goal,goalKind,goalText,effect:spec.purpose,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
-    this._lastAdj=null;this._lastPlot=null;this._lastFocus='布局·'+name;
+    this._lastFocus='布局·'+name;
     UI.closeSheet();
     // 只在本地摆场景，不代写 NPC 台词、玩家接话、证人证词或结果；玩家第一招才请求模型。
     this.openScene({hasEvent:true,eventSource:judge||npc,scene:{who:judge||npc,state:'ongoing',when:fmtTime(),where,parts:[{type:'narr',text:entry}]},options:[],changes:[],statePatch:{}},{intrigue:mark,localOpening:true});
@@ -8440,7 +8491,6 @@ const Game={
 【认人】事项里被查、被送、被提及的人不是当然的对话人：查问旁人的情形，就写主控交代自己人去问、或去问经手人，别让被查的人凭空出场自己交代；只有这一步确实要当面见她，才写她。
 两种路径都要真正落结果：收场 statePatch 写 log 一句话，原待办只由顶层 pendingOutcome 原地更新。推进这一步确已办成才写 success:true，失败、被拒、扑空或没办成写 success:false；仅打算办不能算成功。下一步若必须交物，用 pendingOutcome.delivery={"name":"行囊里的确切物品名"} 或 {"kind":"绣件"}；下一步不交物则可写 false。不要写 todo、statePatch.pending 或另立剧情账。等待答复不是新待办，也不是办结。${pendingClosureGuide()}${pendingDeliveryPrompt(delivery)}`;
     UI.closeSheet();
-    this._lastAdj=null;this._lastPlot=null;
     this._lastFocus=(listening?'回话·':activeCheck?'问进度·':'办理·')+text.slice(0,16);
     const relatedProgress=pendingTaskProgress(item);
     const ask=listening?`【到期最终回话】当下是${fmtTime()}。事项「${text}」。承办人：${dispName(item.dialogueTask?.npc)||'原承办人'}。已知进展：${relatedProgress||'初次回话'}。原来等的是：${next||'这件事的具体结果'}。这一轮一次给出能兑现的结论，不能下旬再报。`:activeCheck?`【主动问进度，不是最终回话】询问「${text}」（负责的人：${dispName(item.dialogueTask?.npc)||'原承办人'}）。已知进展：${note||'刚交办'}，下一步：${next||'等对方办妥'}。hasEvent=false，narrative 简短写负责的人这次实际怎么答。没有实质新进展就不填 pendingOutcome。确有新进展但未完，用 pendingOutcome:{status:"progress",note:"逐字引用正文里新增事实"}，不改期、不写 wait。明确办成或明确拒绝、作罢才填 {status:"done",success:true或false,note:"逐字引用正文里的明确结果"}；办成另给 goalReached:true 和 completionEvidence。尚未收到、未问到结果、还在考虑不是失败，不能宣布结案。不要新建待办或代主控推进。`:msg;
@@ -8803,8 +8853,7 @@ const Game={
     phase='FOCUS_SELECT';
     currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;
     impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
-    Game._pendingEvent=null;Game._lastAdj=null;Game._lastFocus=null;Game._lastPlot=null;
-    Game._pendingScheme=null;
+    Game._pendingEvent=null;Game._lastFocus=null;
     if(state)persistCurrent();
 
     cardCount=0;

@@ -368,6 +368,9 @@ function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一�
   }
   return dropped;
 }
+function activeScenePlot(s,id){
+  return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&p.id!==DESTINY_PLOT_ID);
+}
 function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
 /* 玩家视角只在四类里看：迫在眉睫／正在办理／长远目标／传闻。line（主线/支线/引线/敌对/目标）留在后台，不再露给玩家 */
 const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'正在办理',long:'长远目标',rumor:'传闻'};

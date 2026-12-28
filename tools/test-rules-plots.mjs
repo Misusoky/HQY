@@ -142,3 +142,98 @@ test('未应对的旧派系步骤只在收场落地一次，陈年事项每旬�
   run('for(let i=0;i<2;i++){state.turn++;autoExpireStalePlots(adj);autoExpireStalePlots(adj)}');
   assert.equal(run("state.plots.find(p=>p.id==='B').stage"),'已作废');
 });
+
+function incident(){
+  const f=deadline();
+  f.run(`Object.assign(Game,{applySceneBg(){},setChatBg(){},bubble(){},quoteBubble(){},scrollChatEnd(){}});
+    Object.assign(UI,{markHtml:x=>x,closeSheet(){},syncGlobalBar(){},renderSheet(){},showBusy(){},hideBusy(){},actResult(){},errCard(){}});
+    const packet=(plotIds)=>({scene:{state:'ongoing',plotIds,who:friend,where:'御花园',parts:[
+      {type:'say',who:friend,text:'难得碰面，你也来走走？'}]},hasEvent:true,changes:[],narrative:'',statePatch:{}});
+    const arrive=(opts,judgment,ids)=>{const p=packet(ids);
+      bookSceneAgenda(p,openingPlotPlan(state,opts,judgment),judgment,'旬首');
+      Game.showIncident(p);Game.incidentGo();Game.incidentGo();return p};
+    const active=()=>[phase,sceneCtx.plotId,sceneCtx.plotIds,sceneCtx.brief.kind,scenePlotAsk(sceneCtx)];`);
+  return f;
+}
+
+test('旬首按实际出场事项决定简报，重入不退场。普通单见、暗流、宴席不承接别场原单',()=>{
+  const {run,json,node}=incident();
+  run(`arrive({_xunPop:true},adj,['B','B','非原单'])`);
+  assert.deepEqual(json('active().slice(0,4)'),['EVENT_CHOICE','B',['B'],'plot']);
+  assert.match(node('#incTitle').innerHTML,/晨昏点卯/);
+  assert.doesNotMatch(run('active()[4]'),/玩家选「去办」/);
+  assert.doesNotMatch(run('sceneCtx.brief.question'),/谁在阻止|失去什么/);
+  run(`Game.openScene(packet(['B']))`);
+  assert.deepEqual(json('active()'),['EVENT_CHOICE','',[],'social','']);
+  for(const situation of ["{...adj,schemeFire:[{who:friend}]}","{...adj,fest:{name:'赏花'}}"]){
+    assert.equal(run('openingPlotPlan(state,{},'+situation+').refs.length'),0);
+  }
+});
+
+test('一场承接多条原单，错号、错证、被谈及但未承接的条目不跟着改动',()=>{
+  const {run,json}=incident();
+  run(`state.plots.push(make('C','核对印章'));
+    arrive({_xunPop:true},adj,['A','B','C']);
+    sceneCtx.dialogueAction=true;
+    const second='宫门点卯已毕。';
+    sceneCtx.lines.push({who:'npc',name:friend,text:q},{who:'npc',name:friend,text:second});
+    const p={changes:[],statePatch:{plots:[finish('A'),finish('B',{evidence:second}),
+      finish('C'),{id:'C',next:'改换下一步'}]}};
+    guardDialoguePatch(p,sceneCtx);
+    applyPatch(settlementPatch(p),new Set([friend]));`);
+  assert.deepEqual(json('sceneCtx.plotIds'),['A','B']);
+  assert.deepEqual(json('status()'),['已兑现','已兑现','进行中',20]);
+  assert.equal(run('state.plots[2].next'),'回禀原委');
+});
+
+test('原单未指定时，只有一条独立到期的旬首可自动承接，闲聊、疑似相关的引线均不强绑',()=>{
+  const {run}=incident();
+  assert.equal(run('openingPlotPlan(state,{_xunPop:true},adj).required'),null);
+  assert.equal(run("openingPlotPlan(state,{_xunPop:true},{due:[due]}).required===due"),true);
+  assert.equal(run("openingPlotPlan(state,{leadIds:['A']},{}).required"),null);
+  run("arrive({leadIds:['A']},{},['B'])");
+  assert.equal(run("sceneCtx.plotId"),'');
+});
+
+test('有期限的传闻仍能追查，办理入口只显示实际行动，已完和旧专案不再能操作',()=>{
+  const {run}=incident();
+  run("due.rumor=true;due.next='带去玉佩';state.inventory.push({name:'玉佩',count:1})");
+  const view=()=>run("UI.sheetPlotDetail('A')");
+  assert.match(view(),/追查，立为在办/);
+  assert.doesNotMatch(view(),/Game\.plotAct/);
+  run("Game.plotChase('A')");
+  assert.match(view(),/去办/);
+  assert.doesNotMatch(view(),/交出玉佩/);
+  assert.equal(view().match(/Game\.plotAct/g)?.length,1);
+  for(const flag of ["due.schemeId='暗流'","delete due.schemeId;due.stage='已兑现'","due.stage='已作废'"]){
+    run(flag);
+    assert.doesNotMatch(view(),/Game\.(?:plotAct|plotChase|plotDefer)|UI\.dropPlot/);
+  }
+});
+
+test('去办不预扣、不把作废的回包移给新单，卡片与自由对白都不能凭收尾旁白办结',async()=>{
+  for(const mode of ['ok','closed','replaced','wrong','cancel']){
+    const {run,json}=incident();
+    run(`state.energy=70;const energy=focusEnergyCost('宫务');
+      let respondTo,asked,failed='';
+      callModel=async(msg,o)=>{asked=msg;return new Promise(done=>respondTo=p=>done(JSON.stringify(p)))};
+      Game.handleCallErr=e=>{failed=e.message};Game.errBackHome=()=>{phase='FOCUS_SELECT'};
+      const promise=Game.plotAct('A')`);
+    assert.equal(run('state.energy'),70);
+    assert.match(run('asked'),/本场原单/);
+    if(mode==='closed')run("due.stage='已作废'");
+    if(mode==='replaced')run('state.plots[0]={...due}');
+    if(mode==='cancel')run('cancelInFlight()');
+    run(mode==='wrong'?"respondTo({narrative:q,hasEvent:false,statePatch:{plots:[finish('A')]}})":"respondTo(packet(['B']))");
+    await run('promise');
+    assert.equal(run('state.energy'),mode==='ok'?run('70-energy'):70,mode);
+    assert.equal(run('state.protagonist.points'),0,mode);
+    if(mode==='ok'){
+      run('Game.incidentGo()');
+      assert.deepEqual(json('active().slice(1,3)'),['A',['A']]);
+      assert.match(run('active()[4]'),/玩家选「去办」/);
+      assert.equal(run("plotChangesFor({narrative:q,statePatch:{plots:[finish('A')]}},sceneCtx).length"),0);
+    }
+    if(mode==='wrong')assert.ok(run('failed'));
+  }
+});
