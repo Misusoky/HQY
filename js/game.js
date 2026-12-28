@@ -1901,7 +1901,7 @@ const Game={
       if(this._openingRankRequest===request){this._openingRankRequest=null;this.updateOpeningRank()}
     }
   },
-  backFromCourt(){UI.show('#screen-create')},
+  backFromCourt(){this._openingRankRequest=null;UI.show('#screen-create')},
   toggleCourt(){
     $('#courtFields').hidden=!$('#courtCustom').checked;
     $('#courtError').textContent='';
@@ -1960,7 +1960,7 @@ const Game={
     $('#dreamStep').classList.remove('dream-choice-foot');
     $('#dreamTitle').textContent='大婚夜 · '+route.title;
     const legacy=heqinOpeningReply(route);
-    const story=legacy?.result||HEQIN_OPENING_TEXT;
+    const story=heqinSecret(state)?HEQIN_OPENING_TEXT:legacy?.result||HEQIN_OPENING_TEXT;
     const body=$('#dreamBody');
     body.innerHTML=story.split('\n\n').map(p=>'<p>'+esc(p)+'</p>').join('');
     body.scrollTop=0;
@@ -2172,10 +2172,9 @@ const Game={
     UI.updateStatusbar();
     UI.syncGlobalBar();
     document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
-    const old=Game._tutorialSteps||[];
-    for(const st of old)for(const name of (st.unlock||[]))unlockNpc(name,st.depth||'初识');
+    for(const [id,depth] of openingPeople(state))unlockNpc(id,depth);
     if(!state.market||state.market.ym!==marketKey())state.market={ym:marketKey(),items:marketFallback(marketKey(),state.protagonist?.name),demo:true};
-    Game._tutorialSteps=null;Game._openingStoryPages=null;Game._openingOptions=null;
+    Game._openingStoryPages=null;
     npcLifePrepare(npcJournalEnabled()&&routedModelReady('other')?{}:null);
     saveXunStart();
     persistCurrent();
@@ -2188,17 +2187,17 @@ const Game={
     const stream=$('#stream');if(stream)stream.innerHTML='';cardCount=0;
     soldNotes=[];lastUseIdx=null;sceneCtx=null;
     UI.showBusy('正在生成初始时代背景与宫册名录','从世界书库中抽取时代、帝后、妃嫔与派系——不必等模型落笔。',false);
-    lastRequest={type:'newgame'};
+    const request=lastRequest={type:'newgame'},epoch=runEpoch;
+    const player=this._createdProtagonist,table=this.openingTable;
     setTimeout(()=>{
+      if(lastRequest!==request||runEpoch!==epoch||state!==null||this._createdProtagonist!==player)return;
       try{
-        const built=buildOpeningWorld(this._createdProtagonist,this.openingTable);
+        const built=buildOpeningWorld(player,table);
         state=normalizeState(built.state);
         state.butterflyGreetingHandled=true;
         state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
         state.tutorialOpening={phase:'story',pages:built.storyPages||[]}; // 开场未读完便刷新时，仍回到剧情
-        history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:'选秀入宫，迷糊蝶引路'}];
-        Game._openingOptions=null; // 定途后由玩家自由安排，不再弹首旬四选一
-        Game._tutorialSteps=built.tutorial;
+        history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:state.lastNode+'，迷糊蝶引路'}];
         Game._openingStoryPages=built.storyPages||[];
         UI.hideBusy();
         UI.updateStatusbar();
@@ -2526,16 +2525,18 @@ const Game={
   },
   chamberOpening(){ // 网络不可用时也能进夜话。未演出的事不当成共历。
     const persona=emperorPersonaText(state);
-    const idx=EMP_PRESETS.findIndex(p=>p.text===persona);
-    const preset=(idx>=0?LEGACY_EMP_PRESETS[idx]:LEGACY_EMP_PRESETS.find(p=>p.text===persona))?.name;
+    const matched=[...EMP_PRESETS,...LEGACY_EMP_PRESETS].find(p=>p.text===persona);
+    const legacy={菀菀类卿:'刻舟君',高岭之花:'霜台君',暴戾昏君:'焚林君',循礼护短:'守尺君',惜才务实:'百工君',
+      笑里藏锋:'藏锋君',避嫌留灯:'留灯君',迟来的公道:'急雷君',好辩服输:'棋逢君',一诺千金:'旧约君'};
+    const preset=legacy[matched?.name]||matched?.name;
     const last=state.emperor?.memories?.at(-1);
     const close=mlIntimacy(state)>=50;
     const lines={
-      菀菀类卿:'你平日爱用什么香？朕想听你自己说。',高岭之花:'坐吧。今夜不必拘礼。',暴戾昏君:'朕还不困。陪朕说几句话。',
-      循礼护短:'这里就咱们两个，礼数先搁一搁。',惜才务实:'朕有些好奇，你闲时喜欢做什么？',
-      笑里藏锋:'今夜免了问安。朕先问你，今日可好？',避嫌留灯:'灯亮不亮？若嫌晃眼，朕挪一挪。',
-      迟来的公道:'若有不顺心的事，今夜朕听你说。',好辩服输:'人说夜深宜静，朕倒想找人说话。你呢？',
-      一诺千金:'今夜有空，朕陪你坐坐。'
+      刻舟君:'你平日爱用什么香？朕想听你自己说。',霜台君:'坐吧。今夜不必拘礼。',焚林君:'朕还不困。陪朕说几句话。',
+      守尺君:'这里就咱们两个，礼数先搁一搁。',百工君:'朕有些好奇，你闲时喜欢做什么？',
+      藏锋君:'今夜免了问安。朕先问你，今日可好？',留灯君:'灯亮不亮？若嫌晃眼，朕挪一挪。',
+      急雷君:'若有不顺心的事，今夜朕听你说。',棋逢君:'人说夜深宜静，朕倒想找人说话。你呢？',
+      旧约君:'今夜有空，朕陪你坐坐。'
     };
     const choices=[
       last?.open&&['分歧','误会'].includes(last.type)&&'那件事，朕还记着。你若不想谈，今夜便不谈。',
@@ -4210,7 +4211,7 @@ const Game={
     const trace=typeof RomanceRisk!=='undefined'&&RomanceRisk.forRest(state);
     return trace?RomanceTalk.beforeRest(trace,next):next();
   },
-  advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
+  advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按当月流速推进
     if(chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
     const sc=pendingResponse();
     if(sc){
@@ -5956,7 +5957,7 @@ const Game={
     if(sceneCtx.pendingWork){
       const w=sceneCtx.pendingWork;
       sceneCtx.standalone=true;sceneCtx.logged=true;
-      sceneCtx.brief={kind:'pending',question:`这一场只办「${w.text}」，先回应玩家的要求，交代眼下的结果或回话时日。`,note:w.note||'',opponent:sceneCtx.who,source:sceneCtx.who};
+      sceneCtx.brief={kind:'pending',question:`先接原单「${w.text}」，交代结果、受阻或回话时日。追加的事分别回应、各记各的进度。`,note:w.note||'',opponent:sceneCtx.who,source:sceneCtx.who};
     }
     sceneWhoHint=null; // 说话人已定，兜底提示不再外溢到下一场
     const parts=parts0;
@@ -7700,14 +7701,6 @@ const Game={
     if(Game._questOpen){ if(pendingDawn)Game._pendingXunPop=true; }
     else if(pendingDawn)this._xunAfterDawn();
     else if(!this._endXunOpening())this.maybeIncomingVisit(); // 本场散后若精力已到阈值，来客照常登门
-  },
-  pickOpening(i){
-    if(phase!=='FOCUS_PICK'&&phase!=='FOCUS_SELECT')return;
-    const list=Game._openingOptions||((currentEvent&&currentEvent.options)||[]).map(o=>o.text||String(o));
-    const t=list[i];if(t==null)return;
-    Game._openingOptions=null; // 首旬四选一只出现一次，之后"吩咐"回到自拟面板
-    UI.closeSheet();
-    this.round1(`第${xunNo()}旬第一轮：玩家消耗精力 ${focusEnergyCost(t)} 选定上旬生活重心「${t}」。按第一轮流程演绎本旬。`,t,focusEnergyCost(t));
   },
   customFocus(){ // 宫务·行事里自拟的一件事：查账、领料、家书、抄经、传话、当面托请等都在这里办
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}

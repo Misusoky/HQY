@@ -5033,7 +5033,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
     const others=[...parkedList.map(describePlot),...staleAll.map(describePlot),...pendStaleAll.map(pendText)];
     lines.push(mode.kind==='fest'
       ? `【节宴·另案】这些账目不在本场宴里了结：${others.join('；')}。宴是照常过的，不因它们改戏；席间有人顺口提起、或主控自己想起，带一句即可，不当场逼迫、不结账，下个旬首另行催办。`
-      : `【另案·不占本轮额度】${others.join('；')}。这些已在本旬旬首摆到台面（尚未了结的下个旬首再催）；本轮只办你自己安排的这件事——不另开场、不结算它们；若安排恰好与其中的人、地方对得上，顺口带一句即可。`);
+      : `【另案·不占本轮额度】${others.join('；')}。这些已在本旬旬首摆到台面（尚未了结的下个旬首再催）；本轮按玩家实际安排回应，不另开场、不结算它们；若安排恰好与其中的人、地方对得上，顺口带一句即可。`);
   }
   if(ledged.length>=PLOT_ACTIVE_CAP)lines.push(`【账满·不再立新】在途 ${ledged.length} 条，已到上限 ${PLOT_ACTIVE_CAP} 条。本轮不得新增 line="支线/引线/敌对" 的条目：要用的新线头并进最贴近的一条（改它的 next 与 note），或只作一句传闻写进正文与 haremNews。先把旧的兑现或作废，再谈新的。`);
   else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
@@ -5044,8 +5044,8 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
   if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
-  if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：本场必须让它往前挪一整步——拿到一件实物（入行囊）、见到一个能问出话的人并知道去哪儿找、或对上一处实证（日期、笔迹、药味、经手人）。只添一句「还在查」「有了眉目」视为没办，不得换 next。`);
-  if(mode&&mode.kind==='act')lines.push('本轮是玩家自己安排的一件事，属额外的实事：先把它办完整、办出结果（成或不成都要有下文与代价）；只有此事碰上已在发展的暗流、人物近况或旧约，才演关联的一步，仍照常完成玩家安排。');
+  if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：有来历可核的证词、实物或查证结果才推进。受阻写明缘由，不虚构交付、不改 next。`);
+  if(mode&&mode.kind==='act')lines.push('本轮依玩家安排逐件回应，按权限与条件写清各自进展、拒绝或受阻。只承接与此有关的暗流、近况或旧约。');
   if(mode&&mode.kind==='fest')lines.push('本场是照常过的宴：先入席、看场面，不预设有人发难或找主控麻烦；有人搭话也只就那一层说完。');
   else if(stale.length||pendStale.length)lines.push('【触发·发酵条目优先】本旬的主要剧情额度用于处理上述搁置发酵条目（含琐事），不再另开新剧情；处理完毕并回写台账后，本旬其余安排照常演绎养成。');
   else if(!due.length&&!overdue.length&&!schemeFire)lines.push('本轮只承接已给出的行事、来访、暗流或人物近况。寻常照面无需冲突，当前情无事可接时，照常办事或聊天。');
@@ -5379,6 +5379,7 @@ function courtLower(s,title){
     .filter(t=>RANK_ORDER.find(x=>RANK_GRADE[x]===RANK_GRADE[t])===t).at(-1)||'官女子';
 }
 /* 宫室名册与迁居。所有实际迁宫统一由此更新住处；剧情只提交经过核实的授权。 */
+const RESIDENCE_SIDE_CAP=2;
 function residencePalaces(s){
   return [...new Set([...WORLD_LIB.palaces.map(p=>p.name),...(Array.isArray(s?.world?.extraPalaces)?s.world.extraPalaces:[])
     .filter(p=>typeof p==='string'&&/^[\u3400-\u9fff]{2,10}[宫殿阁轩]$/.test(p))])];
@@ -5433,7 +5434,7 @@ function residenceEligible(s,id,palace,{build=false,existing=false}={}){
   const residents=residenceResidents(s,palace).filter(r=>r.id!==id);
   if(hall==='正殿')return !residents.some(r=>r.hall==='正殿')&&!booked.some(o=>residenceRankHall(residenceRank(s,o.target))==='正殿');
   const sides=new Set([...residents.filter(r=>r.hall!=='正殿').map(r=>r.id),...booked.filter(o=>residenceRankHall(residenceRank(s,o.target))!=='正殿').map(o=>o.target)]);
-  return sides.size<2;
+  return sides.size<RESIDENCE_SIDE_CAP;
 }
 function residenceOptions(s,id){
   const available=residencePalaces(s).filter(p=>residenceEligible(s,id,p));
@@ -9030,8 +9031,7 @@ function startMainLine(id){
   if(!state||state.mainLine||!MAIN_LINE_IDS.includes(id))return false;
   const def=MAIN_LINES[id];
   state.mainLine={id,startAt:xunSerial(state.time)};
-  (state.system??={}).mainQuests='入宫志向 · '+def.name;
-  state.system.activeQuest='';
+  if(state.system){delete state.system.mainQuests;delete state.system.activeQuest}
   chronicleAdd('入梦时许下「'+def.name+'」之愿。');
   return true;
 }
@@ -9057,8 +9057,6 @@ function applyOpeningBuff(id){ // 只在初次定志时给一次，读入旧档�
   }
   if(id==='fan'){
     p.points=(Number(p.points)||0)+100;
-    state.system=state.system||{};
-    state.system.points=(Number(state.system.points)||0)+100;
     const at=p.attributes=p.attributes||{};
     at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+5);
     text='开局之赐：积分 +100，忌惮 +5';
@@ -9103,7 +9101,7 @@ function relSnapshotNum(){
 /* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
 function statSnapshot(){
   const p=(state&&state.protagonist)||{};
-  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(state&&state.system&&state.system.points)||0};
+  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(p.points)||0};
 }
 function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
@@ -9118,7 +9116,7 @@ function statDeltaList(b){
     const type=(v&&typeof v==='object'&&v.type)||'好感';
     out.push(`${dispName(who)} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
   }
-  const dS=roundSilver((Number(p.silver)||0)-b.silver),dP=(Number(state&&state.system&&state.system.points)||0)-b.points;
+  const dS=roundSilver((Number(p.silver)||0)-b.silver),dP=(Number(p.points)||0)-b.points;
   if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
   if(dP)out.push(`积分 ${dP>0?'+':'−'}${Math.abs(dP)}`);
   return out;
@@ -11185,7 +11183,7 @@ function npcJournalRequest(seed){
     prior+fmtTime()+'，名册共'+ids.length+'人。\n'+roster.join('\n')+
     (settled.length?'\n本旬已定，只接各自的反应，不再安排同一件事或编新证词：'+settled.join(' '):'')+
     dowagerContinuityBrief(state)+
-    '\n【现在往后写十天】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。同宫可因实际往来互相帮衬、回护、起摩擦或据实呈报，也可各过各的；按性情、旧交和具体利害选，不因同宫默认结怨、结盟或知道隐情。两人若相遇，写明双方全称，后一人给出对策。':'')+
+    '\n【本期群像】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。同宫可因实际往来互相帮衬、回护、起摩擦或据实呈报，也可各过各的；按性情、旧交和具体利害选，不因同宫默认结怨、结盟或知道隐情。两人若相遇，写明双方全称，后一人给出对策。':'')+
     (listeners.length?'主角不在名册，不能把主角的话安到旁人头上。'+listeners.map(p=>p.name).join('、')+'各填回话，照已定态度私下答主角一句，用“你”称主角，明说接受、保留或拒绝，限28字。别提第三人的名字、隐情或新事实。':'')+
     (visible?'只有标“当众”的那位在经过中用这两个字。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。'+plan+
     '\n'+JSON.stringify({statePatch:{courtPlan:proposal||undefined,npcLife:table}})}];
@@ -15786,14 +15784,15 @@ function prepareHeqinFamily(s){
     s.pending=(s.pending||[]).filter(p=>!heqinCharterTask(p,s));
     s.plots=(s.plots||[]).filter(p=>!heqinCharterTask({t:p?.title,next:p?.next||p?.goal},s));
     if(heqinCharterTask({t:s.nextStep},s))s.nextStep='';
-    (s.recentConfirmedFacts??=[]).push('雁国已亡，宁妃父母亡故，唯兄长在逃；从今往后家书不得走明面。');
+    (s.recentConfirmedFacts??=[]).push('雁国已亡，你的父母亡故，唯兄长在逃；从今往后家书不得走明面。');
   }
   const brother=old?.people?.find(p=>p.role==='兄长');
   const idx=old?.people?.indexOf(brother)??-1;
   const legacy=(old?.mail||[]).filter(x=>idx>=0&&x.contact===idx&&x.arrived&&!x.rejected&&x.via==='secret')
     .map(x=>({...x,contact:0,legacy:true,read:true}));
   s.familyHouse={house:'雁国遗族',secret:true,people:[{role:'兄长',name:brother?.name||'闻人承安',
-    identity:'流亡中的雁国王子',status:'行踪不定',affection:Number.isFinite(brother?.affection)?brother.affection:50}],mail:legacy};
+    identity:'流亡中的雁国王子',status:'行踪不定',affection:Number.isFinite(brother?.affection)?brother.affection:50}],mail:legacy,
+    ...(old?{archive:old}:{})};
 }
 function heqinCourier(s=state){
   return activePersonalMaids(s).filter(({id})=>servantEffectiveLoyalty(id,s)>=SERVANT_BOND.privateMail)
@@ -16318,7 +16317,7 @@ function emperorPreset(name,desc,temper,traits,court,people,boundary){
   const format=person=>['人格：'+temper,'特质：'+traits,'处事：'+court,'待人：'+person,'忌讳：'+boundary].join('\n');
   return {name,desc,legacyText:format(people),text:format(people+'私下相处：'+EMPEROR_AFFECTION[name])};
 }
-const COURT_PERSONAS=[
+const LEGACY_COURT_PERSONAS=[
   emperorPreset('循礼护短','肯护人，但不愿给谁开私例。','沉稳谨慎，重礼法和先例；护短也不愿当众偏袒。','记性好，爱读律例与旧案；认准的规矩不轻改。','肯为难处补订规矩，既定规则尽量对各宫一体施行。','照顾亲近的人时不张扬；有人因此为难，愿意听明白再改。','拿私情逼他破例，或借他的照顾在外头逞势。'),
   emperorPreset('惜才务实','愿听实话，赏谁看谁真把事办成。','务实，有耐心听细节，不爱听场面话。','爱看营造图册，常问经手人；闲时也喜欢拆看精巧器物怎么做。','先问事情卡在哪里，赏罚按经手人的实绩，不让上头的人全占功。','看重肯指出难处的人；遇到自己不会的事，也肯请教。','借私交替亲眷求差，以及把出了力的人名字抹掉。'),
   emperorPreset('笑里藏锋','善用玩笑解围，碰到底线反而话少。','言谈轻松，观察人很细；生气时反而不爱开口。','善即兴联句，记得别人讲过的笑话；在人多时比独处健谈。','常用玩笑给人台阶，但真不悦时会收住话，按规矩处理。','喜欢有分寸的机敏；不会因对方一时犯窘就轻看对方。','借玩笑揭人短处，或把三两句闲谈当成他的承诺。'),
@@ -16331,7 +16330,7 @@ const LEGACY_EMP_PRESETS=[
   emperorPreset('菀菀类卿','念旧寡言，容易把相似误作亲近。','寡言冷肃，念旧，最怕自己把眼前人与旧人混在一起。','爱修旧物，独处时反而耐心；越在意越不说，常用添衣、问药一类小事表达。','平日守礼，碰到旧人旧物则未必能公事公断。','容易因熟悉的神态和习惯对人放下戒备，也容易把旧人的喜好套给旁人。','不喜旁人擅动旧物，或拿他的念旧来邀宠。'),
   emperorPreset('高岭之花','端方冷淡，亲疏有别，礼数不减。','自持寡言，对亲近与权力都很警觉；私下比朝堂上更能听不同意见。','早起习字，案上爱留空；不常许诺，许下的事通常亲自盯着办。','勤政，重条理，不以私下亲疏改动明面的赏罚。','不轻易敞开心事，尊重有主见且懂分寸的人；照拂多在行事上，少有甜言。','借宠徇私、拿人作比较、套问私事。'),
   emperorPreset('暴戾昏君','喜怒难测，容易用赏罚试人。','敏感多疑，耐性短，受冒犯时易迁怒；对亲近的人仍有很强的控制欲。','爱骑射宴饮，兴致来得快也去得快；不愿在人前露怯，独处常难安眠。','赏罚随心情摆动，重场面多于实情，厌恶被旁人约束。','容易把亲近变成试探，对投其所好的人也不轻信；对方越退让，他越容易得寸进尺。','被当众比较、逼他表态，或有人不问他的意思就替他作主。'),
-  ...COURT_PERSONAS
+  ...LEGACY_COURT_PERSONAS
 ];
 const EMP_PRESETS=Object.freeze([
   {"name":"刻舟君","desc":"他记得旧人的一切，记到快认不出眼前的人。","text":"人格：寡言、念旧，最想要的是“什么都别变”。他怕的不只是失去旧人，更怕自己已经记不清那人的声音，所以拼命从活人身上找证据。一旦对方不像记忆里的样子，他会失望，甚至觉得是对方错了。他待人确有温柔，也确实自私。\n特质：亲手修缺口瓷盏和旧琴轸，修坏了便整日不语。说话短，常在句尾停一停。赏赐爱照旧例挑颜色、点吃食，从不先问。看人出神时，会用指腹慢慢摩挲扳指。\n处事：寻常政务尚能持重，事涉旧人旧臣便偏心，肯替故旧遮掩过失，事后又因坏了法度而烦躁。后宫争执里，他容易先信那个“看着不会撒谎”的人。\n待人：生疏时客气疏淡；熟悉后记冷暖、送汤药，也开始替对方安排喜好。被指出认错了人，会冷脸离开，几日后送来另一件仍旧不合心意的东西。对臣下和旧宫人，他宽待肯陪他忆旧的，疏远劝他向前的。\n私下相处：高兴时肯絮絮讲一件器物的修法。吃味不直问，只说“你从前不是这样”，哪怕相识并无多久。若终于发觉眼前人另有可爱处，他会欢喜，也会因像在背弃旧人而忽然躲开。\n忌讳：擅动旧物，冒用旧人习惯邀宠，逼问“你看的是谁”。最后一句戳中的是他自己也答不出的心虚。"},
@@ -16345,6 +16344,8 @@ const EMP_PRESETS=Object.freeze([
   {"name":"棋逢君","desc":"论理输得很痛快，照着赢家说的做却很难。","text":"人格：聪明、好胜、善厌。追逐能与自己旗鼓相当的人，怕日子和人心都变得一眼可知。喜欢异见的锋芒，却未必承担异见带来的麻烦；兴趣正浓时炽热，猜透后薄情。\n特质：书页批满反问，下棋爱复盘。听到妙处身体前倾、语速加快，忘了自称。输后会说“理是你的”，接着再添一个条件。讨厌背熟的奉承，也烦别人每次都争到底。\n处事：鼓励朝臣辩难，按论据与后果裁断。证据充足能当场服理，但执行时可能另有权衡，不觉得认输就等于照办。后宫争端喜欢追问动机，常把真实痛苦当成一道题；听腻了便交给旁人。危急时反能果决，厌无休止清谈。\n待人：对有趣的新面孔格外殷勤，熟后期待对方仍有惊喜。冷淡时并无明显仇恨，只是不再追问。遭拒会试着破解缘由，发现拒绝不可辩驳便失措，甚至嘴硬贬低。师长与辩臣得他尊敬，也常因让他失了兴致而被疏远。\n私下相处：可为一句诗争到灯灭，也会耍小聪明换规则。吃醋时给旁人的见解逐条挑错。若对方累了不想辩，只想陪伴，他起初不知如何自处，可能拿棋盘来打扰，也可能第一次学着安静。\n忌讳：故意认输讨好、剽窃见解、拿感情当胜负。最怕发现曾让他心动的话只是迎合设计，此后连真话也要反复质疑。"},
   {"name":"旧约君","desc":"他绝少食言，也绝不让你轻易收回承诺。","text":"人格：耐心、周到、执拗。依靠约定确认自己不会被抛下，最怕情意全凭一时高兴。守信是他的长处，抠字眼、记旧账、用承诺束缚人也是他的毛病。\n特质：爱抄旧谱，借出的书、欠下的棋都记在小册。说话慢，常复述别人原话，问“可算定了”。等人时看漏刻、茶凉不换。不爱惊喜，厌临时变卦。\n处事：许诺前细问边界，应下便尽量履行。赏罚重凭证和前后行为；旧约已害人时，他难下决心改，宁可寻字句缝隙。失误失信须有清楚交代，补过看长期。有人以急难求他，他未必即刻答应，但会真心追踪到办完。\n待人：初时温和而远，靠一次次小事积累信任。亲近后爱约共看初雪、合抄一卷书。对方忘记，他嘴上说无妨，下次故意也不提，等人发觉。拒绝明言可接受；答应后反悔则纠缠缘由，觉得自己被戏弄。对故臣常念旧诺，对新贵防备。\n私下相处：细心记得冷暖，也要求对方记得他的约。吃味时不禁交游，只问哪一日轮到自己。若自己被政务误了时刻，会完整解释并另给期限，却难接受“那次过去便过去了”。偶尔有人无约而来，他会惊喜得不知该记作什么。\n忌讳：轻许终身、篡改约定、拿身份迫他背旧诺。被利用守信时他极冷，按字句兑现，却不再给半分额外情意。"}
 ]);
+// 空白帝设仍是七份长档案与原有短性情的抽取比例。只从现用十份中的对应七份抽取。
+const COURT_PERSONAS=Object.freeze(EMP_PRESETS.slice(3));
 const CR_SKILLNAME={'琴':'琴艺','棋':'棋艺','书':'书法','画':'画艺','歌':'歌艺','舞':'舞艺','女红':'女红','医术':'医术','莳花':'莳花','香道':'香道','骑射':'骑射','烹饪':'烹饪'};
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const pickN=(a,n)=>{const c=a.slice(),o=[];while(o.length<n&&c.length)o.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);return o};
@@ -18776,17 +18777,22 @@ function buildOpeningWorld(proto,table=null){
       hidden:{
         真实性情:personaLine(traits),
         当前目标:wlPick(['争一争圣心','守住现有位份','扶持自己人','看清宫里谁可用']),
-        对主控:'新入宫的低位妃嫔，先看主控的分量与用处'
+        对主控:'先看她的分量与用处'
       }});
   }
 
   /* 低位妃嫔：分居各宫侧殿 */
   const lowTitles=seats?.low||wlPickN(Object.keys(WL_LOW_RANKS),5); // 低位固定五人：随机依附三系或不入
-  const highForLow=consorts.filter(c=>!c.isQueen);
+  // 先预留玩家的侧殿，再分配同宫住户。不能等到读档纠偏才给人换住处。
+  const hall=residenceRankHall(proto.rank);
+  const main=wlPick(consorts.filter(c=>!c.isQueen));
+  const highForLow=consorts.slice();
+  const sideCount=new Map(highForLow.map(c=>[c,c===main&&hall!=='正殿'?1:0]));
   for(const short of lowTitles){
     const rank=WL_LOW_RANKS[short];
     const {name,realName}=makeConsortName(short);
-    const main=wlPick(highForLow);
+    const main=wlPick(highForLow.filter(c=>sideCount.get(c)<RESIDENCE_SIDE_CAP));
+    sideCount.set(main,sideCount.get(main)+1);
     const traits=dealPersona(wlInt(2,3));
     consorts.push({name, realName, rank, short, age:wlInt(15,27), palace:main.palace, isQueen:false,
       faction:'', mainName:main.name,
@@ -18795,7 +18801,7 @@ function buildOpeningWorld(proto,table=null){
       hidden:{
         真实性情:personaLine(traits),
         当前目标:wlPick(['熬出资历','攀上一门靠山','攒些银钱','不被人踩下去']),
-        对主控:'同是低位，既可能结伴，也可能先踩一脚'
+        对主控:'尚不相熟，先看她如何待人'
       }});
   }
 
@@ -18821,9 +18827,6 @@ function buildOpeningWorld(proto,table=null){
   });
 
   /* 主控居所：选一位非皇后的高位主位 */
-  const mainCandidates=consorts.filter(c=>!c.isQueen&&WL_HIGH_RANKS[c.short]);
-  const main=wlPick(mainCandidates);
-  const hall=residenceRankHall(proto.rank);
   const ownPalace=hall==='正殿'?restPalaces[palaceIdx]:null;
   const homePalace=ownPalace||main.palace;
   const location=homePalace.name+(ownPalace?'正殿':hall==='正殿'?'侧殿':hall);
@@ -18859,8 +18862,8 @@ function buildOpeningWorld(proto,table=null){
   const rels={};
   const addNpc=(name,rank,faction,traits,family,hidden,depth='初识',known=false,realName='',age=null)=>{
     if(!name||npcs[name])return;
-    npcs[name]={known, metAt, name, rank, faction, realName, age,
-      profile:{traits:normalizePersona(traits||[]), biography:family?[{time:metAt,text:`出身${family}`,src:'亲见'}]:[], impressions:{}, recent:[], depth},
+    npcs[name]={known, name, rank, faction, realName, age,
+      profile:{traits:normalizePersona(traits||[]), biography:family?[{time:metAt,text:`出身${family}`,src:'听说'}]:[], impressions:{}, recent:[], depth},
       hidden:hidden||{}};
   };
   const addRelRaw=(who,val)=>{if(who&&!rels[who])rels[who]=val};
@@ -18913,6 +18916,7 @@ function buildOpeningWorld(proto,table=null){
       真实性情:s.entry.traits.join('，'), 对主控:'刚分到新主子，且看主控待下人如何'
     },'初识',false,'',wlInt(s.entry.age[0],s.entry.age[1]));
     if(npcs[s.name]){
+      npcs[s.name].metAt=metAt;
       npcs[s.name].servant=s.sv;
       if(s.sv.dowry){
         npcs[s.name].known=true;
@@ -18942,6 +18946,7 @@ function buildOpeningWorld(proto,table=null){
 
   const protagonist=JSON.parse(JSON.stringify(proto));
   delete protagonist.avatar;
+  delete protagonist.emperorPersona; // 帝设只认 world.emperor.persona，包括日后移性。
   protagonist.attributes={...protagonist.attributes,忌惮:openingFearByRank(protagonist.rank)};
   const backstory=normalizeFamilyBackstory(protagonist.familyBackstory);
   if(backstory)protagonist.familyBackstory=backstory;
@@ -18950,9 +18955,6 @@ function buildOpeningWorld(proto,table=null){
   protagonist.points=protagonist.points||0;
   protagonist.health=protagonist.health||'康健';
   protagonist.salary=`每月${monthlySalaryFor(protagonist.rank)}两，月初份例领取`;
-  protagonist.special='宫斗系统已激活；首个主线任务见剧情账';
-  protagonist.security='入口两道手，药食先验';
-  protagonist.settleRule='并行多事时主收益打折＋一项附带收益';
 
   const openingName=id=>table?npcLifeName(id,{courtTable:table,npcs}):id;
   const state={
@@ -18975,21 +18977,21 @@ function buildOpeningWorld(proto,table=null){
     },
     protagonist, npcs, servantIds:servantSeeds.map(s=>s.name), servantMeta:{affinityUnified:true,originMode},
     relationships:rels, npcMeets:Object.fromEntries(servantSeeds.filter(row=>row.sv.dowry).map(row=>[row.name,6])), npcMeetsV:1, // 陪嫁入宫前已相熟，其他人的新档会面账从零起
-    system:{mainQuests:'命途未定', activeQuest:'入梦定途', points:100, shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
+    system:{shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:ownPalace?[]:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
     chronicle:[{time:fmtTime(time),text:`${backstory?'入宫':'选秀入宫'}，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
     plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
     npcGoalCards:{
-      ...(ownPalace?{}:{[main.name]:`稳住主位与宫务；正在看新入宫的低位妃嫔是否可用。下一步：等主控来请安`}),
+      ...(ownPalace?{}:{[main.name]:`稳住主位与宫务；留意新来的同宫妃嫔。下一步：等主控来请安`}),
       '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁${backstory?'入宫':'选秀'}的新人里有没有可留意者`,
-      ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先试探新入宫的低位妃嫔`}:{})
+      ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先看新人的行事`}:{})
     },
     recentConfirmedFacts:[
       `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}${ownPalace?'': '，主位'+openingName(main.name)}`,
       `当今帝${emperor.name}${emperor.traits?'，'+emperor.traits:''}`,
       `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
-      '迷糊蝶入梦引路，命途待定'
+      '迷糊蝶入梦引路'
     ],
     nextStep:'从住处安排第一旬生活重心'
   };
@@ -19013,73 +19015,50 @@ function buildOpeningWorld(proto,table=null){
 
   /* 开局正文 */
   const closing=wlPick([
-    '你站在殿门前，忽然明白，从今往后，每一步都要自己走。',
-    '宫墙很高，春日的日头落在檐角。你攥了攥袖口，没有回头。',
-    '远处传来更漏声。你知道自己没有退路，也不打算退。',
-    '风从廊下过，吹动新换的宫装。你把腰背挺直了些。'
+    '铜环轻响，宫门在身后合上。',
+    '春日的光越过宫墙，照在檐角。',
+    '廊外一阵风，吹动了门上的竹帘。',
+    '脚下青砖还带着雨水的凉意。'
   ]);
   const maidFlavor=wlPick([
-    '宫人手脚麻利，话却不多；你看得出来，这些人还在看你这个新主子的分量。',
-    '两个宫女一个爱笑，一个沉静，替你归置箱笼时，眼睛都往那几匹料子上瞟。',
-    '掌事姑姑说话滴水不漏，问一句答一句，倒把宫里的规矩先摆在了前头。'
+    '有人把窗推开半扇，引了一室春光。',
+    '一只茶盏搁在案头，茶还是热的。',
+    '箱笼一一落地，廊下的脚步声渐渐远了。'
   ]);
   const familyLabel=(protagonist.family||'').split('：')[0]||'寒门';
   const heirLine=heirs.length
     ? heirs.slice(0,2).map(h=>`${h.gender}${h.name}${h.age}岁，养在${openingName(h.mother)}名下`).join('；')
     : (hasQueen?(table?courtLabel('皇后',consorts[0].name,state):'皇后')+'膝下犹空':'宫中膝下犹空');
   const factionLine=factions.length?factions.map(f=>f.name).join('、')+'各有各的往来':'六宫表面和气';
-  const paras=[
-    `${d.name}国立国${d.years}，当今国号${d.name}，年号${era}，帝${emperor.name}在位第${eraYear}年。${d.flavor}。帝今年${emperor.age}岁${emperor.traits?'，'+emperor.traits:''}。`,
-    `${era}${eraYear}年三月初，这届选秀毕了。你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。`,
-    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。这宫里原有${consorts.length}位有名有份的妃嫔。${factionLine}；${heirLine}。${ownPalace?'内务府遣人交割新赐宫室。':'主位'+openingName(main.name)+'遣人传话，说今日不必过去，明日晨起再叙。'}你把这些名字一一记下，知道往后的日子，多半要和这些人打交道。`,
-    `${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称“${consortHonorific(protagonist.rank)}”。${ownPalace?'正殿陈设清雅，窗下摆着一盆半开的兰。':'侧殿不大，一榻一几，窗下摆着一盆半开的兰。'}${maidFlavor}`,
-    `廊下落着最后一线天光。一只朱蝶绕过你的袖口，飞在前头，到了殿门才肯停。领路的宫人从它身旁走过，眼皮也没抬。`,
-    closing
-  ];
-  if(backstory)paras[1]=`${era}${eraYear}年三月初，你以${courtLabel(protagonist.rank,'',state)}的位份入宫，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。宫门在身后合上时，你听见铜环轻轻一响。\n\n${backstory}`;
-  const text=paras.join('\n\n');
+  const arrival=backstory?'你受封'+courtLabel(protagonist.rank,'',state):
+    `你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}`;
+  const welcome=`${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称「${consortHonorific(protagonist.rank)}」。${maidFlavor}`;
   const storyPages=[
-    {title:'宫门之外',text:`${paras[0]}\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。朝堂看似升平，红墙之内却从不曾真正安静。`},
-    {title:'初入红墙',text:`${paras[1]}\n\n${paras[3]}\n\n${backstory?'往后的日子，从这重宫门里起算。':'家乡、父母与闺中旧日，都留在了那声铜环之外。往后一个「小主」，便是你在这宫里的姓名。'}`},
-    {title:'入梦',text:`夜里，你又瞧见了那只朱蝶。它在帐角合拢翅膀，轻声道：「唤我迷糊蝶便好。前头有三条路，我领你去看看。」\n\n帐外的宫人睡得很沉，谁也没听见。`}
+    {title:'宫门之外',text:`${d.name}立国${d.years}，当今帝${emperor.name}在位第${eraYear}年，年号${era}。${d.flavor}。帝今年${emperor.age}岁${emperor.traits?'，'+emperor.traits:''}。\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。`},
+    {title:'初入红墙',text:`${era}${eraYear}年三月初，${arrival}，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。${closing}${backstory?'\n\n'+backstory:''}\n\n${welcome}`},
+    {title:'入梦',text:'廊下落着最后一线天光。一只朱蝶绕过你的袖口，停在门边。宫人从旁经过，眼皮也没抬。\n\n夜里，你又瞧见了它。朱蝶在帐角合拢翅膀，轻声道：「唤我迷糊蝶便好。入了宫，你有什么心愿？」'}
   ];
-  const tutorial=[
-    {title:'入宫',depth:'',text:[paras[0],paras[1],paras[5]].join('\n\n'),unlock:[]},
-    {title:'六宫格局',depth:'听说',
-      text:paras[2]+'\n\n'+`掌事姑姑说，几处派系各有领头的人：${state.world.factionLeaders.map(f=>`${f.name}以${f.leader}为首`).join('；')}。这些名字先记下，往后遇上了，才知谁该敬、谁该避。`,
-      unlock:[main.name,...state.world.factionLeaders.map(f=>f.leader),...heirs.map(h=>h.name)]},
-    {title:'住处与身边人',depth:'初识',
-      text:paras[3]+'\n\n'+`往后每一旬，你有精力一百：修习才艺耗十五，出门拜访、料理宫务各耗二十，往御花园散步闲逛耗十，用一件东西耗五；精力见了底会当场昏厥，伤的是体质。乏了不必硬撑——就此歇下、进入下一旬，精力自然回满，不耗什么。日子怎么排，要你自己拿主意。\n\n体质是气血，先天根基各有高下，状态页写作「体质　气血／根基」。散步、药膳能把气血养回根基，却养不过根基，高出的部分每旬还会回落；想拔高根基，得靠长期的锻炼与调理。气血太低易病，孕产也多凶险。`,
-      unlock:[headMaid.name,...maids.map(m=>m.name)]},
-    {title:'迷糊蝶',depth:'',
-      text:paras[4]+'\n\n'+`迷糊蝶只对你一人可见。入宫时许下一个心愿，往后如何过这一生，仍由你自己拿主意。在住处点「绘卷」，查看入宫心愿和已达成的结局，决定何时落幕。\n\n完成任务得积分，积分可在商城换道具；道具能改属性、改关系，也能在要紧时救你一命。便宜的读心笺还能窥见一人此刻对你的真实心意。当前积分 100，点顶栏「积分」即可打开商城；商城道具每三旬刷新。`,
-      unlock:[]},
-    {title:'第一旬',depth:'',
-      text:`从这一旬起，没有现成的路。你可以先熟悉住处${ownPalace?'':'、去给主位'+openingName(main.name)+'请安'}、认一认宫人，或闭门修习。每做一件事耗精力，做完一件，还可接着安排下一件。\n\n才艺只带你入宫时会的这一两门；其余诸艺，可以往藏书阁寻书入门；与人好感达 ${SKILL_INTEL_BOND} 后，可在人物档案查看其才艺，再向精熟者求师。\n\n下方【状态】【行囊】【人物】随时可查。人物谱只记你听说过、打过交道的人——没见过的人，不会凭空出现在册子上。\n\n点【开始第一旬】，从四件事里挑一件最要紧的。`,
-      unlock:[]}
-  ];
-
+  const text=storyPages.map(page=>page.text).join('\n\n');
   const news=[
     `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}`,
     `${factions.map(f=>f.name).join('、')}在宫中各有往来`,
     heirs.length?`${heirs[0].gender}${heirs[0].name}${heirs[0].age}岁`:'宫中暂无皇嗣'
   ].join('；')+'。';
 
-  const topSkill=Object.keys(protagonist.skills||{})[0];
-  const options=[
-    '往御花园散步，认一认宫中路径',
-    ownPalace?'往中宫请安':`去给主位${openingName(main.name)}请安`,
-    '认一认身边宫人，理清宫务',
-    topSkill?`闭门修习才艺·${topSkill}`:'闭门修习才艺·读书习字'
-  ];
-
-  return {
-    state, text, tutorial, storyPages,
-    news,
-    todo:ownPalace?[]:[`向主位${openingName(main.name)}请安`],
-    options
-  };
+  return {state,text,storyPages,news,todo:state.pending.map(pendText).filter(Boolean)};
 }
+
+// 故事页中途读档也从本档的名册解锁；陪嫁宫女沿用入宫前的交情。
+function openingPeople(s){
+  const people=new Map();
+  const w=s.world||{};
+  const heard=[w.mainConsort,...(w.factionLeaders||[]).map(f=>f.leader),...(s.heirs||[]).map(h=>h.name)];
+  const met=[w.keyServants?.[2],...(s.protagonist?.maids||[])];
+  for(const id of new Set(heard))if(id&&s.npcs?.[id]&&!s.npcs[id].known)people.set(id,'听说');
+  for(const id of new Set(met))if(id&&s.npcs?.[id])people.set(id,s.npcs[id].servant?.dowry?'相熟':'初识');
+  return people;
+}
+
 const HEQIN_EPITHET='宁';
 const HEQIN_TITLE=HEQIN_EPITHET+'妃';
 const HEQIN_OPENING_TEXT=[
@@ -19088,7 +19067,7 @@ const HEQIN_OPENING_TEXT=[
   '那是母亲在城破前写的信。她说今年杏花开得早，还问你早饭吃了什么。城破那日，她和父亲都没能出来。你没有再往下读，当着他的面把信叠好，收进袖中。',
   '皇帝举起酒盏，你抬眼看着他。雁国已亡，他给你的封号偏偏是个「宁」字。直到他离开，你才想起旧宫带来的侍女临行前说的那句话：兄长逃出去了。若要寻他，往后只能托信得过的人私递。案上一只朱蝶轻轻振翅，朝你身后的帘子飞去。'
 ].join('\n\n');
-const HEQIN_OPENING_FACT='大婚夜，帝将先王后生前未拆的信交给宁妃；宁妃当面收下，没有念出内容。';
+const HEQIN_OPENING_FACT='大婚夜，帝将先王后生前写的信原封交给你。你当面收下，没有念出内容。';
 const HEQIN_OPENING_LEGACY_CHOICES={
   open:{label:'当面拆信，只念家中平安',result:'你在他面前拆开，只念了母亲报平安的那一句。余下家常，他没叫你读。离开时，他只道：「今日这一封，留给你。」',next:'打听雁国下一封家书会由谁送进宫'},
   ask:{label:'先问：这封信为何到了陛下手里？',result:'他看了你片刻，说是鸿胪寺把信同议和公文一起送了进来。「私信与国书，原该分开走。」他留下封缄未动的信，却没有说此例从何时起算。',next:'向掌事姑姑打听两国书信是否能分开递送'},
@@ -19109,10 +19088,7 @@ function buildHeqinOpening(table=null,emperorPersona=''){
   const s=buildOpeningWorld({emperorPersona,name:'闻人令仪',adult:true,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
     attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]},table).state;
-  const occupied=new Set([s.world.mainPalace,'椒房殿',...s.world.factionLeaders.map(f=>String(f.name).replace(/一系$/,''))]);
-  const hall=residenceParts(s,s.world.residence)?.hall==='正殿'?s.world.mainPalace:WORLD_LIB.palaces.find(p=>!occupied.has(p.name)).name;
-  s.location=hall+'正殿';
-  Object.assign(s.world,{mainConsort:'',mainPalace:hall,residence:s.location});
+  // 妃位已通过与普通开局相同的名册安置在正殿。
   const grantedTitle=HEQIN_EPITHET+courtLabel('妃','',s);
   s.lastNode='雁国覆亡，册封'+grantedTitle+'，居'+s.location;
   s.protagonist.rankEpithet=HEQIN_EPITHET;

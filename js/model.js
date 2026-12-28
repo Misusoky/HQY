@@ -77,7 +77,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   const retain=rows=>recall?rows.filter(recall.keep):rows;
   const out={};
   if(typeof OutsidePalace!=='undefined'&&s.familyHouse?.outsideHints?.length)out.outsideNews=OutsidePalace.known(s);
-  for(const k of ['time','location','lastNode','energy','world','protagonist','system']){
+  for(const k of ['time','location','lastNode','energy','world','protagonist']){
     if(s[k]!==undefined)out[k]=s[k];
   }
   // 同场私语的摘要也须沿用历史上的知情范围，不能由自动档的上一个节点绕过。
@@ -114,7 +114,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   }
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist,{adult:protagonistAdult(s)});
-    delete out.protagonist.age;
+    for(const k of ['age','emperorPersona','special','security','settleRule','openingFamilyRoster'])delete out.protagonist[k];
     if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
     if(s.courtTable){
       out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
@@ -157,8 +157,6 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     name:pc.name,skill:pc.skill,kind:pc.kind,quality:pc.quality,mastery:Number(pc.mastery)||0,
     traits:Array.isArray(pc.traits)?pc.traits.slice(0,3):[]
   }));
-  // 商城由前端管理，模型无需每旬背整张价目表
-  if(out.system&&typeof out.system==='object'){out.system=Object.assign({},s.system);delete out.system.shop;delete out.system.shopCycle;delete out.system.shopV}
   // 关系备注截断
   if(s.relationships&&typeof s.relationships==='object'){
     const rels={};
@@ -352,7 +350,7 @@ const HEQIN_ROUTE_PROMPT=[
 function heqinRouteBrief(s){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
-  if(heqinSecret(s))return '\n\n【专属剧情·雁国遗孤】闻人令仪为亡国公主，雁国已灭，父母均死于国破，唯兄长闻人承安流亡。她未曾选秀，初封宁妃；当前称谓与宫邸查存档。大婚夜递来的是母亲生前最后一封信。雁国王室已不存在，旧档中的和约、公开家书章程、活亲眷来信与探亲不再沿用，不能把这类旧事重新发成任务。兄长联络只有玩家知道；除非玩家主动说出或游戏已记入败露，不得让别人知道去向或密信内容，也不让兄长进宫。\n她与皇帝隔着国仇家恨：你可写对方在此情势中的亲近或戒心，不能套用选秀新人一味求宠，也不替主控决定恨、爱、原谅或复仇。未有新事不主动提家书。帝宠在这条线可至120；私信均由游戏结算，不得自行写成已发生或回写状态。';
+  if(heqinSecret(s))return '\n\n【专属剧情·雁国遗孤】'+(s.protagonist?.name||'闻人令仪')+'为亡国公主，雁国已灭，父母均死于国破，唯兄长'+(s.familyHouse?.people?.find(x=>x.role==='兄长')?.name||'')+'流亡。她未曾选秀，初封'+(r.title||HEQIN_TITLE)+'；当前称谓与宫邸查存档。大婚夜递来的是母亲生前最后一封信。雁国王室已不存在，旧档中的和约、公开家书章程、活亲眷来信与探亲不再沿用，不能把这类旧事重新发成任务。兄长联络只有玩家知道；除非玩家主动说出或游戏已记入败露，不得让别人知道去向或密信内容，也不让兄长进宫。\n她与皇帝隔着国仇家恨：你可写对方在此情势中的亲近或戒心，不能套用选秀新人一味求宠，也不替主控决定恨、爱、原谅或复仇。未有新事不主动提家书。帝宠在这条线可至120；私信均由游戏结算，不得自行写成已发生或回写状态。';
   const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交'+
@@ -384,7 +382,7 @@ function chronicleContinuity(s,focus='',who='',recall=null){
   const courtBrief=court.length?'\n【已演过的宫务】只作连续性依据。确有新凭据、正式结论或主控明确追问才承接；不要让人再来问已问过的话，不当作新事件或新待办。\n'+court.join('\n'):'';
   return courtCrisisAftermath(s)+courtBrief+(rows.length?'\n【大事记｜已发生，仅作连续性依据】相关旧事按下列记录承接，不当成待办或新话题；不推翻已发生事实。无新变化就不重演。同一事项有多笔时以较新的记录为准。人物只可引用本人知晓的内容。\n'+rows.map(t=>'• '+t).join('\n'):'');
 }
-const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。有正事就推进一件；日常闲谈可以只接住话头和情绪。';
+const NO_DIALOGUE_TICS='【台词落点】按玩家最新言行与人物所知，选直接答复、做眼下可做的事、说明障碍或自然收束。有正事按实情逐件办理；日常闲谈可以只接住话头和情绪。';
 const DIALOGUE_STYLE_CHECK='【核对对白】台词直接给出人物的态度、答复或下一步。答过的沿用，谢绝的转写对方如何处理，委托的由经手人接手，换题就接新话。只有缺一项决定下一步的事实，且现场无法核实时，问一个具体问题。';
 const STORY_OUTPUT_CHECK={
   common:'本轮从上一轮结果接起；who、发言和自称一致。本人话语用 say，引文用 quote，客观经过用 narr。',
@@ -402,6 +400,7 @@ const FAMILY_BACKSTORY_RULES='【身世承接】玩家原稿是本档开局事�
 function familyBackstoryContext(messages,save,expect='payload'){
   // 攻略问答另走确认；身世仍只附一次，原稿留在资料层，通用承接规则放在系统层。
   if(expect==='impression'||expect==='butterflyGuide'||expect==='openingRank'||expect==='poetryGrade'||expect==='dressing'||expect==='layoutResult'||expect==='spyInvestigation'||expect==='dialogueReview')return messages;
+  if(save?.openingRoute?.id==='heqin')return messages;
   const background=normalizeFamilyBackstory(save?.protagonist?.familyBackstory);
   if(!background)return messages;
   const out=retryMessages(messages,'【主控来历·玩家原稿】\n'+JSON.stringify({background}));
@@ -600,7 +599,9 @@ function buildMessages(userMsg,opts){
     }
     for(const h of recent){
       msgs.push({role:'user',content:`第${xunNoOf(h.turn)}旬：玩家生活重心「${String(h.focus||'').slice(0,120)}」${h.choice?`；突发事件应对「${String(h.choice).slice(0,240)}」`:''}`});
-      msgs.push({role:'assistant',content:String(h.narrative||'').slice(0,NARRATIVE_LIMIT)});
+      // 身世原稿在专门的资料层给出。放进助手对白会把性格和愿望误作已经发生的事。
+      const summary=h.turn===0&&h.focus==='入宫'&&state.protagonist?.familyBackstory;
+      msgs.push({role:'assistant',content:String(summary?(h.log||'入宫'):h.narrative||'').slice(0,NARRATIVE_LIMIT)});
     }
   }
   // 后台人选不参与当前场景的焦点判定，不因这一步扩大人物档案。
@@ -677,13 +678,13 @@ function sceneRules(social){
 social?'你正在《红墙引》中扮演皇帝。用他本人的口吻和行动与眼前的她相处。只输出一个 JSON 对象。':'你是文字游戏《红墙引》的主持人。只演场上人物对玩家这一步的反应。只输出一个 JSON 对象。',
 social?'':NO_DIALOGUE_TICS,
 SCENE_COMMON_GROUND,
-social?EMPEROR_TALK_STYLE:TURN_STYLE,
+social?EMPEROR_TALK_STYLE+'\n'+SCENE_SCOPE_RULE:TURN_STYLE,
 '【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
 '【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。依 address.对方身份 和 双方品级 区分说话人。妃嫔间上位称下位用姓或封号加现位号、名字或「你」；下位称上位从四品及以上在现称后加「娘娘」，其余用现称；同品按真实关系。只有宫人对低位妃嫔称「小主」，妃嫔相互称呼不使用「小主」，包括句中宾语（例如惊扰、劳烦的对象）；亲厚或知己私下可沿用「姐姐／妹妹」。实际品阶以本档品级为准，不按位号字面猜测。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按实际品阶用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
-'【旧事】从 soFar 取和眼下有关的一项已知约定、旧物或共历，接它还没走完的一步；已办的事写影响。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
-social?'':'【推进】有 brief 就办眼下那件事。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
+'【旧事】soFar 只作参考。问起或有关才接续确有的约定、旧物或共历，既已办完就不重办。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
+social?'':'【推进】有 brief 就办眼下那件事，玩家追加的其他事也逐件回应，各自记账。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,
 SCENE_PUBLIC_CAST_RULE,
 social?EMPEROR_SOCIAL_RULES:SCENE_PROGRESS_RULES

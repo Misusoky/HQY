@@ -799,6 +799,12 @@ function normalizeState(s){
   if(typeof s.protagonist.maids==='string')s.protagonist.maids=s.protagonist.maids.split(/[、,，\s]+/).filter(Boolean);
   if(!Array.isArray(s.protagonist.maids))s.protagonist.maids=[];
   try{ensureServants(s)}catch(e){console.warn('[宫人] 归一失败',e)} // 旧档：配属宫女与掌事迁进宫人账；新档：补齐缺项
+  // 商城、积分小窗与旧档统一读取主控余额。两处都存在时绝不相加。
+  if(s.protagonist.points==null&&Number.isFinite(s.system?.points))s.protagonist.points=s.system.points;
+  if(s.system)delete s.system.points;
+  if(s.protagonist.emperorPersona&&!s.world?.emperor?.persona&&s.world?.emperor)
+    s.world.emperor.persona=String(s.protagonist.emperorPersona).slice(0,1000);
+  delete s.protagonist.emperorPersona;
   delete s.protagonist.personality; // 主控性情已撤：选项口吻按当场言行，不再预置词条
   delete s.protagonist.look; // 主控外貌描述已撤：外貌只留属性数值
   s.protagonist.salary=`每月${monthlySalaryFor(s.protagonist.rank)}两，月初份例领取`; // 旧档月俸口径统一到位份俸额

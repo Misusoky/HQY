@@ -333,12 +333,7 @@ const UI={
     this._focusDraft={owner:state,turn:state.turn,text};
     $('#focusCost').textContent=this.focusCostLabel(text);
   },
-  sheetFocus(){ // 吩咐：自拟本旬要做的事（新开局时改为首旬选项）
-    if(Game._openingOptions&&Game._openingOptions.length){
-      phase='FOCUS_PICK';
-      return `<div class="sheet-note" style="margin:0 0 6px">这一旬先定个章法：</div>`+
-        Game._openingOptions.map((t,i)=>`<button class="npcrow" onclick="Game.pickOpening(${i})"><span class="nr-name">${esc(t)}</span><span class="nr-depth">耗精力${focusEnergyCost(t)}</span></button>`).join('');
-    }
+  sheetFocus(){
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
@@ -2178,7 +2173,6 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     Game._workshopDraft?.abort();
-    if(phase==='FOCUS_PICK')phase='FOCUS_SELECT'; // 首旬选项收起后放行其他行动，避免卡在选重心状态
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     if(state?.layoutReveal&&phase==='FOCUS_SELECT'&&!Game._layoutJob){
