@@ -12000,14 +12000,14 @@ function strategyScene(s,ctx,visitor){
     if(!supplyHearingRoute(sc,hearing.action,xunSerial(s.time||{}),s.turn||0)||
       hearing.host&&!sameSchemeActor(s,hearing.host,ctx.who)||caseParticipant(s,sc,ctx.who)||
       !mlFanActiveOf(s,ctx.who,s.npcs?.[ctx.who]))return null;
-    return {场景:'份例案对证',所求:hearing.goal,已核凭据:hearing.proof};
+    return {场景:'份例案对证',听者职责:'主持对证、核验凭据并听取你的请求',所求:hearing.goal,已核凭据:hearing.proof,证据范围:'只据已核凭据辨明本案，未取到的证词与授意者均待核实'};
   }
   if(investigation){
     const row=courtIntelById(investigation.id,s);
     if(!row||row.source==='spy'||row.closed||row.archived||row.found.includes(investigation.stepId))return null;
     const step=courtIntelInquiry(row,row.steps.find(x=>x.id===investigation.stepId),s);
     if(!step||step.who!==ctx.who)return null;
-    return {场景:'追查问证',待核情报:row.report,眼前线索:step.lead,原信已到手未读:!!row.received?.letter&&!row.found.includes('letter'),
+    return {场景:'追查问证',听者职责:'可能了解线索的证人，提供自己所知的经过',待核情报:row.report,眼前线索:step.lead,原信已到手未读:!!row.received?.letter&&!row.found.includes('letter'),
       此人已说:row.partialWitness?.[step.id]===ctx.who?row.partial?.[step.id]:undefined,
       已核凭据:row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x))};
   }
@@ -12028,7 +12028,7 @@ function strategyScene(s,ctx,visitor){
   const sc=visitor&&pendingResponse(s);
   if(sc){
     const r=sc.response,d=RESPONSE_CASES[r.kind];
-    return {场景:'就发难寻求援手',案由:d.title,指控:d.claim,递状人:responseAccuser(sc,s),
+    return {场景:'就发难寻求援手',听者职责:'你来争取支持的对象，是否相助由其自行决定',案由:d.title,指控:d.claim,递状人:responseAccuser(sc,s),
       旁证题名:leverageEvidenceRows(r).map(e=>e.title),已求助:responseAidRows(sc,s).map(a=>({姓名:a.name,答复:a.role}))};
   }
   if(!ctx.courtVisit||ctx.visitId&&!sameSchemeActor(s,ctx.visitId,ctx.who))return null;

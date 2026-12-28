@@ -153,7 +153,8 @@ test('锦囊问证只用已核材料、当面说过的部分和公开线索，�
   assert.match(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
   assert.doesNotMatch(get('#chatOpts').innerHTML,/Game.interAct\('gift'/);
   await run("Game.makeMiaoyan('釜底抽薪')");
-  assert.match(run('calls[1].msg'),/自辩.*已核副册/);
+  assert.match(run('calls[1].msg'),/主持对证、核验凭据.*自辩.*已核副册/);
+  assert.match(run('calls[1].opts.messages[0].content'),/主持对证的人负责听取证据.*证据不足时采用试探、请核或澄清/);
   assert.doesNotMatch(run('calls[1].msg'),/判定底本|未读信文/);
   await run("state.schemes[0].insider='皇后';Game.makeMiaoyan()");
   await run("delete state.schemes[0].insider;state.schemes[0].done=true;Game.makeMiaoyan('以退为进')");
