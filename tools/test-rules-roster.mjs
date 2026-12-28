@@ -88,3 +88,17 @@ test('登门按当时宫室扣费，同宫请安与求助均为五点，迁居�
     ['卢妃',5,null],['卢妃',5,'玉堂殿正殿'],['卢妃',5,'玉堂殿正殿'],
     ['沈贵人',5,null],['姜美人',20,null],['沈贵人',20,null]]);
 });
+
+test('后宫公开当差人员可查可访，私属与已遣宫人不混入，冷宫留在现役名册之后',()=>{
+  const {run}=court();
+  run(`Object.assign(state.npcs,{
+      惠贞:{rank:'宫女',known:true,servant:{role:'maid',job:'守门'}},
+      迎夏:{rank:'宫女',known:true,servant:{role:'maid',status:'已遣出'}},
+      岑太医:{name:'岑太医',rank:'太医'},丘侍卫:{name:'丘侍卫',known:true,rank:'侍卫'}});
+    state.servantIds=['惠贞'];state.npcs[b].status='冷宫幽禁';`);
+  const page=run('UI.sheetNpcs()');
+  assert.match(page,/其他宫人（2）[\s\S]*岑太医[\s\S]*丘侍卫[\s\S]*冷宫（1）/);
+  assert.doesNotMatch(page,/惠贞|迎夏/);
+  assert.match(run("UI.sheetNpcDetail('岑太医')"),/拜访/);
+  assert.doesNotMatch(run("UI.sheetNpcDetail(b)"),/拜访 · 精力/);
+});

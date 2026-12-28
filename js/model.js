@@ -742,11 +742,11 @@ function visitContextScope(s,scene,who,choice,interaction){
 // 只提供在册且已相识的公开身份，不附带人际私事。用于区分同姓与改位后的称谓。
 function sceneConsortIdentities(s,focusIds=null){
   const available=Object.keys(s.npcs||{}).filter(id=>s.npcs[id]?.known===true&&PalaceBonds.active(s,id));
-  const surname=id=>String(s.npcs[id]?.realName||npcLifeName(id,s)).slice(0,1);
+  const surname=id=>consortSurname(s.npcs[id]?.realName||npcLifeName(id,s));
   const names=focusIds?new Set(available.filter(id=>focusIds.has(id)).map(surname)):null;
   return available.filter(id=>!focusIds||focusIds.has(id)||names.has(surname(id))).map(id=>{
     const n=s.npcs[id];
-    return {id,现称:npcLifeName(id,s),本名:n.realName||undefined,位份:courtLabel(n.rank,id,s),品级:addressGrade(n.rank),住处:n.residence||undefined};
+    return {id,现称:npcLifeName(id,s),本名:n.realName||undefined,位份:rankWithoutGrade(courtLabel(n.rank,id,s)),品级:addressGrade(n.rank),封号:n.rankEpithet||undefined,住处:n.residence||undefined};
   });
 }
 const SCENE_IDENTITY_RULE='【人物辨识】现称、本名、位份和身份键共同指向同一人；同姓但不同位份或本名者是不同人。按玩家实际所指称谓接话，不得改成另一个同姓人物；若实录前后矛盾以最近明确指代为准，确实无法确认就自然询问，不猜、不替换。身份表不是共同经历或私下知情凭据。';

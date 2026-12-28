@@ -3404,11 +3404,8 @@ const UI={
     const consorts=consortIds.filter(id=>!(npcStoryExit(state,id)||exits.has(id)));
     const departed=consortIds.filter(id=>npcStoryExit(state,id)==='已故'&&courtCurrents().some(c=>c.inquest&&(c.deceased||c.victim)===id&&c.trail.some(r=>r.title==='薨逝'&&r.heard!=null)));
     const cold=consortIds.filter(id=>(npcStoryExit(state,id)||exits.get(id))==='冷宫');
-    const aliases=new Map();
-    Object.entries(npcs).forEach(([id,n])=>{
-      for(const key of [n?.name,n?.realName])if(key&&key!==id&&!Object.hasOwn(npcs,key))aliases.set(key,id);
-    });
-    const ids=[...new Set([...Object.keys(npcs).filter(id=>npcs[id]?.known||palaceStaffInfo(state,id)?.public),...rels].map(id=>aliases.get(id)||id))];
+    const ids=[...new Set([...Object.keys(npcs).filter(id=>npcs[id]?.known||palaceStaffInfo(state,id)?.public),
+      ...rels.map(id=>courtNpcKey(state,id)||id)])];
     const top=[],others=[],seenTop=new Set();
     for(const id of ids){
       if(household.has(id)||consortSet.has(id)||exits.has(id)||npcStoryExit(state,id))continue;
@@ -3427,7 +3424,8 @@ const UI={
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
     const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
     return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
-      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故')+contacts+block('其他宫人',others,false);
+      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+contacts+block('其他宫人',others,false)
+      +block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();

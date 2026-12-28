@@ -5339,14 +5339,14 @@ function validateCourtTable(table){
 function courtLabel(rank,id='',s=state){
   if(!s?.courtTable)return rank;
   if(rank===TOP_PEER)return '正一品'+s.topGrant.name;
-  const t=rankWithoutGrade(rank),row=s.courtTable[RANK_GRADE[t]];
-  if(!row)return rank;
-  if(t==='皇后'){
+  const t=rankWithoutGrade(rank),grade=addressGrade(rank),row=s.courtTable[grade];
+  if(!row||!t||!RANK_GRADE[t]&&!row.names.includes(t))return rank;
+  if(grade==='正一品'&&t==='皇后'){
     const name=id?(s.npcs?.[id]?.topGrant?.name||(row.names.includes('皇后')?'皇后':row.names[0])):s.topGrant?.name||row.names[0];
     return String(rank).replace(t,name);
   }
   // 主控用册命时所选位号，NPC 的异称仍按人物索引取。
-  const label=id?row.names[hashStr(id)%row.names.length]:courtChosenRankName(s,RANK_GRADE[t])||row.names[0];
+  const label=id?row.names[hashStr(id)%row.names.length]:courtChosenRankName(s,grade)||row.names[0];
   return String(rank).replace(t,label);
 }
 function courtAliasGrade(s,rank){
@@ -6040,7 +6040,7 @@ function protagonistRankParts(s){
   if(rank===TOP_PEER)return {epithet,title:s.topGrant.name,rank};
   const title=epithet&&bare.startsWith(epithet)&&RANK_ORDER.includes(bare.slice(epithet.length))
     ?bare.slice(epithet.length):bare;
-  return {epithet,title,rank:title!==bare?rankWithGrade(title):rank};
+  return {epithet,title,rank:title!==bare?(addressGrade(rank)||'')+title:rank};
 }
 function mindReadCourt(s,id){
   const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
@@ -6120,7 +6120,7 @@ function normalizeProtagonistRank(s){
 }
 function consortTitleOf(name,rank,epithet='',s=state,id=''){
   const t=rankTitleOf(rank)||rankWithoutGrade(rank);
-  const label=t===TOP_PEER?s.topGrant.name:courtLabel(t,id,s);
+  const label=t===TOP_PEER?s.topGrant.name:rankWithoutGrade(courtLabel((addressGrade(rank)||'')+t,id,s));
   if(t==='皇后')return label; // 中宫的正式称谓固定
   const prefix=String(epithet||'').trim()||(rankWithoutGrade(rank)===HEQIN_TITLE?HEQIN_EPITHET:'');
   if(prefix)return prefix+label;
@@ -13130,7 +13130,7 @@ function sceneReplyFitsAudience(option,s,who){
   // 只核对生成稿，不改玩家自行输入；引述别人的话不作当面称呼。
   const speech=text.replace(/[（(][^）)]*[）)]|「[^」]*」|『[^』]*』/g,'').trim();
   const npcRank=String(s?.npcs?.[who]?.rank||who||'');
-  const npcTitle=courtLabel(rankTitleOf(npcRank),who,s);
+  const npcTitle=rankWithoutGrade(courtLabel(npcRank,who,s));
   if(npcTitle){
     const asAddress=/(?:^|[。！？；，、：,.!?;:]\s*)小主(?=$|[。！？；，、：,.!?;:]|您|请|若|可|有|先|稍|且|慢|保重|见谅|莫|别)|(?:耽搁|耽误|打搅|打扰|叨扰|见过|拜见|请安|谢过|有劳|劳烦|多谢|冒犯|回禀|恭送)小主/;
     if(speech.includes(npcTitle+'小主')||asAddress.test(speech))return false;

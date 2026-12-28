@@ -233,3 +233,17 @@ test('御花园已约定的人必须本人到场说话，转述、来使或已�
   for(const arg of ["{who:'章美人'}","{type:'quote'}","{unverified:true}","{type:'narr'}","{},'resolve'"])
     assert.equal(run('missed('+arg+')'),true,arg);
 });
+
+test('册命品级、封号和现位号各有一栏，旧档残留的同名位号不覆盖实际品级',()=>{
+  const {run,json}=meeting();
+  run(`state.courtTable=defaultCourtTable();
+    state.courtTable.从四品.names=['容华'];state.courtTable.正五品.names=['美仪'];
+    Object.assign(state.npcs.陆嫔,{known:true,rank:'从四品贵人',rankEpithet:'安'});
+    state.npcs.陆贵人.known=false;
+    state.protagonist.rank='正五品嫔';`);
+  assert.deepEqual(json("sceneConsortIdentities(state,new Set(['陆嫔'])).map(x=>[x.id,x.现称,x.封号,x.品级,x.位份])"),
+    [['陆嫔','安容华','安','从四品','容华']]);
+  assert.equal(run("sceneAddress('陆嫔').iCall"),'安容华娘娘');
+  assert.equal(run("sceneAddress('陆嫔').callMe"),'江美仪');
+  assert.equal(run("sceneAddress('章美人之侍女').callMe"),'小主');
+});
