@@ -6,6 +6,8 @@ const clean=markup=>markup.replace(/\$\{[^{}]*\}/g,'').replace(/<[^>]*>/g,'')
   .replace(/&(?:nbsp|ensp|emsp);/g,' ').replace(/&amp;/g,'&')
   .replace(/\\n/g,' ').replace(/\s+/g,' ').trim();
 function fixedLabels(src){
+  // 保留给旧流程的原生窗口不提供当前入口，不能把它的按钮写进手册。
+  src=src.replace(/<dialog\b[^>]*\bdata-legacy-only\b[^>]*>[\s\S]*?<\/dialog>/g,'');
   const rows=[];
   // 模板里的 > 可能在属性的 JS 表达式中；简单跳过成对引号、模板变量和标签开始。
   const tags=/<button\b(?:[^"'\x60\{>]|"[^"]*"|'[^']*'|\x60[^\x60]*\x60|\$?\{[^{}]*\})*>([\s\S]*?)<\/button>/g;
