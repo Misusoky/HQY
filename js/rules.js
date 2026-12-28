@@ -8979,7 +8979,11 @@ function settleDialogueCourt(s,ctx,f,rows){
   const key=JSON.stringify([who,j,f.part??1]);
   if(ctx.courtOrigins?.includes(key))return '';
   const receipt=text=>{
-    if(text)(ctx.courtOrigins??=[]).push(key);
+    if(text){
+      (ctx.courtOrigins??=[]).push(key);
+      // 只在本场记下已核收的案号。听话人替旁人传话时，不能靠收件人倒推是哪一案。
+      if(f.caseId)ctx.courtCaseId=f.caseId;
+    }
     return text||'';
   };
   if(f.kind==='courtTip'){
@@ -11979,6 +11983,75 @@ function sceneReplyArchive(s,who,recall=null){
   // 暗流里的私话只随许可的经手人提示发出，不能随全员的可见近况转给别宫。
   return [...layout,...rows.filter(x=>x&&(!recall||recall.keep(x))&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
     .map(x=>({source:x.source,text:String(x.text).slice(0,80)}))].slice(0,6);
+}
+// 锦囊与互动入口共用这份只读判断。案卷只摘主控已经看到的部分，不带底本、暗账或预定结果。
+function strategyScene(s,ctx,visitor){
+  if(!s||!ctx?.who||ctx.wantWho||ctx.outside||ctx.heirFamily||ctx.chamber||ctx.banquet||ctx.promotion)return null;
+  const {intrigue,scheme,supplyHearing:hearing,investigation}=ctx;
+  if(intrigue){
+    const item=intrigue.key&&spyLeverageByKey(intrigue.key,s);
+    if(intrigue.settled||!intrigue.npc||intrigue.key&&item?.spyLeverage?.npc!==intrigue.npc)return null;
+    return {场景:'当面布局',目标人物:npcLifeName(intrigue.npc,s),所求:intrigue.goal,私下打算:intrigue.privatePlan,
+      手中材料:intrigue.fact,来源:intrigue.forgery?'主控伪造，不是真凭实据':item?.discoverySource||(intrigue.level?'已核实的证据':'尚未当众查实的见闻'),
+      旁证题名:leverageEvidenceRows(intrigue).map(e=>e.title),上次交涉:item?.note};
+  }
+  if(hearing){
+    const sc=s.schemes?.find(x=>x.id===hearing.id);
+    if(!supplyHearingRoute(sc,hearing.action,xunSerial(s.time||{}),s.turn||0)||
+      hearing.host&&!sameSchemeActor(s,hearing.host,ctx.who)||caseParticipant(s,sc,ctx.who)||
+      !mlFanActiveOf(s,ctx.who,s.npcs?.[ctx.who]))return null;
+    return {场景:'份例案对证',所求:hearing.goal,已核凭据:hearing.proof};
+  }
+  if(investigation){
+    const row=courtIntelById(investigation.id,s);
+    if(!row||row.source==='spy'||row.closed||row.archived||row.found.includes(investigation.stepId))return null;
+    const step=courtIntelInquiry(row,row.steps.find(x=>x.id===investigation.stepId),s);
+    if(!step||step.who!==ctx.who)return null;
+    return {场景:'追查问证',待核情报:row.report,眼前线索:step.lead,原信已到手未读:!!row.received?.letter&&!row.found.includes('letter'),
+      此人已说:row.partialWitness?.[step.id]===ctx.who?row.partial?.[step.id]:undefined,
+      已核凭据:row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x))};
+  }
+  if(scheme){
+    if(ctx.schemeDone||scheme.done||scheme.receipt||scheme.stage&&scheme.stage!=='发难'||
+      scheme.firedTurn!=null&&scheme.firedTurn!==s.turn)return null;
+    // 发难人的真实身份、内应和来由只凭现场对白，不从 scheme 或 brief 补齐。
+    return {场景:'暗流交锋'};
+  }
+  if(ctx.pendingWork||ctx.envoy)return null;
+  // 当面已经核收的暗流行动优先于恰好也能向此人求助的另一案。
+  if(ctx.courtCaseId||ctx.courtMove)return strategyCourtScene(s,ctx);
+  const plot=ctx.plotId&&!ctx.ordinaryVisit&&s.plots?.find(p=>String(p.id)===ctx.plotId);
+  if(plot?.stage==='进行中'&&!plot.schemeId&&(plot.line==='敌对'||plot.esc===true)){
+    return {场景:'当面交涉',事由:plot.title};
+  }
+  // 只在本场确有「求助」栏时关联待应对案，未查明的递状人仍为未明。
+  const sc=visitor&&pendingResponse(s);
+  if(sc){
+    const r=sc.response,d=RESPONSE_CASES[r.kind];
+    return {场景:'就发难寻求援手',案由:d.title,指控:d.claim,递状人:responseAccuser(sc,s),
+      旁证题名:leverageEvidenceRows(r).map(e=>e.title),已求助:responseAidRows(sc,s).map(a=>({姓名:a.name,答复:a.role}))};
+  }
+  if(!ctx.courtVisit||ctx.visitId&&!sameSchemeActor(s,ctx.visitId,ctx.who))return null;
+  return strategyCourtScene(s,ctx);
+}
+function strategyCourtScene(s,ctx){
+  const {courtCaseId,who}=ctx;
+  const heardTip=r=>r.tip?.heard!=null&&r.tip.who===who;
+  const current=courtCurrents(s).findLast(c=>{
+    if(courtCaseId&&c.id!==courtCaseId)return false;
+    if(c.closed!=null&&!(c.kind==='free'&&courtReviewable(c,true)&&courtHandler(c)===who))return false;
+    return c.trail?.some(r=>heardTip(r)||r.heard!=null&&(
+      r.notice&&(courtCaseId||r.about?.includes(who))||
+      ctx.courtMove&&r.move&&r.turn===s.turn&&(courtCaseId||r.recipient===who)));
+  });
+  if(!current)return null;
+  const seen=[];
+  for(const r of current.trail){
+    if(r.heard!=null&&r.notice)seen.push({公报:r.notice});
+    if(r.heard!=null&&r.move&&r.input)seen.push({已做:r.input});
+    if(heardTip(r))seen.push({私下听到:r.tip.quote||r.tip.line,已证实:!!r.tip.proof});
+  }
+  return {场景:'暗流交涉',已知进展:seen};
 }
 function sceneReplyEvidence(s,scene){
   const history=scene?.lines||[];

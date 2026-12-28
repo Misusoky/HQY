@@ -293,6 +293,37 @@ test('妙言生成中手写接话会立即停掉旧请求，手写内容保留�
   assert.equal(calls.length,2);
 });
 
+test('锦囊沿妙言的辅助通道拟稿，展开不发请求，连点只结算一份笔墨，缺少台词不结算',async()=>{
+  const {run,calls,replies,targets}=fixture();
+  run(`const elements={},lanes=[],notes=[];
+    document.querySelector=id=>(elements[id]??={hidden:true});
+    toast=msg=>notes.push(msg);
+    globalThis.Trial={scope:true,usesInk:(_s,lane)=>{lanes.push(lane);return true},
+      routeType:()=> 'songyan',routeModel:()=> 'offline',endpoint:()=> 'https://invalid.example/api/trial/chat',refresh:async()=>{}};
+    phase='EVENT_CHOICE';
+    state.protagonist.familyBackstory='从小谨慎，不轻易开口。';
+    sceneCtx={who:'冯嫔',scheme:{stage:'发难',who:'未明对手'},round:2,
+      lines:[{who:'npc',name:'冯嫔',text:'你当真见过那封信？'}]};
+    Game.toggleInter();Game.interAct('strategy')`);
+  assert.equal(calls.length,0);
+  const reply=content=>Response.json({choices:[{message:{content},finish_reason:'stop'}],inkReceipt:'test-receipt'});
+  replies.push(reply('{"reply":"娘娘是几时见到的？"}'),Response.json({ok:true}));
+  await Promise.all([run("Game.makeMiaoyan('投石问路')"),run("Game.makeMiaoyan('引蛇出洞')")]);
+  assert.deepEqual(Array.from(run('lanes')),['other']);
+  assert.deepEqual(targets.map(t=>new URL(t.url).pathname),['/api/trial/chat','/api/trial/settle']);
+  assert.deepEqual(calls[1],{actionId:calls[0].actionId,inkReceipt:'test-receipt'});
+  const messages=JSON.stringify(calls[0].messages);
+  assert.match(messages,/从小谨慎/);
+  assert.match(messages,/投石问路/);
+  assert.doesNotMatch(messages,/未明对手|未揭晓的密函/);
+  replies.push(reply('{"options":[]}'));
+  await run('Game.makeMiaoyan()');
+  assert.equal(calls.length,3);
+  assert.deepEqual(calls[2].messages,calls[0].messages);
+  assert.equal(run("$('#chatInput').value"),'娘娘是几时见到的？');
+  assert.match(run('notes.at(-1)'),/重试/);
+});
+
 test('剧情开场与接话走主模型，其他走辅助模型，留空沿用原配置；同一请求的重试不换模型',async()=>{
   const {run,settings,ask,calls,replies}=fixture();
   settings.otherModel=' support ';

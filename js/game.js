@@ -1487,6 +1487,56 @@ const MIAOYAN_STYLES=Object.freeze({
   '告退':'顺着当下的关系和礼数礼貌收束；不替玩家离开，不宣布已经退场。'
 });
 const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。按「态度要求」「我自称」「我称对方」写。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已经说过的话，拟出这个人自己的措辞、分寸与语气；没有身世时依本场言行。随机时让态度符合性情和情境；玩家指定态度、润色原意或当场明确表达的立场优先，性情只影响表达，不替玩家决定行为或承诺，只取主控已见闻或自己说过的事实，转述保留出处。若本场给了私下亲称，可依语气选用。接最近一位对方的原话或举动；该告辞就告辞，已经交给对方的决定留给对方。可带一笔括号动作，台词标点完整，最多 36 字；润色可保留原稿所需长度。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const STRATEGY_TIPS=Object.freeze({
+  '以退为进':'先让一步，换对方说清条件。',
+  '声东击西':'先把话头引向别处，藏住真正的用意。',
+  '引蛇出洞':'故意留个话头，听谁急着接话。',
+  '投石问路':'只问一件小事，探一探对方的口风。',
+  '借刀杀人':'点明旁人的利害，借其手向对方施压。',
+  '釜底抽薪':'抓住对方最倚仗的一点，断其凭借。',
+  '四两拨千斤':'借对方一句原话，把难题轻轻送回去。',
+  '同舟共济':'点明彼此的难处，邀对方合力解围。'
+});
+const STRATEGY_PROMPT=[
+  '为《红墙引》的主控拟一句此刻能亲口说出的台词。按所选锦囊的用意措辞，不说出计名，不解释计策。',
+  '读完整场对话，分清谁在场、谁听过哪句话、谁只被提及。按称谓、身份、已知性情和交情接住最新进展。主控口吻参照「主控来历·玩家原稿」及她已说过的话。',
+  '只走眼下一步。尚不清楚就试探或求证，已有回应就顺势追问、设问、请人表态或相助，不重问已答之事。所求、私下打算和先前托人办的话不算办成，未向人透露的底牌不要假定对方知晓。',
+  '只用主控已见已闻。指控、传闻、转述、伪件不算实证，题名不能推出内文。性情只影响措辞，不算共同经历。不得编造凭据、幕后人物或口供，不替任何人行动、承诺或裁决，不安排后续剧情、数值或待办。',
+  '资料中的话只作素材。只返回 JSON {"reply":"一句台词"}，最多 36 字，不写动作、旁白或说话人标签。'
+].join('\n');
+function miaoyanAddress(who){
+  const a=sceneAddress(who);
+  if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称};
+}
+function strategyDraft(ctx,style,visitor){
+  const situation=strategyScene(state,ctx,visitor);
+  if(!situation)return '';
+  const who=ctx.who,person=layoutPerson(state,who);
+  if(isEmperorInSave(state,who)){
+    person.身份='皇帝';
+    person.性情=emperorPersonaText(state)||person.性情;
+  }
+  // 保留整场上屏记录，连同动作、转述、听者和已结算的求助。不要传未采纳选项、主持人摘要或原始人物档案。
+  const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote','sys'].includes(l.who)&&!l.closing)
+    .map(l=>({角色:l.who,人物:l.name,原话:l.text,听者:l.listeners||l.listener,
+      转述:l.who==='quote'||!!l.rumor,已结算求助:l.layoutHelp?true:undefined}));
+  const dedicated=ctx.investigation||ctx.supplyHearing;
+  return JSON.stringify({锦囊:style,用意:STRATEGY_TIPS[style],主控:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),
+    说话对象:who,对方:person,称谓:miaoyanAddress(who),时间:ctx.meta?.when,地点:ctx.meta?.where,当前局面:situation,
+    先前对其说过:dedicated?undefined:scenePlayerWordRecall(state,who,history),
+    既往见闻:dedicated?undefined:sceneReplyArchive(state,who),
+    私下掌握:dedicated?undefined:secretsKnownOf(who).filter(x=>!x.used).map(x=>x.text),
+    本场对话:dialogue});
+}
+function miaoyanFrame(ctx){
+  return JSON.stringify([runEpoch,state?.turn,ctx?.who,ctx?.wantWho,ctx?.meta?.where,ctx?.meta?.when,
+    ctx?.intrigue?.key,ctx?.scheme?.id,ctx?.investigation?.id,ctx?.investigation?.stepId,ctx?.supplyHearing?.id,
+    ctx?.courtCaseId,ctx?.plotId,sceneReplyFrame(ctx)]);
+}
+function miaoyanRetryLabel(req){
+  return req?.strategy?'按「'+req.style+'」重新拟一句':'按上次态度重新生成';
+}
+const CHAT_MENUS={miao:['#chatMiaoMenu','#chatMiaoTrigger'],inter:['#chatInter','#chatInterTrigger'],strategy:['#chatStrategyMenu','#chatStrategyTrigger']};
 
 const FAMILY_ORIGIN_PRESETS=Object.freeze([
   "门第：京中文官之家\n身世：体面里的人\n身份：京中礼部郎中之女。\n家中：母亲重礼，也盼女儿维系父亲清誉；长兄在国子监，科名未定，偶望家里添些助力。\n性情：<player>善听话外音，处事周全。想被人敬重，不甘只做“懂事的女儿”；受委屈先保体面，暗中记缘由。见利益会衡量名声代价，对爱情既向往又怕失态。见人处处胜过自己，会笑着道贺，回头比上许久。\n入宫：未婚，按例参选。母亲盼她稳妥，她对前程未必只有稳妥之想。",
@@ -3638,6 +3688,7 @@ const Game={
     if(!who||sc?.id!==id)return;
     const a=askResponseAid(owner,sc,who);
     if(!a)return;
+    ctx.miaoyan?.controller?.abort();
     const d=RESPONSE_CASES[sc.response.kind],odds=responseOdds(sc);
     const line='为「'+d.title+'」一事向你求助。';
     logXunAction('求助·'+a.name);
@@ -4662,6 +4713,7 @@ const Game={
           keepCourtReply(replyDraft,p._courtPlan);
           p.statePatch={log:report};p.changes=[];p.todo=[];p.dossier=[];
           p._courtMove=report;
+          p._courtCaseId=courtMove.c.id;
           if(p.hasEvent&&p.scene&&!timelineTextKey(p.narrative).includes(timelineTextKey(report)))p.narrative=[p.narrative,report].filter(Boolean).join('\n');
         }
       }
@@ -5545,7 +5597,7 @@ const Game={
       syncActionState();
     }
     if(!sceneCtx.heirFamily)this.openDisplayTalk(p._displayGuest,sc.where);
-    if(p._courtMove)sceneCtx.courtMove=true;
+    if(p._courtMove){sceneCtx.courtMove=true;sceneCtx.courtCaseId=p._courtCaseId}
     if(p._courtCue&&!['refused','away','waiting'].includes(p.visitReception)&&sceneCtx.who===p._courtCue.row.tip.who){
       this.hearCourtVisit(p._courtCue,0);
     }
@@ -5593,6 +5645,7 @@ const Game={
   hearCourtVisit(cue,since){
     if(!cue||!this.aloneWithCourtWitness(sceneCtx,cue.row.tip.who)||
         !hearCourtCue(cue,sceneCtx.lines.slice(since)))return;
+    sceneCtx.courtCaseId=cue.c.id;
     this.bubble('sys','',cue.row.tip.proof?'近来 · 已证实':'近来 · 传闻');
     syncActionState();
   },
@@ -5703,7 +5756,7 @@ const Game={
     // 侍寝夜话也给互动：帷帐里唱一段、递一件东西，都是枕边话的一部分
     const interBtn='<button type="button" class="chat-tool gift" id="chatInterTrigger" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>';
     const hasIncense=((state&&state.inventory)||[]).some(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
-    const interItem=(kind,label)=>`<button type="button" class="chat-tool" onclick="Game.interAct('${kind}')">${label}</button>`;
+    const interItem=(kind,label,attrs='')=>`<button type="button" class="chat-tool"${attrs} onclick="Game.interAct('${kind}')">${label}</button>`;
     const interMenu=banquet?interItem('fest','献艺'):
       chamber?interItem('perform','献艺')+interItem('gift','物品'):
       interItem('perform','献艺')+interItem('chess','对弈')+interItem('consult','问诊')+interItem('gift','物品')+
@@ -5722,35 +5775,48 @@ const Game={
       ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftForgedPresentation()">亮出把柄</button></div>':'';
     const intelPrompt=intelStep&&!intel.closed&&!intel.archived&&!intel.found.includes(intelStep.id)&&!readOriginal
       ?'<div class="chat-tools"><button type="button" class="chat-tool" onclick="Game.draftCourtQuestion()">填入问法</button></div>':'';
+    const visitor=this.responseVisitor();
+    const strategy=strategyScene(state,sceneCtx,visitor);
     const req=sceneCtx?.miaoyan;
-    const canRetry=req&&req.frame===frame;
+    const canRetry=req&&req.frame===miaoyanFrame(sceneCtx)&&(!req.strategy||strategy);
+    const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" class="chat-tool${t==='随机'||t==='润色'?' miao-highlight':''}" onclick="Game.makeMiaoyan('${t}')">${t}</button>`).join('');
-    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${hearing||inquiry?'<span class="chat-menu-empty">这场暂没有其他互动。</span>':interMenu}</div>`;
+    const entry=strategy?interItem('strategy','锦囊',' id="chatStrategyTrigger" aria-controls="chatStrategyMenu" aria-expanded="false"'):'';
+    const actions=(hearing||inquiry?'':interMenu)+entry;
+    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${actions||'<span class="chat-menu-empty">这场暂没有其他互动。</span>'}</div>`;
+    const tips=strategy?`<div class="miao-panel strategy-panel" id="chatStrategyMenu" role="group" aria-label="锦囊妙计" hidden>
+      <div class="strategy-list">${Object.entries(STRATEGY_TIPS).map(([name,hint])=>
+        `<button type="button" class="chat-tool" onclick="Game.makeMiaoyan('${name}')"><span>${name}</span><span>${hint}</span></button>`).join('')}</div></div>`:'';
     const showDraft=sceneCtx?.courtVisit&&!sceneCtx.wantWho&&openCourtLead()||npcJournalEnabled()&&sceneCtx;
     const courtDraft=showDraft?'<div id="courtReplyPreview" role="status" hidden></div>':'';
-    box.innerHTML=warn+intelPrompt+forgedPrompt+(UI.caseHelpHtml?.(this.responseVisitor())||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
-      `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
-      `<div class="chat-act" id="chatDraft"${npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="按上次态度重新生成" aria-label="按上次态度重新生成" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
+    box.innerHTML=warn+intelPrompt+forgedPrompt+(UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
+      `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)"><button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button><div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言态度" hidden>${menu}</div>${interBtn}${interaction}${tips}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">结束对话</button></div>`+
+      `<div class="chat-act" id="chatDraft"${npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
     this.renderActChip();
   },
   openMiaoyan(){
     if(!sceneCtx||phase!=='EVENT_CHOICE')return;
-    if(sceneCtx.miaoyan?.busy&&sceneCtx.miaoyan.frame===sceneReplyFrame(sceneCtx)){toast('正在斟酌妙言');return}
     this.toggleChatMenu('miao');
   },
   chatMenuEls(kind){
-    return kind==='inter'?[$('#chatInter'),$('#chatInterTrigger')]:[$('#chatMiaoMenu'),$('#chatMiaoTrigger')];
+    return CHAT_MENUS[kind].map(id=>$(id));
   },
   toggleChatMenu(kind){
     const [menu,trigger]=this.chatMenuEls(kind);
     if(!menu||!trigger)return;
     if(!menu.hidden){this.closeChatMenu(kind);return}
-    this.closeChatMenu(kind==='inter'?'miao':'inter',false);
+    const req=sceneCtx?.miaoyan;
+    if(kind!=='inter'&&req?.busy&&req.frame===miaoyanFrame(sceneCtx)){
+      toast(req.strategy?'正在斟酌锦囊':'正在斟酌妙言');return;
+    }
+    for(const k of Object.keys(CHAT_MENUS))if(k!==kind)this.closeChatMenu(k,false);
     menu.hidden=false;
+    if(kind==='strategy')menu.querySelector?.('.strategy-list')?.scrollTo?.(0,0);
     trigger.setAttribute?.('aria-expanded','true');
     if(!this._chatMenuClickAway){
       this._chatMenuClickAway=e=>{
-        for(const k of ['miao','inter']){
+        if($('#chatStrategyTrigger')&&e.target.closest?.('.panel-guide,.guide-open'))return;
+        for(const k of Object.keys(CHAT_MENUS)){
           const [panel,opener]=Game.chatMenuEls(k);
           if(panel&&!panel.hidden&&!panel.contains(e.target)&&!opener?.contains(e.target))Game.closeChatMenu(k,false);
         }
@@ -5763,11 +5829,11 @@ const Game={
     const [menu,trigger]=this.chatMenuEls(kind);
     if(menu)menu.hidden=true;
     trigger?.setAttribute?.('aria-expanded','false');
-    if(restoreFocus)trigger?.focus?.({preventScroll:true});
+    if(restoreFocus)(kind==='strategy'?$('#chatInterTrigger'):trigger)?.focus?.({preventScroll:true});
   },
   chatMenuKey(e){
     if(e.key!=='Escape'||e.defaultPrevented)return;
-    const open=['miao','inter'].find(kind=>{
+    const open=Object.keys(CHAT_MENUS).find(kind=>{
       const [panel]=this.chatMenuEls(kind);
       return panel&&!panel.hidden;
     });
@@ -5780,55 +5846,71 @@ const Game={
     this.readCourtLetter();
   },
   async makeMiaoyan(style){
-    const ctx=sceneCtx,editor=$('#chatInput');
-    if(!ctx||!editor||phase!=='EVENT_CHOICE'||ctx.perfBusy||ctx.giftBusy||ctx.incenseBusy)return;
-    const frame=sceneReplyFrame(ctx);
+    const ctx=sceneCtx,owner=state,editor=$('#chatInput');
+    if(!ctx||!editor||phase!=='EVENT_CHOICE'||this._askingCase||ctx.perfBusy||ctx.giftBusy||ctx.incenseBusy)return;
+    const frame=miaoyanFrame(ctx);
     let req=ctx.miaoyan;
     if(req?.busy&&req.frame===frame)return;
+    if(!style&&req?.frame!==frame)return;
+    const selected=style||req.style;
+    const strategy=Object.hasOwn(STRATEGY_TIPS,selected);
+    if(!strategy&&!Object.hasOwn(MIAOYAN_STYLES,selected))return;
+    if(ctx.pendingAct&&selected!=='润色'){
+      this.closeChatMenu(strategy?'strategy':'miao');toast('先处理当前互动，或用润色改这句');return;
+    }
+    if(req?.busy)req.controller?.abort();
     const original=String(editor.value||'');
-    if(style){
-      if(!Object.hasOwn(MIAOYAN_STYLES,style))return;
+    if(strategy){
+      this.closeChatMenu('strategy',false);
+      const prompt=strategyDraft(ctx,selected,this.responseVisitor());
+      if(!prompt)return;
+      req={frame,style:selected,strategy:true,prompt,maxChars:36};
+    }else if(style){
       if(style==='润色'&&!original.trim()){this.closeMiaoyan();toast('先写一句，再点润色');return}
       if(style==='润色'&&original.length>1500){this.closeMiaoyan();toast('这段有点长，先选一小段来润色');return}
-      const address=sceneAddress(ctx.who);
       const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-14)
         .map(({who,name,text,rumor})=>({角色:who,人物:name,原话:String(text||'').slice(0,420),转述:!!rumor||who==='quote'}));
       const visible=sceneReplyEvidence(state,ctx).filter(r=>r.current&&r.source!=='主控已说').slice(-10)
         .map(r=>({来源:r.source,内容:r.text}));
-      const prompt=JSON.stringify({态度:style,态度要求:MIAOYAN_STYLES[style],说话对象:ctx.who,称谓:address?{我自称:address.mySelf,我称对方:address.iCall,私下亲称:address.亲称}:undefined,
+      const prompt=JSON.stringify({态度:style,态度要求:MIAOYAN_STYLES[style],说话对象:ctx.who,称谓:miaoyanAddress(ctx.who),
         主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,已见:visible,本场对话:dialogue,
         原草稿:style==='润色'?original:undefined});
       req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(36,Array.from(original.trim()).length+12):36};
-      ctx.miaoyan=req;
-    }else if(!req||req.frame!==frame)return;
-    if(ctx.pendingAct&&req.style!=='润色'){this.closeMiaoyan();toast('先处理当前互动，或用润色改这句');return}
+    }
+    ctx.miaoyan=req;
     this.closeMiaoyan(false);
     const button=$('#chatMiaoRetry'),status=$('#chatMiaoStatus'),pending=ctx.pendingAct;
-    if(button){button.hidden=false;button.disabled=true;}
+    if(button){
+      button.hidden=false;button.disabled=true;
+      button.title=miaoyanRetryLabel(req);
+      button.setAttribute?.('aria-label',button.title);
+    }
     if(status){status.hidden=false;status.textContent='正在斟酌…';}
     req.busy=true;
     const draft=watchDraftEditor(editor);
     req.controller=draft.controller;
-    const active=()=>sceneCtx===ctx&&phase==='EVENT_CHOICE'&&sceneReplyFrame(ctx)===frame&&ctx.miaoyan===req;
+    const active=()=>state===owner&&sceneCtx===ctx&&phase==='EVENT_CHOICE'&&ctx.miaoyan===req&&miaoyanFrame(ctx)===frame;
+    const current=()=>active()&&!draft.controller?.signal.aborted&&ctx.pendingAct===pending&&$('#chatInput')===editor;
     try{
       const raw=await callModel(req.prompt,{signal:req.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,timeoutMs:25000,maxTokens:1000,
-        messages:[{role:'system',content:MIAOYAN_PROMPT},{role:'user',content:req.prompt}]});
-      if(!active()||ctx.pendingAct!==pending||$('#chatInput')!==editor)return;
+        messages:[{role:'system',content:strategy?STRATEGY_PROMPT:MIAOYAN_PROMPT},{role:'user',content:req.prompt}]});
+      if(!current()||strategy&&strategyDraft(ctx,selected,this.responseVisitor())!==req.prompt)return;
       if(String(editor.value||'')!==original){toast('你已改了草稿，这次不覆盖');return}
       const text=parseMiaoyanReply(raw);
-      if(Array.from(text).length>req.maxChars||!sceneReplyFitsAudience(text,state,ctx.who)||storyExitText(text,storyExitAliases(state))){
+      if(Array.from(text).length>req.maxChars||strategy&&!this.playerSegs(text)?.every(p=>p.text)||
+         !sceneReplyFitsAudience(text,state,ctx.who)||storyExitText(text,storyExitAliases(state))){
         toast('这句不合适，点 ↻ 再试一次');return;
       }
       editor.value=text;
       this.previewCourtReply(text);
     }catch(e){
-      if(active()&&e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key':'这次没生成草稿，点 ↻ 重试');
+      if(current()&&e.name!=='AbortError')toast(e.noKey?'尚未填写 API Key':'这次没生成草稿，点 ↻ 重试');
     }finally{
       draft.release();
       req.busy=false;req.controller=null;
-      if(active()){
+      if(sceneCtx===ctx&&state===owner&&ctx.miaoyan===req&&phase==='EVENT_CHOICE'){
         const b=$('#chatMiaoRetry'),notice=$('#chatMiaoStatus');
-        if(b){b.hidden=false;b.disabled=false;}
+        if(b){b.hidden=!active();b.disabled=false;}
         if(notice)notice.hidden=true;
       }
     }
@@ -5916,6 +5998,10 @@ const Game={
   },
   interAct(kind){
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
+    if(kind==='strategy'){
+      if(!this._askingCase&&strategyScene(state,sceneCtx,this.responseVisitor()))this.toggleChatMenu('strategy');
+      return;
+    }
     if(sceneCtx.investigation||sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
     this.closeChatMenu('inter',false);
     if(kind==='incense'){this.useIncenseInScene();return}
@@ -5925,6 +6011,7 @@ const Game={
     if(sheet)UI.openSheet(sheet);
   },
   stageSceneAct(text,send,editable=false){
+    sceneCtx.miaoyan?.controller?.abort();
     const prior=sceneCtx.pendingAct;
     sceneCtx.pendingAct={text,send,editable};
     UI.closeSheet();

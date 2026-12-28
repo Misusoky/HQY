@@ -216,6 +216,8 @@ test('同一句警告的分量取决于交情、忌惮和本人性情。拒绝�
     `);
     assert.equal(run('d.level'),level);
     assert.match(run('report'),pattern);
+    assert.equal(run('sceneCtx.courtCaseId'),run('c.id'));
+    assert.equal(run('strategyScene(state,sceneCtx).场景'),'暗流交涉');
     assert.equal(run('!!c.moves.warn'),level===2);
     assert.equal(run('state.npcLife.counsels.length'),1);
     run('step(null); const echoes=npcLifeReadyNews().filter(r=>r.kind.startsWith("递话/"))');

@@ -65,7 +65,9 @@ test('说明步骤有明确目标，例外有理由，同名子页按真实页�
     check(tabs[page],ids(ui.split('  '+method+'(')[1].split('\n  },')[0],/data-guide-page="([^"$]+)"/g));
   }
   check(tabs.fanScrollDialog,['绘卷','进度','成就']);
-  check(tabs.chatview,['对证','chatMiaoMenu','chatInter']);
+  const menus=ids(game,/class="miao-panel(?: [^"]*)?" id="([^"]+)"/g);
+  assert.ok(menus.includes('chatStrategyMenu'));
+  check(tabs.chatview,['对证',...menus]);
   for(const k of ['完整记录','位份表','个人脉案','大事记'])assert.ok(pages[k].skip);
   assert.ok(pages['screen-main'].some(s=>s.target==='#hsAllowance'));
   assert.deepEqual(Array.from(tabs.核查宫务.复核,s=>s.target),['@照册纠正','@先问经手人']);
@@ -347,7 +349,10 @@ test('交割、备齐、拟稿与转递各用独立说明，空态、专场和�
   assert.deepEqual(topics('chatview',null,...shown),['求师','交割']);
   ctx.currentDialogueLesson=()=>false;
   assert.deepEqual(topics('chatview',null,...shown),['交割']);
-  for(const sub of ['子女聊天','对证','chatMiaoMenu','chatInter'])assert.deepEqual(topics('chatview',sub,...shown),[]);
+  for(const sub of ['子女聊天','对证','chatMiaoMenu','chatInter','chatStrategyMenu'])assert.deepEqual(topics('chatview',sub,...shown),[]);
+  assert.deepEqual(topics('chatview','chatInter','#chatStrategyTrigger'),['锦囊']);
+  assert.equal(tabs.chatview.锦囊.target,'#chatStrategyTrigger');
+  assert.match(tabs.chatview.chatStrategyMenu.text,/草稿.*发送/);
   for(const key of ['heirFamily','supplyHearing','investigation','promotion','banquet']){
     ctx.sceneCtx={[key]:true};
     assert.deepEqual(topics('chatview',null,...shown),[]);

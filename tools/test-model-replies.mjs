@@ -5,20 +5,277 @@ import test from 'node:test';
 
 function fixture(){
   const events={},nodes=new Map(),get=id=>{
-    if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:['#chatMiaoMenu','#chatInter'].includes(id),contains(target){return this===target},setAttribute(k,v){this[k]=v},classList:{add(){},remove(){}}});
+    if(!nodes.has(id))nodes.set(id,{innerHTML:'',hidden:['#chatMiaoMenu','#chatInter','#chatStrategyMenu'].includes(id),contains(target){return this===target},setAttribute(k,v){this[k]=v},classList:{add(){},remove(){}}});
     return nodes.get(id);
   };
   const ctx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(type,fn){events[type]=fn},querySelector:get},
     navigator:{},location:{search:'',protocol:'file:'},localStorage:{getItem(){return null}},
-    UI:{markHtml:s=>s,isEmperorId:()=>false},setTimeout(){},$:get,console});
+    UI:{markHtml:s=>s,isEmperorId:()=>false},setTimeout(){},$:get,console,AbortController});
   const run=s=>vm.runInContext(s,ctx);
   for(const f of ['js/content.js','js/rules.js','js/game.js'])run(readFileSync(f,'utf8'));
   run(`state={turn:1,time:{},protagonist:{rank:'从二品贤妃'},npcs:{皇后:{rank:'正一品皇后'}}};
     Game.renderActChip=()=>{};
     sceneCtx={who:'皇后',round:1,lines:[{who:'npc',text:'本宫听说，御前那封家书的章程，是你拟的？'}],
       displayTalk:{who:'皇后',reply:'由前端编造的话，不应出现。'}};`);
-  return {run,get,events};
+  return {run,get,events,nodes};
 }
+
+function strategyFixture(){
+  const f=fixture(),{run}=f;
+  f.get('#chatInput').focus=()=>{};
+  run(readFileSync('js/model.js','utf8'));
+  run(`state.protagonist.name='明妆';
+    Object.assign(state.npcs.皇后,{known:true,profile:{traits:['多疑']},hidden:{真实性情:'未公开性情'},lifeArc:{observed:'未读近况'}});
+    sceneCtx.meta={when:'入夜',where:'廊下'};
+    sceneCtx.intrigue={npc:'皇后',goal:'请她收回旧话',fact:'私下所见的签押',privatePlan:'先问清交班时辰',
+      evidence:[{title:'交割簿',text:'未上屏的旁证细节'}],pressure:{roll:33},courtRuling:'未宣读的判词'};
+    const calls=[],notes=[],sent=[];
+    toast=text=>notes.push(text);
+    Game.bubble=()=>{throw Error('拟稿不能进入对白')};
+    Game.sceneRound=text=>sent.push(text);
+    let reply='{"reply":"娘娘可记得那日是谁当值？"}';
+    callModel=async(msg,opts)=>{calls.push({msg,opts});return reply};
+    Game.renderSceneOpts([]);`);
+  return f;
+}
+
+test('锦囊只在本场有效的谋划或冲突中出现，普通对白、旧案和幕后排程不触发',async()=>{
+  const {run,get}=strategyFixture();
+  const shown=src=>{
+    run(src+';Game.renderSceneOpts([])');
+    return get('#chatOpts').innerHTML.includes('id="chatStrategyTrigger"');
+  };
+  assert.ok(shown(''));
+  assert.ok(!shown('sceneCtx.intrigue.settled=true'));
+  assert.ok(!shown(`delete sceneCtx.intrigue;sceneCtx.lines.push({who:'me',text:'布局、对质、借刀杀人'});
+    sceneCtx.courtVisit=true;sceneCtx.lifeMeeting={fixed:'隐情'};state.schemes=[{stage:'布子'}]`));
+  await run("Game.makeMiaoyan('借刀杀人')");
+  assert.ok(!shown("sceneCtx.plotId='案';state.plots=[{id:'案',stage:'进行中',line:'交游'}]"));
+  assert.ok(shown("state.plots[0].line='敌对'"));
+  assert.ok(!shown("state.plots[0].stage='已兑现'"));
+  assert.ok(!shown("sceneCtx.scheme={stage:'发难',firedTurn:0}"));
+  assert.ok(shown('sceneCtx.scheme.firedTurn=state.turn'));
+  assert.ok(!shown('sceneCtx.scheme.done=true'));
+  for(const flag of ['banquet','chamber','promotion','heirFamily','outside']){
+    assert.ok(!shown(`sceneCtx={who:'皇后',lines:[],${flag}:{},scheme:{stage:'发难'}}`));
+  }
+  assert.equal(run('calls.length'),0);
+});
+
+test('互动内的锦囊只展示成语与提示，切菜单、点外面和 Esc 均不请求',()=>{
+  const {run,get,events}=strategyFixture();
+  const html=get('#chatOpts').innerHTML;
+  assert.match(html,/id="chatInter"[^]*?id="chatStrategyTrigger" aria-controls="chatStrategyMenu"[^>]*>锦囊<\/button><\/div>/);
+  const names=Array.from(run('Object.keys(STRATEGY_TIPS)'));
+  assert.deepEqual(names,['以退为进','声东击西','引蛇出洞','投石问路','借刀杀人','釜底抽薪','四两拨千斤','同舟共济']);
+  for(const name of names)assert.ok(html.includes(`Game.makeMiaoyan('${name}')"><span>${name}</span><span>${run('STRATEGY_TIPS.'+name)}</span>`));
+  const open=()=>run("Game.toggleInter();Game.interAct('strategy')");
+  open();
+  assert.ok(get('#chatInter').hidden&&!get('#chatStrategyMenu').hidden);
+  assert.equal(get('#chatStrategyTrigger')['aria-expanded'],'true');
+  run("Game.chatMenuKey({key:'Escape',preventDefault(){},stopPropagation(){}})");
+  assert.equal(get('#chatStrategyTrigger')['aria-expanded'],'false');
+  open();
+  events.click({target:get('#chatInput')});
+  assert.ok(get('#chatStrategyMenu').hidden);
+  open();
+  run('Game.openMiaoyan()');
+  assert.ok(get('#chatStrategyMenu').hidden&&!get('#chatMiaoMenu').hidden);
+  assert.equal(run('calls.length'),0);
+});
+
+test('锦囊保留整场可见对白、已知筹码和私下打算，换计及重试仍只拟稿，实际发送只用编辑后的话',async()=>{
+  const {run,get}=strategyFixture();
+  run(`state.secrets=[{who:'皇后',learned:true,text:'我已掌握的旧事'},{who:'皇后',text:'未学到的隐秘'},
+      {who:'皇后',holder:'旁人',learned:true,text:'他人掌握的隐秘'}];
+    history=[{turn:0,playerWords:[{who:'皇后',text:'曾请她代为核账'},{who:'旁人',text:'向别宫私下所托'}],text:'未公开的旧案'}];
+    sceneCtx.lines=[{who:'narr',text:'开场'+ '甲'.repeat(430)+'最初的物件'},
+      {who:'quote',name:'宫人',text:'这是转述'}, {who:'me',listener:'皇后',text:'（起身）我先请教一件事。'},
+      ...Array.from({length:16},(_,i)=>({who:'npc',name:'皇后',text:'第'+i+'轮'})),
+      {who:'sys',text:'已经当众比试过'}];
+    sceneCtx.ledger=['未经核实的摘要'];sceneCtx.lastOptions=[{text:'未点过的旧建议'}];
+    const before=JSON.stringify([state,sceneCtx.lines,sceneCtx.intrigue,history]);
+    reply=JSON.stringify({reply:'娘娘可记得那日是谁当值？',statePatch:{pending:['凭空来的差事']},schemeOutcome:'win'});`);
+  await run("Game.makeMiaoyan('投石问路')");
+  const {msg,opts}=run('calls[0]'),data=JSON.parse(msg);
+  assert.equal(data.锦囊,'投石问路');
+  assert.equal(data.用意,run('STRATEGY_TIPS.投石问路'));
+  assert.equal(data.本场对话.length,20);
+  assert.equal(data.本场对话[1].转述,true);
+  for(const word of ['最初的物件','起身','第15轮','当众比试','入夜','廊下','多疑','皇后','贤妃','先问清交班时辰','签押','交割簿','我已掌握的旧事'])assert.ok(msg.includes(word),word);
+  assert.match(msg,/曾请她代为核账/);
+  assert.doesNotMatch(msg,/未公开|未读|未学到|他人掌握|未上屏|未宣读|未点过|未经核实|向别宫|pressure|roll/);
+  assert.equal(opts.expect,'miaoyan');
+  assert.equal(run('modelLaneFor(calls[0].opts)'),'other');
+  assert.ok(opts.background&&opts.noRetry&&opts.noStream);
+  assert.equal(get('#chatInput').value,'娘娘可记得那日是谁当值？');
+  await run('Game.makeMiaoyan()');
+  assert.equal(run('calls[1].msg'),msg);
+  await run("Game.makeMiaoyan('四两拨千斤')");
+  assert.equal(JSON.parse(run('calls[2].msg')).锦囊,'四两拨千斤');
+  assert.match(get('#chatMiaoRetry').title,/四两拨千斤/);
+  assert.equal(run('before===JSON.stringify([state,sceneCtx.lines,sceneCtx.intrigue,history])'),true);
+  assert.equal(run('sent.length'),0);
+  get('#chatInput').value='';
+  run('Game.sceneCustom()');
+  assert.equal(run('sent.length'),0);
+  get('#chatInput').value='请先把签押的日子对一对。';
+  run('Game.bubble=()=>{};Game.sceneCustom()');
+  assert.deepEqual(Array.from(run('sent')),['请先把签押的日子对一对。']);
+});
+
+test('锦囊问证只用已核材料、当面说过的部分和公开线索，原信到手也不提前读信',async()=>{
+  const {run,get}=strategyFixture();
+  run(`delete sceneCtx.intrigue;
+    const row={id:'案',report:'待核传闻',suspect:'未明主使',found:['proof'],received:{letter:true},
+      partial:{letter:['亲口讲过的半句']},partialWitness:{letter:'皇后'},
+      steps:[{id:'proof',quote:'已核证词'},{id:'letter',who:'皇后',lead:'已知线索',quote:'未读信文',reserve:'未说的顾虑'},
+        {id:'answer',quote:'未问证言'}]};
+    state.courtIntel=[row];sceneCtx.investigation={id:row.id,stepId:'letter'};
+    Game.renderSceneOpts([])`);
+  const menu=get('#chatOpts').innerHTML;
+  assert.match(menu,/查看原信/);
+  assert.match(menu,/chatStrategyTrigger/);
+  assert.doesNotMatch(menu,/Game.interAct\('(gift|perform|consult|chess)'/);
+  await run("Game.makeMiaoyan('以退为进')");
+  assert.match(run('calls[0].msg'),/待核传闻.*已知线索.*亲口讲过的半句.*已核证词/);
+  assert.doesNotMatch(run('calls[0].msg'),/未明主使|未读信文|未问证言|未说的顾虑/);
+  await run("state.npcs.皇后.dead=true;Game.makeMiaoyan()");
+  run("delete state.npcs.皇后.dead");
+  run("row.found.push('letter');Game.renderSceneOpts([])");
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
+  await run('Game.makeMiaoyan()');
+  assert.equal(run('calls.length'),1);
+  run(`delete sceneCtx.investigation;
+    state.schemes=[{id:'份例',who:'递状人',clueAt:0,fireAt:0,supply:{ledger:true}}];
+    sceneCtx.supplyHearing={id:'份例',action:'clear',host:'皇后',goal:'自辩',proof:'已核副册',standard:'判定底本'};
+    Game.renderSceneOpts([])`);
+  assert.match(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/Game.interAct\('gift'/);
+  await run("Game.makeMiaoyan('釜底抽薪')");
+  assert.match(run('calls[1].msg'),/自辩.*已核副册/);
+  assert.doesNotMatch(run('calls[1].msg'),/判定底本|未读信文/);
+  await run("state.schemes[0].insider='皇后';Game.makeMiaoyan()");
+  await run("delete state.schemes[0].insider;state.schemes[0].done=true;Game.makeMiaoyan('以退为进')");
+  assert.equal(run('calls.length'),2);
+});
+
+test('御前布局分清受话人和目标，伪件只能作伪件，失去把柄后不能再拟',async()=>{
+  const {run,get}=strategyFixture();
+  run(`state.spyLeverages=[{id:'known',spyLeverage:{npc:'皇后',fact:sceneCtx.intrigue.fact},note:'上回应允核对日期'}];
+    Object.assign(sceneCtx.intrigue,{key:'known',judge:'皇帝',forgery:{quality:100}});
+    sceneCtx.who='皇帝';sceneCtx.lines=[{who:'narr',text:'你获准入御书房陈情。'}];
+    state.world={emperor:{name:'元靖',persona:'行事审慎'}};
+    UI.isEmperorId=id=>id==='皇帝'`);
+  await run("Game.makeMiaoyan('以退为进')");
+  const msg=run('calls[0].msg'),draft=JSON.parse(msg);
+  assert.equal(draft.说话对象,'皇帝');
+  assert.equal(draft.对方.性情,'行事审慎');
+  assert.equal(draft.称谓.我称对方,'陛下');
+  assert.equal(draft.当前局面.目标人物,'皇后');
+  assert.match(msg,/主控伪造.*上回应允核对日期/);
+  assert.doesNotMatch(msg,/quality|未宣读的判词/);
+  await run('state.spyLeverages=[];Game.renderSceneOpts([]);Game.makeMiaoyan()');
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
+  assert.equal(run('calls.length'),1);
+});
+
+test('暗流私访须有当事人已知见闻，求助按本案实际查证和已求助记录拟稿',async()=>{
+  const {run,get}=strategyFixture();
+  run(`delete sceneCtx.intrigue;sceneCtx.courtVisit=true;sceneCtx.visitId='皇后';
+    const news={notice:'已阅公报',about:['皇后'],fact:'幕后事实',tip:{who:'皇后',line:'私下证言'}};
+    const story={kind:'seal',trail:[news,{notice:'未读公报',about:['皇后']}]};
+    state.npcLife={currents:[story]};Game.renderSceneOpts([])`);
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
+  await run("news.heard=0;Game.makeMiaoyan('声东击西')");
+  assert.match(run('calls[0].msg'),/已阅公报/);
+  assert.doesNotMatch(run('calls[0].msg'),/幕后事实|私下证言|未读公报/);
+  await run("news.tip.heard=1;Game.makeMiaoyan('引蛇出洞')");
+  assert.match(run('calls[1].msg'),/私下证言/);
+  run(`story.closed=1;state.npcs.宁妃={name:'宁妃'};
+    const sc={who:'宁妃',stage:'发难',firedTurn:1,response:{kind:'frame',purpose:'fear',seed:'幕后随机数',
+      evidence:[{title:'库房留底',text:'尚未披露的细节'}],aid:[{id:'甲',name:'半夏',role:'婉拒'}]}};
+    state.schemes=[sc];Game.renderSceneOpts([])`);
+  assert.equal(run('Game.responseVisitor()'),'皇后');
+  const before=run('JSON.stringify(state)');
+  await run("Game.makeMiaoyan('同舟共济')");
+  assert.match(run('calls[2].msg'),/冒领宫物.*未明.*库房留底.*半夏.*婉拒/);
+  assert.doesNotMatch(run('calls[2].msg'),/宁妃|幕后随机数|尚未披露|封匣印样/);
+  assert.equal(run('JSON.stringify(state)'),before);
+  await run("sc.response.identified=true;Game.makeMiaoyan('借刀杀人')");
+  assert.match(run('calls[3].msg'),/宁妃/);
+  run('sceneCtx.visitId="旁人";Game.renderSceneOpts([])');
+  assert.doesNotMatch(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
+});
+
+test('暗流交涉只带这场已经出手的原话，不传暗账、别案或未发生的应变',async()=>{
+  const {run}=strategyFixture();
+  run(`delete sceneCtx.intrigue;sceneCtx.courtMove=true;
+    const move={turn:1,heard:0,move:'protect',recipient:'皇后',input:'请把原物留底。',fact:'暗账结果'};
+    state.npcLife={currents:[{id:'甲',trail:[move],reply:'未发生的应变'},
+      {id:'乙',trail:[{...move,recipient:'宁妃',input:'另一桩事'}]}]}`);
+  await run("Game.makeMiaoyan('引蛇出洞')");
+  assert.match(run('calls[0].msg'),/请把原物留底/);
+  assert.doesNotMatch(run('calls[0].msg'),/暗账结果|另一桩事|未发生的应变/);
+  await run("move.turn=0;Game.makeMiaoyan('同舟共济')");
+  assert.equal(run('calls.length'),1);
+  await run(`move.turn=1;move.recipient='宁妃';sceneCtx.courtCaseId='甲';
+    state.npcLife.currents[1].trail[0].recipient='皇后';Game.makeMiaoyan('同舟共济')`);
+  assert.match(run('calls[1].msg'),/请把原物留底/);
+  assert.doesNotMatch(run('calls[1].msg'),/另一桩事/);
+  await run('state.npcLife.currents[0].closed=1;Game.makeMiaoyan()');
+  assert.equal(run('calls.length'),2);
+});
+
+test('锦囊与妙言共用忙碌状态和重试，错误、无效计名或暂存互动不动原稿',async()=>{
+  const {run,get}=strategyFixture(),input=get('#chatInput'),retry=get('#chatMiaoRetry');
+  input.value='原稿';
+  run("let finish;reply=new Promise(r=>finish=r)");
+  const first=run("Game.makeMiaoyan('声东击西')");
+  assert.equal(get('#chatMiaoStatus').hidden,false);
+  assert.equal(retry.disabled,true);
+  for(const s of ["'声东击西'","'借刀杀人'","'寒暄'",''])await run('Game.makeMiaoyan('+s+')');
+  assert.equal(run('calls.length'),1);
+  run("finish('坏回包')");
+  await first;
+  assert.equal(input.value,'原稿');
+  assert.ok(get('#chatMiaoStatus').hidden&&!retry.disabled);
+  assert.match(run('notes[0]'),/重试/);
+  for(const bad of ['（取出手令）','（）','【起身】请讲。','甲'.repeat(37),'第一句\n第二句']){
+    await run('reply='+JSON.stringify(JSON.stringify({reply:bad}))+';Game.makeMiaoyan()');
+    assert.equal(input.value,'原稿');
+  }
+  await run(`reply='{"reply":"昨夜当值的，都在这里了么？"}';Game.makeMiaoyan()`);
+  assert.equal(input.value,'昨夜当值的，都在这里了么？');
+  assert.ok(run('calls.every(c=>c.msg===calls[0].msg)'));
+  await run("Game.makeMiaoyan('__proto__')");
+  await run("sceneCtx.pendingAct={text:'献艺'};Game.makeMiaoyan('以退为进')");
+  assert.equal(run('calls.length'),7);
+  assert.equal(run('sceneCtx.pendingAct.text'),'献艺');
+});
+
+test('锦囊不覆盖手写后又删空的输入，不串人、串轮、串存档或落进替换后的输入框',async()=>{
+  for(const change of ['edit','sceneCtx.who="管事"','sceneCtx.round++','runEpoch++','state={...state}',
+    'sceneCtx.intrigue.fact="已换凭据"','sceneCtx={...sceneCtx}','editor']){
+    const {run,get,nodes}=strategyFixture(),input=get('#chatInput');
+    input.addEventListener=(type,fn)=>{input.edit=fn};
+    input.removeEventListener=()=>{input.edit=null};
+    run(`let finish;callModel=(_m,opts)=>new Promise(resolve=>{calls.push(opts);finish=()=>resolve('{"reply":"谁掌着钥匙？"}')})`);
+    input.value='';
+    const task=run("Game.makeMiaoyan('投石问路')");
+    if(change==='edit'){
+      input.value='手写';input.edit();input.value='';
+      assert.equal(run('calls.at(-1).signal.aborted'),true);
+    }else if(change==='editor')nodes.set('#chatInput',{value:'新输入框'});
+    else run(change);
+    run('finish()');
+    await task;
+    assert.equal(input.value,'',change);
+    if(change==='editor')assert.equal(get('#chatInput').value,'新输入框');
+    assert.equal(input.edit,null);
+    assert.equal(run('calls.length'),1);
+  }
+});
 
 test('旧格式接话只在内部解析，对话底部不显示预设',()=>{
   const {run,get}=fixture();

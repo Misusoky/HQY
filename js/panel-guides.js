@@ -422,6 +422,8 @@ const PanelGuides=(()=>{
       私访:courtChatHelp,
       布局:tip('#chatInput','这一局由你先开口','说出手里的凭据和要求。被反制时会失去同级忌惮，没定论时仍保留把柄。'),
       发难:tip('#chatInput','怎么替自己辩白？','说清指控哪里不对，拿手里的证物或证人反驳。寻常发难可在宫务查证，歇下时再定胜负。'),
+      锦囊:tip('#chatStrategyTrigger','想换个问法？','点「锦囊」先看计策。选中一计才会拟一句话，和「妙言」用同一套笔墨或接口。'),
+      chatStrategyMenu:tip('#chatStrategyMenu .chat-tool','这句话由你拿主意','上下滑动看各计的用意。选一计，草稿会填进输入框。可以改、删或另选，点「发送」才开口。'),
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','想送点心，点「物品」选一份，回到输入框补一句要送给谁，再点「发送」。发出前点输入框里的动作就能撤掉。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@寒暄','想不出怎么接话？','可以点「寒暄」拟一句，已经写了几句就选「润色」。出来的是草稿，还能改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
@@ -599,6 +601,7 @@ const PanelGuides=(()=>{
       case '待办详情':return [one('[data-dialogue-account="在途"]')&&'在途',
         one('[data-dialogue-account="拟稿"]')&&'拟稿',one('[data-dialogue-quantity]')&&'备齐'];
       case 'chatview':{
+        if(sub==='chatInter'&&one('#chatStrategyTrigger'))return ['锦囊'];
         if(!sceneCtx||sub&&sub!=='对证')return [];
         const speak=one('#chatDraft[data-counsel]')&&'言行';
         if(sub||sceneCtx.banquet||sceneCtx.investigation)return [speak];
