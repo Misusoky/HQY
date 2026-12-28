@@ -518,3 +518,11 @@ test('意愿尚待确认时只展示明确原话，合法询问入口不被空�
   run("choose('hesitate')");
   assert.equal(run('n().events.at(-1).result'),'hesitate');
 });
+
+test('导入恢复后自动档同步为当前进度，保留独立手动档与旬首节点',()=>{
+  const {run,read}=fixture();
+  run('saveToSlot(1);const original=loadCurrent();state.turn=37;saveActionProgress(true);restoreSave(original);copyCurrentToSlot(SV.auto)');
+  assert.equal(run('JSON.parse(localStorage.getItem(SV.auto)).state.turn'),20);
+  assert.equal(run('JSON.parse(localStorage.getItem(SV.manual(1))).state.turn'),20);
+  assert.equal(run('loadCurrent().state.turn'),20);
+});

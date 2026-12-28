@@ -10066,7 +10066,8 @@ const Game={
       const save=readSave(p,true);
       if(!confirm('导入将覆盖当前进度，确认？'))return;
       restoreSave(save);
-      UI.closeSheet();this.enterMain();toast('导入完成');
+      const autoSynced=copyCurrentToSlot(SV.auto);
+      UI.closeSheet();this.enterMain();toast(autoSynced?'导入完成':'导入完成，自动档未刷新，请备份当前进度');
     }catch(e){toast('导入失败：'+e.message)}};
     reader.readAsText(file);input.value='';
   },
