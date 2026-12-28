@@ -60,6 +60,10 @@ const RomanceModel=(()=>{
     if(signal.aborted)throw abortedError();
     try{
       const result=parseModelObject(raw).p;
+      if(!check&&result&&typeof result==='object'&&Object.hasOwn(result,'step')){
+        // 空值的两种协议写法等价，仅规范化无行动标记，不推断任何行为或意愿。
+        for(const k of ['reveal','witness','basis','reply','act'])if(result[k]==='none'||result[k]===null)result[k]='';
+      }
       if(inkAction)receipts.push({inkAction,raw});
       return result;
     }catch(e){console.warn('[私下往来] 回包格式错误');throw e}
@@ -79,10 +83,14 @@ const RomanceModel=(()=>{
         lengths:[r?.say,r?.act,r?.basis,r?.reply].map(v=>typeof v==='string'?v.length:null),
         stepValue:c.allowed.includes(r?.step)?r.step:'invalid',
         consent:[r?.you,r?.he].map(v=>['yes','no','unclear'].includes(v)?v:'invalid'),
-        material:R.material(r||{})
+        material:R.material(r||{}),
+        visitValue:c.visits.includes(r?.visit)?r.visit:'invalid',giftValue:c.gifts.includes(r?.gift)?r.gift:'invalid',
+        mailValue:['none','open','close'].includes(r?.mail)?r.mail:'invalid',
+        revealValue:!r?.reveal?'empty':R.profileKeys.includes(r.reveal)?r.reveal:'invalid',
+        witnessValue:!r?.witness?'empty':c.near.includes(r.witness)?'present':'invalid'
       }));
       const prior=receipts.pop()?.inkAction;
-      const correction='上次回包未通过格式或本轮行为校验。请依据原场景完整重新生成 JSON，逐项照抄 format 键名、id 和 who；所有值均为字符串，不加键。普通闲谈填 step=talk，you/he=unclear，visit/gift/mail=none，basis/reply/reveal/witness 为空串，不凭空推进。若确有实际行动，须满足 allowed 等约束并提供当轮原话依据。';
+      const correction='上次回包未通过格式或本轮行为校验。请依据原场景完整重新生成 JSON，逐项照抄 format 键名、id 和 who；所有值均为字符串，不加键。普通闲谈填 step=talk，you/he=unclear，visit/gift/mail=none，basis/reply/reveal/witness 为空串，不凭空推进。只谈论当前话题不是披露身世；若明确披露个人背景，必须填原话依据。若在旁但未实际听见或看见规定行为，witness 为空串。若确有实际行动，须满足 allowed 等约束并提供当轮原话依据。';
       r=await request([base[0],{role:'system',content:correction},base[1]],lane,signal,receipts,false,prior);
       if(!R.validate(c,r)){console.warn('[私下往来] 重试校验未过');return false;}
     }
