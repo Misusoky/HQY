@@ -905,3 +905,18 @@ test('普通家书只给本人可知的真实家谱名单，特殊身世与故�
   const special=game('borrowed');
   assert.equal(special.run("JSON.parse(O.messages(O.context(1,'secret','letter'),'家中可好？').at(-1).content).household"),undefined);
 });
+
+test('复杂问事以模型所报的具体结论和门路为准；不合法回包指出字段且不结算',()=>{
+  const {run}=game();
+  run("const c=O.context(0,'secret','errand');const before=JSON.stringify(h());");
+  assert.throws(()=>run("O.validate(c,packet(c,{outcome:'waiting',finish:{outcome:'reply',action:'none',text:'还不知实情。',memory:'未能核实。'}}))"),
+    error=>error.outsideField==='finish.outcome');
+  assert.equal(run('JSON.stringify(h())===before'),true);
+  assert.equal(run('state.energy'),50);
+  run("post(c,{outcome:'waiting',action:'none',finish:{outcome:'failed',action:'none',text:'我问过了，尚无实据。',memory:'未能核实所托之事。'}})");
+  assert.equal(run('state.energy'),45);
+  run('step();step()');
+  assert.equal(run('m(0).stage'),'failed');
+  assert.equal(run('state.protagonist.silver'),11);
+  assert.equal(run('h().mail.length'),1);
+});

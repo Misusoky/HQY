@@ -66,10 +66,12 @@ const OutsideTalk=(()=>{
       throw Object.assign(new Error('笔墨回执未能建立。'),{inkInit:true});
     // 亲眷也未必知道宫中隐情。双方只用本人的资料和已经发生的来往，不附整篇身世。
     const raw=await callModel('',{modelLane:lane,expect:'outsideReply',privateLife:true,
-      messages:O.messages(c,words,lines),inkAction,signal,noRetry:true,noStream:true,maxTokens:780,timeoutMs:30000});
+      messages:O.messages(c,words,lines),inkAction,signal,noRetry:true,noStream:true,maxTokens:c.request==='errand'||c.canWait?1200:780,timeoutMs:30000});
     return {raw,inkAction};
   }
   function failure(error){
+    const stage=error.outsideField?'回话字段 '+error.outsideField:error.truncated?'输出截断':error.empty?'空正文':error.invalidJson?'格式不完整':error.timeout?'请求超时':error.trialError?'笔墨服务':error.missingReceipt?'缺少回执':'回话失败';
+    console.warn('[宫外回话] '+stage);
     return error.noKey?'请先在设置里接入接口或选择笔墨。':error.inkInit||error.missingReceipt?
       '未取得笔墨回执，请重试。':'这次没收到完整的回话，请重试。';
   }
