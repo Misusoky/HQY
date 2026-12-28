@@ -288,6 +288,7 @@ function giftRelationshipPatch(patch,who){
   }
   return out;
 }
+// 兼容旧式指定变化条的展示。新纪事卡直接按落账后的差额生成。
 function settledPaceChanges(changes,before){
   if(!Array.isArray(changes))return changes;
   const after=statSnapshot(),seen=new Set();
@@ -430,7 +431,6 @@ function relInCast(who,castSet){
   for(const x of castSet)if(sameNpcName(x,who))return true;
   return false;
 }
-let _relBlockedGains=[]; // 本补丁里被拦下的「不在场却涨好感」，供 finalize 过滤变化条
 // 回包是有限的变动提案，不是存档的局部副本。只展开约定的层级，点路径优先。
 // 每个人只接受一个目标值，所有差额都从同一个提交前快照算起。
 function patchRecord(value){return value!==null&&typeof value==='object'&&!Array.isArray(value)}
@@ -510,7 +510,6 @@ function settleRelationshipProposals(rows,castSet,before,servants){
     const old=before[who]??0,emperor=isEmperorInSave(state,who);
     const hate=relIsHatred(who),change=hate?Math.abs(old)-Math.abs(value):value-old;
     if(!emperor&&!relInCast(who,castSet)){
-      if(change>0)_relBlockedGains.push(who);
       if(change>0||servants.has(who))continue;
     }
     const upper=relLimit(state,who);
@@ -551,7 +550,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   }
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
-  _relBlockedGains=[];
   let rankChanged=false;
   settleImperialMerit(source);
   const buffBefore=relSnapshotNum(); // 命途长赐：本轮结束后统一给上涨的关系补点
@@ -914,11 +912,45 @@ function applyDossier(list,p,ctx=null,fest=null){
     return id; // 每轮只记一个有据可核的人。
   }
 }
-function isMajorTurn(patch,payload){
-  if(!patch)return false;
-  if(patch['protagonist.rank'])return true;
-  const blob=JSON.stringify(patch)+' '+(payload.changes||[]).join(' ');
-  return /晋|降位|有孕|遇喜|喜脉|薨|病逝|死亡|派系|剧情阶段/.test(blob);
+// 单次回执与实际补丁分开，回包中的 changes、todo 和伪造的内部字段均不能自签账目。
+const localCardNotes=new WeakMap();
+function recordCardNote(p,line){
+  if(!line)return;
+  const notes=localCardNotes.get(p)||[];
+  if(notes.includes(line))return;
+  notes.push(line);localCardNotes.set(p,notes);
+  (p.changes=Array.isArray(p.changes)?p.changes:[]).push(line);
+}
+function turnStockCounts(s){
+  const counts=new Map();
+  for(const it of s.inventory||[])if(it?.name&&Number(it.count??1)>0)
+    counts.set(it.name,(counts.get(it.name)||0)+Number(it.count??1));
+  return counts;
+}
+function turnCardSnapshot(patch){
+  const favor=new Map();
+  for(const id of Object.keys(patch.emperorFavor||{}))if(state.npcs?.[id])
+    favor.set(id,Number(state.npcs[id].favor)||0);
+  return {energy:state.energy,items:turnStockCounts(state),favor,tasks:new Set((state.pending||[]).map(pendingIdentity)),
+    plots:new Map((state.plots||[]).filter(p=>p?.stage==='进行中').map(p=>[p,p.stage]))};
+}
+function turnCardChanges(payload,prior,stats,major){
+  const changes=statDeltaList(stats),items=turnStockCounts(state);
+  const push=(label,d)=>{if(Number.isFinite(d)&&d)changes.push(label+' '+(d>0?'+':'−')+Math.abs(d))};
+  push('精力',state.energy-prior.energy);
+  for(const name of new Set([...prior.items.keys(),...items.keys()]))
+    push('行囊 · '+name,(items.get(name)||0)-(prior.items.get(name)||0));
+  for(const [id,old] of prior.favor)if(state.npcs[id]?.known!==false)
+    push(dispName(id)+' 帝宠',state.npcs[id]?.favor-old);
+  for(const [plot,stage] of prior.plots){
+    if(plot.stage===stage||plot.schemeId||plot.id===DESTINY_PLOT_ID)continue;
+    if(plot.line==='主线'||plot.line==='敌对')major=true;
+    if(plot.stage==='已兑现'||plot.stage==='已作废')changes.push('「'+(plot.title||plot.id)+'」'+plot.stage);
+  }
+  payload.changes=[...new Set([...changes,...(localCardNotes.get(payload)||[])])];
+  localCardNotes.delete(payload);
+  payload.todo=(state.pending||[]).filter(x=>!prior.tasks.has(pendingIdentity(x))).map(pendText).filter(Boolean);
+  return major;
 }
 /* 侍女问话等旬中插话：本旬养成不在此结算。模型若仍写了才艺/属性成长，剔除键与对应变化条目 */
 const STANDALONE_GROWTH_RE=/^(琴艺|棋艺|书法|画艺|歌艺|舞艺|女红|医术|药理|莳花|香道|外貌|才华|慧心|忌惮|体质|孕率)\s*[+＋\-－]/;
@@ -1793,7 +1825,7 @@ function settlementPatch(payload,act=null,meta=null){
     patch.protagonist=rest;
   }
   if(!act)storyErrands(patch,payload,meta);
-  if(!act)return patch; // 顶层 todo 只供展示，不能自动变成新待办。
+  if(!act)return patch; // 顶层 todo 不作为待办的凭据。
   for(const k of Object.keys(patch)){
     if(/^(?:energy|protagonist\.energy)(?:\.|$)/.test(k)||
       (act.delivery&&/^(?:inventory|items)(?:\.|$)/.test(k)))delete patch[k];
@@ -1844,7 +1876,6 @@ function finalize(payload,meta){
         for(const k of Object.keys(payload.statePatch))if(k==='relationships'||k.startsWith('relationships.')||k==='factions')delete payload.statePatch[k];
       }
     }
-    const tiBefore=state&&state.protagonist&&state.protagonist.attributes?Number(state.protagonist.attributes['体质']):null;
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
 
     // 一次会面有两次 finalize。场景开场只登记发生，不提前兑现、作废或累计无人理会。
@@ -1875,6 +1906,7 @@ function finalize(payload,meta){
     }
     const beforePatch=statSnapshot();
     const patch=settlementPatch(payload,pendingAct,meta);
+    const prior=turnCardSnapshot(patch);
     const plots=meta?.plotPlan?.refs.filter(p=>activeScenePlot(state,p.id)===p).map(p=>p.id)??meta?.opts?.leadIds;
     const discoveries=!pendingAct?settlePlotDiscoveries(payload,sceneCtx,plots):[];
     const majors=applyPatch(patch,castSetOf(payload));
@@ -1886,27 +1918,11 @@ function finalize(payload,meta){
     const trials=meta?.choice==='剧情应对'&&sceneCtx?.skillTests?.length;
     if(trials)settleSkillTrials(payload,sceneCtx);
     const free=meta?.choice==='剧情应对'&&dialogueActiveScene(sceneCtx);
-    payload.changes=free?statDeltaList(beforePatch):settledPaceChanges(payload.changes,beforePatch);
-    if(trials&&!free){
-      if(!Array.isArray(payload.changes))payload.changes=[];
-      for(const t of sceneCtx.skillTests)if(t.awarded){
-        const delta=state.protagonist.skills[t.skill]-beforePatch.skills[t.skill];
-        if(delta>0&&!payload.changes.some(c=>String(c).startsWith(t.skill+' ')))payload.changes.push(t.skill+' +'+delta);
-      }
-    }
-    if(discoveries.length)(payload.changes??=[]).push(...discoveries);
+    for(const receipt of discoveries)recordCardNote(payload,receipt);
     if(meta?.choice==='剧情应对')settleStaffRapport(payload,sceneCtx,beforePatch);
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice();
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);
-    if(_relBlockedGains.length&&Array.isArray(payload.changes)){ // 没到场却涨好感的条目已丢：变化条也撤掉，不报假账
-      const blockedNames=new Set();
-      for(const w of _relBlockedGains){blockedNames.add(w);const n=(state.npcs||{})[w];if(n){if(n.name)blockedNames.add(n.name);if(n.realName)blockedNames.add(n.realName)}}
-      payload.changes=payload.changes.filter(c=>!(/好感/.test(String(c))&&[...blockedNames].some(w=>w&&String(c).includes(w))));
-    }
-    if(disguiseActive(state)&&Array.isArray(payload.changes)){ // 易容期间：面板别把记在被冒名者名下的账说成主控的
-      payload.changes=payload.changes.map(c=>/好感|宠爱|忌惮|知心|帝宠/.test(String(c))?`${c}（记在易容之名下）`:c);
-    }
     if(meta?.choice==='剧情应对'){
       Game.settleLookTalk(payload);
       Game.settlePendingWork(payload);
@@ -1926,20 +1942,17 @@ function finalize(payload,meta){
         chronicleAdd(`主线「${p.title}」：${String(p.note||'').slice(0,160)}`); // 每一步推进都进大事记
       }
     }
-    if(payload&&Array.isArray(payload.changes)&&tiBefore!=null){ // 体质被根基钳住、实际未涨时，撤下"体质+"变化条，面板不说假话
-      const tiAfter=Number(state.protagonist.attributes['体质']);
-      if(!(tiAfter>tiBefore))payload.changes=payload.changes.filter(c=>!/^体质\s*[+＋]/.test(String(c)));
-    }
     if(!awaitsChoice&&!payload._exitBlocked){
       autoSettleDuePlots(meta?.adj);
       autoExpireStalePlots(meta?.adj);
     }
     applyDossier(payload.dossier,payload,sceneCtx,meta?.adj?.fest);
+    posted.major=turnCardChanges(payload,prior,beforePatch,!!majors.length);
     const intelChanged=syncSkillIntel(state); // 交好到相熟：补记已知才艺
     const summary=String((payload.statePatch&&payload.statePatch.log)||'').trim();
     const knownTo=free?sceneRecordAudience(sceneCtx):awaitsChoice?[canonicalSceneWho(payload.scene?.who)].filter(Boolean):
       pendingAct?.order?.npc?[pendingAct.order.npc]:null;
-    if(majors.length||!free&&isMajorTurn(payload.statePatch,payload)){ // 大事记：晋升/降位/孕事/生死/派系/重大宫斗等里程碑
+    if(posted.major){ // 大事记只认已落账的变化。
       const t=summary||(Array.isArray(payload.changes)?payload.changes.slice(0,3).join('；'):'');
       if(t)chronicleAdd(t,knownTo);
     }
@@ -5746,7 +5759,7 @@ const Game={
         if(p.statePatch)for(const k of Object.keys(p.statePatch))if(k==='inventory'||k.startsWith('inventory.'))delete p.statePatch[k];
       }
       if(opts?.arrival)this.resolveArrival(opts.arrival,true);
-      if(taught)(p.changes??=[]).push(taught);
+      if(taught)recordCardNote(p,taught);
       const posted=finalize(p,{focus,adj,opts,plotPlan});
       if(adj.fest)this.recordFestivalAttendance(adj.fest);
       if(typeof Wardrobe!=='undefined'&&p.hasEvent&&p.scene){
@@ -5769,7 +5782,7 @@ const Game={
       if(p.hasEvent||adj.due.length||adj.overdue.length||adj.gardenMeet||adj.fest||(adj.schemeFire&&adj.schemeFire.length))meta.lastEventTurn=state.turn;
       if(adj.gardenMeet&&UI.isEmperorId(adj.gardenMeet))(state.emperor=state.emperor||{}).lastGardenTurn=state.turn; // 记下园中撞见帝的旬号：同旬不再重复、下旬减半
       if(adj.gardenMeet&&state.gardenMeetWhom===adj.gardenMeet)state.gardenMeetWhom=null; // 邂逅笺的约定已兑现
-      if(isMajorTurn(p.statePatch,p))meta.lastBigTurn=state.turn;
+      if(posted?.major)meta.lastBigTurn=state.turn;
       state.energy=Math.min(ENERGY_MAX,Math.round((typeof state.energy==='number'?state.energy:ENERGY_MAX)-(typeof cost==='number'?cost:focusEnergyCost(focus))));
       if(opts&&opts.foodFx){ // 吃食：不耗精力；正常菜按火候回精力、补身，黑暗料理当场掷定奇效或生病
         const fx=opts.foodFx,p0=state.protagonist,at0=p0&&p0.attributes;
@@ -7693,7 +7706,7 @@ const Game={
     if(residenceNote){
       if(Array.isArray(p.taskUpdates))p.taskUpdates=p.taskUpdates.filter(v=>v.kind!=='residence');
       if(ctx)this.bubble('sys','',residenceNote);
-      else (p.changes??=[]).push(residenceNote);
+      else recordCardNote(p,residenceNote);
     }
     const roles=settleDialogueRoles(state,p,ctx,witnessed);
     if(ctx&&Array.isArray(p.dialogueFacts))for(const v of p.dialogueFacts.slice(0,32)){
@@ -7714,7 +7727,7 @@ const Game={
         '待办'+(e.op==='add'?'已记下':'已更新')+' · '+e.topic+'｜'+
           (e.row.work?.due!=null?pendingWaitLabel(e.row.work.due):e.row.dialogueTask?.actor==='npc'||e.row.dialogueGift?.direction==='receive'?'等对方':'我来办');
       if(ctx)this.bubble('sys','',text);
-      else (p.changes??=[]).push(text);
+      else recordCardNote(p,text);
     }
     if(events.length||receipts.length||residenceNote||ctx?.confirmedDialogue){
       syncActionState();UI.updateStatusbar();
@@ -8280,8 +8293,8 @@ const Game={
       return;
     }
     const settle=sceneCtx.standalone
-      ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；主角才艺与属性成长留到旬末小结，修习、散步等无关收益也留到那时。没有变化就不写 changes。'
-      :'并完整结算本旬养成与剧情（changes、statePatch，含 statePatch.plots 的变动条目）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint();
+      ?'这只是一位宫中人在旬中回话，并非本旬养成重心：只结算这场问话实际带来的关系、情报、交办差事与行囊变化；修习、散步等行动另行结算，不补发成长。changes 留空。'
+      :'只结算本次会面的真实变化（statePatch，含 plots 变动条目，changes 留空）；收场旁白只写一两句、不复述已演的场面与台词。'+craftQuestHint();
     const lookNote=sceneCtx.displayTalk?'品评陈设的额外好感由前端另结，请勿在回写中重复加好感。':'';
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
@@ -8363,15 +8376,14 @@ const Game={
       p.schemeOutcome=result;
       const patch=p.statePatch||{};
       if(patch.plots)patch.plots=(Array.isArray(patch.plots)?patch.plots:[patch.plots]).filter(row=>row&&String(row.id)!==String(sc.id)&&String(row.schemeId)!==String(sc.id));
-      const changes=Array.isArray(p.changes)?p.changes:[];
       if(result==='pending'){
         deferSchemeAfterScene(sc);
         // 未定胜负不把模型自报的胜负摘要继续展示成事实。
         delete p.mainBeat;delete patch.mainBeat;
-        p.changes=changes.filter(x=>!/布置败露|暗流[结果结算]*[：:]|挫败暗流|提前化解|对方得手/.test(String(x)));
+        p.changes=[];
       }else{
         resolveSchemeByModel(sc,result);
-        p.changes=changes.concat([`暗流结果：${schemeOutcomeText(result)}`]);
+        recordCardNote(p,'暗流结果：'+schemeOutcomeText(result));
       }
       publicSchemeImpact={lines:sceneCtx.lines,result,attacker:canonicalSceneWho(sc.who)||sc.who,defender:'player',
         verifiedPublicLoss:!!schemeVisibleVerdict(played,sc)?.publicLoss};
@@ -10242,7 +10254,7 @@ const Game={
         :`玩家当着「${who}」的面献上一段${pc.skill==='舞'?'舞':'曲'}——「${pc.name}」${bits?`（${bits}）`:''}。`);
     if(sceneCtx?.night)return head+'寝殿里只你们两人。依帝设、此刻心境和技艺写他眼下的反应，按夜话格式，不替她应允亲近。'+this.actNoteLine(note)+this.sceneContextBlock();
     return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
-      `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
+      `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。narrative 可写空字符串。`+
       `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note)}`+
       ornamentGiftGuide()+this.sceneContextBlock();
   },
@@ -10282,7 +10294,7 @@ const Game={
     const resText={win:'玩家胜',draw:'和局',lose:'玩家负'}[info.result]||'未定';
     return `第${xunNo()}旬剧情对话（对弈）：玩家与「${who}」摆开棋盘，${pc?`以棋谱${pc.name}应局（${pc.quality||'寻常'}，熟练 ${pc.mastery||0}/100，另加 ${info.bonus} 分棋力）`:'空手对弈'}。`+
       `本局胜负已由前端按双方棋力加临场乘区掷定，结果是「${resText}」——玩家棋艺 ${info.my}，对方棋艺约 ${info.opp}。请严格按这个结果演棋局过程与${ta}的反应（落子、沉吟、收官、投子、复盘、旁人观棋皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话，也不得改写胜负。`+
-      `本轮只结算这局棋，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与棋局无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。narrative 可写空字符串。`+
+      `本轮只结算这局棋，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与棋局无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。narrative 可写空字符串。`+
       `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。${this.actNoteLine(note)}`+
       this.sceneContextBlock();
   },
@@ -10322,7 +10334,7 @@ const Game={
     ].filter(Boolean).join('；'):'';
     return `第${xunNo()}旬剧情对话（问诊）：玩家要为「${who}」诊看${pc?`，手边有亲录的医案${pc.name}${bits?`（${bits}）`:''}`:'，没有医案可参，只凭所学搭脉'}。`+
       `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
-      `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，changes 写"未诊出实证"即可。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 只列本次实际变化。`+
+      `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，如实写明尚未确诊。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。`+
       `病痛是否康复要有实据，仍待复诊不能销单。误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
       ornamentGiftGuide()+this.sceneContextBlock();
   },

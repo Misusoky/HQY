@@ -903,7 +903,7 @@ function retryMessages(msgs,note){
   return out;
 }
 function appendBudgetNote(msgs,expect){
-  const fields=expect==='payload'?`scene.parts 总长最多 ${SCENE_TEXT_LIMIT} 字，changes 最多 5 条，statePatch 只写真变化，dossier 至多 1 人。`:'';
+  const fields=expect==='payload'?`scene.parts 总长最多 ${SCENE_TEXT_LIMIT} 字，changes 留空，statePatch 只写真变化，dossier 至多 1 人。`:'';
   return retryMessages(msgs,'【上次输出被截断】按原请求的字段重新输出一个完整 JSON 对象。精简文字，保留必要信息。'+fields);
 }
 function appendJsonHint(msgs,empty,err){

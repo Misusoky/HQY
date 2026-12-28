@@ -249,8 +249,10 @@ const UI={
   deltaHtml(changes){
     if(!changes||!changes.length)return'';
     return '<div class="deltas">'+changes.map(c=>{
-      const s=String(c);const down=/[-－]|降|失|减/.test(s)&&!/[+＋]/.test(s);
-      return `<div class="delta${down?' down':''}"><span>${esc(s.replace(/([+＋\-－][\d两积分点]*.*)$/,''))}</span><span class="dv">${esc((s.match(/([+＋\-－].*)$/)||['','—'])[1])}</span></div>`;
+      const s=String(c),amount=s.match(/^(.*?)\s+([+＋\-－−–]\s*\d+(?:\.\d+)?(?:\s*[^\s\d]+)?)$/);
+      if(!amount)return `<div class="delta"><span>${esc(s)}</span></div>`;
+      const down=/^[\-－−–]/.test(amount[2]);
+      return `<div class="delta${down?' down':''}"><span>${esc(amount[1])}</span><span class="dv">${esc(amount[2])}</span></div>`;
     }).join('')+'</div>';
   },
   renderTurnCard(payload,meta){

@@ -132,3 +132,47 @@ test('节宴已封顶和临界值按实际回执。连点、读档、点错曲�
     assert.ok(run('alerts[0]').includes('银两 +'+(fast?40:20)));
   }
 });
+
+test('纪事卡只按真实差额出回执。旧称重复、捏造事项、失效数值与臆测的晋位不进变化条或大事记',()=>{
+  for(const fast of [false,true]){
+    const {run,json}=fresh(fast);
+    run(`state.pending=[];state.plots=[];state.chronicle=[];state.protagonist.attributes.忌惮=98;
+      state.inventory=[{name:'朱砂纸',count:2,note:'陈年纸'},{name:'朱砂纸',count:1,note:'内侍送来'}];
+      const cards=[];Object.assign(UI,{renderTurnCard(p){cards.push({d:p.changes,t:p.todo})},updateStatusbar(){}});
+      const receipt=(patch,extra={})=>finalize({narrative:'你把信收了起来。',hasEvent:false,
+        changes:['晋位 皇后','王妃宠爱 +9','忌惮 +80','杜明兰 好感 +8','铜簪 +1 份','功绩增加十点','银两 −200'],
+        todo:['假待办'],statePatch:patch,...extra},{focus:'整理',opts:{mode:{kind:'act',text:'收信'}}});
+      const item={name:'铜簪',count:2};
+      const patch={'protagonist.rank':'皇后','protagonist.attributes.忌惮':101,'protagonist.silver':28,
+        'protagonist.skills.琴':51,relationships:{[a]:{value:35}},'inventory.add':[item,item,{name:'朱砂纸',count:-1}]};
+      const first=receipt(patch);
+      const empty=receipt({'protagonist.rank':'皇后','rankProg.merit':27,log:'既无晋位也未有身孕。'});`);
+    assert.deepEqual(json('cards[0].d.sort()'),['忌惮 +2','银两 −'+(fast?4:2),'琴 +'+(fast?2:1),'行囊 · 铜簪 +2'].sort());
+    assert.deepEqual(json('[cards[0].t,cards[1],first.major,empty.major,state.chronicle.length]'),[[],{d:[],t:[]},false,false,0]);
+  }
+});
+
+test('结算卡的新增待办、已作废及跨旬再提均来自实际原单，局部回执只展示一次',()=>{
+  const {run,json}=fresh();
+  run(`state.pending=[];state.plots=[{id:'A',title:'看花帖',stage:'进行中',latest:1}];
+    const q='你接下了写帖之事。',line='荐书已送到。',input='我来写帖';
+    const task={title:'写花帖',actor:'player',request:input,evidence:q,status:'accepted',next:'取笺纸'};
+    const cards=[];Object.assign(UI,{renderTurnCard(p){cards.push({d:p.changes,t:p.todo})},updateStatusbar(){}});
+    const p={narrative:q,todo:['看花帖'],changes:['功绩 +20'],statePatch:{pending:{add:[task]}}};
+    recordCardNote(p,line);recordCardNote(p,line);
+    const submit=()=>finalize(p,{focus:'接帖',adj:{overdue:state.plots},opts:{mode:{text:input}}});
+    submit();submit()`);
+  assert.deepEqual(json('cards[0].t'),['写花帖']);
+  assert.deepEqual(json('cards[0].d.sort()'),['「看花帖」已作废','荐书已送到。'].sort());
+  assert.deepEqual(json('cards[1]'),{d:[],t:[]});
+});
+
+test('纪事卡把数字与完整名称分栏，保留半两和减号，纯文本回执与带横线的名称不被截成假数字',()=>{
+  const {run}=fresh();
+  const html=run("UI.deltaHtml(['银两 −0.5','心-意 +1','人已离席','失而复得','<问> －3'])");
+  assert.equal((html.match(/class="delta down"/g)||[]).length,2);
+  assert.match(html,/银两<\/span><span class="dv">−0\.5/);
+  assert.match(html,/心-意<\/span><span class="dv">\+1/);
+  assert.match(html,/&lt;问&gt;/);
+  assert.equal((html.match(/class="dv"/g)||[]).length,3);
+});
