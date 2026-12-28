@@ -777,6 +777,9 @@ function normalizeState(s){
   s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row)&&!dialogueOrderClosed(s,row));
   for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
   dedupePending(s);
+  for(const key of ['lastFestSerial','lastFestPerfSerial']){
+    if(typeof s[key]==='string'&&/^\d+$/.test(s[key])&&Number.isSafeInteger(Number(s[key])))s[key]=Number(s[key]);
+  }
   if(s.time.fastMonth===true){
     const old=xunSerial(s.time);
     s.time.xun='下旬';
@@ -1357,13 +1360,22 @@ const Keepsakes=(()=>{
     const origin={npc,name:npcLifeName(npc,s),turn:s.turn,date:date(s),reason,proof};
     book.records.push({id,item:{...it},origin,known:[...new Set([npc,...witnesses])],owner:'player',events:[]});
   }
+  function inOtherBag(s,id,from){
+    return Object.entries(s.npcs||{}).some(([who,n])=>who!==from&&Array.isArray(n?.inventory)&&
+      n.inventory.some(x=>x?.pieceId===id));
+  }
+  function returnable(s,it){
+    const id=it.pieceId,records=s.keepsakeBook?.records;
+    if(s.inventory?.some(x=>x?.pieceId===id)||inOtherBag(s,id,'player'))return false;
+    // 没有原账的早期存档只还实物，不补赠者。已有原账须唯一且仍归本人。
+    return records==null||Array.isArray(records)&&(!records.some(r=>r?.id===id)||canMove(s,it));
+  }
   function canMove(s,it,from='player'){
     if(!it?.pieceId)return true;
     const record=lookup(s,it);
     if(record?.owner!==from||!Array.isArray(record.events))return false;
-    const held=(s.inventory||[]).filter(x=>x.pieceId===it.pieceId);
-    if(Object.entries(s.npcs||{}).some(([id,n])=>id!==from&&Array.isArray(n?.inventory)&&
-      n.inventory.some(x=>x?.pieceId===it.pieceId)))return false;
+    const held=(s.inventory||[]).filter(x=>x?.pieceId===it.pieceId);
+    if(inOtherBag(s,it.pieceId,from))return false;
     return from==='player'?held.length<=1&&(!held.length||held[0].count===1):!held.length;
   }
   // 重回行囊沿用原件、原赠者和已知范围。没有原账或出现两个持有人时，任何一方都不动。
@@ -1424,7 +1436,7 @@ const Keepsakes=(()=>{
     const visible=[];
     for(const it of new Set(worn)){
       const r=lookup(s,it);
-      if(!r||r.owner!=='player')continue;
+      if(!r?.origin||!Array.isArray(r.known)||!canMove(s,it))continue;
       const known=[];
       for(const who of new Set(people.filter(Boolean))){
         const id=canonicalSceneWho(who)||who;
@@ -1444,5 +1456,5 @@ const Keepsakes=(()=>{
     return s.keepsakeBook?.records.filter(r=>people.includes(r.owner)&&r.events.at(-1)?.kind==='交付')
       .map(r=>({id:r.id,item:r.item.name,holder:r.owner}));
   }
-  return {eligible,receive,canMove,move,takeBack,line,context,returns,lookup,bindHair,learn};
+  return {eligible,receive,canMove,returnable,move,takeBack,line,context,returns,lookup,bindHair,learn};
 })();

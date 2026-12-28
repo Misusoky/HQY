@@ -15605,6 +15605,20 @@ function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物
   return out;
 }
 /* 才艺池：十艺可日常修习；骑射只在马球场，烹饪只在小厨房。 */
+function festivalStage(s,scene){
+  const fest=festivalOf(s.time),serial=xunSerial(s.time),cost=focusEnergyCost('节宴献艺');
+  const inFeast=scene?.banquet&&(!scene.banquet.name||scene.banquet.name===fest?.name);
+  const reason=!fest?'本旬没有固定节宴。':s.lastFestPerfSerial===serial?'本旬已献过。':
+    !inFeast?(s.lastFestSerial===serial?'本旬宴已过，不再补献。':'赴宴入席后方可献艺。'):
+    !Number.isFinite(Number(s.energy))||Number(s.energy)<cost?'精力不足。':'';
+  return {fest,serial,cost,reason};
+}
+function festivalPieces(k){
+  if(!['琴','歌','舞'].includes(k))return [];
+  const pool=Array.isArray(state?.repertoire)?state.repertoire:[],ids=new Map();
+  for(const x of pool)if(x?.id)ids.set(x.id,(ids.get(x.id)||0)+1);
+  return pool.filter(pc=>pc?.skill===k&&pc.name&&ids.get(pc.id)===1);
+}
 const ART_SKILLS=['琴','棋','书','画','歌','舞','女红','医术','莳花','香道']; // 可在才艺修习／节宴献艺里用的十艺
 const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪']; // 骑射只在马球场练；烹饪只在小厨房下厨
 const SKILL_TEST_MIN=30,SKILL_TEST_MAX=70;

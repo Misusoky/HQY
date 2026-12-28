@@ -348,18 +348,15 @@ const UI={
       </section>${this.questCaseArchiveHtml()}`;
   },
   sheetFestPerf(){ // 节宴献艺：选一门已入门的才艺；歌舞若已成曲目，可直接择曲
-    const fest=festivalOf(state.time);
-    if(!fest)return '<div class="sec"><div class="sheet-note">本旬没有固定节宴。</div></div>';
-    const inFeast=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 正坐在席上：宴还没散
-    const serial=xunSerial(state.time),performed=state.lastFestPerfSerial===serial;
-    const reason=performed?'本旬已献过。':!inFeast?(state.lastFestSerial===serial?'本旬宴已过，不再补献。':'赴宴入席后方可献艺。'):
-      (state.energy??0)<focusEnergyCost('节宴献艺')?'精力不足。':'';
+    const {fest,cost,reason}=festivalStage(state,phase==='EVENT_CHOICE'?sceneCtx:null);
+    if(!fest)return '<div class="sec"><div class="sheet-note">'+reason+'</div></div>';
     const done=!!reason;
     const sk=(state.protagonist&&state.protagonist.skills)||{};
     const rows=ART_SKILLS.filter(k=>skillKeyIn(sk,k)&&!skillRestriction(state,k)).map(k=>{
       const key=skillKeyIn(sk,k),v=Number(sk[key])||0;
-      if((k==='琴'||k==='歌'||k==='舞')&&piecesOfSkill(k).length){
-        return piecesOfSkill(k).map(pc=>{
+      const choices=festivalPieces(k);
+      if(choices.length){
+        return choices.map(pc=>{
           const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
           return `<button class="npcrow" ${done?'disabled style="opacity:.45"':''} data-id="${escAttr(pc.id)}" onclick="Game.festPerform('${k}',this.dataset.id)"><span class="nr-name">${esc(pc.name)}</span><span class="nr-depth">${esc(pc.quality||'寻常')} · 熟练 ${mt} · 成算更稳</span></button>`;
         }).join('')+`<button class="npcrow" ${done?'disabled style="opacity:.45"':''} onclick="Game.festPerform('${k}')"><span class="nr-name">${k==='琴'?'即席抚一曲':`即席${k==='歌'?'唱':'舞'}一段`}</span><span class="nr-depth">${SKILL_LEVEL(v)} ${v} · 未成曲目，全看临场</span></button>`;
@@ -368,7 +365,7 @@ const UI={
       return `<button class="npcrow" ${done?'disabled style="opacity:.45"':''} onclick="Game.festPerform('${k}')"><span class="nr-name">${k}</span><span class="nr-depth">${SKILL_LEVEL(v)} ${v} · ${note}</span></button>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">${esc(fest.name)} · 席间献艺</div>
-      <div class="sheet-note">耗精力 ${focusEnergyCost('节宴献艺')} · 一宴一回。${reason?'<br>'+esc(reason):''}</div>
+      <div class="sheet-note">耗精力 ${cost} · 一宴一回。${reason?'<br>'+esc(reason):''}</div>
       ${rows||'<div class="sheet-note">眼下没有可献的才艺。</div>'}
       <div class="setbtns"><button class="btn btn-line" onclick="${phase==='EVENT_CHOICE'?'UI.closeSheet()':'UI.openSheet(\'宫务\')'}">${phase==='EVENT_CHOICE'?'返回':'返回宫务'}</button></div></div>`;
   },

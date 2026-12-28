@@ -10120,26 +10120,31 @@ const Game={
     if(!ART_SKILLS.includes(k)){toast('此艺不列席间献艺');return} // 骑射、烹饪不上宴
     const issue=skillRestriction(state,k);
     if(issue){toast(issue);return}
-    const banquet=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 宴席对话里当场献：结果落在席上，不弹窗
-    if(!banquet){toast('赴宴后才能在席上献艺');return}
-    const fest=festivalOf(state.time);
-    if(!fest){toast('本旬没有固定节宴');return}
-    if(state.lastFestPerfSerial===xunSerial(state.time)){toast('本旬已经献过艺了');return}
-    if((state.energy??0)<focusEnergyCost('节宴献艺')){toast('精力不足，撑不起这一场');return}
+    const {fest,cost,reason,serial}=festivalStage(state,phase==='EVENT_CHOICE'?sceneCtx:null);
+    if(reason){toast(reason);return}
     const p=state.protagonist,sk=p.skills||{};
     const key=skillKeyIn(sk,k);
     if(!key){toast('这门还没入门');return}
-    const pc=pieceId?pieceById(pieceId):null;
-    if(pieceId&&(!pc||pc.skill!==k)){toast('这件作品与所选才艺不符');return}
+    const pc=pieceId?festivalPieces(k).find(x=>x.id===pieceId):null;
+    if(pieceId&&!pc){toast('这件作品与所选才艺不符');return}
     const act=pc?({琴:`抚了一曲${pc.name}`,歌:`唱起自己谱的${pc.name}`,舞:`当席舞了一折${pc.name}`}[k]||`献上${pc.name}`):({琴:'抚了一曲',棋:'对了一局',书:'当席写了一幅字',画:'即席勾了一幅小景',歌:'起身唱了一支',舞:'在席前舞了一段',女红:'呈上一件绣样',医术:'讲了一段脉理',莳花:'呈上一盆新培的花',香道:'当席焚了一炉香'}[k]||'献了一艺');
-    if(note===undefined){this.stageSceneAct(`（${act}）`,n=>this.festPerform(k,pieceId,n));return}
+    if(note===undefined){
+      const feast=sceneCtx.banquet,original=JSON.stringify(pc);
+      this.stageSceneAct(`（${act}）`,n=>{
+        if(sceneCtx.banquet!==feast||xunSerial(state.time)!==serial||
+          pc&&(!festivalPieces(k).includes(pc)||JSON.stringify(pc)!==original)){
+          this.clearActChip();toast('宴席或所选曲目已有变化，请重新选择');return;
+        }
+        return this.festPerform(k,pieceId,n);
+      });
+      return;
+    }
     this.sendSceneAct(`（${act}）`,note);
     const before=Number(sk[key])||0;
     UI.closeSheet();
     ensureXunBook();
-    const cost=focusEnergyCost('节宴献艺');
     state.energy=Math.max(0,Math.round((state.energy??0)-cost));
-    state.lastFestPerfSerial=xunSerial(state.time);
+    state.lastFestPerfSerial=serial;
     const swing=Math.floor(Math.random()*25)-12; // 临场发挥
     const scaleBonus=fest.scale==='大宴'?5:0;
     const tired=(state.energy<25)?-8:0; // 精力见底，席上容易失手
@@ -10163,9 +10168,11 @@ const Game={
     if(silver){p.silver=(Number(p.silver)||0)+silver;deltas.push(`银两 +${silver}`)}
     const pts=paceDelta(tier==='great'?3:tier==='good'?1:0);
     if(pts){p.points=(Number(p.points)||0)+pts;deltas.push(`积分 +${pts}`)}
-    const prize=feastOrnament(state,tier);
+    const reward=feastOrnament(state,tier),received=[];
+    if(reward)addToInventory([{...Dressing.stock(reward.name),count:1,src:'御赐',note:'御赐 · '+fest.name+'献艺',pawnable:false}],
+      {added:received,receipt:{npc:emperorKey(),reason:fest.name+'献艺',proof:reward.name}});
+    const prize=received[0];
     if(prize){
-      addToInventory([{...Dressing.stock(prize.name),count:1,src:'御赐',note:'御赐 · '+fest.name+'献艺',pawnable:false}],{receipt:{npc:emperorKey(),reason:fest.name+'献艺',proof:prize.name}});
       deltas.push('御赐「'+prize.name+'」×1');
       flushAcquired();
     }
@@ -10192,15 +10199,10 @@ const Game={
     logXunAction(`节宴献艺·${perfName}`);
     if(tier==='great')chronicleAdd(`节宴献艺：${fest.name}上${perfName}得彩`);
     syncActionState();UI.updateStatusbar();
-    if(banquet){
-      sceneCtx.perfBusy=false;
-      this.sayNarrative(flavor,true); // 本地献艺结果整段是旁白；宴名、曲名的引号不作台词
-      this.bubble('sys','',`【席间献艺】${tierText}${deltas.length?'　'+deltas.join('　'):''}`);
-      this.renderSceneOpts(sceneCtx.lastOptions||[]);
-      if(state.energy<0)toast('精力已尽，散席后该歇了',3000);
-      return;
-    }
-    UI.actResult('节宴献艺 · '+perfName,flavor,deltas);
+    sceneCtx.perfBusy=false;
+    this.sayNarrative(flavor,true); // 本地献艺结果整段是旁白；宴名、曲名的引号不作台词
+    this.bubble('sys','',`【席间献艺】${tierText}${deltas.length?'　'+deltas.join('　'):''}`);
+    this.renderSceneOpts(sceneCtx.lastOptions||[]);
   },
   practicePiece(id){ // 温习旧曲：只精熟这一件，不会再起新功课
     if(!state||!state.protagonist){toast('尚未开局');return}

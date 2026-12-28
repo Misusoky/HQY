@@ -175,8 +175,7 @@ const Dressing=(()=>{
     const layers=changePart(s,part,headId(part,before),null);
     const inventory=(s.inventory||[]).slice();
     // 旧的暂借记录不能复制行囊中已有的原件，也不能收回已经转交给别人的信物。
-    if(item.pieceId&&(inventory.some(it=>it?.pieceId===item.pieceId)||
-      (s.keepsakeBook?.records||[]).some(r=>r?.id===item.pieceId&&r.owner!=='player')))
+    if(item.pieceId&&!Keepsakes.returnable(s,item))
       return commit(s,layers,inventory,save);
     const position=index>vacantIndex(s,part)?index-1:index;
     const stack=sameStack(item,inventory[position])?position:inventory.findIndex(it=>sameStack(item,it));
@@ -188,6 +187,7 @@ const Dressing=(()=>{
   // cancel 会移除已退还的记录，重复读档或回到旬首不再增加件数。
   function releaseHeld(s){
     if(!s?.dressLayers)return;
+    const hair=active(s,'hair')?.item.pieceId||s.dressLayers.hairPiece;
     for(const key of Object.keys(heads)){
       // 下架款只还原本部位。「海棠」旧妆和同名上装各在自己的栏位。
       if(!Object.hasOwn(s.dressLayers,key)&&!active(s,key))continue;
@@ -195,6 +195,7 @@ const Dressing=(()=>{
       if(Array.isArray(s.inventory)&&active(s,key))cancel(s,key,()=>true);
       s.dressLayers[key]=style;
     }
+    if(hair&&Array.isArray(s.inventory))Keepsakes.bindHair(s,hair);
   }
   return {exclusive,available,heads,labels,headId,choices,active,wear,cancel,releaseHeld,ornaments,match,stock,partOf};
 })();
