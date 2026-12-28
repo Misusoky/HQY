@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-489';
+const VERSION = 'hqy-490';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -16,7 +16,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=487',
+  './css/game.css?v=490',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -28,17 +28,17 @@ const ASSETS = [
   './assets/ui/menu-marks/vessel.svg',
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
-  './js/content.js?v=487',
-  './js/rules.js?v=487',
+  './js/content.js?v=490',
+  './js/rules.js?v=490',
   './js/family-origins.js?v=487',
   './js/outside-palace.js?v=487',
   './js/wardrobe.js?v=467',
   './js/social-visits.js?v=487',
-  './js/storage.js?v=487',
+  './js/storage.js?v=490',
   './js/trial.js?v=331',
-  './js/model.js?v=487',
+  './js/model.js?v=490',
   './js/sfx.js?v=216',
-  './js/ui.js?v=487',
+  './js/ui.js?v=490',
   './js/outside-talk.js?v=487',
   './js/dev-numbers.js?v=224',
   './css/dev-numbers.css?v=172',
@@ -49,7 +49,7 @@ const ASSETS = [
   './js/go-puzzle.js?v=77',
   './js/butterfly.js?v=487',
   './js/butterfly-save-consent.js?v=445',
-  './js/butterfly-catalog.js?v=445',
+  './js/butterfly-catalog.js?v=490',
   './docs/butterfly-manual.md?v=488',
   './js/life-endings.js?v=465',
   './js/life-card.js?v=445',
@@ -60,8 +60,8 @@ const ASSETS = [
   './js/studio-practice.js?v=177',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=463',
-  './js/game.js?v=487',
-  './js/panel-guides.js?v=487',
+  './js/game.js?v=490',
+  './js/panel-guides.js?v=490',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=284',
   './css/courtyard-planting.css?v=284',
