@@ -12454,7 +12454,7 @@ function playerKnowsNpcFact(id,fact,s=state){
     (s?.recentConfirmedFacts||[]).some(text=>timelineTextKey(text).includes(key));
 }
 function ordinaryVisitNews(s,id){
-  if(!s||!id||!['familiar','close','ally'].includes(relTier(id).key))return false;
+  if(!s||!id||!['familiar','close','ally'].includes(relTier(id,s).key))return false;
   return hashStr([s.time?.era,s.protagonist?.name,s.turn,id,'visit-news'].join('|'))%100<25;
 }
 function npcLifeMeetingBrief(meeting){
@@ -15526,8 +15526,8 @@ function relCue(who){ // 本场交往分寸：让她按亲疏说话，而不是�
   const seen=t.meets==null?'':(t.first?'入宫后的会面记录尚少；':`入宫后已有 ${t.meets} 次会面记录；`);
   const low=t.key==='new'||t.key==='cold'||t.key==='feud';
   const tail=low
-    ?'交情不到时，她要办的事只露在动作与神色里（东西断了、人慌了、话到一半咽回去），搭不搭手由玩家自己提；她不得先开口请主控帮忙，不得把手里的活计往你眼前一递，也不得先问你会不会写字、针线、认不认路、认不认得人，再顺势把差事派给你。真要托事，须先有上命、共同利益、把柄或人情作由头。'
-    :'托事仍须有由头（上命、共同利益、把柄或人情），不是想到什么就使唤你；她不会一见面就熟络到没有分寸。';
+    ?'寻常见面可以问候或闲聊，不无故求助或试探手艺。若有在案的上命、旧约、职分或争执，只按实情回应；搭不搭手由玩家决定。'
+    :'托事仍须有由头，不把相熟当作一定答应。';
   return `此人（${dispName(id)}）与主控：${t.label}（好感 ${v}）。${seen}分寸：${t.allow}。${t.deny?`不可：${t.deny}。`:''}${tail}`;
 }
 function relOpeningNote(who){ // 开场轮的单句约束：拜访、偶遇写在哪一段，够模型看
@@ -15535,10 +15535,12 @@ function relOpeningNote(who){ // 开场轮的单句约束：拜访、偶遇写�
   if(typeof UI!=='undefined'&&UI.isEmperorId(w))return '';
   // 拜访开场可能传来现称，本人接话和求援均按同一名册键读交情、会面账。
   const id=canonicalSceneWho(w)||w,label=dispName(id),t=relTier(id);
+  const first=t.meets===0&&isConsortNpc(id,state.npcs?.[id])?
+    '入宫后尚无当面记录；知道姓名不等于有交情。先按身份自然见礼，初识时相互引见。已有亲缘或旧事只按本档履历。':'';
   if(!(t.key==='new'||t.key==='cold'||t.key==='feud')){
     return label===id?'':`\n【交情】${label}与主控${t.label}（好感 ${t.value}${t.meets==null?'':'，已见 '+t.meets+' 次'}）。${t.allow}。`;
   }
-  return `\n【交情】${label}与主控${t.first?'入宫后交往尚少':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）：她不会开口请主控出力、捎话、递物、借银或帮忙，哪怕举手之劳；也不会先问你会不会写字、针线、认不认路，再顺势派件差事给你。她的难处只露在言行里，搭不搭手由主控自己提。`;
+  return `\n【交情】${label}与主控${t.first?'入宫后交往尚少':`只是${t.label}`}（好感 ${t.value==null?'尚无往来':t.value}）。${first}日常照面不派差、探手艺或先托私事，来意和已知事实以本次安排及存档为准。`;
 }
 function personaActText(traits){
   const ps=normalizePersona(traits||[]).map(t=>PERSONA_ACT[t]).filter(Boolean);

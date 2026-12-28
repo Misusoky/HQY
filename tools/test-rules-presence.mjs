@@ -184,3 +184,52 @@ test('同一结果照抄进另一张单、与成败相反或向旁人复命都�
   assert.equal(run("prove('player',{id:'dialogue-task-0-2'})"),null);
   assert.equal(run("prove('player').completionEvidence"),'信已经送到。');
 });
+
+test('先由宫人引见，访客本人到场后才累计一次会面，转述、失约与宴席均不冒认',()=>{
+  const {run}=meeting();
+  run(`state.npcMeets={};const npc='陆嫔',servant='章美人之侍女';
+    const escort={type:'say',who:servant,text:'请稍坐。'};
+    const speaker={type:'say',who:npc,text:'让你久等了。'};
+    const present=(parts,other={})=>Game.sceneAttendance({scene:{who:servant,parts},...other},parts);
+    sceneCtx={who:servant,visitId:npc,lines:[],cast:[]};
+    present([escort,{...speaker,type:'quote'}]);present([{...speaker,unverified:true}]);
+    present([speaker],{_exitBlocked:true});`);
+  assert.equal(run('Object.keys(state.npcMeets).length'),0);
+  run('present([speaker]);present([speaker]);sceneCtx.who=npc;present([speaker])');
+  assert.equal(run('state.npcMeets[npc]'),1);
+  for(const opt of ['envoy:{from:npc}','banquet:{}','heirFamily:{}','departed:[npc]']){
+    run('sceneCtx={who:npc,lines:[],cast:[],'+opt+'};present([speaker])');
+    assert.equal(run('state.npcMeets[npc]'),1,opt);
+  }
+});
+
+test('初识由有出处的开场意图核对，请托和引见分开，问候中的遣词不决定是否重写',()=>{
+  const {run}=meeting();
+  run(`state.npcMeets={};state.npcs.陆嫔.known=false;
+    const greeting='劳烦你坐一坐，隔着帘子会不会有些冷？';
+    const first=(kind,quote=greeting,type='say',who='陆嫔',visitKind='visit')=>Game.visitOpeningClaimIssue({
+      hasEvent:true,scene:{state:'ongoing',who:'陆嫔',parts:[{type,who:'陆嫔',text:greeting}],
+        openingClaim:{kind,who,quote}}},'陆嫔',{visitKind});`);
+  assert.match(run("relOpeningNote('陆嫔')"),/尚无当面记录.*自然见礼/);
+  assert.equal(run("first('greeting')"),'');
+  assert.match(run("first('personalRequest')"),/初识/);
+  assert.match(run("first('priorMeeting')"),/初见/);
+  assert.match(run("first('summons')"),/来意/);
+  assert.equal(run("first('summons',greeting,'say','陆嫔','summon')"),'');
+  assert.equal(run("first('personalRequest',greeting,'quote')"),'');
+  assert.equal(run("first('personalRequest','另一句')"),'');
+  assert.equal(run("first('personalRequest',greeting,'say','章美人')"),'');
+  run("state.npcMeets.陆嫔=7;state.relationships.陆嫔.value=61");
+  assert.equal(run("first('personalRequest')"),'');
+  assert.equal(run("first('priorMeeting')"),'');
+});
+
+test('御花园已约定的人必须本人到场说话，转述、来使或已经收场都不能耗去约定',()=>{
+  const {run}=meeting();
+  run(`const line={type:'say',who:'陆嫔',text:'你也在此？'};
+    const missed=(patch={},mode='ongoing')=>Game._gardenMeetMissed({hasEvent:true,scene:{
+      state:mode,who:'陆嫔',parts:[{...line,...patch}]}},'陆嫔');`);
+  assert.equal(run('missed()'),false);
+  for(const arg of ["{who:'章美人'}","{type:'quote'}","{unverified:true}","{type:'narr'}","{},'resolve'"])
+    assert.equal(run('missed('+arg+')'),true,arg);
+});
