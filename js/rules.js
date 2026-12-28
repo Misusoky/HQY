@@ -1712,8 +1712,18 @@ function courtKinMismatch(text,who,cast){
     return phrase&&childName.test(phrase.slice(0,2));
   }));
 }
+// 初封名册的出身对玩家只是耳闻，对本人是原始家世。旧档只读本人可知且非传闻的制式履历。
+function npcBirthOrigin(s,id){
+  const rows=s.npcs?.[id]?.profile?.biography;
+  if(!Array.isArray(rows))return '';
+  const entry=rows.find(b=>b?.birthRecord===true&&!b.doubt&&storyAudienceAllows(s,b.knownTo,id));
+  const first=entry?.text||biographyKnownTo(s,rows,id).map(b=>String(b.text||b).trim())
+    .find(t=>/^(?:今岁选秀入宫[，、]\s*)?出身/.test(t));
+  return String(first||'').replace(/^(?:今岁选秀入宫[，、]\s*)?出身[：:]?\s*/,'').split(/[，。；、]/)[0].trim().slice(0,40);
+}
 function courtBirthFamily(id){
-  return state.npcs[id]?.profile?.biography?.find?.(e=>/^出身/.test(e?.text))?.text.split(/[，。；]/)[0].slice(0,14)||'';
+  const origin=npcBirthOrigin(state,id);
+  return origin?('出身'+origin).slice(0,14):'';
 }
 // 仅给谋划的一小段材料。秘密取题眼，不交出未获知的整段原文或玩家的存档。
 function courtPortrait(id,opening=false,journal=false){
@@ -6288,7 +6298,7 @@ function mindReadable(s,id){
 function mindReadCourt(s,id){
   const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
   const myGrade=addressGrade(me.rank),npcRank=String(npc.rank||'').trim();
-  const npcTitle=rankTitleOf(npcRank),npcGrade=addressGrade(npcRank);
+  const npcGrade=addressGrade(npcRank);
   const comparable=!!(myGrade&&npcGrade&&!/太后/.test(npcRank));
   const sameGrade=comparable&&myGrade===npcGrade;
   return {
@@ -6297,13 +6307,18 @@ function mindReadCourt(s,id){
     npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':addressGradeIndex(npcRank)<addressGradeIndex(me.rank)?'低于主控':'高于主控'
   };
 }
-function parseMindImpression(raw){
+function parseMindImpression(raw,structured=false){
   const src=String(raw||''),a=src.indexOf('{'),b=src.lastIndexOf('}');
-  let impression='';
-  try{if(b>a)impression=JSON.parse(src.slice(a,b+1))?.impression;}catch{}
-  if(typeof impression==='string'&&impression.trim())return {impression:impression.trim()};
+  let v;
+  try{if(b>a)v=JSON.parse(src.slice(a,b+1))}catch{ /* 统一以无效回包退回 */ }
+  if(typeof v?.impression==='string'&&v.impression.trim()&&(!structured||Object.hasOwn(v,'mind'))){
+    const result={impression:v.impression.trim()};
+    if(Object.hasOwn(v,'mind'))result.mind=v.mind;
+    return result;
+  }
   const err=new Error('没能看清对方的心思，读心笺已退回');err.invalidJson=true;throw err;
 }
+// 只兼容早期只给 impression 的适配器。当下请求要求 mind 对象，不凭句式推定言者和品级。
 function mindReadPerspective(text,court){
   // 开头写成「你觉得她…」是在替玩家想，不是对方的心声。只拦明确的倒置。
   if(/^[\s「“（(]*(?:你|主控)(?:心里|暗自|一向|素来|本就|向来|却也){0,2}(?:当|觉得|以为|认定|怀疑|看不起|轻看|不信|信不过|忌惮|瞧不起|把|对)[，、\s]*(?:她|他|对方|此人)/.test(text))return false;
@@ -6312,14 +6327,12 @@ function mindReadPerspective(text,court){
 }
 // 家世以原始人物档案为准，不把拜访中的劝慰或传闻变成对方的出身。
 function mindReadOrigins(s,id){
-  const person=s.npcs?.[id]||{},player=s.protagonist||{};
-  const records=biographyKnownTo(s,person.profile?.biography,id);
-  const row=records.map(b=>String(b?.text||b||'').trim()).find(t=>/^(?:今岁选秀入宫[，、]\s*)?出身/.test(t));
-  const own=String(row||'').replace(/^(?:今岁选秀入宫[，、]\s*)?出身[：:]?\s*/,'').split(/[，。；、]/)[0]
-    .replace(/(?:出身|之家|人家|门第|之女)$/,'').trim().slice(0,20);
+  const player=s.protagonist||{};
+  const own=npcBirthOrigin(s,id).replace(/(?:出身|之家|人家|门第|之女)$/,'').trim().slice(0,20);
   const pFamily=heqinSecret(s)?['雁国遗族，父母殁于国破']:[player.family,player.origin].filter(Boolean);
   return {speaker:own.length>=2?own:'',player:pFamily.join('；').slice(0,120),
-    shared:own.length>=2&&[...pFamily,!heqinSecret(s)&&player.familyBackstory].some(t=>t&&String(t).includes(own))};
+    // 只有旧版无核对栏的印象用过这个兼容标记。当前心声按各自档案分别引用。
+    get shared(){return own.length>=2&&[...pFamily,!heqinSecret(s)&&player.familyBackstory].some(t=>t&&String(t).includes(own))}};
 }
 function mindReadOriginConsistent(text,origins,court){
   const own=origins?.speaker;
@@ -6354,6 +6367,52 @@ function mindReadRankConsistent(text,court){
   if(court.npcToPlayer==='低于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我低|低于我|不及我)|我的?(?:位[份分]|品级)(?:比你高|高于你)|你比我低一?阶|你在我之下/.test(text))return false;
   if(court.npcToPlayer==='高于主控'&&/你(?:的)?(?:位[份分]|品级)(?:比我高|高于我)|我的?(?:位[份分]|品级)(?:比你低|低于你|不及你)/.test(text))return false;
   return true;
+}
+// 只给这一位亲历、亲耳听到和可据的人物档案。相识与否、性情和打算都不能充作已发生的事。
+function mindReadView(s,id,records){
+  const n=s.npcs[id],profile=n.profile||{},court=mindReadCourt(s,id),origins=mindReadOrigins(s,id);
+  const refs=(rows,prefix)=>rows.map((v,i)=>({...v,ref:prefix+(i+1)}));
+  const bio=(key,limit)=>biographyKnownTo(s,profile[key],id).slice(-limit).map(row=>({
+    time:typeof row.time==='string'?row.time:undefined,text:String(typeof row==='string'?row:row.text||'').slice(0,180)
+  })).filter(b=>b.text);
+  const together=records.slice(-14).filter(h=>Array.isArray(h?.knownTo)&&storyRecordKnown(s,h,id))
+    .map(h=>({旬:xunNoOf(h.turn),经过:(storyRecordNarrative(h)||h.log||'').slice(0,150)})).filter(h=>h.经过);
+  const hidden=n.hidden||{},speakerHidden={};
+  for(const k of ['真实性情','性情','对主控','口吻','在意']){
+    if(typeof hidden[k]==='string')speakerHidden[k]=hidden[k].slice(0,120);
+  }
+  const emperor=isEmperorInSave(s,id);
+  if(emperor&&s.world?.emperor?.persona){
+    delete speakerHidden.真实性情;
+    speakerHidden.帝设=emperorPersonaText(s);
+  }
+  if(!emperor)speakerHidden.当前目标=String(npcCurrentAim(s,id)).slice(0,100)||undefined;
+  const {label,num}=registryRelation(s,id);
+  return {
+    speakerId:id,speaker:court.npc.name,listener:court.player.name,currentCourt:court,
+    origins:{speaker:origins.speaker,player:origins.player},speakerHidden,
+    speakerProfile:{traits:speakerHidden.帝设?[]:normalizePersona(profile.traits),recent:refs(bio('recent',6),'R'),biography:refs(bio('biography',8),'B')},
+    relationship:num==null?null:{type:label,value:num},recentTogether:refs(together,'T'),heard:refs(scenePlayerWordRecall(s,id,records),'H')
+  };
+}
+function mindReadProblem(value,view,legacyOrigins){
+  const line=value?.impression,court=view.currentCourt;
+  if(typeof line!=='string'||!line.trim()||Array.from(line).length>80)return '心声不完整或超过八十字';
+  if(!Object.hasOwn(value,'mind')){
+    // 旧适配器没有随文交回核对栏，只检查明确的倒置。正式请求在解析时即要求该栏。
+    if(!mindReadOriginConsistent(line,legacyOrigins,court)||!mindReadPerspective(line,court))return '这次所见弄反了人物';
+    if(!mindReadRankConsistent(line,court))return '所见与当前位份不符';
+    return '';
+  }
+  const m=value.mind;
+  if(!m||m.speaker!==view.speakerId||m.listener!=='player')return '这次所见弄反了人物';
+  if(!['none',court.npcToPlayer,'past'].includes(m.rank))return '所见与当前位份不符';
+  if(m.mine!=='none'&&(m.mine!=='speaker'||!view.origins.speaker)||
+     m.yours!=='none'&&(m.yours!=='player'||!view.origins.player))return '家世没有依据或归属有误';
+  const source=new Set([...view.speakerProfile.biography,...view.speakerProfile.recent,...view.recentTogether,...view.heard].map(v=>v.ref));
+  if(!Array.isArray(m.refs)||!m.refs.length||!m.refs.every(ref=>ref==='status'||source.has(ref))||
+     m.rank==='past'&&!m.refs.some(ref=>source.has(ref)))return '旧事没有相应见闻';
+  return '';
 }
 function normalizeProtagonistRank(s){
   if(!s?.protagonist)return;
@@ -12546,9 +12605,9 @@ function npcLifePrompt(){
   if(book.turn!==state.turn||book.resolved===book.turn||!book.slots?.length)return '';
   const rows=book.slots.filter(id=>npcLifeEligible(id)&&!book.fixedSlots?.[id]&&!npcLifeFixed(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed)).map(id=>{
     const n=state.npcs[id],a=n.lifeArc||{};
-    const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));
+    const openingFam=npcBirthOrigin(state,id);
     const goal=npcCurrentAim(state,id);
-    return {npc:id,name:n.realName,rank:courtLabel(n.rank,id),age:n.age,traits:npcTraits(n),family:openingFam?.text,residence:residenceOf(state,id),neighbors:Object.keys(state.npcs||{}).filter(other=>PalaceBonds.active(state,other)&&sharedResidencePalace(state,id,other)).map(other=>({npc:other,tie:courtTie(id,other)})),watched:dueNpcSpyIds().includes(id)||undefined,
+    return {npc:id,name:n.realName,rank:courtLabel(n.rank,id),age:n.age,traits:npcTraits(n),family:openingFam||undefined,residence:residenceOf(state,id),neighbors:Object.keys(state.npcs||{}).filter(other=>PalaceBonds.active(state,other)&&sharedResidencePalace(state,id,other)).map(other=>({npc:other,tie:courtTie(id,other)})),watched:dueNpcSpyIds().includes(id)||undefined,
       favor:n.favor,children:!!n.child,office:a.office,goal,
       topic:a.topic,previous:a.facts?.slice(-3),next:a.next,others:a.others,wrap:a.next&&a.steps>=NPC_LIFE_MAX_STEPS-1||undefined,
       ties:Object.entries(a.ties||{}).filter(([peer])=>PalaceBonds.active(state,peer)&&courtTie(id,peer)).slice(-4),往来:PalaceBonds.memories(state,id),应允:PalaceBonds.intention(state,id)||undefined,avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
@@ -19943,7 +20002,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   const age=wlInt(15,19);
   const aim=npcInitialAim('annual');
   const npc={known:false,metAt:fmtTime(),name,realName,rank,faction:'',age,
-    profile:{traits,biography:[{time:fmtTime(),text:`今岁选秀入宫，出身${String(family||'').split('，')[0]}`,src:'听说'}],impressions:{},recent:[],depth:'初识'},
+    profile:{traits,biography:[{time:fmtTime(),text:`今岁选秀入宫，出身${String(family||'').split('，')[0]}`,src:'听说',birthRecord:true}],impressions:{},recent:[],depth:'初识'},
     hidden:{真实性情:personaLine(traits,'初入宫，锋芒还收着'),...aim,对主控:'新入宫，先看你在这宫里站得稳不稳'}};
   npc.avatarCat='consort';
   npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
@@ -20144,7 +20203,7 @@ function buildOpeningWorld(proto,table=null){
   const addNpc=(name,rank,faction,traits,family,hidden,depth='初识',known=false,realName='',age=null)=>{
     if(!name||npcs[name])return;
     npcs[name]={known, name, rank, faction, realName, age,
-      profile:{traits:normalizePersona(traits||[]), biography:family?[{time:metAt,text:`出身${family}`,src:'听说'}]:[], impressions:{}, recent:[], depth},
+      profile:{traits:normalizePersona(traits||[]), biography:family?[{time:metAt,text:`出身${family}`,src:'听说',birthRecord:rank!=='皇嗣'}]:[], impressions:{}, recent:[], depth},
       hidden:hidden||{}};
   };
   const addRelRaw=(who,val)=>{if(who&&!rels[who])rels[who]=val};

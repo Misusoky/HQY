@@ -1749,7 +1749,7 @@ async function callModel(userMsg,opts){
     if(expect==='miaoyan'){parseMiaoyanReply(raw);return}
     if(expect==='layoutResult'){parseLayoutStory(raw,opts.layoutMark||opts.layoutStatus,opts.layoutMark?state:null);return}
     if(expect==='poetryGrade'){PoetryMeet.grade(raw);return}
-    if(expect==='impression')return parseMindImpression(raw);
+    if(expect==='impression')return parseMindImpression(raw,opts?.mindReport);
     if(expect==='craft'){
       let ok=false;
       try{
