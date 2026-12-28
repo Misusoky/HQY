@@ -363,7 +363,7 @@ const PanelGuides=(()=>{
       订正:tip('.npc-correction','上回那句话有下文了','新证据会在原来那一笔下面标出日期。对照上面的新说法和下面的原传闻，就知道哪一步已经证实，哪一步还存疑。'),
       overview:shared('概况默认展开，档案入口已说明关系与求师'),activity:historyOnly,
       tastes:skip('仅列已知喜好，获得方式在拜访时说明'),
-      mind:tip(['[data-fold-key$="|mind"] button', '[data-fold-key$="|mind"] summary'],'读心能看到什么？','有「读心笺」时，看到对方此刻的想法才用掉一张。等候时关闭或切换人物会取消。偶尔还能发现私事，能拿来交涉的才会记到「布局」的「把柄」里。')},
+      mind:tip(['[data-fold-key$="|mind"] button', '[data-fold-key$="|mind"] summary'],'读心能看到什么？','已识的人物有读心入口时，看到对方此刻的想法才用掉一张「读心笺」。等候时关闭或切换人物会取消。偶尔还能发现私事，能拿来交涉的才会记到「布局」的「把柄」里。')},
     宫人详情:{overview:shared('概况默认展开，沿用宫人档案说明'),tastes:historyOnly,lore:historyOnly,old:historyOnly,
       job:tip(['[data-fold-key$="|job"] button', '[data-fold-key$="|job"] summary'],'这份差事交给她？','对照她的本事和当下空缺，点想让她领的差事。一个人可以兼差，换人时先点原来那个人的「卸任」，空出名额后再派新人。'),
       loyalty:tip(['@查底', '[data-fold-key$="|loyalty"] summary'],'想知道她忠不忠心？','每位宫人每旬可在这里领一回赏，银子记入本人名下，与当面交付同档赏银共用本旬好感增益。怀疑她替别人办事，点「查底」要花 10 点精力和 10 两银子，未必一次就查得出。'),

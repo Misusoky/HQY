@@ -1101,7 +1101,7 @@ const UI={
     const {hearing,ready,canRequestOrder,next,stage}=supplyCaseProgress(sc,now);
     const button=(action,label,enabled=true)=>`<div class="setbtns" style="margin-top:6px"><button type="button" class="btn btn-line" ${enabled&&phase==='FOCUS_SELECT'?'':'disabled'} data-id="${escAttr(sc.id)}" onclick="Game.supplyCaseAction('${action}',this.dataset.id)">${esc(label)}</button></div>`;
     const row=(name,status)=>`<div class="itemrow"><span>${esc(name)}</span><span class="cnt">${esc(status)}</span></div>`;
-    const has=name=>(state.inventory||[]).some(it=>it?.name===name&&it.count>0);
+    const has=name=>guardOn(name,state);
     const cost=SUPPLY_EVIDENCE_COST;
     const enough=state.energy>=cost;
     const leads=!c.lead&&!c.ledger;
@@ -3503,7 +3503,7 @@ const UI={
     const ta=npcSexOf(state,id)==='m'?'他':'她';
     const v=impView[id];
     if(v==='…')return `<div class="sheet-note">笺上火光一闪，${ta}的影子正在笺上聚拢……</div>`;
-    const own=(state.inventory||[]).filter(x=>x.name==='读心笺').reduce((a,x)=>a+(Number(x.count)||0),0);
+    const own=(state.inventory||[]).filter(x=>courtConsumable(x,'读心笺')).reduce((a,x)=>a+Number(x.count),0);
     const read=label=>`<button class="npcrow" style="width:100%" data-id="${escAttr(id)}" onclick="Game.readMind(this.dataset.id)"><span class="nr-name">${label}</span><span class="nr-depth">读心笺 ×1</span></button><div class="sheet-note">尚有 ${own} 张。</div>`;
     if(v&&typeof v==='object')return `<div class="rel" style="display:block;min-width:0;overflow-wrap:anywhere;white-space:normal">「${esc(v.text)}」</div>
       <p class="sheet-note">这是${ta}心里的话，止于第 ${xunNoOf(v.turn)} 旬。</p>
@@ -3569,7 +3569,7 @@ const UI={
       ${visit}
       ${section('tastes','喜好',this.npcTastesHtml(id))}
       ${section('activity',ta+'近来',link+this.npcTimelineHtml(id))}
-      ${exit||staff&&!n?.known?'':section('mind',ta+'对你',this.mindSection(id))}
+      ${exit||!mindReadable(state,id)?'':section('mind',ta+'对你',this.mindSection(id))}
     </div>`;
   },
   npcTimelineHtml(id,full=false){

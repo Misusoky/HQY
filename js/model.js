@@ -10,33 +10,6 @@ const HISTORY_NOTES=8;          // 更早的承接看大事记、在办任务和
 const HISTORY_CAP=80;           // 本地最多保留的旬数
 let lastApiStat=null;           // 上次请求的耗时与 token 用量：设置页可见，便于判断慢在输入还是输出
 /* ============================================================ 提示词 */
-function biographyKnownTo(s,rows,who){
-  if(!Array.isArray(rows))return [];
-  return rows.filter(b=>b&&!b.doubt&&!['传闻','听说'].includes(b.src)&&storyAudienceAllows(s,b.knownTo,who));
-}
-function storyRecordKnown(s,row,who){
-  if(!row||!storyAudienceAllows(s,row.knownTo,who)||retiredHeqinRecord(s,row))return false;
-  // 无知情范围的旧版固定纪事，继续在本地展示，不作角色共同经历。
-  if(!row.knownTo&&typeof row.text==='string'&&(row.text===s?.mainLine?.openingBuff||
-    row.text.endsWith('；迷糊蝶引路，入梦相问。')||heqinSecret(s)&&row.text.endsWith('；大婚之夜，帝携雁国家书而来。')&&!isEmperorInSave(s,who)))return false;
-  // 旧档大婚夜整篇包含主控心事，帝的亲见另有共历。亲子私语也不随近旬历史公开。
-  if(heqinSecret(s)){
-    if(row.focus==='大婚夜')return false;
-    if(row.text===HEQIN_OPENING_FACT&&!isEmperorInSave(s,who))return false;
-  }
-  if(!row.knownTo){
-    // 旧版历史的固定入口标签，不从自由正文猜测旁观者、当事人或说过的话。
-    const focus=String(row.focus||'');
-    if(row.turn===0&&focus==='入宫'||row.choice==='剧情应对'||row.playerWords?.length||
-       ['子女·','才艺修习·','温习·','墨妙斋·','研读','抄录','吩咐·','办理·','回话·','问进度·'].some(t=>focus.startsWith(t))||
-       ['马球场·骑射','藏书阁寻书'].includes(focus))return false;
-  }
-  return true;
-}
-// 原文留给玩家。专门办理的实务只用已经核对的经手回执承接，不能再读出一笔未入账的交付。
-function storyRecordNarrative(row){
-  return String(row?.receiptOnly?row.log||'':row?.narrative||'');
-}
 function knownLastNode(s,who){
   if(!s?.lastNode||retiredHeqinRecord(s,s.lastNode))return;
   if(Array.isArray(s.lastNodeKnownTo))return storyAudienceAllows(s,s.lastNodeKnownTo,who)?s.lastNode:undefined;

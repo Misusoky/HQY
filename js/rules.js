@@ -5974,8 +5974,16 @@ function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫�
 }
 function schemeMetaOf(){return state.schemeMeta=state.schemeMeta||{lastSpawn:-99,tickTurn:-1};}
 /* 护身道具：启用中才挡险，每次实际触发只扣一件。 */
+function courtConsumable(it,name){
+  return !!it&&it.name===name&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
+    !it.displayed&&!it.pawned&&!it.durable&&!it.plotId&&!it.pieceId&&!it.keepsake&&!it.heqinRelic&&
+    !it.hiddenFormula&&!it.crafted&&!it.cook&&!it.mat&&(name==='读心笺'||it.usable!==false);
+}
 function guardItem(name,s=state){
-  return (Array.isArray(s?.inventory)?s.inventory:[]).find(it=>it&&it.name===name&&it.durable!==false&&it.equipped!==false&&(it.count==null||Number(it.count)>0));
+  const slips=name==='读心笺'||name==='邂逅笺';
+  return (Array.isArray(s?.inventory)?s.inventory:[]).find(it=>slips?courtConsumable(it,name):
+    it&&it.name===name&&!it.pawned&&!it.displayed&&!it.plotId&&!it.pieceId&&it.durable!==false&&it.equipped!==false&&
+    (it.count==null||Number.isSafeInteger(Number(it.count))&&Number(it.count)>0));
 }
 function guardOn(name,s=state){return !!guardItem(name,s)}
 function guardSpend(name,s=state){
@@ -6088,6 +6096,10 @@ function protagonistRankParts(s){
     ?bare.slice(epithet.length):bare;
   return {epithet,title,rank:title!==bare?(addressGrade(rank)||'')+title:rank};
 }
+function mindReadable(s,id){
+  const n=Object.hasOwn(s?.npcs||{},id)&&s.npcs[id];
+  return !!n&&n.known!==false&&!npcStoryExit(s,id,n)&&!(typeof Romance!=='undefined'&&Romance.isId(id));
+}
 function mindReadCourt(s,id){
   const p=s.protagonist||{},npc=(s.npcs||{})[id]||{},me=protagonistRankParts(s);
   const myGrade=addressGrade(me.rank),npcRank=String(npc.rank||'').trim();
@@ -6096,7 +6108,7 @@ function mindReadCourt(s,id){
   const sameGrade=comparable&&myGrade===npcGrade;
   return {
     player:{name:p.name||'主控',rank:courtLabel(me.rank,'',s)||'未定',epithet:me.epithet,title:me.rank?consortTitleOf(p.name,me.rank,me.epithet,s):'',isLow:myGrade?!addressIsHighRank(me.rank):null},
-    npc:{name:npc.name||id,rank:courtLabel(npcRank,id,s)||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcRank):null},
+    npc:{name:npcLifeName(id,s),rank:courtLabel(npcRank,id,s)||'未定',isLow:npcGrade&&comparable?!addressIsHighRank(npcRank):null},
     npcToPlayer:!comparable?'不是可按妃嫔品级比较的双方':sameGrade?'与主控同品级':addressGradeIndex(npcRank)<addressGradeIndex(me.rank)?'低于主控':'高于主控'
   };
 }
@@ -6116,13 +6128,13 @@ function mindReadPerspective(text,court){
 // 家世以原始人物档案为准，不把拜访中的劝慰或传闻变成对方的出身。
 function mindReadOrigins(s,id){
   const person=s.npcs?.[id]||{},player=s.protagonist||{};
-  const records=Array.isArray(person.profile?.biography)?person.profile.biography:[];
+  const records=biographyKnownTo(s,person.profile?.biography,id);
   const row=records.map(b=>String(b?.text||b||'').trim()).find(t=>/^(?:今岁选秀入宫[，、]\s*)?出身/.test(t));
   const own=String(row||'').replace(/^(?:今岁选秀入宫[，、]\s*)?出身[：:]?\s*/,'').split(/[，。；、]/)[0]
     .replace(/(?:出身|之家|人家|门第|之女)$/,'').trim().slice(0,20);
-  const pFamily=[player.family,player.origin,player.familyBackstory].filter(Boolean);
-  return {speaker:own.length>=2?own:'',player:[player.family,player.origin].filter(Boolean).join('；').slice(0,120),
-    shared:own.length>=2&&pFamily.some(t=>String(t).includes(own))};
+  const pFamily=heqinSecret(s)?['雁国遗族，父母殁于国破']:[player.family,player.origin].filter(Boolean);
+  return {speaker:own.length>=2?own:'',player:pFamily.join('；').slice(0,120),
+    shared:own.length>=2&&[...pFamily,!heqinSecret(s)&&player.familyBackstory].some(t=>t&&String(t).includes(own))};
 }
 function mindReadOriginConsistent(text,origins,court){
   const own=origins?.speaker;
@@ -10812,6 +10824,33 @@ function storyAudienceAllows(s,ids,who){
   if(!Array.isArray(ids))return true;
   return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
 }
+function biographyKnownTo(s,rows,who){
+  if(!Array.isArray(rows))return [];
+  return rows.filter(b=>b&&!b.doubt&&!['传闻','听说'].includes(b.src)&&storyAudienceAllows(s,b.knownTo,who));
+}
+function storyRecordKnown(s,row,who){
+  if(!row||!storyAudienceAllows(s,row.knownTo,who)||retiredHeqinRecord(s,row))return false;
+  // 无知情范围的旧版固定纪事，继续在本地展示，不作角色共同经历。
+  if(!row.knownTo&&typeof row.text==='string'&&(row.text===s?.mainLine?.openingBuff||
+    row.text.endsWith('；迷糊蝶引路，入梦相问。')||heqinSecret(s)&&row.text.endsWith('；大婚之夜，帝携雁国家书而来。')&&!isEmperorInSave(s,who)))return false;
+  // 旧档大婚夜整篇包含主控心事，帝的亲见另有共历。亲子私语也不随近旬历史公开。
+  if(heqinSecret(s)){
+    if(row.focus==='大婚夜')return false;
+    if(row.text===HEQIN_OPENING_FACT&&!isEmperorInSave(s,who))return false;
+  }
+  if(!row.knownTo){
+    // 旧版历史的固定入口标签，不从自由正文猜测旁观者、当事人或说过的话。
+    const focus=String(row.focus||'');
+    if(row.turn===0&&focus==='入宫'||row.choice==='剧情应对'||row.playerWords?.length||
+       ['子女·','才艺修习·','温习·','墨妙斋·','研读','抄录','吩咐·','办理·','回话·','问进度·'].some(t=>focus.startsWith(t))||
+       ['马球场·骑射','藏书阁寻书'].includes(focus))return false;
+  }
+  return true;
+}
+// 原文留给玩家。专门办理的实务只用已经核对的经手回执承接，不能再读出一笔未入账的交付。
+function storyRecordNarrative(row){
+  return String(row?.receiptOnly?row.log||'':row?.narrative||'');
+}
 function dialogueKnownPending(row,who,s=state){
   if(row.spyLeverage||hospitalCareRow(row))return false;
   if(row.proxyGift)return !!who&&[row.proxyGift.payer,row.proxyGift.carrier].includes(who);
@@ -15083,8 +15122,7 @@ function courtItemTargets(s,kind){
   });
 }
 function incenseStock(s,it){
-  return !!it&&it.name==='迷魂香'&&s?.inventory?.includes(it)&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
-    it.usable!==false&&!it.displayed&&!it.pawned&&!it.durable&&!it.plotId;
+  return courtConsumable(it,'迷魂香')&&!!s?.inventory?.includes(it);
 }
 function incenseFaceTarget(s,ctx){
   if(!ctx||ctx.chamber||ctx.night||ctx.banquet||ctx.investigation||ctx.supplyHearing||ctx.romance||ctx.outside||ctx.heirFamily)return '';

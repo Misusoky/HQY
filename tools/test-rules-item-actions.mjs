@@ -81,3 +81,31 @@ test('慢回包跨档或人物已退场，行动不托管给另一件物品，�
     if(change.includes('dead'))assert.equal(run('state.energy'),30);
   }
 });
+
+test('读心与份例案耗笺共用道具校验，展示物、任务物、已典物与同名作品都不能抵用',async()=>{
+  const {run,json}=room();
+  run(`const copies=[{pawned:true},{displayed:true},{durable:true},{pieceId:'物证'},{count:1.5},{plotId:'旧案'},
+      {keepsake:true},{crafted:true},{cook:true},{mat:true},{count:0}].map(extra=>({...card,...extra}));
+    state.inventory=copies.slice();read(a)`);
+  assert.equal(run('jobs.length'),0);
+  assert.doesNotMatch(run('UI.mindSection(a)'),/onclick/);
+  assert.equal(run("guardSpend('读心笺')"),false);
+  run("state.inventory.push(card);const use=read(a);jobs[0].answer(answer)");
+  await run('use');
+  assert.deepEqual(json("[card.count,guardSpend('读心笺'),state.inventory.length===copies.length,guardOn('读心笺')]"),[1,true,true,false]);
+  assert.equal(run('state.inventory.every((it,i)=>it===copies[i])'),true);
+});
+
+test('读心回包到达前关系、当事人、原件或现称变动即作废，未认识的名册条目不开放窥心',async()=>{
+  for(const change of ["card.pawned=true","card.plotId='物证'","card.count=1","state.npcs[a].known=false",
+    "state.npcs[a].rankEpithet='安'","state.npcs[a].realName='岑沅'","state.relationships[a]={type:'好感',value:91}"]){
+    const {run}=room();
+    const pending=run("read(a)");
+    run(change+";const before=card.count;jobs[0].answer(answer)");
+    await pending;
+    assert.equal(run("!impView[a]&&card.count===before&&!state.secrets[0].learned"),true,change);
+  }
+  const {run}=room();
+  await run("state.npcs[a].known=false;read(a)");
+  assert.equal(run("jobs.length"),0);
+});

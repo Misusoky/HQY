@@ -10690,7 +10690,7 @@ const Game={
   openTargetPick(i,name,page){
     if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
     const item=state.inventory?.[i];
-    if(item?.name!==name||!(Number(item.count)>0)||item.displayed||item.usable===false){toast('此物当前不能使用');return}
+    if(!courtConsumable(item,name)){toast('此物当前不能使用');return}
     if(name==='同心结'&&state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     this._targetPick={owner:state,turn:state.turn,item,page,name};
     UI.goSheet(page);
@@ -10699,8 +10699,7 @@ const Game={
     const pick=this._targetPick;
     if(!pick||pick.page!==page||phase!=='FOCUS_SELECT')return;
     const {owner,turn,item,name}=pick;
-    if(state!==owner||turn!==state.turn||!owner.inventory?.includes(item)||item.name!==name||
-      !(Number(item.count)>0)||item.displayed||item.usable===false){
+    if(state!==owner||turn!==state.turn||!owner.inventory?.includes(item)||!courtConsumable(item,name)){
       this._targetPick=null;toast('原物已不在囊中或不能使用');return;
     }
     if(!courtItemTargets(owner,page).includes(id)){toast('这时无法与此人相见');return}
@@ -10836,38 +10835,39 @@ const Game={
   },
   readMind(id){ // 印象只当场给看，确实学到的隐秘单独入账。
     if(abortCtrl||this._mindRequest){toast('已有请求进行中，稍候再试');return}
-    const owner=state,inv=state.inventory||[],epoch=runEpoch,turn=state.turn;
-    const idx=inv.findIndex(it=>it.name==='读心笺'&&!it.displayed&&Number(it.count)>0);
-    if(idx<0){toast('囊中没有读心笺，可在商城以积分购得');return}
-    const npc=(state.npcs||{})[id];
-    if(!npc||npcStoryExit(state,id,npc)){toast('此人已无法窥心');return}
-    const item=inv[idx],job=this._mindRequest={id,controller:new AbortController(),before:impView[id]??null};
+    const owner=state,epoch=runEpoch,turn=state.turn;
+    const item=guardItem('读心笺',state);
+    if(!item){toast('囊中没有读心笺，可在商城以积分购得');return}
+    if(!mindReadable(state,id)){toast('此人眼下无法窥心');return}
+    const npc=state.npcs[id],job=this._mindRequest={id,controller:new AbortController(),before:impView[id]??null};
     const live=()=>this._mindRequest===job&&state===owner&&runEpoch===epoch;
     impView[id]='…';
     UI.renderSheet('NPC详情',id);
-    const prof=npc.profile||{};
-    const name=npc.name||id;
-    const rel=(state.relationships||{})[id];
-    const hist=history.slice(-14)
-      .filter(h=>((h.narrative||'')+' '+(h.focus||'')+' '+(h.choice||'')).indexOf(name)>-1)
-      .map(h=>`第${xunNoOf(h.turn)}旬「${h.focus}」${h.choice?('，应对「'+h.choice+'」'):''}：${(h.narrative||'').slice(0,150)}`);
-    const court=mindReadCourt(state,id);
+    const prof=npc.profile||{},court=mindReadCourt(state,id),name=court.npc.name;
+    const relKey=isEmperorInSave(state,id)?emperorRelKeyIn(state):id;
+    const rel=state.relationships?.[relKey];
+    // 人名出现在另一场私话或旁白里，不是两人有过往来的依据。
+    const hist=history.slice(-14).filter(h=>Array.isArray(h?.knownTo)&&storyRecordKnown(state,h,id))
+      .map(h=>({旬:xunNoOf(h.turn),经过:(storyRecordNarrative(h)||h.log||'').slice(0,150)}));
     const origins=mindReadOrigins(state,id);
-    const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。用被窥人物本人一两句心里话，最多80字。「我」始终是被窥人物，「你」始终是玩家主控。origins.speaker 是我自己的家世，origins.player 是你自己的家世；空白就从关系和眼下见闻写。碰到身世，写清「我」或具体是谁。来劝我的人不因此有了我的来历；旧对话记录是相处经过，不是两人家谱。以 currentCourt 的现位号和尊卑为准，优先于 hidden 类资料（speakerHidden）和旧履历；封号不等于位份。只说一项有依据的心思。';
+    const stamp=()=>JSON.stringify([mindReadCourt(state,id),npc.realName,mindReadOrigins(state,id),state.relationships?.[relKey],item]);
+    const before=stamp();
+    const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。用被窥人物本人一两句心里话，最多80字。「我」始终是被窥人物，「你」始终是玩家主控。origins.speaker 是我自己的家世，origins.player 是你自己的家世；空白就从关系和眼下见闻写。碰到身世，写清「我」或具体是谁。来劝我的人不因此有了我的来历；recentTogether 是共同经历，heard 是本人听过的主控原话；都为空时不能自拟旧交。playerBackground 是主控原稿，其中写到旁人不等于两人同一出身。家世、人物档案和性情只作底本，不据此补写谈话、传闻或既成约定。以 currentCourt 的现位号和尊卑为准，优先于 hidden 类资料（speakerHidden）和旧履历；封号不等于位份。只说一项有依据的心思。';
     const payload={speaker:name,listener:court.player.name,currentCourt:court,origins:{speaker:origins.speaker,player:origins.player},speakerHidden:npc.hidden||{},
-      speakerProfile:{traits:normalizePersona(prof.traits),recent:(prof.recent||[]).slice(-6),biography:(prof.biography||[]).slice(-8)},relationship:rel==null?null:rel,recentTogether:hist};
+      speakerProfile:{traits:normalizePersona(prof.traits),recent:biographyKnownTo(state,prof.recent,id).slice(-6),biography:biographyKnownTo(state,prof.biography,id).slice(-8)},
+      relationship:rel??null,recentTogether:hist,heard:scenePlayerWordRecall(state,id,history),
+      playerBackground:heqinSecret(state)?undefined:normalizeFamilyBackstory(state.protagonist?.familyBackstory)||undefined};
     const msg=`请写「${name}」的心声。${name}是被窥的人，${court.player.name}才是主控。资料如下：\n`+JSON.stringify(payload);
     const review=({impression}={})=>!impression||!mindReadPerspective(impression,court)||!mindReadOriginConsistent(impression,origins,court)||!mindReadRankConsistent(impression,court)
       ?'请重写：只写被窥人物的心里原话。「我」是被窥者，「你」是主控。不交换身世、身份和想法。若不能确定谁的家世，改写她对这次来访或劝慰的反应。':'';
     return callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review,strictReview:true,signal:job.controller.signal})
       .then(raw=>{
         if(!live())return;
-        if(state.turn!==turn||state.npcs?.[id]!==npc||npcStoryExit(state,id,npc)||
-           JSON.stringify(mindReadCourt(state,id))!==JSON.stringify(court))throw Error('人物境况已有变化，未耗读心笺');
+        if(state.turn!==turn||state.npcs?.[id]!==npc||!mindReadable(state,id)||stamp()!==before)throw Error('人物境况已有变化，未耗读心笺');
         const {impression}=parseMindImpression(raw);
         if(!mindReadOriginConsistent(impression,origins,court)||!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
         if(!mindReadRankConsistent(impression,court))throw new Error('所见与当前位份不符，读心笺已退回');
-        if(item.name!=='读心笺'||item.displayed||!consumeInventoryRef(item))throw Error('原来的读心笺已不在囊中');
+        if(!courtConsumable(item,'读心笺')||!consumeInventoryRef(item))throw Error('原来的读心笺已不在囊中');
         this._mindRequest=null;job.committed=true;
         const sec=mindSecretFor(state,id);
         if(sec&&!sec.learned)secretLearn(sec.id);

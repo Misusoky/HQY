@@ -189,3 +189,28 @@ test('本宫密信与身边异动仍向玩家各提示一次，不作为公报�
   assert.match(text,/新位号已晋封/);
   assert.doesNotMatch(text,/雁字书信已败露|门外拉拢丁香|愿来投靠|今日的约没有去/);
 });
+
+test('读心笺按真实听者取回，不凭姓名翻旁人背后的话。本人私语不必再出现名字，履历与和亲家世不串给旁人',async()=>{
+  const {run,json}=court();
+  await run(`const id=a,n=state.npcs[id];n.rank='正三品妃';n.rankEpithet='柔';(n.lifeArc??={}).rankChanged=true;
+    const current=npcLifeName(id,state);n.profile.biography=[
+      {text:'出身桑户',src:'听说'},{text:'出身针工之家',knownTo:[b]},{text:'出身绸庄',knownTo:[id]}];
+    history.push(
+      {turn:3,narrative:n.name+'听不得后窗那句话。',knownTo:[b],playerWords:[{who:b,text:'藏好檀木签。'}]},
+      {turn:4,narrative:'上房另有消息。',knownTo:[],playerWords:[{who:id,text:'下回还赏梨花。'}]},
+      {turn:4,narrative:'你们共同喂过红鲤。',knownTo:[id]},
+      {turn:4,narrative:'私自把纸坊许给了人。',receiptOnly:true,log:'皮纸未交成。',knownTo:[id]},
+      {turn:4,narrative:n.name+'凭什么拿到了银镯？'});
+    state.inventory=[{name:'读心笺',count:1}];const written=[];UI.renderSheet=()=>{};
+    callModel=async(msg)=>{written.push(JSON.parse(msg.slice(msg.indexOf('{'))));return JSON.stringify({impression:'我还记得那尾红鲤。'})};
+    Game.readMind(id)`);
+  const record=json('written[0]'),body=JSON.stringify(record);
+  assert.equal(record.speaker,run('current'));
+  assert.equal(record.currentCourt.npc.name,record.speaker);
+  assert.equal(record.origins.speaker,'绸庄');
+  assert.match(body,/共同喂过红鲤/);
+  assert.match(body,/下回还赏梨花/);
+  assert.match(body,/皮纸未交成/);
+  assert.doesNotMatch(body,/桑户|针工|兄长在逃|檀木签|后窗|上房|许给了人|银镯/);
+  assert.equal(run('impView[id].text'),'我还记得那尾红鲤。');
+});
