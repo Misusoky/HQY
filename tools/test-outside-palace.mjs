@@ -920,3 +920,15 @@ test('复杂问事以模型所报的具体结论和门路为准；不合法回�
   assert.equal(run('state.protagonist.silver'),11);
   assert.equal(run('h().mail.length'),1);
 });
+
+test('迟回缺正文时模型可重新裁定一次，首轮无效不收费且不产生第二封信',async()=>{
+  const {run,get}=scene();
+  await run("compose(0,'帮我查清一件难事。','errand','secret');replies.push({outcome:'waiting',text:'我去打听。',finish:{outcome:'failed',action:'none'}},{outcome:'refused',action:'none',text:'这事我没有门路，恕难相帮。',memory:'你托我问事，我未能帮忙。'});Game.sendFamilyMail()");
+  assert.equal(run('calls.length'),2);
+  assert.equal(run('h().mail.length'),1);
+  assert.equal(run('state.energy'),45);
+  assert.deepEqual(JSON.parse(run('JSON.stringify(charges)')),['ink-1']);
+  assert.equal(get('#familyCompose').open,false);
+  run('step()');
+  assert.equal(run('m(0).stage'),'refused');
+});

@@ -61,13 +61,27 @@ const OutsideTalk=(()=>{
     $('#familyComposeSend').disabled=!!why||!!form.dataset.busy;
   }
   async function generate(c,words,signal,lines){
-    const lane=c.face?'story':'other',inkAction=storyInk(lane);
-    if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),lane)&&!inkAction)
-      throw Object.assign(new Error('笔墨回执未能建立。'),{inkInit:true});
-    // 亲眷也未必知道宫中隐情。双方只用本人的资料和已经发生的来往，不附整篇身世。
-    const raw=await callModel('',{modelLane:lane,expect:'outsideReply',privateLife:true,
-      messages:O.messages(c,words,lines),inkAction,signal,noRetry:true,noStream:true,maxTokens:c.request==='errand'||c.canWait?1200:780,timeoutMs:30000});
-    return {raw,inkAction};
+    const lane=c.face?'story':'other';
+    const messages=O.messages(c,words,lines);
+    const request=async correction=>{
+      const inkAction=storyInk(lane);
+      if(typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),lane)&&!inkAction)
+        throw Object.assign(new Error('笔墨回执未能建立。'),{inkInit:true});
+      const prompt=correction?[...messages.slice(0,-1),{role:'system',content:correction},messages.at(-1)]:messages;
+      // 亲眷也未必知道宫中隐情。两次均只用原人物资料和实际来往。
+      const raw=await callModel('',{modelLane:lane,expect:'outsideReply',privateLife:true,
+        messages:prompt,inkAction,signal,noRetry:true,noStream:true,maxTokens:c.request==='errand'||c.canWait?1200:780,timeoutMs:30000});
+      return {raw,inkAction};
+    };
+    const first=await request();
+    if(signal.aborted)return first;
+    try{O.validate(c,parseModelObject(first.raw).p)}
+    catch(error){
+      if(error.outsideField!=='finish.text')throw error;
+      // 这里只纠正缺失的回话正文；选定的结果仍由模型理解原场景，并完整重新裁定。
+      return request('上次结构化回复选择了 waiting，却没有合法的 finish.text。请完整重新生成一个 JSON。若确需等待，finish.text 必须写实际次旬回话（240字以内），有具体 outcome 和 action；不能核实就写清未成，仍无法合理预定回话则本次选 failed 或 refused。不要自行补造事实。');
+    }
+    return first;
   }
   function failure(error){
     const stage=error.outsideField?'回话字段 '+error.outsideField:error.truncated?'输出截断':error.empty?'空正文':error.invalidJson?'格式不完整':error.timeout?'请求超时':error.trialError?'笔墨服务':error.missingReceipt?'缺少回执':'回话失败';
