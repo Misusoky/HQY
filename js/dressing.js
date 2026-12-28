@@ -106,7 +106,8 @@ const Dressing=(()=>{
     return typeof id==='string'&&Object.hasOwn(heads[part],id)?id:'original';
   }
   function choices(part,worn,item){
-    if(!Object.hasOwn(heads,part)||partOf(item)!==part)return [];
+    // 公开目录按部位查询普通款。梳妆入口一定传第三个参数，缺件、错部位都没有可选项。
+    if(!Object.hasOwn(heads,part)||arguments.length>=3&&partOf(item)!==part)return [];
     const gift=rankGiftOf(item);
     if(gift)return part==='hair'&&gift.hair!==worn&&heads.hair[gift.hair]===gift.style
       ?[{id:gift.hair,name:gift.style}]:[];

@@ -170,3 +170,21 @@ test('献艺页与操作共用宴名、精力和旬号，旧档字符串次数�
     assert.deepEqual(json('[notes.length,state.inventory.length]'),[0,0],change);
   }
 });
+
+test('迷糊蝶公开资料按部位列普通发饰、妆品和款式，不暴露本档自定宫室或专属发式',()=>{
+  const {run,json}=appearance();
+  run(readFileSync('js/butterfly-catalog.js','utf8'));
+  run(`state.world.extraPalaces=['旧档私苑宫'];state.protagonist.familyBackstory='原档不能发送的秘密';
+    const guide=ButterflyCatalog.catalog();`);
+  assert.equal(run("residencePalaces(state).includes('旧档私苑宫')"),true);
+  assert.doesNotMatch(run("JSON.stringify(guide)"),/旧档私苑宫|原档不能发送的秘密/);
+  assert.deepEqual(json('[guide.普通梳妆首饰.length,guide.普通妆品.length,guide.饰品梳妆.发型.length,guide.饰品梳妆.妆容.length]'),[20,4,20,20]);
+  assert.deepEqual(json('guide.普通妆品'),json("Dressing.ornaments.filter(x=>x.part==='makeup').map(x=>x.name)"));
+  assert.equal(run("guide.普通梳妆首饰.some(name=>guide.普通妆品.includes(name))"),false);
+  assert.equal(run("guide.饰品梳妆.发型.some(o=>Object.values(RANK_GIFTS).some(g=>g.style===o.款式))"),false);
+  for(const invalid of ['undefined','null','{}','paint',"{name:'玉佩'}"]){
+    assert.equal(run("Dressing.choices('hair','original',"+invalid+").length"),0,invalid);
+  }
+  run("Fitting.dressingEnabled=false");
+  assert.equal(run("ButterflyCatalog.catalog().饰品梳妆"),undefined);
+});

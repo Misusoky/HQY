@@ -2,7 +2,8 @@
 const ButterflyCatalog=(()=>{
   // 静态规则用玩家手册；会随版本改的数值、按钮和表格尽量从游戏定义读取。
   function catalog(){
-    const places=Object.values(PLACES).map(p=>({地点:p.name,行动:p.name==='六宫'?residencePalaces(typeof state==='undefined'?null:state).map(宫名=>({按钮:宫名,精力:0,条件:'点宫名查看住户，再点妃嫔拜访'})):p.acts.map(a=>({按钮:a.label,精力:a.cost,未开放:a.disabled||undefined,
+    const ornaments=dressingOrnaments();
+    const places=Object.values(PLACES).map(p=>({地点:p.name,行动:p.name==='六宫'?residencePalaces(null).map(宫名=>({按钮:宫名,精力:0,条件:'点宫名查看住户，再点妃嫔拜访'})):p.acts.map(a=>({按钮:a.label,精力:a.cost,未开放:a.disabled||undefined,
       条件:a.label==='求出宫腰牌'?'宠爱严格大于50、可以求见且没有腰牌':undefined}))}));
     const rank=RANK_ORDER.map(r=>({位份:r,品级:RANK_GRADE[r],月例银两:monthlySalaryFor(r)}));
     const main=MAIN_LINE_IDS.map(id=>({志向:MAIN_LINES[id].name,开局:MAIN_LINES[id].buff,长赐:MAIN_LINES[id].longBuff}));
@@ -26,8 +27,9 @@ const ButterflyCatalog=(()=>{
       发型妆容可直接试换:typeof Fitting!=='undefined'&&Fitting.freeLooks,
       品阶御赐:Object.values(RANK_GIFTS).map(g=>({品阶:g.grade,饰品:g.name,
         衣料:g.grade==='从九品'?undefined:g.color+g.fabric+'一匹'})),
-      普通梳妆首饰:dressingOrnaments().map(o=>o.name),
-      饰品梳妆:typeof Dressing==='undefined'?undefined:Object.fromEntries(Object.entries(Dressing.labels).map(
+      普通梳妆首饰:ornaments.filter(o=>o.part==='hair').map(o=>o.name),
+      普通妆品:ornaments.filter(o=>o.part==='makeup').map(o=>o.name),
+      饰品梳妆:!ornaments.length?undefined:Object.fromEntries(Object.entries(Dressing.labels).map(
         ([part,label])=>[label,Dressing.choices(part).map(c=>({款式:c.name,关键词:c.keywords}))])),
       派系门槛:{自动入系:BOND_GATE.factionJoin,自立所需好感:BOND_GATE.factionFound,瓦解实力下限:FACTION_DISSOLVE_BELOW},行囊分类:ITEM_TABS.map(([,label])=>label)
     };
