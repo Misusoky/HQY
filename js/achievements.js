@@ -1,4 +1,4 @@
-// 经过随本局回退。浏览器只记已发的奖励，不把旧进度并到另一个存档。
+// 经过随本局回退。浏览器只记达成项与领取状态，不把旧进度并到另一个存档。
 const Achievements=(()=>{
   const key='hqy.scroll.awards.v1';
   const rows=[
@@ -87,34 +87,64 @@ const Achievements=(()=>{
     if(extra.get(id)==='ending')return 0;
     return {points:extra.has(id)?2:paceDelta(QUEST_POINTS,s),claimed:false};
   }
-  function pendingPoints(value){
-    return value&&typeof value==='object'&&value.claimed===false&&
-      Number.isInteger(value.points)&&value.points>0?value.points:0;
+  // 只承认当年实际发行过的奖励。待领的面额在达成时锁定，换档或变更流速不再换算。
+  function pendingPoints(id,value){
+    if(!value||typeof value!=='object'||value.claimed!==false||!Number.isSafeInteger(value.points))return 0;
+    const row=rows.find(r=>r[0]===id);
+    if(!row||row[3]||extra.get(id)==='ending')return 0;
+    return (extra.has(id)?value.points===2:[QUEST_POINTS,2*QUEST_POINTS].includes(value.points))?value.points:0;
+  }
+  function unlocked(book,[id,,,dress]){
+    if(!Object.hasOwn(book,id))return false;
+    const value=book[id];
+    if(dress)return value===dress||value===true;
+    if(extra.get(id)==='ending')return value===0;
+    return Number.isSafeInteger(value)&&value>0||!!pendingPoints(id,value);
+  }
+  let warned=false;
+  function warn(){
+    if(!warned&&typeof toast==='function')toast('本机成就暂时无法读写，请检查浏览器存储空间。');
+    warned=true;
+  }
+  function read(){
+    const book=JSON.parse(localStorage.getItem(key)??'{}');
+    if(!book||typeof book!=='object'||Array.isArray(book))throw Error('本机成就格式异常');
+    return book;
+  }
+  // 只撤回本次刚写入的项，保留其他标签页同期解锁的奖励。
+  function rollback(before,written){
+    const current=read();
+    for(const [id,value] of written){
+      if(JSON.stringify(current[id])!==JSON.stringify(value))continue;
+      if(Object.hasOwn(before,id))current[id]=before[id];else delete current[id];
+    }
+    localStorage.setItem(key,JSON.stringify(current));
   }
   function claim(id){
     const s=state;
-    if(!s?.protagonist||s.butterflyEnd||s.heqinFinale||s.tutorialOpening||
-       typeof phase==='undefined'||phase!=='FOCUS_SELECT'||!rows.some(row=>row[0]===id))return false;
-    let book,before,amount;
-    try{
-      book=read();amount=pendingPoints(book[id]);if(!amount)return false;
-      before=JSON.stringify(book);book[id]=amount;
-      localStorage.setItem(key,JSON.stringify(book));
-    }catch{return false}
+    if(!s?.protagonist||s.butterflyEnd||s.heqinFinale||s.tutorialOpening||s.layoutReveal||
+       typeof phase==='undefined'||phase!=='FOCUS_SELECT')return false;
     const points=s.protagonist.points;
-    s.protagonist.points=(Number(points)||0)+amount;
-    if(!saveActionProgress()){
-      // 当前档已成功、自动档副本失败时仍视作领取成功，避免重复增加。
-      let persisted=false;
-      try{persisted=JSON.stringify(JSON.parse(localStorage.getItem(SV.cur)||'null')?.state)===JSON.stringify(s)}catch{}
-      if(!persisted){
+    let book,amount,total;
+    try{
+      book=read();amount=pendingPoints(id,book[id]);if(!amount)return false;
+      total=Number(points??0)+amount;
+      if(!Number.isSafeInteger(total))return false;
+      localStorage.setItem(key,JSON.stringify({...book,[id]:amount}));
+    }catch{warn();return false}
+    s.protagonist.points=total;
+    let saved=false;
+    try{
+      // 只有当前档写入成功才发放。自动档副本失败不影响已到账的奖励。
+      saved=saveActionProgress(false,false,true);
+    }finally{
+      if(!saved){
         s.protagonist.points=points;
-        try{localStorage.setItem(key,before)}catch{}
-        return false;
+        rollback(book,[[id,amount]]);
       }
     }
-    if(typeof UI!=='undefined')UI.updateStatusbar();
-    return true;
+    if(saved&&typeof UI!=='undefined')UI.updateStatusbar();
+    return !!saved;
   }
   let notices=[],noticeTimer=null;
   function clearNotice(){
@@ -145,18 +175,17 @@ const Achievements=(()=>{
   function view(){
     if(typeof LifeEndingUI!=='undefined'&&LifeEndingUI.open(true))clearNotice();
   }
-  function read(){return JSON.parse(localStorage.getItem(key)||'{}')}
   function earned(){
-    try{const book=read();return rows.filter(([id])=>Object.hasOwn(book,id))}
+    try{const book=read();return rows.filter(row=>unlocked(book,row))}
     catch{return []}
   }
   function check(s){
     const p=s.scrollProgress??={};
-    const old=new Set(p.feuds||[]);
+    const old=new Set(Array.isArray(p.feuds)?p.feuds:[]);
     let reconciled=false;
     for(const id of Object.keys(s.relationships||{})){
-      if(!s.npcs?.[id]||!isConsortNpc(id,s.npcs[id]))continue;
-      const tier=relTier(id).key;
+      if(!s.npcs?.[id]||!isConsortNpc(id,s.npcs[id])||npcStoryExit(s,id,s.npcs[id]))continue;
+      const tier=relTier(id,s).key;
       if(tier==='feud')old.add(id);
       if(tier==='ally'&&old.has(id))reconciled=true;
     }
@@ -175,39 +204,41 @@ const Achievements=(()=>{
   function save(write){
     const s=state;
     if(!s?.protagonist||s.tutorialOpening||s.heqinFinale||s.butterflyEnd&&!pending.has(s))return write();
-    let before,book,fresh=[];
-    try{
-      book=read();
-      const met=s.butterflyEnd?{}:check(s);
-      for(const id of pending.get(s)||[]){
-        const eligible=s.butterflyEnd
-          ?events.get('ending').some(e=>e.id===id&&e.test(s.butterflyEnd.id))
-          :extra.get(id)!=='ending';
-        if(eligible)met[id]=true;
-      }
-      fresh=rows.filter(([id])=>met[id]&&!Object.hasOwn(book,id));
-      if(fresh.length){
-        before=JSON.stringify(book);
-        for(const [id,,,dress] of fresh)book[id]=reward(id,dress,s);
-        localStorage.setItem(key,JSON.stringify(book));
-      }
-    }catch{
-      return write();
+    const met=s.butterflyEnd?{}:check(s);
+    for(const id of pending.get(s)||[]){
+      if(extra.get(id)!=='ending'||events.get('ending').some(e=>e.id===id&&e.test(s.butterflyEnd?.id)))met[id]=true;
     }
-    try{write()}catch(error){
-      if(fresh.length){
-        localStorage.setItem(key,before);
-      }
-      throw error;
+    let book;
+    try{book=read()}catch{
+      // 图鉴损坏时不覆盖原数据，也不因此拦住存档或落幕。
+      warn();return write();
     }
+    const fresh=rows.filter(([id])=>met[id]&&!Object.hasOwn(book,id));
+    const changes=fresh.map(([id,,,dress])=>[id,reward(id,dress,s)]);
+    if(changes.length){
+      try{localStorage.setItem(key,JSON.stringify({...book,...Object.fromEntries(changes)}))}
+      catch(error){
+        warn();
+        if(s.butterflyEnd&&fresh.some(([id])=>extra.get(id)==='ending'))throw error;
+        return write();
+      }
+    }
+    let saved=false,result;
+    try{result=write();saved=result!==false}
+    finally{if(!saved&&changes.length)rollback(book,changes)}
+    if(!saved)return false;
+    warned=false;
     pending.delete(s);
     if(fresh.length&&!s.butterflyEnd)notify(fresh);
+    return result;
   }
   function list(){
     const book=read();
-    return rows.filter(([id])=>Object.hasOwn(book,id)).map(([id,name,line,dress])=>
-      ({id,name,line,pending:pendingPoints(book[id]),reward:dress?'下装 · '+dress:
-        book[id]===0?'落幕留念':pendingPoints(book[id])?'积分 +'+pendingPoints(book[id]):'积分 +'+Number(book[id])+' · 已领取'}));
+    return rows.filter(row=>unlocked(book,row)).map(([id,name,line,dress])=>{
+      const pending=pendingPoints(id,book[id]);
+      return {id,name,line,pending,reward:dress?'下装 · '+dress:
+        book[id]===0?'落幕留念':pending?'积分 +'+pending:'积分 +'+book[id]+' · 已领取'};
+    });
   }
   return {record,save,earned,list,claim,view,clearNotice};
 })();

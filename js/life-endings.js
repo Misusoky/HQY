@@ -60,7 +60,8 @@ const LifeEndings=(()=>{
   function sync(s){
     if(!s)return;
     if(!Array.isArray(s.endingSeen))s.endingSeen=Array.isArray(s.lifeScroll?.seenEndings)?s.lifeScroll.seenEndings.slice():[];
-    s.endingSeen=s.endingSeen.filter(id=>available(s).includes(id));
+    const ready=available(s);
+    s.endingSeen=[...new Set(s.endingSeen.filter(id=>ready.includes(id)))];
   }
   function unread(s){return available(s).some(id=>!s.endingSeen?.includes(id))}
   function read(s){if(s)s.endingSeen=available(s)}

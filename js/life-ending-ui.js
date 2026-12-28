@@ -57,8 +57,25 @@ const LifeEndingUI=(()=>{
     return true;
   }
   function claim(id){
-    if(Achievements.claim(id)){tab(true);toast('积分已领取');}
-    else{tab(true);toast('暂时无法领取，请稍后再试');}
+    const owner=state,epoch=typeof runEpoch==='undefined'?null:runEpoch;
+    function finish(){
+      if(state!==owner||epoch!==null&&runEpoch!==epoch)return false;
+      const ok=Achievements.claim(id);
+      tab(true);
+      toast(ok?'积分已领取':'暂时无法领取，请稍后再试');
+      return ok;
+    }
+    // 支持 Web Locks 的浏览器中，两个页面同时点同一件奖励也要串行复核。
+    if(typeof navigator==='undefined'||!navigator.locks?.request)return finish();
+    const panel=body().querySelector('.scroll-tabs');
+    return navigator.locks.request('hqy.scroll.awards.v1',()=>{
+      if(!dialog().open||dialog().inert||body().querySelector('.scroll-tabs')!==panel)return false;
+      return finish();
+    }).catch(error=>{
+      if(!['SecurityError','AbortError','InvalidStateError'].includes(error.name))throw error;
+      if(state===owner)toast('浏览器暂时无法锁定本机奖励，请稍后再试');
+      return false;
+    });
   }
   function close(){if(dialog()?.open)UI.closeNativePopup(dialog())}
   return {tab,open,close,unread,directory,palace,claim};

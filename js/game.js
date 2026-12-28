@@ -49,6 +49,7 @@ function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
 function cancelInFlight(){
   runEpoch++;
+  if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
   if(typeof RomanceTalk!=='undefined')RomanceTalk.reset();

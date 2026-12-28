@@ -73,7 +73,7 @@ const ButterflyChronicle=(()=>{
   }
   function eligible(s,id){return LifeEndings.eligible(s,id)}
   function requestEnd(id){
-    if(phase!=='FOCUS_SELECT'||!LifeEndings.voluntary.includes(id)||!eligible(state,id))return;
+    if(phase!=='FOCUS_SELECT'||state?.layoutReveal||!LifeEndings.voluntary.includes(id)||!eligible(state,id))return;
     const dlg=document.getElementById('butterflyEndConfirm');
     if(dlg.open)return;
     requested={owner:state,id};
@@ -84,7 +84,7 @@ const ButterflyChronicle=(()=>{
     const special=id==='regicide';
     const dlg=document.getElementById(special?'heqinFinale':'butterflyEndConfirm');
     if(!dlg.open||dlg.inert||(special?phase!=='HEQIN_END':
-       phase!=='FOCUS_SELECT'||requested?.owner!==state||id!==requested.id))return false;
+       phase!=='FOCUS_SELECT'||state?.layoutReveal||requested?.owner!==state||id!==requested.id))return false;
     checkCourtStanding(state);
     if(!eligible(state,id)){
       UI.closeNativePopup(dlg);
