@@ -348,9 +348,12 @@ const UI={
     const fest=festivalOf(state.time);
     if(!fest)return '<div class="sec"><div class="sheet-note">本旬没有固定节宴。</div></div>';
     const inFeast=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 正坐在席上：宴还没散
-    const done=!inFeast||state.lastFestPerfSerial===xunSerial(state.time);
+    const serial=xunSerial(state.time),performed=state.lastFestPerfSerial===serial;
+    const reason=performed?'本旬已献过。':!inFeast?(state.lastFestSerial===serial?'本旬宴已过，不再补献。':'赴宴入席后方可献艺。'):
+      (state.energy??0)<focusEnergyCost('节宴献艺')?'精力不足。':'';
+    const done=!!reason;
     const sk=(state.protagonist&&state.protagonist.skills)||{};
-    const rows=ART_SKILLS.filter(k=>skillKeyIn(sk,k)).map(k=>{
+    const rows=ART_SKILLS.filter(k=>skillKeyIn(sk,k)&&!skillRestriction(state,k)).map(k=>{
       const key=skillKeyIn(sk,k),v=Number(sk[key])||0;
       if((k==='琴'||k==='歌'||k==='舞')&&piecesOfSkill(k).length){
         return piecesOfSkill(k).map(pc=>{
@@ -362,8 +365,8 @@ const UI={
       return `<button class="npcrow" ${done?'disabled style="opacity:.45"':''} onclick="Game.festPerform('${k}')"><span class="nr-name">${k}</span><span class="nr-depth">${SKILL_LEVEL(v)} ${v} · ${note}</span></button>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">${esc(fest.name)} · 席间献艺</div>
-      <div class="sheet-note">耗精力 ${focusEnergyCost('节宴献艺')} · 一宴一回。${done?(past?'<br>本旬宴已过，不再补献。':'<br>本旬已献过。'):''}</div>
-      ${rows||'<div class="sheet-note">你还没有可献的才艺——先去「才艺修习」入门一门。</div>'}
+      <div class="sheet-note">耗精力 ${focusEnergyCost('节宴献艺')} · 一宴一回。${reason?'<br>'+esc(reason):''}</div>
+      ${rows||'<div class="sheet-note">眼下没有可献的才艺。</div>'}
       <div class="setbtns"><button class="btn btn-line" onclick="${phase==='EVENT_CHOICE'?'UI.closeSheet()':'UI.openSheet(\'宫务\')'}">${phase==='EVENT_CHOICE'?'返回':'返回宫务'}</button></div></div>`;
   },
   inviteHtml(){
@@ -1488,7 +1491,7 @@ const UI={
         </div></div>`;
     }
     const cost=focusEnergyCost('才艺修习');
-    const restricted=k==='舞'&&!!state.pregnancy;
+    const restricted=skillRestriction(state,k);
     const canPractice=canAct&&(Number(state.energy)||0)>=cost;
     const hasBook=!!libHeldBook(state,k);
     const bookDiscount=practiceScentDiscount('book');
@@ -1503,28 +1506,29 @@ const UI={
       <div class="sec"><div class="sec-cap">${esc(name)} · ${esc(SKILL_LEVEL(value))} ${value}</div>
         <div class="itemrow"><span>余精力 ${state.energy}</span><span class="num">每次 −${cost}</span></div>
         ${!canAct?'<div class="sheet-note">当前只能查看，请先结束应对。</div>':!canPractice&&canRead&&hasBook?'<div class="sheet-note">精力只够凭书修习。</div>':!canPractice?'<div class="sheet-note">精力不足，可回住处歇息或吃用食品。</div>':''}
-        ${restricted?`<div class="sheet-note">${pregnancyRestriction('有孕期间暂停习舞。')}</div>`:''}
+        ${restricted?`<div class="sheet-note">${esc(restricted)}</div>`:''}
         <div class="skillgrid practice-methods">
           <button class="skillcell" ${canPractice&&!restricted?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
           <button class="skillcell" ${canRead&&hasBook&&!restricted?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
-          <button class="skillcell" ${canPractice&&teacher&&!restricted?'':'disabled'} onclick="Game.practiceSkill('teacher')">请教／陪练${teacher?' · '+esc(teacher.name):''}</button>
-          ${label&&pieces.length?`<button class="skillcell" ${canPractice?'':'disabled'} onclick="UI.focusPieces()">温习${label}</button>`:''}
+          <button class="skillcell" ${canPractice&&teacher&&!restricted?'':'disabled'} data-teacher="${escAttr(teacher?.id||'')}" onclick="Game.practiceSkill('teacher',this.dataset.teacher)">请教／陪练${teacher?' · '+esc(teacher.name):''}</button>
+          ${label&&pieces.length?`<button class="skillcell" ${canPractice&&!restricted?'':'disabled'} onclick="UI.focusPieces()">温习${label}</button>`:''}
         </div>
         ${hasBook?'':'<div class="sheet-note">缺同艺谱册，可去藏书阁借阅或抄录。</div>'}
         ${teacher?'':`<div class="sheet-note">陪练需知其擅长此艺，好感 ≥${SKILL_PRACTICE_BOND}，技艺 ≥${Math.max(SKILL_PRACTICE_MIN,Math.floor(value)+1)}。</div>`}
       </div>
-      ${label?this.pieceListHtml(k,pieces,canPractice):''}
+      ${label?this.pieceListHtml(k,pieces,canPractice&&!restricted):''}
       ${workHtml}
     </div>`;
   },
   pieceListHtml(k,list,canPractice){ // 曲目／舞段／棋谱／医案：温习与对人施用
     const label=PIECE_LABELS[k];
     const inScene=phase==='EVENT_CHOICE'&&sceneCtx&&!sceneCtx.chamber;
-    const canPerf=!!inScene;
+    const kind=k==='棋'?'chess':k==='医术'?'consult':'perform';
     const act=k==='医术'?'施治':k==='棋'?'对弈':'献艺';
     const qRank=q=>{const i=CRAFT_QUALITY.indexOf(q||'寻常');return i<0?1:i};
     const sorted=list.slice().sort((a,b)=>qRank(b.quality)-qRank(a.quality)||(Number(b.mastery)||0)-(Number(a.mastery)||0));
     const rows=sorted.map(pc=>{
+      const canPerf=inScene&&!sceneCtx.perfBusy&&!interactionIssue(state,sceneCtx,{kind,who:sceneCtx.who,piece:pc,cost:focusEnergyCost(act==='施治'?'问诊':act)});
       const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
       return `<div class="piececard">
         <div class="piece-top"><span class="pc-name">${esc(pc.name)}</span><span class="qbadge ${this.qualityClass(pc.quality)}">${esc(pc.quality||'寻常')}</span></div>
@@ -2714,8 +2718,8 @@ const UI={
     const next=Math.floor(v/20)*20+20;
     const left=Math.max(1,next-v);
     const energy=Math.round(state.energy??0);
-    const canTrain=phase==='FOCUS_SELECT'&&energy>=HORSE_TRAIN_COST&&qi>=20&&!state.pregnancy;
-    const trainNote=state.pregnancy?pregnancyRestriction('有孕在身，太医不许下场'):(qi<20?'气血太虚，先养一养':(energy<HORSE_TRAIN_COST?'精力不足':(qi>=70?'气血充盈，进益更快':'基础骑射 +1—3，逢二十点根基 +1')));
+    const issue=ridingPracticeIssue(state),canTrain=phase==='FOCUS_SELECT'&&!issue;
+    const trainNote=issue||(qi>=70?'气血充盈，进益更快':'基础骑射 +1—3，逢二十点根基 +1');
     return `<div class="sec"><div class="sec-cap">马球场</div>
       <div class="itemrow"><span>骑射</span><span class="cnt num">${esc(v)} · ${esc(SKILL_LEVEL(v))}</span></div>
       <div class="itemrow"><span>距下一槛</span><span class="cnt num">${esc(left)} 点（${esc(next)}）</span></div>
@@ -2866,6 +2870,8 @@ const UI={
     const who=sceneCtx?sceneCtx.who:'';
     const sk=(state.protagonist&&state.protagonist.skills)||{};
     const sec=k=>{
+      const restriction=skillRestriction(state,k);
+      if(restriction)return '<div class="sheet-note">'+esc(restriction)+'</div>';
       const unlocked=!!skillKeyIn(sk,k);
       const list=piecesOfSkill(k);
       const rows=list.map(pc=>{
@@ -3532,12 +3538,11 @@ const UI={
     const knowsAll=!!n?.known&&bond>=SKILL_INTEL_BOND;
     const known=Object.entries(n?.skills||{}).filter(([name,v])=>Number(v)>0&&(knowsAll||n.skillIntel?.[name]));
     if(!known.length)return `<div class="rowline"><span class="rk">才艺</span><span class="rv">${knowsAll?'暂无已知才艺。':`尚不知其才艺。好感达 ${SKILL_INTEL_BOND} 后可知晓。`}</span></div>`;
-    const playerSkills=state.protagonist?.skills||{};
     const who=escAttr(id);
     const cost=focusEnergyCost('求师');
     return known.map(([name,value],i)=>{
       const k=skillPoolKeyOf(name),v=Number(value);
-      const canTeach=ART_SKILLS.includes(k)&&v>SKILL_TEACH_MIN&&bond>=SKILL_TEACH_BOND&&!skillUnlocked(playerSkills,k);
+      const canTeach=!teachingCheck(state,id,k).error;
       return `<div class="rowline"><span class="rk">${i?'':'才艺'}</span><span class="rv">${esc(name)} · ${v}（${SKILL_LEVEL(v)}）</span>
         ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${escAttr(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
     }).join('');

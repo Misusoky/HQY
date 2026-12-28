@@ -9778,7 +9778,9 @@ function dialogueRapportMode(s,ctx,npc){
 // 原「求师」已在登门时计过精力。若要先考较或讲条件，后续对白只能续办当时选定的那一艺。
 function teachingCheck(s,npc,skill){
   const n=s.npcs?.[npc],p=s.protagonist;
-  if(!n||!p||!ART_SKILLS.includes(skill)||!dialogueActorAvailable(s,npc)||courtDetained(s))return {error:'眼下无法登门求师'};
+  if(!n||!p||!ART_SKILLS.includes(skill)||!dialogueActorAvailable(s,npc)||suspendedFromCourt(s,npc,n)||courtDetained(s))return {error:'眼下无法登门求师'};
+  const restricted=skillRestriction(s,skill);
+  if(restricted)return {error:restricted};
   if(skillUnlocked(p.skills||{},skill))return {error:'此艺已入门'};
   const ta=npcSexOf(s,npc)==='m'?'他':'她',relVal=bondValue(s,npc);
   const key=skillKeyIn(n.skills,skill),tv=key?Number(n.skills[key]):0;
@@ -15045,6 +15047,7 @@ function interactionIssue(s,ctx,perf){
     return incenseStock(s,useRef)?'':'这一份香已不在手边';
   }
   const k=kind==='chess'?'棋':kind==='consult'?'医术':piece?.skill;
+  if(skillRestriction(s,k))return skillRestriction(s,k);
   if(!skillUnlocked(s.protagonist?.skills||{},k)||kind==='perform'&&!['歌','舞','琴'].includes(k))return '此艺尚未入门';
   if(piece&&(piece.skill!==k||!(kind==='perform'&&piece.improv&&!piece.id)&&
     (!piece.id||s.repertoire?.find(pc=>pc?.id===piece.id)!==piece)))return '原作已不在或与所选才艺不符';
@@ -15292,7 +15295,7 @@ function skillTestProposal(s,ctx,st,choice){
      typeof st.quote!=='string'||st.quote.trim()!==choice.trim()||
      !Number.isInteger(st.dc)||st.dc<SKILL_TEST_MIN||st.dc>SKILL_TEST_MAX)return null;
   const art=testedSkillKey(st.skill);
-  if(!art||ctx.skillTests?.some(t=>t.art===art||testedSkillKey(t.skill)===art))return null;
+  if(!art||skillRestriction(s,art)||ctx.skillTests?.some(t=>t.art===art||testedSkillKey(t.skill)===art))return null;
   const skills=s.protagonist?.skills||{},key=skillKeyIn(skills,art);
   const value=key?Number(skills[key]):0;
   if(!Number.isFinite(value)||value<0)return null;
@@ -15304,11 +15307,26 @@ const SKILL_TEACH_BOND=BOND_GATE.skills;  // 好感达到此数，对方便肯�
 const SKILL_TEACH_MIN=50;   // 对方此艺须高于此数，方可为人师
 const SKILL_PRACTICE_BOND=BOND_GATE.skills; // 陪练只需相熟：好感达到此数、此艺高于主控，便可请她/他带着练
 const SKILL_PRACTICE_MIN=30;  // 陪练者此艺的最低门槛
-function skillKeyIn(sk,k){return Object.keys(sk||{}).find(x=>x.indexOf(k)>-1)}
-function skillPoolKeyOf(name){ // 显示名（琴艺／歌艺…）折回才艺池的单字键
-  const s=String(name||'');
-  for(const k of SKILL_POOL)if(s.indexOf(k)>-1)return k;
-  return s;
+// 存档按完整艺名识别。旧档「丹青」即画艺；随手记下的曲名、棋谱名不是修为。
+function skillPoolKeyOf(name){return name==='丹青'?'画':testedSkillKey(name)||String(name||'')}
+function skillKeyIn(sk,k){
+  const art=skillPoolKeyOf(k);
+  if(art==='药理'&&sk&&Object.hasOwn(sk,art))return art; // 仅保留旧制药技能，不代替医术入门
+  if(!sk||!SKILL_POOL.includes(art))return;
+  return [CR_SKILLNAME[art],art,...(art==='画'?['丹青']:[])].find(name=>Object.hasOwn(sk,name));
+}
+function skillRestriction(s,k){
+  if(!s?.pregnancy||!['舞','骑射'].includes(k))return '';
+  return pregnancyRestriction(k==='舞'?'有孕在身，暂不习舞或献舞。':'有孕在身，太医不许你上马、下场骑射',s);
+}
+function ridingPracticeIssue(s){
+  if(!s?.protagonist)return '尚未开局';
+  const restriction=skillRestriction(s,'骑射');
+  if(restriction)return restriction;
+  const qi=Number(s.protagonist.attributes?.体质);
+  if(!Number.isFinite(qi)||qi<20)return '气血太虚，上不了马；先养一养';
+  if(!Number.isFinite(Number(s.energy))||Number(s.energy)<HORSE_TRAIN_COST)return `精力不足：下场学骑射要耗 ${HORSE_TRAIN_COST} 精力`;
+  return '';
 }
 // 各艺独立累计实练进益；开局分配和旧档已有的数值不计入新进度。
 function recordWisdomPractice(s,skill,before,after){
@@ -15575,30 +15593,46 @@ function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每�
   b.n=Number(b.n)+1;
   return 1;
 }
-function skillGainAtBook(v,tier){ // 有谱册在旁：修习取高档——蒙学 3—4、进阶 5—7；过百后仍按递减，进阶得点时至少 2
+function skillGainAtBook(v,tier){ // 未满百按书册档位取点，过百后仍按递减
   const t=Math.max(1,Math.min(3,Number(tier)||1));
   if(v<100)return [3,5,7][t-1]+Math.floor(Math.random()*(t+1));
   const p=Math.min(1,Math.max(0.12,1-(v-100)/220)*1.5*(1+0.2*(t-1)));
   if(Math.random()>=p)return 0;
   return t+(v<130&&Math.random()<0.35?1:0);
 }
-function practiceTeacherFor(k){ // 陪练人选：已听说其擅此艺、好感过门槛、此艺高于主控且不低于30；取最合适的一人
-  const ps=state&&state.protagonist&&state.protagonist.skills?state.protagonist.skills:{};
-  const pk=skillKeyIn(ps,k),pv=pk?Number(ps[pk])||0:0;
-  const skillName=CR_SKILLNAME[k]||k;
+function practiceTeacherFor(k,only=null,s=state){
+  if(!s?.protagonist||!ART_SKILLS.includes(k)||courtDetained(s))return null;
+  const ps=s.protagonist.skills||{},pk=skillKeyIn(ps,k),pv=pk?Number(ps[pk])||0:0;
   let best=null;
-  for(const id in ((state&&state.npcs)||{})){
-    const n=state.npcs[id];if(!n||!n.known)continue;
-    if(!(n.skillIntel&&n.skillIntel[skillName]))continue;
-    const sk=ensureNpcSkills(n,id)||{};const key=skillKeyIn(sk,k);
-    const tv=key?Number(sk[key])||0:0;
-    if(tv<=pv||tv<SKILL_PRACTICE_MIN)continue;
-    const bond=Number(bondValue(state,id))||0;
-    if(bond<SKILL_PRACTICE_BOND)continue;
+  for(const id of only!=null?[only]:Object.keys(s.npcs||{})){
+    const n=s.npcs?.[id];
+    if(!n?.known||!dialogueActorAvailable(s,id)||suspendedFromCourt(s,id,n))continue;
+    const sk=ensureNpcSkills(n,id)||{},key=skillKeyIn(sk,k);
+    const tv=Number(sk[key]),bond=Number(bondValue(s,id));
+    if(!key||!(n.skillIntel?.[key]||n.skillIntel?.[CR_SKILLNAME[k]]||bond>=SKILL_INTEL_BOND))continue;
+    if(!Number.isFinite(tv)||tv<=pv||tv<SKILL_PRACTICE_MIN||!Number.isFinite(bond)||bond<SKILL_PRACTICE_BOND)continue;
     const score=tv+bond*0.4;
     if(!best||score>best.score)best={id,name:n.realName||n.name||id,tv,bond,score};
   }
   return best;
+}
+// 选人、开局和收局共用。陪练人、谱册、技艺及耗费须与本次选择相符。
+function practicePlan(s,k,mode,teacherId){
+  const p=s?.protagonist;
+  if(!p)return {error:'尚未开局'};
+  if(k==='骑射'||k==='烹饪')return {error:k==='骑射'?'骑射须往马球场下场练':'烹饪须往庭院小厨房下厨'};
+  const key=skillKeyIn(p.skills,k);
+  if(!ART_SKILLS.includes(k)||!key||!Number.isFinite(Number(p.skills[key])))return {error:'此艺尚未入门'};
+  if(!['solo','book','teacher'].includes(mode))return {error:'请重新选择练法'};
+  const restriction=skillRestriction(s,k);
+  if(restriction)return {error:restriction};
+  const book=mode==='book'?libHeldBook(s,k):null;
+  if(mode==='book'&&!book)return {error:'手边没有此艺谱册'};
+  const teacher=mode==='teacher'?practiceTeacherFor(k,teacherId,s):null;
+  if(mode==='teacher'&&!teacher)return {error:'眼下没有可请教的人'};
+  const discount=practiceScentDiscount(mode,s),cost=Math.max(0,focusEnergyCost('才艺修习')-discount);
+  if(!Number.isFinite(Number(s.energy))||Number(s.energy)<cost)return {error:'精力不足：这次修习需要 '+cost+' 点'};
+  return {p,key,before:Number(p.skills[key]),discount,cost,book,teacher,actor:teacher?s.npcs[teacher.id]:null};
 }
 /* 才艺功课：同一门技艺连续修习三回成一件作品，入行囊后可赠、可献、可陈设 */
 const SKILL_WORK_TITLES={

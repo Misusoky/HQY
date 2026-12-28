@@ -52,6 +52,7 @@ function cancelInFlight(){
   Game.cancelMindRead();Game._targetPick=null;
   Game._familyRequest?.cancel();
   Game.cancelMarket();
+  Game._practiceJob?.cancel();
   if(typeof Fitting!=='undefined'&&document.getElementById?.('fitting')?.open)Fitting.close();
   sceneCtx?.heirFamily?.controller?.abort();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
@@ -3424,26 +3425,42 @@ const Game={
     const msg=`第${xunNo()}旬第一轮：玩家往马球场观赛（耗精力 ${HORSE_WATCH_COST}）。写场上谁在打球、谁在看台、场边人如何说话；马球是宫中少见的武戏，可带出前朝、武将家眷、帝或宗室的动向，也可只写一场热闹与几句闲话。若触发剧情，停下等玩家应对；若无事，完整结算本旬。事毕回宫，statePatch.location 仍写本宫住处。${leadHint}${pendHint}`;
     this.round1(msg,'马球场·观赛',HORSE_WATCH_COST,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),mode:{kind:'act',text:'马球场观赛',returnHome:true,ctx}});
   },
-  async horseTrain(){ // 骑射：本地结算，不调模型；每满20点，气血根基+1
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    const p=state.protagonist,at=p.attributes=p.attributes||{};
-    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，太医不许你上马、下场骑射'),3200);return}
-    const qi=Number(at['体质'])||0;
-    if(qi<20){toast('气血太虚，上不了马；先养一养',3200);return}
-    if((state.energy??0)<HORSE_TRAIN_COST){toast(`精力不足：下场学骑射要耗 ${HORSE_TRAIN_COST} 精力`);return}
-    const s=state, turn=s.turn, isCurrent=()=>state===s&&s.turn===turn&&phase==='RESOLVING';
-    let session,score,valid=false;
+  // 共享小游戏窗口只归一次操作所有。读档时立即关闭，不让旧 finally 关掉新档的同名窗口。
+  async practiceSession(open){
+    if(this._practiceJob||!state?.protagonist||phase!=='FOCUS_SELECT')return null;
+    const owner=state,turn=state.turn,epoch=runEpoch,p=state.protagonist;
+    let session,release,closed=false;
+    const cancelled=new Promise(resolve=>{release=resolve});
+    const close=cancel=>{
+      if(closed)return;
+      closed=true;
+      if(this._practiceJob===job)this._practiceJob=null;
+      if(cancel)release(null);
+      session?.close(cancel);
+    };
+    const job=this._practiceJob={cancel:()=>close(true)};
+    const current=()=>state===owner&&runEpoch===epoch&&state.turn===turn&&state.protagonist===p;
+    const isCurrent=()=>this._practiceJob===job&&current()&&phase==='RESOLVING';
     phase='RESOLVING';
     try{
-      session=StudioPractice.open('骑射',{isCurrent});
-      score=await session.result;
-      valid=isCurrent();
+      session=open(isCurrent);
+      const score=await Promise.race([session.result,cancelled]);
+      if(!score||!isCurrent())return null;
+      return {score,valid:()=>current()&&phase==='FOCUS_SELECT'&&!this._practiceJob};
     }finally{
-      session?.close();
-      if(isCurrent())phase='FOCUS_SELECT';
+      if(this._practiceJob===job&&state===owner&&runEpoch===epoch&&phase==='RESOLVING')phase='FOCUS_SELECT';
+      close(false);
     }
-    if(!score||!valid||state!==s||phase!=='FOCUS_SELECT')return;
+  },
+  async horseTrain(){ // 骑射：本地结算，不调模型；每满20点，气血根基+1
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+    const issue=ridingPracticeIssue(state);
+    if(issue){toast(issue,3200);return}
+    const result=await this.practiceSession(isCurrent=>StudioPractice.open('骑射',{isCurrent}));
+    if(!result?.valid())return;
+    const changed=ridingPracticeIssue(state);
+    if(changed){toast(changed,3200);return}
+    const {score}=result,p=state.protagonist,at=p.attributes,qi=Number(at['体质']);
     ensureXunBook(); // 先记本旬起点，再落数值：旬末小结才看得出这一笔
     p.skills=p.skills||{};
     const key=skillKeyIn(p.skills,'骑射')||'骑射';
@@ -9702,60 +9719,38 @@ const Game={
   },
   /* 才艺修习面板 */
   openSkills(){selSkill=null;UI.openSheet('才艺修习')},
-  practiceSkill(mode){ // 三种练法：独自苦练 / 临帖读谱 / 请教陪练
-    if(!selSkill)return;
-    if(!state||!state.protagonist){toast('尚未开局');return}
+  practiceSkill(mode='solo',teacherId){
+    if(!selSkill||!state?.protagonist)return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
     if((state.energy??0)<0){this.collapse();return}
-    const k=selSkill;
-    if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
-    if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
-    if(k==='舞'&&state.pregnancy){toast(pregnancyRestriction('有孕在身，舞艺先搁下：太医不许你动这些'),3200);return}
-    const book=libHeldBook(state,k);
-    const teacher=mode==='teacher'?practiceTeacherFor(k):null;
-    if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
-    if(mode==='teacher'&&!teacher){toast('眼下没有可请教的人');return}
-    if(['女红','香道','棋','琴','书'].includes(k)||StudioPractice.has(k))return this.practiceArtPuzzle(k,mode||'solo',teacher);
-    selSkill=null;UI.closeSheet();
-    this.localPractice(k,mode||'solo',teacher);
+    return this.practiceArtPuzzle(selSkill,mode,teacherId);
   },
-  async practiceArtPuzzle(k,mode,teacher){
-    const s=state,cost=Math.max(0,focusEnergyCost('才艺修习')-practiceScentDiscount(mode));
-    if(!s||phase!=='FOCUS_SELECT')return;
-    if((Number(s.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return}
-    const turn=s.turn,isCurrent=()=>state===s&&s.turn===turn&&phase==='RESOLVING';
-    let session,score,valid=false;
-    phase='RESOLVING';
-    try{
-      session=k==='棋'?GoPuzzle.open():k==='女红'?Embroidery.open({practice:true}):k==='香道'?IncenseDial.open({practice:true}):StudioPractice.has(k)?StudioPractice.open(k,{isCurrent}):ArtsPractice.open(k,{isCurrent});
-      score=await session.result;
-      valid=isCurrent();
-    }finally{
-      session?.close();
-      if(isCurrent())phase='FOCUS_SELECT';
+  async practiceArtPuzzle(k,mode,teacherId){
+    if(!state||phase!=='FOCUS_SELECT')return;
+    const plan=practicePlan(state,k,mode,teacherId);
+    if(plan.error){toast(plan.error,3200);return}
+    const result=await this.practiceSession(isCurrent=>{
+      if(k==='棋')return GoPuzzle.open();
+      if(k==='女红')return Embroidery.open({practice:true});
+      if(k==='香道')return IncenseDial.open({practice:true});
+      return StudioPractice.has(k)?StudioPractice.open(k,{isCurrent}):ArtsPractice.open(k,{isCurrent});
+    });
+    if(!result?.valid()||selSkill!==k)return;
+    this.localPractice(k,mode,plan.teacher,k==='香道'?null:result.score,plan);
+  },
+  localPractice(k,mode,requested,score=null,plan=null){
+    if(!state?.protagonist){toast('尚未开局');return}
+    if(phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
+    if((state.energy??0)<0){this.collapse();return}
+    const fresh=practicePlan(state,k,mode,requested?.id);
+    if(fresh.error){toast(fresh.error,3200);return}
+    if(plan&&['p','key','before','cost','book','actor'].some(field=>fresh[field]!==plan[field])){
+      toast('这次修习的条件有变，请重新选择');return;
     }
-    if(!score||!valid||state!==s||phase!=='FOCUS_SELECT')return;
-    selSkill=null;UI.closeSheet();
-    this.localPractice(k,mode,teacher,k==='香道'?null:score);
-  },
-  localPractice(k,mode,teacher,score=null){
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
-    if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
-    if(k==='舞'&&state.pregnancy){toast(pregnancyRestriction('有孕在身，舞艺先搁下：太医不许你动这些'),3200);return}
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
-    if((state.energy??0)<0){this.collapse();return}
-    ensureXunBook();
-    const p=state.protagonist;
-    p.skills=p.skills||{};
-    const key=Object.keys(p.skills).find(x=>x.indexOf(k)>-1)||k;
-    const before=Number(p.skills[key])||0;
+    if(plan){selSkill=null;UI.closeSheet()}
+    const {p,key,before,cost,discount,teacher,book}=fresh;
     const skillName=CR_SKILLNAME[k]||k;
-    const discount=practiceScentDiscount(mode);
-    const cost=Math.max(0,focusEnergyCost('才艺修习')-discount);
-    if((Number(state.energy)||0)<cost){toast('精力不足：这次修习需要 '+cost+' 点');return;}
-    const book=(mode==='book')?libHeldBook(state,k):null; // 临帖读谱：手头须有该艺谱册
-    if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
+    ensureXunBook();
     let accepted=false,iouNew=false,gain=0,talentNote='';
     if(mode==='teacher'&&teacher){
       const chance=Math.min(0.92,0.35+teacher.bond/150); // 交情越厚，越肯带你
@@ -9764,7 +9759,7 @@ const Game={
     if(mode==='book'){
       const ex=talentBookExtra();gain+=ex;
       const tier=book?Math.max(1,Math.min(3,Number(book.tier)||1)):1;
-      gain+=skillGainAtBook(before,tier); // 按谱册档位得点：蒙学 3—4、进阶 4—6；过百后递减
+      gain+=skillGainAtBook(before,tier);
       talentNote=ex?`（慧心过百，凭书多得 ${ex} 点；本旬至此 ${Number(state.talentExtra&&state.talentExtra.n)||0}／4）`:'';
     }
     else if(mode==='teacher'&&accepted)gain=before<100?3+Math.floor(Math.random()*2):skillGainAtBook(before);
@@ -9845,6 +9840,8 @@ const Game={
   _festPerform(k,pieceId,note){ // 节宴献艺：本地掷定成色与赏罚，不调模型；歌舞可指定已成曲目
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(!ART_SKILLS.includes(k)){toast('此艺不列席间献艺');return} // 骑射、烹饪不上宴
+    const issue=skillRestriction(state,k);
+    if(issue){toast(issue);return}
     const banquet=!!(phase==='EVENT_CHOICE'&&sceneCtx&&sceneCtx.banquet); // 宴席对话里当场献：结果落在席上，不弹窗
     if(!banquet){toast('赴宴后才能在席上献艺');return}
     const fest=festivalOf(state.time);
@@ -9932,6 +9929,8 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('对话中只能查看，修习须回住处');return}
     if((state.energy??0)<0){this.collapse();return}
     const pc=pieceById(id);if(!pc){toast('此作已不在');return}
+    const issue=skillRestriction(state,pc.skill);
+    if(issue){toast(issue);return}
     const cost=focusEnergyCost('才艺修习');
     if((state.energy??0)<cost){toast('精力不足，先歇一歇');return}
     ensureXunBook();
