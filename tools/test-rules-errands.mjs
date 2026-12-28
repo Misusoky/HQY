@@ -126,3 +126,128 @@ test('同题发酵不误清旁单，现代琐事不凭下一步字样强索交�
   run(`y.delivery={name:'家书'};post({pending:{remove:[field(y)]}});reset();`);
   assert.equal(run('pendingDeliveryOf(all()[0]).name'),'家书');
 });
+
+function dispatch(){
+  const f=orders();
+  f.run(`const oldCash=state.protagonist.silver;state.energy=70;const fee=focusEnergyCost('宫务');
+    const count=2,object='锦云香囊',row={t:'向尚衣局交香囊',id:'errand-10-1',work:{who:'素心',delivery:{name:object,count},next:'交付两件'}};
+    state.inventory=[{name:object,count:3,quality:'珍品',crafted:true,category:'绣'},{name:object,count:3,quality:'上品',crafted:true,category:'绣'}];
+    bagPane='work';state.pending=[row];const key=pendingKey(row),good=state.inventory[0],other=state.inventory[1];
+    const show=()=>{const html=UI.sheetPendingDelivery(key);$('#pendingItemChoice').value='0';return html};
+    const submit=()=>Game.pendingSubmit(key);
+    const evidence='素心当面验过两枚锦云香囊，接下点齐，签了收条。';
+    const finish=(props={},narrative=evidence)=>({narrative,hasEvent:false,changes:['银两 +55'],
+      statePatch:{'protagonist.silver':88,'inventory.add':[{name:object,count:1}],'pending.remove':[row.id]},
+      pendingOutcome:{id:row.id,status:'done',accepted:true,item:object,count:2,completionEvidence:evidence,success:true,...props}});
+    const messages=[],calls=[],errors=[],responses=[];
+    callModel=async(text,opts)=>{calls.push({text,opts});const next=responses.shift();if(!next)throw Error('没有离线回包');return JSON.stringify(await next())};
+    toast=x=>messages.push(x);persistCurrent=()=>true;schedulePalaceNotices=syncActionState=()=>{};
+    Object.assign(Game,{bubble(...a){messages.push(a)},maybeIncomingVisit:()=>false,errBackHome(){phase='FOCUS_SELECT'},_runNpcLife(){},handleCallErr(e){errors.push(e.message)}});
+    Object.assign(UI,{goHome(){},markHtml:x=>x,closeSheet(){},renderSheet(){},syncGlobalBar(){},renderTurnCard(){},
+      showBusy(){},hideBusy(){},actResult(...args){messages.push(args)},errCard(x){errors.push(x)}});
+    const stats=()=>[state.pending.length,state.energy,good.count,other.count,state.inventory.length,state.protagonist.silver-oldCash];
+    const begin=fn=>{responses.push(fn);show();return submit()};`);
+  return f;
+}
+
+test('选物只认页面上原件，数量不足、禁物、错类与错误归属均不进入可交列表',async()=>{
+  for(const mutate of ["state.inventory.reverse()","state.inventory[0]={...good}","good.quality='旧'","good.count=1","row.work.next='改为看样'",
+      "state.pending[0]={...row}","state.turn++","reset()"]){
+    const {run}=dispatch();
+    assert.match(run('show()'),/提交这 2 件/);
+    run(mutate);
+    await run('submit()');
+    assert.equal(run('calls.length'),0,mutate);
+  }
+  const {run,json}=dispatch();
+  run(`for(const bad of [{count:1},{pieceId:'失主'},{equipped:true},{pawned:true},{displayed:true},{note:'御赐'},
+    {durable:true},{plotId:'p1'},{hiddenFormula:true},{rankGift:true},{heqinRelic:true},{count:1.5}]){
+    state.inventory.push({...good,...bad})
+  }`);
+  assert.deepEqual(json('pendingDeliveryOptions(row).map(x=>x.i)'),[0,1]);
+  assert.equal(run("pendingDeliveryChoices({kind:'香品'}).some(x=>x.it===good)"),false);
+  assert.equal(run("pendingDeliveryChoices({kind:'绣件'}).some(x=>x.it===good)"),true);
+  run("row.work.delivery.count='2';reset()");
+  assert.doesNotMatch(run('UI.sheetPendingDelivery(key)'),/pendingItemChoice/);
+});
+
+test('个人琐事当场整份签收，从提交到结果只扣选中原件、件数与一次精力，拒收不转移',async()=>{
+  const {run,json}=dispatch();
+  await run("begin(()=>finish())");
+  assert.deepEqual(json('errors'),[]);
+  assert.equal(run("calls.length"),1);
+  assert.match(run('calls[0].text'),/原事项.*errand-10-1/);
+  assert.deepEqual(json('stats()'),[0,70-run('fee'),1,3,2,0]);
+  run("phase='FOCUS_SELECT';Game.retry();submit()");
+  assert.deepEqual(json('stats()'),[0,70-run('fee'),1,3,2,0]);
+  for(const bad of ["{item:'别件'}","{id:'errand-10-2'}","{status:'done',accepted:false,success:false}","{accepted:true,success:false}",
+    "{count:1}","{quantity:3}","{completionEvidence:'刚刚转述'}","{completionEvidence:''}","{status:'done',success:undefined}",
+    "{status:'waiting',wait:3,accepted:false}","{goalReached:false}"]){
+    const f=dispatch();
+    await f.run("begin(()=>finish("+bad+"))");
+    assert.deepEqual(f.json('errors'),[],bad);
+    assert.deepEqual(f.json('stats()'),[1,70,3,3,2,0],bad);
+    assert.equal(f.run("pendingDeliveryQuantity(row)"),2);
+  }
+});
+
+test('回包迟到时重新核原单、当事人、精力和库存；相同内容换了对象也不沿用请求',async()=>{
+  for(const mutate of ["row.work.due=15","state.pending[0]={...row}","state.npcs.素心={...state.npcs.素心}",
+    "state.npcs.素心.left=true","state.npcs.素心.rank='太医'","good.count=1","state.inventory[0]={...good}",
+    "good.displayed=true","state.energy=0","state.turn++","reset()"]){
+    const {run,json}=dispatch();
+    run(`let answer;const job=begin(()=>new Promise(r=>answer=r));submit();${mutate};const snapshot=JSON.stringify(stats());answer(finish())`);
+    await run("job");
+    assert.equal(run("calls.length"),1);
+    assert.deepEqual(json('errors'),[],mutate);
+    assert.deepEqual(json('stats()'),JSON.parse(run('snapshot')),mutate);
+  }
+});
+
+test('先交付后等回音，听回话时不重交。读档后按到期原单听回话，不受伪造奖励影响',async()=>{
+  const {run,json}=dispatch();
+  await run("begin(()=>finish({status:'waiting',wait:2,delivery:{name:object,count:2},next:'等签收凭证'}))");
+  assert.deepEqual(json('stats()'),[1,70-run('fee'),1,3,2,0]);
+  run("reset();phase='FOCUS_SELECT';state.turn++;Game.pendingAction(key)");
+  assert.equal(run("calls.length"),1);
+  assert.equal(run("pendingDeliveryOf(pendingByKey(key))"),null);
+  run("state.turn++;responses.push(()=>finish({id:'errand-10-2'}),()=>finish({accepted:false}));Game.backHome=()=>phase='FOCUS_SELECT'");
+  await run("Game.pendingAction(key)");
+  assert.equal(run("state.pending.length"),1);
+  await run("Game.pendingAction(key)");
+  assert.deepEqual(json('errors'),[]);
+  assert.equal(run('calls.length'),3);
+  assert.deepEqual(json('[state.pending.length,state.energy,state.inventory.reduce((n,x)=>n+x.count,0),state.protagonist.silver-oldCash]'),
+    [0,70-run('fee'),4,0]);
+});
+
+test('普通待办进入对话后只认已说过的话和实际经手人，收场补写、传闻、玩家复述及旁人不能签收',()=>{
+  const {run,json}=dispatch();
+  run(`const act={key,text:row.t,cost:fee,delivery:{it:good,need:pendingDeliveryOf(row),count:2}};
+    const apply=line=>{const p=finish({line:'L2',npc:'素心'});sceneCtx={who:'素心',pendingWork:act,
+      lines:[{who:'me',text:'两只都在这里。'},line]};Game.applyPendingOutcome(act,p)};
+    const say={who:'npc',name:'素心',text:evidence};`);
+  for(const bad of ["{...say,name:'春岚'}","{...say,who:'me'}","{...say,rumor:true}","{...say,text:'等一等'}","{who:'quote',name:'素心',text:evidence}"]){
+    run("apply("+bad+")");
+    assert.deepEqual(json('stats()'),[1,70,3,3,2,0],bad);
+  }
+  run("apply(say);apply(say)");
+  assert.deepEqual(json('stats()'),[0,70-run('fee'),1,3,2,0]);
+});
+
+test('普通会面选物到发送之间，切换说话人、原件、库存归属或场景都不会串给下一人',()=>{
+  for(const mutation of ["state.npcs.素心={...state.npcs.素心}","sceneCtx.who='春岚'","sceneCtx={...sceneCtx}",
+    "state.inventory[0]={...good}","good.pieceId='旧编号'","good.count--","good.displayed=true","state.turn++","reset()"]){
+    const {run}=dispatch();
+    run(`sceneCtx={who:'素心',lines:[]};phase='EVENT_CHOICE';
+      Game.renderActChip=Game.previewCourtReply=()=>{};
+      let sent=null;Game.requestScene=(...args)=>sent=args;
+      UI.sheetGift();Game.giftItem(0);const staged=sceneCtx.pendingAct;${mutation};
+      staged.send('请收下这只香囊。')`);
+    assert.equal(run('sent'),null,mutation);
+  }
+  const {run}=dispatch();
+  run(`sceneCtx={who:'素心',lines:[]};phase='EVENT_CHOICE';
+    Game.renderActChip=Game.previewCourtReply=()=>{};UI.sheetGift();state.inventory.reverse();Game.giftItem(0)`);
+  assert.equal(run('!!sceneCtx.pendingAct'),false);
+});

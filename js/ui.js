@@ -1430,7 +1430,7 @@ const UI={
       (item.dialogueTask||item.dialogueGift)?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
     const need=pendingDeliveryOf(item);
     const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';
-    const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
+    const disabled=phase!=='FOCUS_SELECT'||waiting||automatic||need?.invalid;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${status}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
@@ -1439,20 +1439,21 @@ const UI={
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
-      ${need?`<div class="sheet-note"${qty>1?' data-dialogue-quantity':''}>须从行囊提交 ${esc(pendingDeliveryLabel(need))} ×${qty}。</div>`:''}
+      ${need?`<div class="sheet-note"${qty>1?' data-dialogue-quantity':''}>${need.invalid?'原单物品信息不全，暂不能提交。':`须从行囊提交 ${esc(pendingDeliveryLabel(need))} ×${qty}。`}</div>`:''}
        ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，不用再递。确认收下才记送达，原款或原物实际退到手上才能收回。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const item=pendingByKey(key),need=pendingDeliveryOf(item);
-    if(!need)return back+'<div class="sheet-note">这一步不需要交物。</div>';
+    if(!need||need.invalid){this._itemPicker=null;return back+'<div class="sheet-note">'+(need?'原单物品信息不全，暂不能提交。':'这一步不需要交物。')+'</div>'}
     const eligible=pendingDeliveryOptions(item,need),qty=pendingDeliveryQuantity(item),picker=this.itemPickerCategory('提交待办物品',key,eligible);
+    Object.assign(this._itemPicker.view,{item,signature:JSON.stringify(item)});
     const name=esc(pendingDeliveryLabel(need)),cost=focusEnergyCost('宫务');
     return back+`<div class="sheet-note" style="margin-top:0">从行囊选 ${name} ×${qty}。${qty>1?'要在同一格备齐。':''}对方收下才扣物品和 ${cost} 点精力。</div>
       <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">${picker.rows.length?`
       <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
       <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
-        ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
+        ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${[it.quality,it.maker||it.src].filter(Boolean).map(t=>' · '+esc(t)).join('')}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
       <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">${qty>1?'提交这 '+qty+' 件':'提交这一件'}</button></div>`
         :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
@@ -2753,8 +2754,16 @@ const UI={
       const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
       this._itemPicker={name,key,tab};
     }
-    const {tab}=this._itemPicker;
-    return {nav:this.itemCategoryNav(counts,tab,true),rows:rows.filter(x=>x.k===tab),label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+    const {tab}=this._itemPicker,shown=rows.filter(x=>x.k===tab);
+    this._itemPicker.view={owner:state,turn:state.turn,ctx:sceneCtx,who:sceneCtx?.who,
+      choices:new Map(shown.map(({i,it})=>[i,{it,signature:JSON.stringify(it)}]))};
+    return {nav:this.itemCategoryNav(counts,tab,true),rows:shown,label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+  },
+  selectedStock(name,i){
+    const picker=this._itemPicker,view=picker?.view,choice=view?.choices.get(i);
+    return picker?.name===name&&choice&&view.owner===state&&view.turn===state.turn&&
+      view.ctx===sceneCtx&&view.who===sceneCtx?.who&&choice.it===state.inventory?.[i]&&
+      choice.signature===JSON.stringify(choice.it)?choice.it:null;
   },
   setItemPickerPane(tab){
     const x=this._itemPicker;
@@ -2839,10 +2848,10 @@ const UI={
       +(list||`<div class="sec"><div class="sheet-note" style="margin-top:16px">${esc(empties[bagPane]||'还没有东西。')}</div></div>`)+`</div></div>`;
   },
   sheetGift(){
-    const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>it?.name&&Number(it.count)>0&&!it.displayed);
+    const entries=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>heldItemVisible(state,it));
     const picker=this.itemPickerCategory('物品',null,entries);
     const list=this.itemRows(picker.rows.map(({it,i})=>{
-      const sub=[giftAllowed(it)?'':'仅可展示',Keepsakes.line(state,it)||it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
+      const sub=[dialogueTransferable(it)?'':'仅可展示',Keepsakes.line(state,it)||it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
       return `<button class="npcrow" onclick="Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;

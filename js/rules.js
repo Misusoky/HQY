@@ -563,7 +563,10 @@ function normalizePendingDelivery(raw){
   if(!raw||typeof raw!=='object')return undefined;
   const name=typeof raw.name==='string'?raw.name.trim().slice(0,60):'';
   const kind=Object.hasOwn(PENDING_ITEM_KINDS,raw.kind)?raw.kind:'';
-  return name?{name}:kind?{kind}:undefined;
+  const count=dialogueQuantity(raw);
+  if(!count||raw.invalid===true)return {invalid:true};
+  if(!name&&!kind)return undefined;
+  return {...(name?{name}:{kind}),...(count>1?{count}:{})};
 }
 function pendingDeliveryOf(item){
   if(!item)return null;
@@ -584,34 +587,42 @@ function pendingDeliveryOf(item){
   const kind=Object.keys(PENDING_ITEM_KINDS).find(k=>PENDING_ITEM_KINDS[k].test(step));
   return kind?{kind}:null;
 }
-function pendingDeliveryLabel(d){return d?.name||d?.kind||'物品'}
+function pendingDeliveryLabel(d){return d?.invalid?'物品信息待核':d?.name||d?.kind||'物品'}
+function heldItemVisible(s,it){
+  return !!it?.name&&s?.inventory?.includes(it)&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
+    !it.displayed&&!it.pawned&&Keepsakes.canMove(s,it);
+}
 function pendingDeliveryChoices(delivery,s=state){
-  if(!delivery)return [];
-  const kind=delivery.kind, name=delivery.name;
+  if(!delivery||delivery.invalid)return [];
+  const {kind,name}=delivery;
   return (s?.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>{
-    if(!it||!it.name||!(Number(it.count)>0)||it.durable||it.displayed||it.equipped)return false;
+    if(!heldItemVisible(s,it)||!dialogueTransferable(it))return false;
     if(name)return it.name===name;
-    if(craftIsMaterialItem(it)||it.mat||it.pawned)return false;
-    const desc=[it.name,it.category,it.bagCat].filter(Boolean).join(' ');
-    const cat=String(it.category||'');
+    if(craftIsMaterialItem(it)||it.mat)return false;
     if(kind==='物品')return true;
-    if(kind==='成品')return !!(it.crafted||it.cooked||it.studio||PENDING_ITEM_KINDS.成品.test(desc));
-    const kindCat={'绣件':'绣','书画':'书画','香品':'香','药品':'药','花作':'花','吃食':'食'};
-    return (kindCat[kind]===cat)||(kind==='吃食'&&!!it.cooked)||!!PENDING_ITEM_KINDS[kind]?.test(desc);
+    if(kind==='成品'&&(it.crafted||it.cooked||it.studio))return true;
+    const cat=it.cooked||it.cook?'吃食':it.studio?'书画':{
+      绣:'绣件',女红:'绣件',绣件:'绣件',书法:'书画',画作:'书画',书画:'书画',画艺:'书画',
+      香:'香品',香道:'香品',药:'药品',药理:'药品',花:'花作',莳花:'花作',食:'吃食',吃食:'吃食'
+    }[it.category];
+    if(cat)return cat===kind;
+    // 旧档未录分类的物件，兼容原词条。有效成品分类优先于名称里的花样和题材。
+    return Object.hasOwn(PENDING_ITEM_KINDS,kind)&&PENDING_ITEM_KINDS[kind].test([it.category,it.bagCat,it.name].filter(Boolean).join(' '));
   });
 }
 function pendingDeliveryQuantity(item){
-  return item?.dialogueGift?dialogueQuantity(item.dialogueGift):1;
+  if(item?.dialogueGift)return dialogueQuantity(item.dialogueGift);
+  return dialogueQuantity((item?.work||item)?.delivery);
 }
 function pendingDeliveryOptions(item,need=pendingDeliveryOf(item),s=state){
   const qty=pendingDeliveryQuantity(item);
-  return pendingDeliveryChoices(need,s).filter(({it})=>!item?.dialogueGift||dialogueTransferable(it,qty));
+  return pendingDeliveryChoices(need,s).filter(({it})=>dialogueTransferable(it,qty));
 }
 function pendingDeliveryPrompt(delivery){
   if(!delivery)return '';
   const it=delivery.it, label=pendingDeliveryLabel(delivery.need);
   const desc=[it.quality,it.category,it.description].filter(Boolean).join(' · ').slice(0,110);
-  return '\n【玩家已选交物】本场只可递出行囊里这 '+(delivery.count||1)+' 件「'+it.name+'」'+(desc?'（'+desc+'）':'')+'，对应「'+label+'」。不得另造同名物、替玩家选别物、凭空造荐帖或写成自动获接纳。按场面如实演是否收下：顶层 pendingOutcome.accepted 必须是布尔值；真正收下才写 true，拒收、材料不合、门帖不足或尚未交到经手人均写 false。前端只在确认整份收下时扣物。本人收礼须在 completionEvidence 引用收件人的实际答复。';
+  return '\n【玩家已选交物】本场只可递出行囊里这 '+(delivery.count||1)+' 件「'+it.name+'」'+(desc?'（'+desc+'）':'')+'，对应「'+label+'」。不得另造同名物、替玩家选别物、凭空造荐帖或写成自动获接纳。按场面如实演是否收下：顶层 pendingOutcome.accepted 必须是布尔值；真正收下才写 true，拒收、材料不合、门帖不足或尚未交到经手人均写 false。前端只在确认整份收下时扣物。另填 item 为原名、count 为本次件数，completionEvidence 引收件人的实际答复。会面时 line 填实录行号。';
 }
 function pendingRecord(item,update,turn=state?.turn||0){
   if(!item||!update)return;
