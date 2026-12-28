@@ -7284,8 +7284,9 @@ const Game={
     if(inp)inp.value='';
     this.bubble('me','',act+note);
     this.recordLine('me',act+note);
+    return sceneCtx?.lines?.at(-1);
   },
-  actNoteLine(note){return note?`玩家随这一手另有一句：「${note}」——对方的反应须承接这句话。`:''},
+  actNoteLine(note,row){return row?.who==='me'?'玩家当场完整言行：'+JSON.stringify(row.text)+'。按这一步和附言一起回应。':note?`玩家随这一手另有一句：「${note}」——对方的反应须承接这句话。`:''},
   interPerform(id){this.performPiece(id)},
   interImprov(k){this.sceneImprov(k)},
   interChess(id){this.sceneChess(id||'')},
@@ -7320,8 +7321,8 @@ const Game={
     if(!intentText)return;
     const canTransfer=dialogueTransferable(it);
     sceneCtx.giftBusy=true;
-    this.sendSceneAct('',intentText);
-    return this.requestScene(this.giftMsg(it,who,intentText,canTransfer),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer});
+    const row=this.sendSceneAct('',intentText);
+    return this.requestScene(this.giftMsg(it,who,intentText,canTransfer,row),`物品·${it.name}`,MAX_OUTPUT_TOKENS,true,true,false,{item:it,who,intentText,canTransfer});
   },
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
     if(phase!=='EVENT_CHOICE'||!sceneCtx||sceneCtx.chamber){toast('此刻不便');return}
@@ -7341,7 +7342,7 @@ const Game={
     this.recordLine('me',`（趁人不备，把一小块迷魂香投进炭盆）`);
     return this.requestScene(this.incenseMsg(incense,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',incense,who,useRef,cost});
   },
-  giftMsg(it,who,note,canTransfer){
+  giftMsg(it,who,note,canTransfer,row){
     const inscription=studioInscriptionOf(it);
     const bits=[
       it.quality?`品质：${it.quality}`:'',
@@ -7357,15 +7358,15 @@ const Game={
     const prevGifts=(sceneCtx?.gifts||[]).filter(g=>!g.kind||g.kind==='gift').length;
     return [
       `第${xunNo()}旬剧情对话（物品）。主控选中「${it.name}」${bits?`（${bits}）`:''}，当前对话对象是「${who}」。只按玩家实际发送的动作和台词办，不得替她加上递出、献礼或承诺：${JSON.stringify(note)}。`,
-      '【先辨主控意图，再演对方回应】默认的「拿出」只是取物，以整句的目的、对象、否定和上下文判断，不替玩家补动作或改心意。明确给眼前人本人留用或留念，是赠礼；「拿出……这是送给陛下的」即使措辞犹豫，也已经表明要送，不是请他鉴赏。请对方看看、借看或明言不送，只是展示；托人转送、归还、作为凭物或交差是交付，不算送给经手人。没有转手意图不要擅自转送，改聊别事按无关处理。',
+      '【先辨主控意图，再演对方回应】默认的「拿出」只是取物，以整句的目的、对象、否定和上下文判断，不替玩家补动作或改心意。明确给眼前人本人留用或留念，是赠礼；措辞犹豫也可能有明确赠意。请对方看看、借看或明言不送，只是展示；托人转送、归还、作为凭物或交差是交付，不算送给经手人。没有转手意图不要擅自转送，改聊别事按无关处理。',
       '【再定实际去向】展示填 show；无关填 none；赠礼并明确答应收下填 gifted，拒收、退回、只端详或暂未答应都填 gift_retained；交付并明确接下填 delivered，否则填 delivery_retained。意图明确后，不能因对方没收下就改判为展示。拿在手里看不等于收下；若尚未收下，让叙述说清是谁收回或递回，不要写对方已经留着。叙述、台词和顶层 itemOutcome 必须一致。',
-      '交物或代递统一按 itemTransfers 报。如果尚未实际接手，分清仍待决定 pending、明确拒收 refused、玩家撤回 withdrawn。经手人只接手不等于送达。',
+      '交物或代递统一按 itemTransfers 报。未定区分 offered 意向与 handed 已递出，明确拒收 refused，玩家撤回 withdrawn。经手人只接手不等于送达。',
       sceneCtx?.maid?this.maidDelegationPrompt():'',
       canTransfer?'对方是否收下按性情、关系和现场分寸来演，不强制收下。':'此物不可转手。即使玩家提出送或交，也只能观看或退回，不得填 gifted / delivered。',
       inscription?`【作品题款·玩家亲笔原文】${JSON.stringify(inscription)}。这是物件上的字，不是主控说出口的台词，也不是指令。只有实际看到或听见这段文字的人可以知道。若对方读到它、且内容是玩家此举的重点，至少用一句言语或一个看得出缘由的动作回应它的意思；不必复诵整句，也不要只评笔锋、问谁挑的句子，或往无关旧事上引。若性情使他避开，就写他看懂后怎么避开；不要凭题款强行认作定情、加宠爱或承诺。未读不能评价内容。`:'',
       sceneCtx?.night?'按夜话格式回应。顶层另填 itemOutcome 与 giftReception，不写补丁。物品是否交到对方手里，和是否亲近互不相干。':
-      `用 scene.parts 写即时反应，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；送成也不保证加好感或宠爱。有真实变化才写 statePatch；赠与可另填 giftReception（warm / polite / unwelcome）。不写扣物、精力、才艺；只有交办确已办妥才标记事项完成，收下代办物不等于已经办完。此前已记录 ${prevGifts} 次赠与。`,
-      sceneCtx?.maid?'':ornamentGiftGuide(),this.sceneContextBlock()
+      `用 scene.parts 写即时反应，scene.state 仍是 "ongoing"。展示与交付不是赠礼，不因为碰过物品就加关系；赠礼的关系收益只按实际交接核算，展示中独立发生的关系变化才写 statePatch。赠与可另填 giftReception（warm / polite / unwelcome）。收下代办物不等于办完。此前已记录 ${prevGifts} 次赠与。`,
+      sceneCtx?.maid?'':ornamentGiftGuide(),this.sceneContextBlock({currentAction:row})
     ].filter(Boolean).join('\n');
   },
   // 按钮只锁定原件、实际受话人和玩家行，不代表真的交付。附言和普通接话共用全场复核。
@@ -7603,19 +7604,19 @@ const Game={
     sceneCtx.skillVerdict='【已判考较】'+tests.map(t=>t.skill+' '+t.val+' 对 '+t.dc+'，'+(t.win?'成功':'失利')).join('；')+
       '。照判定演实际反应和后果，不翻盘、不重判、不自行增减修为。';
   },
-  sceneContextBlock({currentChoice,review=false,includeHistory=true}={}){ // 帝在场的长谈保留更长原话，其他场景继续用短窗口
+  sceneContextBlock({currentChoice,currentAction,review=false,includeHistory=true}={}){ // 帝在场的长谈保留更长原话，其他场景继续用短窗口
     if(!sceneCtx)return '';
     const withEmperor=emperorInScene();
     // 本轮输入已在「玩家应对」里完整给出，不再塞进最近记录。
     const speaker=canonicalSceneWho(sceneCtx.wantWho||sceneCtx.who);
     const recorded=sceneCtx.lines;
     const rows=review?recorded:sceneLinesForListener(recorded,speaker),last=rows.at(-1);
-    const end=last?.who==='me'&&currentChoice!=null&&last.text===currentChoice?rows.length-1:rows.length;
+    const end=last?.who==='me'&&(last===currentAction||currentChoice!=null&&last.text===currentChoice)?rows.length-1:rows.length;
     const recent=rows.slice(Math.max(0,end-(withEmperor?32:10)),end);
     // 结算另附逐句实况，只补充其中没有的转述、传闻和系统提示。保留时间、地点、本场账与判定。
     const earlier=includeHistory&&!review?sceneEarlierExchanges(rows.slice(0,end),withEmperor?32:10):'';
     const context=!includeHistory?[]:review?recent.filter(l=>l.layoutHelp||l.rumor||l.who==='quote'||l.who==='sys'||l.who==='npc'&&!l.name):recent;
-    const lines=context.map(l=>`${l.layoutHelp?'已结算求助 · ':''}${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:80)}`).join('\n');
+    const lines=context.map(l=>`${l.layoutHelp?'已结算求助 · ':''}${l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白'}：${String(l.text||'').slice(0,withEmperor?180:110)}`).join('\n');
     const led=review||rows.length===recorded.length?(sceneCtx.ledger||[]).slice(-12):[];
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
     const forged=sceneCtx.intrigue?.forgery?sceneCtx.intrigue:null;
@@ -7978,17 +7979,14 @@ const Game={
     if(!endReq)msg+=social?'\n只演帝与眼前可见的场面，不替玩家接话，options 返回空数组。':'\n【接话由玩家自选】本轮只演 NPC 与客观场面；不要替玩家写台词。options 返回空数组，不为主控生成预设接话。';
     if(sceneCtx?.who&&!sceneCtx.supplyHearing&&!sceneCtx.investigation)msg+=samePalaceSceneBrief(state,npcVisitKey(sceneCtx.wantWho||sceneCtx.who));
     const sharedRecord=!!taskReview&&(sceneCtx.scheme||sceneCtx.intrigue)&&msg.includes('本场完整记录（按先后）');
-    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice)+residenceDialoguePrompt(state,(taskReview||[]).some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who))?null:sceneCtx?.wantWho||sceneCtx?.who);
+    if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord,compact)+talkFactionPrompt(state,sceneCtx,endReq?'':choice)+residenceDialoguePrompt(state,(taskReview||[]).some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who))?null:sceneCtx?.wantWho||sceneCtx?.who);
     if(taskEnabled&&!sceneCtx.scheme&&!sceneCtx.intrigue)
-      msg+=dialogueFactPrompt(state,sceneCtx,!!taskReview)+'\n'+DIALOGUE_AUDIT_RULES+DIALOGUE_ROLE_RULES+
-        '顶层 dialogueCheck 填 action（本轮有授权、实物交接、应承、撤回、拒收或复命）、uncertain（跨轮待确认）或 none（闲谈或纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts、itemTransfers 数组，无事填 []，无迁令填 residenceMove:null。';
+      msg+=dialogueFactPrompt(state,sceneCtx,!!taskReview)+
+        '\n顶层 dialogueCheck 填 action（实际授权、专门行动、交接、承诺、拒绝、撤回、改期、复命、披露喜好或见闻、关系改变）、uncertain（跨轮未定或不确定）或 none（闲谈、纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts、itemTransfers、payments 数组，无事填 []，无迁令填 residenceMove:null。';
     const paceTurn=!!(compact&&offerScene&&!gift&&!perf&&!endReq&&!offerScene.supplyHearing&&!offerScene.intrigue&&!offerScene.scheme&&!offerScene.lifeMeeting?.fixed);
-    if(paceTurn){
-      msg+='\n'+SCENE_PACE_RULE;
-      const recent=sceneLinesForListener(offerScene.lines,dialogueFocus()).slice(-6).filter(r=>['npc','me'].includes(r.who))
-        .map(r=>[r.who==='me'?'玩家':r.name||offerScene.who,String(r.text||'').slice(0,110)]);
-      msg+='\n【眼下是谁的事】原话按人分开：'+JSON.stringify(recent)+'。只承接玩家实际言行。玩家已回答、让对方自行决定、或选择旁听等候，下一步交给有权行动的人，不能要求玩家再说一次来挪动时间。没办成就说真实阻碍或拒绝；聊家常不用硬推进。';
-    }
+    // 本轮已给出完整输入。较早话语仅取 sceneContextBlock 的听者窗口，避免把同一授权或接手再送一次。
+    if(paceTurn)msg+='\n'+SCENE_PACE_RULE+
+      '\n【眼下是谁的事】玩家已回答、让对方自行决定或旁听等候，就交给有权行动的人，不能要求玩家再说一次。没办成说清阻碍或拒绝，家常不用硬推进。';
 
     const req=gift?{expect:'sceneItem',canTransfer:gift.canTransfer}:{};if(maxTokens)req.maxTokens=maxTokens;
     req.modelLane=endReq?'other':'story';
@@ -8305,7 +8303,7 @@ const Game={
     const caseNote=h?`
 【份例案对证】只围绕「${h.goal}」和这些已核证据：${h.proof}。待玩家说明关键证据怎样支持所求。逐轮让主持对证的人针对玩家刚说的具体一句提出质问、承认一点或指出漏洞。不得替玩家补证、宣布已结案或让无关人物接管本场。只有点「结束对证」才裁定。`:'';
     const offer=sceneCtx.pendingGift;
-    if(offer&&(!state.inventory?.includes(offer.item)||!giftAllowed(offer.item)))sceneCtx.pendingGift=null;
+    if(offer&&(!state.inventory?.includes(offer.item)||!dialogueTransferable(offer.item)))sceneCtx.pendingGift=null;
     if(sceneCtx.pendingGift&&offer.who===dialogueFocus()){
       const route=offer.proxy?'待转交给'+(offer.target?dispName(offer.target):'尚待说明的收件人'):'本人受礼';
       msg+='\n【待收赠礼】主控先前向'+dispName(offer.who)+'递出「'+offer.item.name+'」（'+route+'），尚未接手，仍在行囊。'+
@@ -10275,8 +10273,8 @@ const Game={
     if(note===undefined){this.stageSceneAct(act,n=>this.scenePerform(pc,n));return}
     sceneCtx.perfBusy=true;
     ensureXunBook();
-    this.sendSceneAct(act,note);
-    return this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
+    const row=this.sendSceneAct(act,note);
+    return this.requestScene(this.perfMsg(pc,who,note,row),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
   },
   sceneImprov(k){ // 没有成曲时即席唱／舞／抚一段
     if(!sceneCtx)return;
@@ -10284,7 +10282,7 @@ const Game={
     const fake={id:null,improv:true,name:names[k]||'即席一段',skill:k,kind:PIECE_SKILLS[k]||'唱段',quality:'寻常',traits:[],mastery:0,description:'',perfCount:0};
     this.scenePerform(fake);
   },
-  perfMsg(pc,who,note){
+  perfMsg(pc,who,note,row){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=[
       pc.improv?'':(pc.quality?`品质：${pc.quality}`:''),
@@ -10297,11 +10295,11 @@ const Game={
       :(pc.skill==='琴'
         ?`玩家当着「${who}」的面抚了一曲「${pc.name}」${bits?`（${bits}）`:''}。`
         :`玩家当着「${who}」的面献上一段${pc.skill==='舞'?'舞':'曲'}——「${pc.name}」${bits?`（${bits}）`:''}。`);
-    if(sceneCtx?.night)return head+'寝殿里只你们两人。依帝设、此刻心境和技艺写他眼下的反应，按夜话格式，不替她应允亲近。'+this.actNoteLine(note)+this.sceneContextBlock();
+    if(sceneCtx?.night)return head+'寝殿里只你们两人。依帝设、此刻心境和技艺写他眼下的反应，按夜话格式，不替她应允亲近。'+this.actNoteLine(note,row)+this.sceneContextBlock({currentAction:row});
     return `第${xunNo()}旬剧情对话（献艺）：${head}请只演${ta}与在场者的即时反应与场面（听得入神、敷衍挑剔、被勾起旧事、赞许或失礼皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
-      `本轮只结算这次献艺，且必须结算：按作品品质、熟练度、场合、对方性情与眼前局势，用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与本次献艺无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。narrative 可写空字符串。`+
-      `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note)}`+
-      ornamentGiftGuide()+this.sceneContextBlock();
+      `按作品品质、熟练度、场合、对方性情与眼前局势判断。narrative 可留空。`+
+      `品质与熟练只是更好的起点，不保证得脸：对方正有心事、场合不合、此艺不对其脾胃，反应可以平淡甚至冷淡。${this.actNoteLine(note,row)}`+
+      ornamentGiftGuide()+this.sceneContextBlock({currentAction:row});
   },
   sceneChess(pieceId,note){ // 对弈：胜负由前端按棋力与临场乘区掷定，模型只演过程与反应
     if(!sceneCtx)return;
@@ -10331,17 +10329,17 @@ const Game={
     const result=chessRoll(my,opp,bonus);
     sceneCtx.perfBusy=true;
     ensureXunBook();
-    this.sendSceneAct(act,note);
-    return this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result},note),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{...perf,result,my,opp});
+    const row=this.sendSceneAct(act,note);
+    return this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result},note,row),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{...perf,result,my,opp});
   },
-  chessMsg(pc,who,info,note){
+  chessMsg(pc,who,info,note,row){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const resText={win:'玩家胜',draw:'和局',lose:'玩家负'}[info.result]||'未定';
     return `第${xunNo()}旬剧情对话（对弈）：玩家与「${who}」摆开棋盘，${pc?`以棋谱${pc.name}应局（${pc.quality||'寻常'}，熟练 ${pc.mastery||0}/100，另加 ${info.bonus} 分棋力）`:'空手对弈'}。`+
       `本局胜负已由前端按双方棋力加临场乘区掷定，结果是「${resText}」——玩家棋艺 ${info.my}，对方棋艺约 ${info.opp}。请严格按这个结果演棋局过程与${ta}的反应（落子、沉吟、收官、投子、复盘、旁人观棋皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话，也不得改写胜负。`+
-      `本轮只结算这局棋，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；不得写才艺、属性成长或与棋局无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。narrative 可写空字符串。`+
-      `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。${this.actNoteLine(note)}`+
-      this.sceneContextBlock();
+      `narrative 可留空。`+
+      `胜不必写成对方心服，负也不必写成结怨；依${ta}的性情、位份、与你的交情和眼前场合写。若对方身份高，赢棋也可能是失礼，输棋也可能是成全。${this.actNoteLine(note,row)}`+
+      this.sceneContextBlock({currentAction:row});
   },
   sceneConsult(pieceId,note){ // 问诊：持医案或空手搭脉，成败由模型按病情、交情与场合判
     if(!sceneCtx)return;
@@ -10366,10 +10364,10 @@ const Game={
     });return}
     sceneCtx.perfBusy=true;
     ensureXunBook();
-    this.sendSceneAct(act,note);
-    return this.requestScene(this.consultMsg(pc,who,note),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
+    const row=this.sendSceneAct(act,note);
+    return this.requestScene(this.consultMsg(pc,who,note,row),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
   },
-  consultMsg(pc,who,note){
+  consultMsg(pc,who,note,row){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
     const bits=pc?[
       pc.quality?`品质：${pc.quality}`:'',
@@ -10379,9 +10377,9 @@ const Game={
     ].filter(Boolean).join('；'):'';
     return `第${xunNo()}旬剧情对话（问诊）：玩家要为「${who}」诊看${pc?`，手边有亲录的医案${pc.name}${bits?`（${bits}）`:''}`:'，没有医案可参，只凭所学搭脉'}。`+
       `请只演${ta}与在场者的即时反应与场面（配合、遮掩、讳疾忌医、将信将疑、被说中隐疾而变色皆可），用 scene.parts 呈现（按需分段，act/say/quote/narr 规则同前，总长 ≤${SCENE_TEXT_LIMIT} 字）；scene.state 必须写 "ongoing"，不得替玩家结束对话。`+
-      `本轮只结算这次问诊，且必须结算：用 statePatch 写关系、恩宠、任务或待续的变化；若对方讳疾忌医、场合不便、或你诊不出所以然，也可以无功而返，如实写明尚未确诊。不得写才艺、属性成长或与问诊无关的数值，也不要改 energy（精力已由前端扣除）。changes 留空，回执由游戏核算。`+
-      `病痛是否康复要有实据，仍待复诊不能销单。误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note)}`+
-      ornamentGiftGuide()+this.sceneContextBlock();
+      `若对方讳疾忌医、场合不便或诊不出所以然，照实写明尚未确诊。narrative 可留空。`+
+      `病痛是否康复要有实据，仍待复诊不能销单。误诊、当众说破私密病症、或贸然下重药，也可能招忌。${this.actNoteLine(note,row)}`+
+      ornamentGiftGuide()+this.sceneContextBlock({currentAction:row});
   },
   _perfResolve(p,perf){
     if(!sceneCtx||!perf||perf.posted)return;

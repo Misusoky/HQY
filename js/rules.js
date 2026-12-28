@@ -5768,7 +5768,7 @@ function residenceDialoguePrompt(s,who){
   if(!s?.world?.residence)return '';
   const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
   const playerAuthority=residenceAuthority(s,'player');
-  if(who&&!authority&&!playerAuthority)return '\n'+dutyAuthorityPrompt(s);
+  if(who&&!authority&&!playerAuthority)return ''; // 对话的办理权限已随待办规则发送
   const focus=who&&(canonicalSceneWho(who)||who);
   const orders=(s.world.residenceOrders||[]).filter(o=>!who||o.target===focus||o.speaker===focus);
   const roster=residencePalaces(s).map(p=>({宫室:p,住户:residenceResidents(s,p)
@@ -10076,35 +10076,42 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
   return roles;
 }
 const DIALOGUE_FACT_SCHEMA='dialogueFacts 数组逐件填写 npc:本人在册键、target:实际对象或主控 player、kind:silver/rank/office/matter/introduction/visit/faction/item/taste/display/life/charter/court/courtTip/counsel/bond/handoff/secret/rapport/activity/rumor/teach、stage:proposed提议/promised承诺/working办理中/done已完成或生效/refused拒绝/withdrawn撤回/failed失败/returned实际退回。涉及同一原授权的多项按原顺序分别加 part，跨轮保持不变。按各类约定填写可用的阶段和证据。';
-const DIALOGUE_ROLE_RULES='专门行动也逐件填 dialogueFacts，须 effective:true 表示该阶段已实际成立，npc 为有权本人，line 引本人行，basis 引此前玩家授权行。只用 roles 所列身份和实际状态，以下事项不得复写为普通差事或另改补丁。'+
-  '仅限 roles.lesson 对应的已付费求师。玩家当面回应后，原师傅亲口确认条件已满足并准许现在入门，才报 kind:teach、action:admit、skill:照抄 lesson、target:player、stage:done、value:5至10整数。试问、考较未过、口头答应日后再说不算入门，不另建重复差事。'+
-  '只在 roles.rapport 所示的偶遇或宫人拜访有独立于礼物、钱款和办差的一问一答时，按整场最后关系报 kind:rapport、action:照抄 rapport、stage:done、independent:true、result:cordial/neutral/strained，basis 是主控真实交谈行、line 是本人随后说话行。只交物、受赏、复命、问候、道别、单方示好均不报融洽。'+
-  'stopped 为本场已关闭的原授权。尚未立单、未交付的普通差事、请示或打听被拒绝或撤回用 dialogueFacts:{kind:"matter",npc:原承办人,scope:原类型,stage:refused或withdrawn,effective:true,basis:原授权行,line:拒绝或撤回行,part:原分项}。已有待办必须另引原 T 单。已办、已收到或已在途不按撤回冲销。'+
-  '人物近况限普通见闻，用 scope:ordinary、stage:done、disclosed:true、line:本人说话行、value:逐字摘取的完整事实、target:事情主人键。本人亲历用 kind:activity、target 与 npc 一致且 firsthand:true。转述他人的事用 kind:rumor，确是自己亲见才填 firsthand:true，否则必须填 sourceText 为同一行明说的消息来处。按实际说出的内容记录，不得补入幕后进展。未核的猜测、含糊归属、问题、拒答、假设、否定、案情暗流、把柄和委托不作普通见闻。'+
-  '隐秘 kind:secret、target:npc本人、stage:done。本人亲口交底用 action:disclose、disclosed:true、firsthand:true，value 逐字摘取本人 line 中完整的一件隐秘、category:把柄/隐私/旧事，确为新发现才写 fresh:true。只说人名、传闻或试探均不可揭密。已当面实际用掉主控掌握的某条把柄用 action:use、used:true，照抄该人 roles.secrets 中唯一 id，basis 引主控使用行，line 引当事人随后应对。暗示、未用的筹码不消耗。'+
-  '当面明确披露喜好用 kind:taste、stage:done、disclosed:true、target:实际喜好主人、topic:food/color/style、value:对应候选原名。自己肯定的陈述可主动披露，第三人仅限主控已明确问及该人该项且说话人有第一手依据，加 firsthand:true 及提问 basis。传闻、否定、玩笑、猜测和歧义不报。'+
-  '只按 roles 所列办理以下行动。玩家确实回应陈设品评且当事人已接话用 kind:display、item:陈设名、basis、stage:done。雁国家书递送章程 kind:charter 复制 id，stage:done；帝亲口确认已收才填 action:submit、received:true，明确准行才填 action:approve、decreed:true。'+
-  '确实介入当事人原有经历并已改变这一步才用 kind:life、stage:done、revision、basis，固定事件 action 复制 choices 键；其余写 step:{fact:本场实际改变,next:下一步,wait:1至3,observed:当场公开之事}。不可据此授官、改判或编造场外消息。'+
-  '御前引荐 kind:introduction、target:可引荐者键、stage:done，须有主控明确引荐及随后帝本人亲口应允；介绍不等于承宠、晋位。'+
-  '本旬正式邀约 kind:visit、activity:garden赏花/tea品茶/home小聚、wait:0。主控正式发邀填 from:player、basis 和对方答话 line、stage:proposed，若对方明确谢绝填 refused。是否应约由游戏按名额、精力和交情判定，先不宣告成功。NPC本人相邀填 from:npc、line，待答复 proposed，主控已答复填 answerLine 与 done 或 refused，撤回未答帖子 withdrawn，已登记的照抄 id。闲聊、改日未定或跨旬不办帖。'+
-  '本人退系或改投 kind:faction，照抄原系 from、改投的 to（只退留空）及已有单 id。action:wait 表示考虑答复、leave 只退、join 退出并改投。明确未来承诺 stage:promised 加 wait 旬数，当场正式生效 done，拒绝 refused，撤销原约 withdrawn。进展引用原人，玩家撤回引用当面撤回行。'+
-  '掌宴 kind:office、target:player、serial:本席号、action:lead/second；本人应下实际受派填 done 和 basis，本人已辞去所任差事填 withdrawn。只派本席，不授宫权。'+
-  '子女邀约、聊天、相伴、取名、教养、择师、礼仪、婚配、抚养与孕事由各自专门入口核准。仅可记录成年人承诺的独立查问或请示，不得用普通差事代结。份例、布局、案卷、承宠、习艺、问诊、交易同理。';
+// 只在已有行号的实录复核中给出专门行动的证据格式。角色范围也取自这同一场实录。
+const DIALOGUE_DECISION_RULES='逐件连读发起、授权、条件、应答、履行与改口，以最后有效决定为准。同一目标跨轮沿用原单和先前明确的金额、物件及去向，不要求接手人复述。问价、提议、假设、玩笑、转述、条件未成、单方要求与已结旧事均不算承领或交付。区分否认旧事和另一次独立给付。接手后追问、迟疑或道谢不等于退还。';
+function dialogueRoleRules(roles){
+  const has=field=>roles.some(r=>r[field]);
+  return '专门行动也逐件填 dialogueFacts，须 effective:true 表示该阶段已实际成立，npc 为有权本人，line 引本人行，basis 引此前玩家授权行。只用 roles 所列身份和实际状态，以下事项不得复写为普通差事或另改补丁。'+
+    (has('lesson')?'仅限 roles.lesson 对应的已付费求师。玩家当面回应后，原师傅亲口确认条件已满足并准许现在入门，才报 kind:teach、action:admit、skill:照抄 lesson、target:player、stage:done、value:5至10整数。试问、考较未过、口头答应日后再说不算入门，不另建重复差事。':'')+
+    (has('rapport')?'只在 roles.rapport 所示的偶遇或宫人拜访有独立于礼物、钱款和办差的一问一答时，按整场最后关系报 kind:rapport、action:照抄 rapport、stage:done、independent:true、result:cordial/neutral/strained，basis 是主控真实交谈行、line 是本人随后说话行。只交物、受赏、复命、问候、道别、单方示好均不报融洽。':'')+
+    'stopped 为本场已关闭的原授权。尚未立单、未交付的普通差事、请示或打听被拒绝或撤回用 dialogueFacts:{kind:"matter",npc:原承办人,scope:原类型,stage:refused或withdrawn,effective:true,basis:原授权行,line:拒绝或撤回行,part:原分项}。已有待办必须另引原 T 单。已办、已收到或已在途不按撤回冲销。'+
+    '人物近况限普通见闻，用 scope:ordinary、stage:done、disclosed:true、line:本人说话行、value:逐字摘取的完整事实、target:事情主人键。本人亲历用 kind:activity、target 与 npc 一致且 firsthand:true。转述他人的事用 kind:rumor，确是自己亲见才填 firsthand:true，否则必须填 sourceText 为同一行明说的消息来处。按实际说出的内容记录，不得补入幕后进展。未核的猜测、含糊归属、问题、拒答、假设、否定、案情暗流、把柄和委托不作普通见闻。'+
+    '隐秘 kind:secret、target:npc本人、stage:done。本人亲口交底用 action:disclose、disclosed:true、firsthand:true，value 逐字摘取本人 line 中完整的一件隐秘、category:把柄/隐私/旧事，确为新发现才写 fresh:true。只说人名、传闻或试探均不可揭密。已当面实际用掉主控掌握的某条把柄用 action:use、used:true，照抄该人 roles.secrets 中唯一 id，basis 引主控使用行，line 引当事人随后应对。暗示、未用的筹码不消耗。'+
+    '当面明确披露喜好用 kind:taste、stage:done、disclosed:true、target:实际喜好主人、topic:food/color/style、value:对应候选原名。自己肯定的陈述可主动披露，第三人仅限主控已明确问及该人该项且说话人有第一手依据，加 firsthand:true 及提问 basis。传闻、否定、玩笑、猜测和歧义不报。'+
+    (has('display')?'玩家确实回应陈设品评且当事人已接话用 kind:display、item:陈设名、basis、stage:done。':'')+
+    (has('charter')?'雁国家书递送章程 kind:charter 复制 id，stage:done；帝亲口确认已收才填 action:submit、received:true，明确准行才填 action:approve、decreed:true。':'')+
+    (has('life')?'确实介入当事人原有经历并已改变这一步才用 kind:life、stage:done、revision、basis，固定事件 action 复制 choices 键；其余写 step:{fact:本场实际改变,next:下一步,wait:1至3,observed:当场公开之事}。不可据此授官、改判或编造场外消息。':'')+
+    (has('introductions')?'御前引荐 kind:introduction、target:可引荐者键、stage:done，须有主控明确引荐及随后帝本人亲口应允；介绍不等于承宠、晋位。':'')+
+    (has('visit')?'本旬正式邀约 kind:visit、activity:garden赏花/tea品茶/home小聚、wait:0。主控正式发邀填 from:player、basis 和对方答话 line、stage:proposed，若对方明确谢绝填 refused。是否应约由游戏按名额、精力和交情判定，先不宣告成功。NPC本人相邀填 from:npc、line，待答复 proposed，主控已答复填 answerLine 与 done 或 refused，撤回未答帖子 withdrawn，已登记的照抄 id。闲聊、改日未定或跨旬不办帖。':'')+
+    (has('faction')?'本人退系或改投 kind:faction，照抄原系 from、改投的 to（只退留空）及已有单 id。action:wait 表示考虑答复、leave 只退、join 退出并改投。明确未来承诺 stage:promised 加 wait 旬数，当场正式生效 done，拒绝 refused，撤销原约 withdrawn。进展引用原人，玩家撤回引用当面撤回行。':'')+
+    (has('office')?'掌宴 kind:office、target:player、serial:本席号、action:lead/second；本人应下实际受派填 done 和 basis，本人已辞去所任差事填 withdrawn。只派本席，不授宫权。':'')+
+    '子女邀约、聊天、相伴、取名、教养、择师、礼仪、婚配、抚养与孕事由各自专门入口核准。仅可记录成年人承诺的独立查问或请示，不得用普通差事代结。份例、布局、案卷、承宠、习艺、问诊、交易同理。';
+}
 function dialogueFactPrompt(s,ctx,review=false){
   const who=canonicalSceneWho(ctx?.wantWho||ctx?.who);
   const recent=(s.dialogueReceipts||[]).filter(r=>who&&dialogueWitnesses(r).has(who)).slice(-6);
   const held=(s.pending||[]).filter(r=>r.proxyGift?.amount&&[r.proxyGift.carrier,r.proxyGift.payer].includes(who)).map(r=>({deliveryId:r.id,...r.proxyGift}));
   const offers=(ctx?.incoming||[]).filter(g=>g.npc===who).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
-  return '\n【对白事实】'+(review?'按已演全场核漏，以最后有效进展为准，不补演。':'只报本轮新进展。')+
-    DIALOGUE_FACT_SCHEMA+'无事填 []。行号未编时用 source:say/act/player、quote:本人完整原句或动作。回忆、假设、传闻、替人表态不作履行证据。'+
-    (bondTalkReady(s,ctx,who)?'若明确答应、拒绝、改口或亲述往来，填 dialogueCheck:action，交由实录复核。不要代他人许诺或替主控办完布局。':'')+
-    (!review&&palaceStaffInfo(s,who)?'宫人受合礼赏赐本属常情，日常赏银或馈礼通常欣然领受、谢赏；性情、实在的禁令、明显仇怨或牵涉违规请托才可能拒绝，慎重不等于拒绝普通赏赐。收礼并不等于答应越权办事，分开演。':'')+
-    '实物交割另填 itemTransfers，按同一件实物跨轮核对。sender 是实际交出人，recipient 是实际接手人，玩家固定用 player。item 只填实物全名，gift 填是否赠礼，status 填 offered（提议）、handed（递出待答）、accepted（已交出且收妥）、refused 或 withdrawn。无行号时 quote 引交出者言行，answer 引接手者本人言行。不要替接手人表态。银两必须由你理解实际对话并报告：amount 正数（银两最多两位小数）、payer 出资人、carrier 经手人（直交留空）、target 实际收受人（主控写 player）、gift 是否出于馈赠或赏赐（布尔值）。玩家出钱时另填 basisQuote 逐字引用玩家实际授权给付的原话（收场可用 basis 行号），quote 引用实际接手者本轮台词或动作。理解代词和上下文；物品用途、收礼人的后续打算与真正的受托交付不能混同。明确授权且对方实际接受，无论措辞如何，都要记录实际金额与去向；不另行创作交付。出资人实付且经手人实际持款即为 working，填 carrier、最终 target、handed:true、authorized:true 和复命 wait 旬数，不另立普通待办，收受人明确收下为 done，原银带回为 returned。写清金额、去向、交接者本人动作，代办不算收礼，不另写好感。册命填 rank 位号，宴差填 action:"lead|second"（本人应承主控所派差事）。'+
-    '实际能力：你现有银两为'+dialogueSilverBalance(s,'player')+'两（主控私账，旁人不知）。分赠逐笔报最终金额和各自去向，另一次独立出资才加 fresh:true。问价、展示、借看、重复确认、条件未满足均不交割。'+
-    '晋降须皇帝亲定且满足册命条件，已正式下旨才报 rank 的 done，口头应允和待议到期不会自动晋降；请托、代呈、待裁不算定旨。office 只派掌宴主副手。赐号、宫权、处分、承宠、专案改判、教养均循专门流程，不以口谕改档。无对应玩法只演可见回应，缺钱、缺物或无权时由人物说明缘由。'+
-    '连读发起、应答和后续动作。npc 填实际行动或作出承诺的人，已交代的金额、物件、受益人沿用前文，不要求接手人复述。经手和最终签收分开记，直收才将本人填入 target。仅允诺代办不算接手。'+
-    '无数值的决定用 matter，明确承领的差事用 taskUpdates（已有事项按 T 编号），迁居用 residenceMove，由迁宫订单实际执行，不生成通用 taskUpdates；派系、暗流、专案按各自规则。承诺和办理加 topic、next、wait，原事不另立。仅演本人有权且有条件做的事，未核准不宣告变更，不用 statePatch、changes 或记忆重复结算。'+
-    (who?' 本场本人可办范围 roles：'+JSON.stringify(dialogueRoleOptions(s,ctx,who)):'')+
+  const roles=who&&dialogueRoleOptions(s,ctx,who);
+  return '\n【对白事实】'+(review?'核对已演全场，不补演。':'只报本轮新进展。')+DIALOGUE_DECISION_RULES+
+    DIALOGUE_FACT_SCHEMA+'已生效加 effective:true。'+(review?'line 引本人行，basis 引玩家授权行。':'用 source:say/act/player、quote:本人完整原句或动作，basisQuote 引玩家实际授权。')+
+    (!review&&(servingHere(who,s)||palaceStaffInfo(s,who))?'宫人受合礼赏赐本属常情，通常欣然领受、谢赏。按实际身份、差事、性情和处境判断，禁令、仇怨或违规请托可能使人拒绝。收礼与应承差事分开演。':'')+
+    '实物交接填 itemTransfers，sender 交出人、recipient 接手人、item 原物名、count 件数、gift 是否赠礼。status 用 offered 提议、handed 递出待答、accepted 收妥、refused 拒收、withdrawn 撤回。展示、借看不转手，不代对方表态。'+
+    '银钱不作实物、礼约或普通待办。玩家用 player，现银'+dialogueSilverBalance(s,'player')+'两为私账。主控出银逐笔填 payments，amount 按最终实际数以两计至多两位小数，target 为受益人，gift 区分赏赠与办事。status 用 paid 本人实收、held 经手人已持款代递（另填 carrier 和复命 wait 旬数）、pending 尚未交、refused 拒收或 withdrawn 撤回。仅另行实付加 fresh:true。受款后另作打算不算代递。来款或原银实退用 dialogueFacts.silver，填 payer、target、amount、handed:true。在途进展引原 deliveryId。'+
+    '尚无交割的决定用 matter。差事用 taskUpdates，迁令用 residenceMove。缺钱、缺物、越权照实说明，不替专门流程宣告结果，不以 statePatch、changes 或记忆重复结算。'+
+    (roles?.rank?'帝亲定且有资格，正式下旨才报 rank 的 done、decreed:true 与位号，不能凭许诺晋降。御前引荐只限 introductions，须帝明确应允。':'')+
+    (roles?.office?'掌宴只派本席主副手，不能授宫权。':'')+
+    (roles?.visit?'正式邀约须本旬有期有事，是否成约待游戏核准。':'')+
+    (roles?' 本人可办范围 roles：'+JSON.stringify(roles):'')+
     (held.length?' 已扣在途，不再扣款：'+JSON.stringify(held):'')+
     (offers.length?' 本场来礼：'+JSON.stringify(offers):'')+
     (recent.length?' 已核回执（与转述冲突时以此为准，旧事勿重办）：'+JSON.stringify(recent.map(r=>({旬:r.turn,状态:r.stage,结果:r.kind==='silver'&&r.payer==='player'?r.text.replace(/^你出银/,'主控出银'):r.text}))):'');
@@ -10972,8 +10979,9 @@ function unclassifiedDuty(row){
   const d=row?.dialogueTask;
   return !!d&&!d.effect&&d.kind!==FACTION_INVITATION_REPLY&&!dialogueTaskManaged(row)&&!ordinaryDutyScope(d.scope);
 }
-const DUTY_EVENT_RULES='taskUpdates 逐事独立。玩家交办且本人已明确承领用 {op:"accept",decision:"accepted",effective:true,scope:"ordinary或petition或inquiry",topic:"一项目标",part:本次委托行内序号从1起,wait:回话相隔旬数}。逐轮无行号用 basisQuote 引玩家原话、quote 引承领人原话；复核用 basis 和 line 分别填两行 L 编号。NPC主动许诺或玩家亲自承诺用 op:add、effective:true、stage:promised、actor、npc、scope、topic、next。新单一律省略 id，编号由程序分配。候选 P 编号只填 proposal，不得当作 id 或 part。拒绝或取消尚未成立的事项不新增。已有单的变更才用 id，必须照抄 tasks 的 T 编号。拒办用 op:done、stage:refused、result:failed，撤回用 op:done、stage:withdrawn、result:failed。';
-const DUTY_SCOPE_RULES=DUTY_AUTHORIZATION_RULE+'按每个独立目标的实际结果填 scope。actor 为 player 只限玩家亲自承诺自己经办，命令别人或准许他人办事不得记为玩家自办。ordinary 为一般差事；petition 只负责向有权者请示、递呈并回报；inquiry 只调查或核实。直接要求改变居所、位份、宫权等专门状态，含传令执行、筹办、催办和复命，分别为 residence、rank、power 或 special，无论有无权限均不得写成普通差事。请示和调查须本人明确接受独立目标，不得将未获准的命令改写成请示。分别判断承办人是否已承诺去办和有权者是否批准。已承诺递呈、询问并带回答复即为有效委办，即使所请之事尚待裁定；只记请示回话，不执行所请之事。此前拒绝只约束原目标，改口后明确提出的独立请示或调查另按新委托及其承领行判断。仅承办人犹豫、承办本身附未满足条件、复述或单方指令填 none。';
+const DUTY_EVENT_RULES='玩家交办且本人明确承领用 {op:"accept",decision:"accepted",effective:true,scope:"ordinary或petition或inquiry",topic:"一项目标",part:本次委托行内分项序号从1起,wait:回话相隔1至6旬}。NPC主动许诺或玩家亲自承诺用 op:add、effective:true、stage:promised、actor、npc、scope、topic、next。新单省略 id，另一次同题新托加 fresh:true。已有单照抄 T 编号 id。只报最后有效状态，拒办、撤回或已交割不新立。';
+const DUTY_SCOPE_DEFINITION='按每件事实际目标填 scope。ordinary 为一般差事，petition 仅向有权者请示或递呈并回报，inquiry 只查问核实。承办人已明确接下请示或调查，即可只记该目标，所请之事仍待裁定。原目标被拒后另托请示须有新的委托和承领，不替未获准的命令另编请示。直接迁宫、晋降、授宫权等专门事项及传令、筹办、催办、复命，分别属 residence、rank、power 或 special，不立普通差事。犹豫、附未满足条件、复述或单方指令不立。actor 依下一步执行者填 npc 或 player，后者只限玩家亲自承诺经办。';
+const DUTY_SCOPE_RULES=DUTY_AUTHORIZATION_RULE+DUTY_SCOPE_DEFINITION;
 function dutyAuthorityPrompt(s){
   return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
     '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
@@ -11039,7 +11047,7 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
     .slice(0,Array.isArray(hint)?undefined:16).map(({x},i)=>({ref:ctx?dialogueTaskRef(ctx,x):'T'+(i+1),row:x}))
     .sort((a,b)=>Number(a.ref.slice(1))-Number(b.ref.slice(1)));
 }
-function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false){
+function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false,sceneSystem=false){
   if(storyOnly&&!entries.length&&!review)return '';
   const rows=entries.map(({ref,row:x})=>({id:ref,draftOnly:x.dialogueTask?.draftOnly,target:x.dialogueTask?.target,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
     note:x.work?.note??x.note,next:x.work?.next??x.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
@@ -11050,13 +11058,13 @@ function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=fal
     :review?'整场实况（按时序）：'+JSON.stringify(review.map((row,i)=>({line:'L'+(i+1),...row})))+
       '。taskUpdates、dialogueFacts 和 residenceMove 可用 line 指向本人实际言行代替抄写 quote，basis 指向相关的玩家原话。只按已展示的行核实，依次分清发起人、承办人、最终对象、期限及是否完成。'
     :storyOnly?'只更新或完结现有待办，不新增。':'只引用本轮新言行，不引用旧话、选项或总结。';
-  return dutyAuthorityPrompt(state)+DUTY_SCOPE_RULES+DUTY_EVENT_RULES+(review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。只看真实进展，最终已撤回的不立，不引用收场新编的话。':
-    '\n【本轮待办】仅有实际进展或明确约定才填顶层 taskUpdates 数组。')+
-    '已有单进展用 update，办结用 done、stage:done、result:success。无行号时引用完整本人原话，填 source、speaker、quote。'+
-    '已有普通委托只认原承办人的实际进展。提前或延期用 update、stage:"rescheduled"、actor:"npc"、wait 为从现在起 1 至 6 旬，basis 引玩家授权改期行，line 引原承办人随后确认行。无行号时分别用 basisQuote、quote。单方要求或转述不能改期。玩家当面撤销自己交办的事用 done、stage:"withdrawn"、result:"failed"、source:"player"，引用撤回原话。拒办或未办成由承办人自己回话，done 加 failed。重复询问、转述、假设、玩笑均不更新。多次改口只报最后有效状态。'+
-    '同事沿用编号。明确接下看谁做下一步，主控做填 player，对方答应办或考虑后回话填 npc。对照前文补齐主题、行动和回话期限，承领即记，开始办理置 stage:"working"。寒暄、犹豫、传闻、附条件未应允不立。已送达、达到目标、明确拒绝或取消才办结，准备好、计划、自述办好都不算。分开判断多件事，不改数值。'+
-    '新委托仅在明确生效时加 effective:true。银两不作礼约。未兑现实物礼约只填 dialogueGifts。礼约已有 T 号时，玩家亲自谢绝来礼或撤回自己的许礼按原号报 taskUpdates，op:done、effective:true、result:failed、line:当面原行，来礼谢绝用 stage:refused、许礼撤回用 stage:withdrawn。主控许诺送为 give，NPC 许诺回礼为 receive，引用送礼人原话，物件可取同人紧邻动作。已收礼物不新建。御前引荐、实际退系或投靠走专门结算。'+
-    (review?'\n【主控答复入系邀请】对方当面邀请且主控明确承诺日后答复，散场仍未答或撤回，记一次 add，kind:"faction-invitation-reply"，actor、source 均为 player，npc 填邀请者，保留原话日数，省略 wait。早段承诺也算。犹豫或已作答不记。答复承诺不等于入系，不改成员、不重复立账。\n':'')+
+  const newOrders=storyOnly&&!review?'':DUTY_EVENT_RULES+
+    '承领即记，按前文补全下一步、经办人和回话期限。银钱不作礼约，御前引荐、退系或改投另结。未兑现实物礼约只填 dialogueGifts，须有本人许诺、具体物名、give 主控送或 receive 对方送。';
+  const existing=rows.length?'已有单只认原承办人进展。办理中用 update、stage:working。改期用 update、stage:rescheduled、actor:npc、wait 距今1至6旬，须玩家授权和随后原承办人确认。已达目标用 done、stage:done、result:success。拒办或未成须本人回话，撤回须当面，用 done、stage:refused/failed/withdrawn、result:failed。仅备妥、计划、无实据自称办成不销单。谢绝来礼 refused、撤回自许礼 withdrawn 均引玩家原话及原 T 号，填 effective:true。':'';
+  return dutyAuthorityPrompt(state)+(sceneSystem?DUTY_SCOPE_DEFINITION:DUTY_SCOPE_RULES)+(review?'\n【收场必做：整场待办审查】从头核到散场，必须返回顶层 taskUpdates 数组，无变化填 []。不引用收场新编的话。':
+    '\n【本轮待办】仅实际进展或明确约定才填顶层 taskUpdates 数组。无行号时填 source、speaker、quote 引本人完整原话，basisQuote 引玩家授权。')+
+    newOrders+existing+
+    (review?'\n【主控答复入系邀请】对方当面邀请且主控明确承诺日后答复，散场仍未答且未撤回，记一次 add，kind:"faction-invitation-reply"，actor、source 均为 player，npc 填邀请者，保留原话日数，省略 wait。早段承诺也算。犹豫或已作答不记。答复承诺不等于入系，不改成员、不重复立账。\n':'')+
     transcript+
     (rows.length?' 当前可更新：'+JSON.stringify(rows):' 当前没有可更新的待办。');
 }
