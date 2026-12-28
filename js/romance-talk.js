@@ -236,7 +236,7 @@ const RomanceTalk=(()=>{
     }
   }
   const visitNote=v=>({offer:'你收到一张邀帖，可在「宫务 · 行事」答复。',agree:'你们已说定，可在「宫务 · 行事」赴约。',decline:'你收到婉辞，本旬已用过一帖。'})[v]||'';
-  const failure=e=>e.noKey?'你尚未在设置里接入接口或选择笔墨。':rejected;
+  const failure=e=>{console.warn('[私下往来] 请求失败',e.noKey?'无接口':e.invalidJson?'JSON':e.timeout?'超时':e.trialError?'笔墨':e.missingReceipt?'回执':e.name||'未知');return e.noKey?'你尚未在设置里接入接口或选择笔墨。':rejected;};
   function start(id,place,key){
     const visit=key&&SocialVisits.get(state,key),feast=place==='feast';
     if(!R.isId(id)||key&&!visit)return;
@@ -331,7 +331,7 @@ const RomanceTalk=(()=>{
       const reply=x.session?await M.turn(c,ctrl.signal,receipts):await M.respond(c,ctrl.signal,receipts);
       if(!live())return;
       if(!reply||!withDeltas(()=>persist(()=>x.session?R.commit(c,reply.r,reply.audit):K.resolve(c,reply)))){
-        x.error=rejected;return;
+        console.warn('[私下往来] 未结算', reply?'行动校验或保存':'回包校验');x.error=rejected;return;
       }
       accepted=true;x.words='';ctx.pendingAct=null;delete x.item;
       M.settle(receipts);
