@@ -6270,24 +6270,25 @@ function sceneConflictContinuity(s,who='',authorized=false,recall=null){
     ([...closed,...recent].length?'\n已处理的旧事（仅用于连续性，不等于眼前人物亲知）：'+[...closed,...recent].join('；'):'');
 }
 function sameSchemeActor(s,a,b){
-  if(a===b)return true;
-  const aliases=id=>[id,s.npcs?.[id]?.name,s.npcs?.[id]?.realName].filter(Boolean);
-  return aliases(a).some(name=>aliases(b).includes(name))||
-    Object.keys(s.npcs||{}).some(id=>aliases(id).includes(a)&&aliases(id).includes(b));
+  if(!a||!b)return false;
+  if(a==='player'||b==='player')return a===b;
+  const id=courtNpcKey(s,a);
+  return !!id&&id===courtNpcKey(s,b);
 }
 function ordinaryScheme(sc){return sc&&!sc.mainLine&&!sc.supply}
 function cancelExitedSchemeActor(sc){
-  const status=storyExitAliases(state).get(sc.who);
+  const id=courtNpcKey(state,sc.who);
+  const status=id?npcStoryExit(state,id):storyExitAliases(state).get(sc.who);
   if(!status)return false;
   sc.done=true;sc.stage='已了';sc.result='stood-down';sc.resolvedTurn=state.turn;
   const row=(state.plots||[]).find(p=>p.id===sc.id||p.schemeId===sc.id);
-  if(row){row.stage='已作废';row.note=status==='冷宫'?'发难人已入冷宫，原来这一手不再发生。':'发难人已故，原来这一手不再发生。';}
+  if(row){row.stage='已作废';row.note='发难人'+(status==='冷宫'?'已入冷宫':status==='离宫'?'已离宫':'已故')+'，原来这一手不再发生。';}
   return true;
 }
 function schemeActorLastScene(s,who,except){
   let last=-Infinity;
   for(const other of s.schemes||[]){
-    if(other===except||!ordinaryScheme(other)||!sameSchemeActor(s,who,other.who)&&other.response?.source?.origin!==who)continue;
+    if(other===except||!ordinaryScheme(other)||!sameSchemeActor(s,who,other.who)&&!sameSchemeActor(s,who,other.response?.source?.origin))continue;
     const t=other.firedTurn??other.resolvedTurn;
     if(t!=null&&other.result!=='stood-down'&&Number.isFinite(Number(t)))last=Math.max(last,Number(t));
   }
@@ -6629,8 +6630,8 @@ function schemeHosts(s,trace){
     const row=trace?{id}:null;
     if(row)trace.push(row);
     const last=schemeActorLastScene(s,id);
-    const active=(s.schemes||[]).some(sc=>sc&&!sc.done&&(sameSchemeActor(s,id,sc.who)||sc.response?.source?.origin===id));
-    const prior=(s.schemes||[]).some(sc=>sc?.response&&(sameSchemeActor(s,id,sc.who)||sc.response.source?.origin===id));
+    const active=(s.schemes||[]).some(sc=>sc&&!sc.done&&(sameSchemeActor(s,id,sc.who)||sameSchemeActor(s,id,sc.response?.source?.origin)));
+    const prior=(s.schemes||[]).some(sc=>sc?.response&&(sameSchemeActor(s,id,sc.who)||sameSchemeActor(s,id,sc.response.source?.origin)));
     if(active||(s.turn||0)-last<(prior?LAYOUT_RULES.opening.actorGap:SCHEME_ACTOR_COOLDOWN)){
       if(row)row.reason=active?'在案':'人物冷却';
       continue;
@@ -7703,11 +7704,10 @@ function fanHostileFactions(s){
 // 回避只核对原案的存档身份，不解析判词、旧台词或援助说明。
 function caseParticipant(s,sc,id){
   if(!sc||!id)return false;
-  const parties=[sc.who,sc.insider,sc.response?.ally,sc.receipt?.ally,sc.supply?.coSigner,
+  const parties=[sc.who,sc.insider,sc.response?.source?.origin,sc.response?.ally,sc.receipt?.ally,sc.supply?.coSigner,
     ...(sc.response?.aid||[]).filter(a=>a?.points>0).map(a=>a.id||a.name)];
   if(!sc.who)parties.push(sc.receipt?.accuser);
-  return parties.some(w=>w&&(sameSchemeActor(s,id,w)||(!s.npcs?.[w]&&npcLifeName(id,s)===w)||
-    isEmperorInSave(s,id)&&isEmperorInSave(s,w)));
+  return parties.some(w=>sameSchemeActor(s,id,w));
 }
 function supplyHoldText(s){
   return s.palaceOffice?'暂扣你的份例和查账权':'暂扣你的份例';
@@ -9185,7 +9185,7 @@ function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧�
   for(const id of keys){
     const n=s.npcs?.[id];
     const status=npcStoryExit(s,id,n);
-    const names=new Set([id,n?.name,n?.realName,n?.lifeArc?.rankChanged?npcLifeName(id,s):'']
+    const names=new Set([id,n?.name,n?.realName,n&&isConsortNpc(id,n)?npcLifeName(id,s):'']
       .map(x=>String(x||'').trim()).filter(x=>x.length>=2));
     if(isDowagerOf(s,id)&&status)for(const a of ['皇太后','太后娘娘'])names.add(a);
     if(status)archived.push({id,status,names});
@@ -13071,7 +13071,7 @@ function inferSceneReplyEvidence(option,evidence,s,who){
   const visible=evidence.filter(r=>r.current&&r.source==='本场可见');
   const known=evidence.filter(r=>r.source==='本场可见'||r.source==='已确认');
   const all=known.map(r=>r.text).join(' ');
-  const lead=Object.keys(s?.npcs||{}).find(id=>[id,s.npcs[id]?.name,s.npcs[id]?.realName].includes(who))||who;
+  const lead=courtNpcKey(s,who)||who;
   const mentionsUnseen=Object.entries(s?.npcs||{}).some(([id,n])=>id!==lead&&
     [id,n?.name,n?.realName].filter(x=>typeof x==='string'&&x.length>=2)
       .some(x=>text.includes(x)&&!all.includes(x)));
@@ -16434,13 +16434,10 @@ function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知
     return m?.exclusive===who&&!m.retired&&!m.pending&&m.cat===cat&&m.sex==='m'&&a.age>=m.age[0]&&a.age<=m.age[1]?AV(a.portrait):'';
   }
   const npcs=state&&state.npcs||{};
-  // 称谓别名：正文里写「陛下」「中宫」时，仍取对应人物的脸，不要退成姓氏占位
-  if(!npcs[who]){
-    const title=String(who).trim();
-    const alias=/^(皇后|中宫|皇后娘娘)$/.test(title)?'queen':avatarRole(title)==='emperor'?'emperor':'';
-    if(alias)who=Object.keys(npcs).find(k=>avatarCatLive(state,k,npcs[k])===alias)||who;
-  }
-  const id=npcs[who]?who:Object.keys(npcs).find(k=>npcs[k]?.name===who||npcs[k]?.realName===who)||who;
+  // 在册者取唯一索引。旧版单独登记的皇嗣等仍可从 avatarMap 取本人像。
+  const key=courtNpcKey(state,who);
+  if(!key&&Object.values(npcs).some(n=>n?.name===who||n?.realName===who))return '';
+  const id=key||who;
   const n=npcs[id],src=n?.avatar||state?.avatarMap?.[id];
   if(!src)return '';
   const cat=avatarCatLive(state,id,n);
@@ -20346,12 +20343,9 @@ function foodTasteTags(item){
 function npcTasteKey(s,who){
   const w=String(who||'').trim();
   if(!w||w===s?.protagonist?.name||Object.hasOwn(Object.prototype,w)||w==='@emperor')return '';
-  if(isEmperorInSave(s,w))return '@emperor';
-  if(Object.hasOwn(s?.npcs||{},w))return w;
-  return Object.keys(s?.npcs||{}).find(id=>{
-    const n=s.npcs[id];
-    return n&&(n.name===w||n.realName===w||((n.lifeArc?.rankChanged||s.courtTable)&&npcLifeName(id,s)===w));
-  })||'';
+  const key=courtNpcKey(s,w);
+  if(key&&isEmperorInSave(s,key))return '@emperor';
+  return key&&Object.hasOwn(s?.npcs||{},key)?key:'';
 }
 function npcTasteIndex(seed,size){
   let h=2166136261;

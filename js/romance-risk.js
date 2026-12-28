@@ -135,7 +135,7 @@ const RomanceRisk=(()=>{
       if(patron)add(patron,'原先收买自己的人');
       const leader=s.factions?.find(f=>!f.defunct&&f.members?.includes(id))?.leader;
       if(leader)add(leader,'本派领袖');
-      const queen=Object.keys(s.npcs).find(w=>rankTitleOf(s.npcs[w]?.rank)==='皇后');
+      const queen=occupyingQueen(s);
       if(n.servant||isConsortNpc(id,n))add(queen,'掌理宫规的中宫');
       // 只有本人确实仍有盟约才有这条传话路。亲疏和欠情只供她自己权衡。
       if(PalaceBonds.active(s,id))for(const other of Object.keys(s.npcs)){

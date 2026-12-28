@@ -247,3 +247,34 @@ test('册命品级、封号和现位号各有一栏，旧档残留的同名位�
   assert.equal(run("sceneAddress('陆嫔').callMe"),'江美仪');
   assert.equal(run("sceneAddress('章美人之侍女').callMe"),'小主');
 });
+
+test('同名不会串联暗流冷却、人证回避、口味和头像。升降后的唯一现称可回查原人',()=>{
+  const {run,json}=meeting();
+  run(`state.schemes=[{who:'陆嫔',firedTurn:8,response:{source:{origin:'章绫'}}}];
+    const last=id=>schemeActorLastScene(state,id);
+    const involved=id=>caseParticipant(state,state.schemes[0],id);
+    state.npcs.陆嫔.avatar=AV(7);state.npcs.陆贵人.avatar=AV(5);
+    state.avatarMap={陆宁:AV(7)};state.npcTastes={};`);
+  assert.deepEqual(json("['陆嫔','陆贵人','陆宁','章美人'].map(involved)"),[true,false,false,true]);
+  assert.equal(run("last('陆贵人')"),-Infinity);
+  assert.equal(run("last('章美人')"),8);
+  assert.equal(run("avatarOf('陆宁')"),'');
+  assert.equal(run("npcTasteOf(state,'陆宁')"),null);
+  assert.deepEqual(json('Object.keys(state.npcTastes)'),[]);
+  run(`state.npcs.陆嫔.rank='正二品贵妃';state.npcs.陆嫔.rankEpithet='淳';syncNpcAvatar(state,'陆嫔')`);
+  assert.equal(run("last('淳贵妃')"),8);
+  assert.equal(run("npcTasteOf(state,'淳贵妃')===npcTasteOf(state,'陆嫔')"),true);
+  assert.equal(run("avatarOf('淳贵妃')===avatarOf('陆嫔')&&!!avatarOf('陆嫔')"),true);
+});
+
+test('案主已离宫，即使现称被别人沿用，也按原号止案并准确记明离宫',()=>{
+  const {run,json}=meeting();
+  run(`state.npcs.陆嫔.left=true;state.npcs.陆贵人.name='陆嫔';
+    const sc={id:'A',who:'陆嫔'},live={id:'B',who:'陆贵人'};
+    state.plots=[{id:'A',stage:'进行中'},{id:'B',stage:'进行中'}];`);
+  assert.equal(run('cancelExitedSchemeActor(sc)'),true);
+  assert.equal(run('cancelExitedSchemeActor(live)'),false);
+  assert.deepEqual(json("state.plots.map(p=>p.stage)"),['已作废','进行中']);
+  assert.match(run('state.plots[0].note'),/已离宫/);
+  assert.doesNotMatch(run('state.plots[0].note'),/已故/);
+});
