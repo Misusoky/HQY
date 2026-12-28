@@ -1891,3 +1891,67 @@ test('新公报按实际角色串起争端与作保结果，换边时角色不�
   assert.match(html,/第 \d+ 旬/);
   assert.match(html,/名簿损坏由谁负责/);
 });
+
+test('作保和回绝照结算结果分别入账，打开暗账不等于读了旬报，读档和再读均不加第二次',()=>{
+  for(const roll of [0,99]){
+    const r=game();r(registerPlan);r('draft(proposal,'+roll+')');
+    const kind=roll?'回绝':'作保',tag=roll?'有隙':'盟友';
+    assert.equal(r('PalaceBonds.pair(state,A,W).events[0].by'),r('W'));
+    assert.equal(r('PalaceBonds.pair(state,A,W).events[0].kind'),kind);
+    const before=r('courtTie(W,A)');
+    assert.equal(r('UI.sheetPreviewLedger();PalaceBonds.known(state).length'),0);
+    r('read();read();refresh();read()');
+    assert.equal(r('courtTie(W,A)'),before);
+    assert.equal(r('PalaceBonds.known(state).length'),1);
+    assert.equal(r('PalaceBonds.known(state)[0].tag'),tag);
+    assert.equal(r('PalaceBonds.known(state)[0].events.length'),1);
+    assert.match(r('UI.sheetPalaceBonds()'),/李更衣.*何贵人.*旧织户名簿/s);
+    assert.doesNotMatch(r('UI.sheetPalaceBonds()'),/家中旧债|她弟弟谋差|私心/);
+    assert.equal(r('layoutAllies(state,A,"player").includes(W)'),!roll);
+  }
+});
+test('构陷只有出手人记得，受害人和经手人不靠后台账猜出主谋，出手时的分歧有真实依据',()=>{
+  const r=game();
+  r('step(base);const saved=latest().trail[0]');
+  assert.equal(r('saved.title'),'设局');
+  assert.equal(r('PalaceBonds.view(state,A,B).event.kind'),'构陷');
+  assert.equal(r('PalaceBonds.view(state,B,A)'),undefined);
+  assert.equal(r('courtTie(B,A)'),-25);
+  assert.doesNotMatch(r('PalaceBonds.brief(state,B,[A],true)+PalaceBonds.brief(state,W,[A],true)'),/下手|逃军|赤缎|设局/);
+  assert.equal(r('PalaceBonds.known(state).length'),0);
+  assert.equal(r('courtTension(B,A,latest()).origin'),undefined);
+  assert.equal(r('courtTension(A,B,latest()).origin'),r('latest().id'));
+});
+
+test('设局到复验逐旬留痕。告发和未核口供不能列为事实，裁决读过才出现在宫谱，并能在后续利害中引回本案',()=>{
+  const r=game();
+  r(`step(base);const original=latest().id,unknown=ask();say(unknown);`);
+  assert.equal(r('PalaceBonds.known(state).length'),0);
+  assert.equal(r('PalaceBonds.view(state,B,A)'),undefined);
+  r('step(answer);step(appeal)');
+  assert.equal(r('PalaceBonds.known(state).length'),0);
+  assert.doesNotMatch(r('UI.sheetPalaceBonds()'),/赤缎|祁妃|查实/);
+  r('refresh();step(null,false)');
+  assert.equal(r('latest().proven'),true);
+  assert.equal(r('PalaceBonds.view(state,B,A).event.kind'),'查实');
+  assert.equal(r('PalaceBonds.known(state).length'),0);
+  r('read();refresh();read()');
+  assert.match(r('UI.sheetPalaceBonds()'),/查实.*赤缎保结/s);
+  assert.doesNotMatch(r('UI.sheetPalaceBonds()'),/逃军|私下留着|旧部之力/);
+  assert.equal(r("PalaceBonds.pair(state,A,B).seen.filter(e=>e.kind==='查实').length"),1);
+  assert.equal(r('courtTension(B,A,latest()).origin'),r('original'));
+  assert.match(r('courtTension(B,A,latest()).reason'),/查实.*赤缎保结/);
+  r("state.turn+=13");
+  assert.equal(r('courtTension(B,A,latest())?.origin'),undefined);
+  assert.doesNotMatch(r("courtTension(B,A,latest())?.reason||''"),/查实|赤缎保结|旧怨/);
+});
+test('经手人受压后真正交出记录才算相助，拒绝作证不会虚构既有盟约或透露施压者',()=>{
+  for(const roll of [0,99]){
+    const r=game();
+    r(registerPlan);
+    r('draft({...proposal,move:"要挟",act:"写信逼李更衣交出旧织户名簿副本",news:"何贵人想拿回旧织户名簿，唐贵妃要求留着核对。"},'+roll+');read()');
+    assert.equal(r('PalaceBonds.pair(state,W,B)?.events.at(-1).kind'),roll?'相助':undefined);
+    assert.equal(r('PalaceBonds.known(state).length'),roll?1:0);
+    assert.doesNotMatch(r('UI.sheetPalaceBonds()'),/作保|盟友|施压|何贵人/);
+  }
+});

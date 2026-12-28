@@ -81,12 +81,18 @@ test('暗流的新入口、消息与结果各有首次说明，旧页面已读�
   const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
   const required={设置:['按人翻账','笔墨余额','选墨','续写接口'],restModal:['六宫合写'],查看暗流账:['分量','逐人核对','选人','逐旬','同旬交情','续写中','用量','核对','谋划','旬报来源','留痕','私话','裁断','失手'],palaceNewsModal:['布局回音','言行下文','当众','六宫','自主暗流','旬报因果','声援','作保','私请','试探','退回','可出手','补证','施救','死讯','败局'],
     宫务:['捎话','介入','自由出手','补证','验样','封条'],六宫:['打听','病危'],actModal:['递话','出手'],chatview:['言行','私访','问证','布局','发难'],宫谱:['故人'],NPC详情:['六宫见闻','同一桩事','订正'],
-    完整记录:['案情'],布局:['败局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
+    完整记录:['案情'],布局:['败局'],把柄详情:['联合布局'],位份:['冷宫'],状态:['失势'],核查宫务:['冷宫'],'screen-main':['冷宫'],butterflyEnding:['失势']};
   for(const [page,keys] of Object.entries(required)){
     check(tabs[page],keys);
     for(const key of keys)assert.ok(!tabs[page][key].skip,page+' / '+key+' 不可免提示');
   }
   assert.equal(pages.查看暗流账.target,'.court-caption');
+  assert.deepEqual(topics('把柄详情',null),[]);
+  assert.deepEqual(topics('把柄详情',null,'[data-bond-partner]'),['联合布局']);
+  const bonds=has=>tabs.宫谱.关系网({querySelector:s=>has&&s==='.bond-pair'});
+  assert.equal(bonds(false).manualOnly,true);
+  assert.deepEqual(Array.from(bonds(true),x=>x.target),['.bond-pair>summary','.bond-note']);
+  assert.match(bonds(true)[1].text,/拉拢.*劝和.*离间.*试探.*布局.*拒绝/);
   assert.match(tabs.palaceNewsModal.言行下文.text,/当时听了几分.*后来做了什么.*私下说情.*签字.*近来/);
   assert.match(tabs.查看暗流账.逐人核对.text,/每人分开.*请人作保.*签了才算.*递话.*下旬/);
   assert.match(tabs.查看暗流账.同旬交情.text,/交好.*结怨.*两人/);

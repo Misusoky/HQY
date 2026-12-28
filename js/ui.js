@@ -797,6 +797,8 @@ const UI={
     const spec=leverageGoalSpec(item,selection);
     if(!spec)return !selection.id?'选定目的后可查看得手的效果。':selection.id==='bond'?'请选一位相识的盟友。':'写下想办成的事后，可在这里查看得手的效果。';
     const l=item.spyLeverage,d=layoutDamage(state,l.npc,l.level,spec);
+    // 只示本次最多能削减多少。按隐藏亲疏算出的剩余额度会提前暴露两人私下的变化。
+    if(spec.purpose==='bond'&&d)return '得手　你的忌惮 +'+layoutTier(l.level).gain+'，'+d.label+' −'+d.amount+'（至多）';
     return '得手　你的忌惮 +'+layoutTier(l.level).gain+'，'+(d?this.layoutLossText(d):'只记所求之事，不扣对方属性。');
   },
   sheetIntrigue(){
@@ -1332,7 +1334,7 @@ const UI={
     hint.textContent=layoutOdds(item)+'%';
   },
   leverageGoalHtml(item,key){
-    const goal=item.spyLeverage.goal;
+    const goal=item.spyLeverage.goal,partner=layoutPartner(state,item);
     const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
     const id=draft?.id||'';
     const text=draft?.text||'';
@@ -1348,13 +1350,14 @@ const UI={
       </div>
       <label class="sheet-note" id="layoutAllyLabel" ${id==='bond'?'':'hidden'}>离间谁
         <span class="leverage-goal-select"><select id="layoutAlly" class="leverage-goal-choice" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key)">
-          <option value="">${allies.length?'选择同派相识之人':'尚无合适人选'}</option>
+          <option value="">${allies.length?'选择同派或已知盟友':'尚无合适人选'}</option>
           ${allies.map(k=>`<option value="${escAttr(k)}" ${draft?.ally===k?'selected':''}>${esc(npcLifeName(k))}</option>`).join('')}
         </select></span>
       </label>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
        value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
       <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${layoutOdds(item)}%</span></div>
+      ${partner?`<p class="sheet-note" data-bond-partner>${esc(npcLifeName(partner.npc))}应过此事。成算暂按她出力估计，她若改口，结案时会少至多 ${LAYOUT_RULES.aid[0]} 个百分点。</p>`:''}
       <div class="case-risk" id="layoutPreview" role="status">${esc(this.layoutGoalPreview(item,{id,text,ally:draft?.ally}))}</div>
       <p class="sheet-note">对方的才华、位份与忌惮会影响成算。每条不同的旁证 +${LAYOUT_RULES.proof} 个百分点，最高 ${100-LAYOUT_RULES.min}%。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
@@ -3259,16 +3262,31 @@ const UI={
     return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
   },
   sheetRegistry(letterKey){
-    const panes=['后宫','宫人','派系','家族'];
+    const panes=['后宫','关系网','宫人','派系','家族'];
     const home=String(state.world?.residence||Game.homeLocation()||'本宫').trim()||'本宫';
     const parts=home.match(/^(.+?)[ ·　]*(正殿|侧殿|配殿)$/u);
     const residence=`<span class="gongpu-home-name">${esc(parts?.[1]||home)}</span>${parts?`<span class="gongpu-home-wing">${esc(parts[2])}</span>`:''}`;
     const tabs=panes.map(k=>`<button type="button" class="${[gongpuPane===k?'on':'',k==='宫人'?'gongpu-home':''].filter(Boolean).join(' ')}" aria-pressed="${gongpuPane===k}" onclick="UI.setGongpuPane('${k}')">${k==='宫人'?residence:k}</button>`).join('');
-    const body=gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
+    const body=gongpuPane==='关系网'?this.sheetPalaceBonds():
+      gongpuPane==='宫人'?this.gongServantHtml():gongpuPane==='派系'?this.sheetFactions():
       gongpuPane==='家族'?this.sheetFamily(false,letterKey):this.sheetNpcs();
     return `<div class="sheet-split gongpu-split"><div class="sheet-snav bag-nav" data-slide-tabs aria-label="宫谱分类">${tabs}</div><div class="sheet-spane">${body}</div></div>`;
   },
-  setGongpuPane(p){gongpuPane=['宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  setGongpuPane(p){gongpuPane=['关系网','宫人','派系','家族'].includes(p)?p:'后宫';UI.renderSheet('宫谱')},
+  sheetPalaceBonds(){
+    const rows=PalaceBonds.known(state);
+    const head='<div class="sec-cap">后宫关系网</div>';
+    if(!rows.length)return head+'<p class="sheet-note bond-empty">还没有可以核实的往来。留意「本旬新鲜事」，或去六宫拜访，听当事人怎么说。</p>';
+    return head+'<p class="sheet-note bond-note">只记你已核实的往来。称谓随位份更新，亲疏以最后听到的消息为准。</p>'+
+      rows.map(({a,b,tag,events})=>{
+        const tone=['盟友','交好'].includes(tag)?'p-good':['有隙','反目'].includes(tag)?'p-bad':'p-mid';
+        const history=events.map(e=>`<li><small>${esc(turnDateLabel(e.turn)||'第'+xunNoOf(e.turn)+'旬')} · ${esc(e.source)}</small>${esc(e.text)}</li>`).join('');
+        return `<details class="libgroup bond-pair"><summary>
+          <span class="bond-names">${esc(npcLifeName(a))} 与 ${esc(npcLifeName(b))}<span class="bond-latest">${esc(events[0].text)}</span></span>
+          <span class="relpill ${tone}">${esc(tag)}</span>
+        </summary><ol>${history}</ol></details>`;
+      }).join('');
+  },
   sheetHeirRegistry(){
     const heirs=Array.isArray(state.heirs)?state.heirs.filter(h=>h?.name):[];
     const me=state.protagonist?.name;

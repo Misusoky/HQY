@@ -348,6 +348,10 @@ const PanelGuides=(()=>{
       孕事:pregnancyHelp},
     宫谱:{故人:tip('.court-departed>summary','身后事记在哪里？','点「故人」展开，再点她的名字看「近来」。人虽不能再拜访，你后来听到的查问和证词还会记到她名下。'),
       后宫:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '@后宫'],'宫谱上的人都能见吗？','点名字看交情和近况。宫谱上有名字，未必就已经相识，能直接登门的要看「六宫」里的拜访名单。'),
+      关系网:root=>root.querySelector('.bond-pair')?[
+        tip('.bond-pair>summary','她们为什么亲近或生隙？','点两人的名字，展开看事情发生的日子和消息来源。只记你核实过的事，旁人的猜测和私下的盟约不会列在这里。'),
+        tip('.bond-note','想插手她们的事？','去六宫拜访，直接开口拉拢、劝和、离间或试探。手里有真把柄，还能商量一起布局。她可能拒绝或反悔，三旬内看她如何做，再来核对结果。')
+      ]:manualTip('.bond-empty','从哪里听到消息？','看旬报，或去六宫问问当事人。等有了确切消息，再来这里看两人的交情。'),
       宫人:tip(['.sheet-spane .npcrow', '.gongpu-body .npcrow', '.sheet-snav button.on'],'怎么派差添人？','点宫人名字可以派差或赏罚。位份升了若还有空缺，点「请内务府添人」补上，再按各人的本事分派。'),
       派系:tip(['.sheet-spane .npcrow', '@派系'],'谁和谁站在一边？','想看谁和谁站在一边，先找领袖，再看你认识的成员。你和她们的交情会影响这一派对你的态度，想走近某一派，可以从拜访她们的领袖开始。'),
       家族:tip(['.sheet-spane .npcrow', '.sheet-spane button', '@家族'],'想给谁写信？','你可以点亲眷看近况和来信。出宫结识的故交也在这里，先当面问过对方是否愿意通书。')},
@@ -369,7 +373,8 @@ const PanelGuides=(()=>{
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
       暗流账:tip(['.case-record summary','@暗流账'],'查一查这桩旧案','点开记录，回看把柄、指控、交锋与后果。记录里会注明模型演绎或本地补叙。没查出是谁递的状子，账上仍记未明。'),
       把柄:tip(['.sheet-spane button.itemrow', '@把柄'],'有了证据怎么办？','点一条已有的把柄，决定想让对方答应什么。还没有把柄，可以先去「情报」追查线索，慧心够高也能试着伪造，不过有被识破的风险。'),已归档:historyOnly},
-    把柄详情:{派宫人查证:tip(['.sheet-spane button', 'details[open] button', '@派宫人查证'],'让谁去查？','点一位可信的宫女或姑姑出面，等下旬在「本旬新鲜事」里看回报。每条把柄只有三次查证机会，自己去查和派人去查都算，先看看谁的成算高。')},
+    把柄详情:{联合布局:tip('[data-bond-partner]','答应过就会出力吗？','三旬内用说好的这份把柄布局。眼前成算暂计她的援手，若她临阵抽身，实际成算会变。结案后去暗流账看她是否出力。'),
+      派宫人查证:tip(['.sheet-spane button', 'details[open] button', '@派宫人查证'],'让谁去查？','点一位可信的宫女或姑姑出面，等下旬在「本旬新鲜事」里看回报。每条把柄只有三次查证机会，自己去查和派人去查都算，先看看谁的成算高。')},
     物品详情:{信物来历:tip('.piece-origin','这件东西是谁送的？','这里记着收下它的日子和赠者。可梳妆的首饰，从这件点进梳妆，选好发式并确认换装，拜访时对方或许会认出来。'),御赐试梳:tip('.rank-gift button','御赐首饰怎么戴？','点「梳妆」直接试梳这件首饰的专属发式，妆容不变。点「确认换装」后，在换装的「发型」里可再选。首饰一直留在行囊里。')},
     行囊:{...items,
       food:tip(['.sheet-spane button', '.sheet-snav button.on'],'想吃点东西补精力？','想补精力，点成品看「吃用」能补多少，精力没满时再用。还没下锅的原料在「食材」一栏，得先去小厨房做成菜。'),
@@ -598,6 +603,7 @@ const PanelGuides=(()=>{
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [sub==='把柄'&&'败局'];
+      case '把柄详情':return [one('[data-bond-partner]')&&'联合布局'];
       case '待办详情':return [one('[data-dialogue-account="在途"]')&&'在途',
         one('[data-dialogue-account="拟稿"]')&&'拟稿',one('[data-dialogue-quantity]')&&'备齐'];
       case 'chatview':{

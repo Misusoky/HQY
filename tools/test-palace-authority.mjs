@@ -159,3 +159,41 @@ test('已有留任掌宴人不受临时委托概率影响',()=>{
   assert.match(r("state.feastOffice.holder=FEAST_ME;UI.feastControls()"),/安排本场排席/);
   assert.equal(r("act('take')"),true);
 });
+
+test('副手实际补位才有人情。缺席、未备侧席或主事自己办妥都不记第二个人的功',()=>{
+  for(const mode of ['补位','无侧席','主事办妥','退场']){
+    const r=fixture();
+    r(`state.npcs.方嫔.known=true;state.npcs.林嫔.known=true;
+      state.relationships.林嫔={value:50};act('take');act('lead','方嫔');act('second','林嫔')`);
+    assert.equal(r('feastJob().second'),'林嫔');
+    if(mode!=='无侧席')r("act('reserve')");
+    if(mode==='主事办妥')r('state.npcs.方嫔.skills.棋=65');
+    if(mode==='退场')r('state.npcs.林嫔.status="离宫"');
+    assert.equal(r('PalaceBonds.known(state).length'),0);
+    r('end();settleFeast()');
+    assert.equal(r('PalaceBonds.known(state).length'),Number(mode==='补位'));
+    if(mode==='补位'){
+      assert.match(r('UI.sheetPalaceBonds()'),/林嫔在席间替方嫔补了漏签/);
+      assert.equal(r("PalaceBonds.view(state,'林嫔','方嫔').event.kind"),'补位');
+      assert.equal(r("courtTie('方嫔','林嫔')"),6);
+    }
+  }
+});
+test('份例案联署只记有核查权、确实联名且三证齐备的协办人，御前裁定不能替她结怨',()=>{
+  for(const joint of [false,true]){
+    const r=fixture();
+    r(`state.npcs.方嫔.known=true;
+      state.factions.push({name:'杏花社',leader:'方嫔',player:true,members:[]});
+      state.palaceOffice={name:'份例核查',staffing:'盟友分担',partner:{id:'方嫔',identity:'方嫔'}};
+      const sc={id:'court',who:'罗贵妃',supply:{ledger:true,witness:true},clueAt:36,fireAt:36};
+      state.schemes=[sc];state.plots=[{id:'court',stage:'进行中'}];
+      const go=what=>Game.supplyCaseAction(what,'court');`);
+    r("go('jointCase')");
+    assert.equal(r('PalaceBonds.known(state).length'),0);
+    assert.ok(r('sc.supply.order=true;officeEvidenceActions(sc).jointCase'));
+    r(joint?"go('jointCase');go('jointCase')":"go('submitCase')");
+    assert.ok(r('sc.done'));
+    assert.equal(r('PalaceBonds.known(state).length'),Number(joint));
+    if(joint)assert.match(r('UI.sheetPalaceBonds()'),/宫权.*方嫔联署核实了罗贵妃授意冒领/s);
+  }
+});

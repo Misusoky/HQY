@@ -378,6 +378,79 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   }
   return Object.keys(npcs).length;
 }
+// 旧档只有数值的亲疏继续有效。不重演案卷，也不从印象、传闻、同派或同宫补造盟约。
+function normalizePalaceBonds(s){
+  const registered=id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&isConsortNpc(id,s.npcs[id]);
+  const validTurn=n=>Number.isSafeInteger(n)&&n>=0&&n<=(s.turn||0);
+  const short=t=>typeof t==='string'&&t.length>0&&t.length<=160;
+  for(const [id,n] of Object.entries(s.npcs)){
+    const arc=n?.lifeArc;
+    if(!arc?.ties)continue;
+    arc.ties=Object.fromEntries(Object.entries(arc.ties).filter(([other,value])=>
+      id!==other&&registered(other)&&['number','string'].includes(typeof value)&&Number.isFinite(Number(value)))
+      .map(([other,value])=>[other,Math.max(-40,Math.min(40,Number(value)))]));
+  }
+  // 同一场对白的承诺与回绝都沿用原回执。补名时认领旧键，换人后不转移承诺或知情权。
+  s.dialogueReceipts=(Array.isArray(s.dialogueReceipts)?s.dialogueReceipts:[]).filter(r=>{
+    if(!r||typeof r!=='object')return false;
+    if(r.kind!=='bond')return true;
+    if(!registered(r.npc)||r.npc===r.target||!(r.target==='player'?r.action==='拉拢':registered(r.target))||
+       !['拉拢','劝和','离间','试探','合谋'].includes(r.action)||!['promised','refused','withdrawn','done'].includes(r.stage)||
+       (r.action==='试探'?!['done','refused'].includes(r.stage):r.stage==='done')||
+       !validTurn(r.turn)||!Number.isSafeInteger(r.scene)||r.scene<1||!Number.isSafeInteger(r.basis)||r.basis<0||
+       !Number.isSafeInteger(r.line)||r.line<=r.basis||r.action==='合谋'&&r.stage==='promised'&&!short(r.ref))return false;
+    if(r.actorName===null)r.actorName=PalaceBonds.identity(s,r.npc);
+    if(r.target!=='player'&&r.peerName===null)r.peerName=PalaceBonds.identity(s,r.target);
+    return r.actorName===PalaceBonds.identity(s,r.npc)&&(r.target==='player'||r.peerName===PalaceBonds.identity(s,r.target));
+  });
+  const map=s.npcLife?.bonds;
+  if(!map)return;
+  const clean={};
+  for(const [key,p] of Object.entries(map)){
+    if(!Array.isArray(p?.ids)||p.ids.length!==2||!p.ids.every(registered))continue;
+    const [a,b]=p.ids;
+    if(a>=b||key!==PalaceBonds.key(a,b)||!Array.isArray(p.names)||p.names.length!==2)continue;
+    const names=p.ids.map(id=>s.npcs[id].realName||null);
+    if(names.some((name,i)=>p.names[i]!==name&&p.names[i]!==null)){
+      // 同位号换了人，不能把前人的旧债转给她。
+      delete s.npcs[a].lifeArc?.ties?.[b];
+      delete s.npcs[b].lifeArc?.ties?.[a];
+      continue;
+    }
+    function events(rows,seen){
+      const used=new Set(),out=[];
+      for(const e of Array.isArray(rows)?rows:[]){
+        if(!short(e?.ref)||used.has(e.ref)||!validTurn(e.turn)||!p.ids.includes(e.by)||
+          typeof e.kind!=='string'||!Object.hasOwn(PalaceBonds.changes,e.kind))continue;
+        const open=e.open===true&&!PalaceBonds.secret.includes(e.kind);
+        if(seen&&(!open||!PalaceBonds.sources.includes(e.source)))continue;
+        const event={ref:e.ref,by:e.by,kind:e.kind,turn:e.turn};
+        if(short(e.subject))event.subject=e.subject.slice(0,96);
+        if(open)event.open=true;
+        if(e.direct===true&&(e.ref==='journal/'+e.turn+'/'+e.by||e.ref==='life/'+e.turn)&&PalaceBonds.tellable.includes(e.kind))event.direct=true;
+        if(['拉拢','劝和','离间'].includes(e.talk))event.talk=e.talk;
+        if(seen)event.source=e.source;
+        out.push(event);used.add(e.ref);
+      }
+      return out.sort((x,y)=>x.turn-y.turn).slice(seen?-4:-8);
+    }
+    const values=(v,min,max)=>[0,1].map(i=>Array.isArray(v)&&Number.isInteger(v[i])?
+      Math.max(min,Math.min(max,v[i])):0);
+    const history=events(p.events,false);
+    const seen=events(p.seen,true).filter(e=>{
+      // 公开记录可能比八条近事更早。原条目仍在时，双方、来源和发生时间必须对得上。
+      const prior=history.find(x=>x.ref===e.ref);
+      if(!prior)return history.length===8&&e.turn<=history[0].turn;
+      return prior.turn===e.turn&&prior.kind===e.kind&&prior.by===e.by&&
+        (prior.open||e.source==='亲述'&&prior.direct);
+    });
+    if(!history.length&&!seen.length)continue;
+    const row=clean[key]={ids:[a,b],names,trust:values(p.trust,-24,24),owed:values(p.owed,0,3),
+      ally:p.ally===true&&history.length>0,events:history,seen};
+    if(validTurn(p.truce))row.truce=p.truce;
+  }
+  s.npcLife.bonds=clean;
+}
 // 续写只存已核收的句子。请求、原始回包和笔墨凭单都不进档，读档也不重算人物交情。
 function normalizeNpcJournals(s,book){
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
@@ -427,6 +500,10 @@ function normalizeNpcJournals(s,book){
         if(!clean.partner&&r.tieWith&&clean.guests?.includes(r.tieWith)){
           clean.tieWith=r.tieWith;clean.tie=r.tie;
         }else if(!r.tieWith&&(clean.partner||clean.guests?.length===1))clean.tie=r.tie;
+        if(clean.tie&&NPC_LIFE_CONTACTS.includes(r.bond)){
+          clean.bond=r.bond;
+          if(r.publicBond===true)clean.publicBond=true;
+        }
       }
       rows.push(clean);
       used.add(r.who);
@@ -661,6 +738,7 @@ function normalizeState(s){
   s.royalFearDefaultV1=true;
   s.staffFearDefaultV1=true;
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
+  normalizePalaceBonds(s);
   for(const [id,n] of Object.entries(s.npcs))ensureConsortVitality(id,n);
   s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
   s.world=(s.world&&typeof s.world==='object')?s.world:{};

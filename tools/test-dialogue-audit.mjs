@@ -2070,3 +2070,210 @@ test('尚在承领阶段的独立差事复命不把同场其他任务的原话�
   assert.equal(f.run('pendingTaskProgress(testDuty)'),'已向内务府核实一份清单。');
   assert.match(f.run("finalPendingReplyMessages('仅查膳食')[0].content"),/其他差事只是历史语境/);
 });
+
+const bondReply={kind:'bond',npc:'方嫔',action:'拉拢',target:'沈美人',stage:'promised',effective:true,basis:'L1',line:'L2'};
+const askBond=()=>[player('沈妹妹孤身在此，下回能否替她说句话？'),say('我愿意替她说句话。')];
+const hearBond=(f,overrides={},lines=askBond())=>f.audit(lines,{dialogueFacts:[{...bondReply,...overrides}]});
+
+test('拉拢只记本人答话，收场补核不叠加。不替沈美人答应，第三人无回忆、无私信',async()=>{
+  const f=fixture();
+  await hearBond(f);
+  assert.equal(f.run('requests.length'),1);
+  assert.ok(f.run('requests[0].roles.find(r=>r.npc==="方嫔").bonds.peers.includes("沈美人")'));
+  assert.equal(f.s.dialogueReceipts.length,1);
+  assert.equal(f.s.dialogueReceipts[0].kind,'bond');
+  assert.equal(f.s.npcs.方嫔.memories.length,1);
+  assert.equal(f.s.npcs.沈美人.memories,undefined);
+  assert.equal(f.s.pending.length,0);
+  assert.equal(f.run("PalaceBonds.known(state).length"),0);
+  assert.equal(f.run("courtTie('方嫔','沈美人')"),0);
+  assert.ok(f.run("PalaceBonds.leaning(state,'方嫔','沈美人')")>0);
+  assert.equal(f.run("PalaceBonds.leaning(state,'沈美人','方嫔')"),0);
+  assert.doesNotMatch(f.run("JSON.stringify(compactState(state,'拜访沈美人',null,'沈美人'))"),/暂时答应|替沈美人说话/);
+  await f.audit([],{dialogueFacts:[bondReply]},{end:true});
+  assert.equal(f.s.dialogueReceipts.length,1);
+  f.run('reload();state.turn+=2');
+  assert.ok(f.run("PalaceBonds.promise(state,'方嫔','沈美人')"));
+  assert.equal(f.run("state.turn++;PalaceBonds.promise(state,'方嫔','沈美人')"),undefined);
+});
+
+test('人情干预必须由本人听到并开口，场外代答、未核实、失效场景、越权结盟和矛盾判定均不收',async()=>{
+  for(const [change,lines,setup] of [
+    [{stage:'done'}],[{action:'结盟'}],[{action:'离间'}],[{stage:'withdrawn'}],[{target:'方嫔'}],[{target:'唐才人'}],
+    [{target:'皇帝'}],[{target:'抱琴'}],[{effective:false}],[{basis:'L2'}],[{line:'L1'}],
+    [{},[player('试问','王贵妃'),say()]],[{},[player(),say('她替你点了头','沈美人')]],[{},[player(),act()]],
+    [{},null,'state.npcs.沈美人.status="离宫"'],[{},null,'sceneCtx.envoy=true'],
+    [{},null,'state.npcs.方嫔.dead=true'],[{},null,'sceneCtx.banquet=true']
+  ]){
+    const f=fixture();
+    if(setup)f.run(setup);
+    await hearBond(f,change,lines||askBond());
+    assert.equal(f.s.dialogueReceipts?.length||0,0,JSON.stringify([change,lines,setup]));
+  }
+  const f=fixture();
+  await f.audit(askBond(),{dialogueFacts:[bondReply,{...bondReply,stage:'refused'}]});
+  assert.equal(f.s.dialogueReceipts?.length||0,0);
+  await f.audit(askBond(),null,{primary:{dialogueFacts:[{...bondReply,basis:'L3',line:'L4'}]}});
+  assert.equal(f.s.dialogueReceipts?.length||0,0);
+});
+test('同样一句话只按独立复核结算。劝和可婉拒、改口，离间暂时改变取舍而不虚构翻脸',async()=>{
+  for(const action of ['劝和','离间']){
+    const f=fixture();
+    f.run("PalaceBonds.record(state,'方嫔','沈美人','结怨','old')");
+    const prior=f.run("PalaceBonds.leaning(state,'方嫔','沈美人')");
+    const chat=[player('那张帖子，你当真想好了？'),say('我答应照你说的做。')];
+    await hearBond(f,{action},chat);
+    assert.equal(Math.sign(f.run("PalaceBonds.leaning(state,'方嫔','沈美人')")-prior),action==='劝和'?1:-1);
+    assert.equal(f.run("courtTie('方嫔','沈美人')"),-8);
+    await hearBond(f,{action,stage:'withdrawn',basis:'L3',line:'L4'},[player('还做得数吗？'),say('前言作罢。')]);
+    assert.equal(f.run("PalaceBonds.leaning(state,'方嫔','沈美人')"),prior);
+    assert.deepEqual(list(f.s.dialogueReceipts.map(x=>x.stage)),['promised','withdrawn']);
+    f.run('reload()');
+    await hearBond(f,{action,stage:'refused'},[player('请三思。'),say('我不答应。')]);
+    assert.equal(f.s.dialogueReceipts.at(-1).stage,'refused');
+    assert.equal(f.run('PalaceBonds.known(state).length'),0);
+  }
+});
+test('试探须当事人亲述一条有据可说的往来，缺少引文、捏造来源、私下结盟都不能公开',async()=>{
+  const f=fixture(),value='那回是我帮沈美人取回了庚帖';
+  f.run("PalaceBonds.record(state,'方嫔','沈美人','相助','journal/3/方嫔',{turn:3}).direct=true");
+  const fact={...bondReply,action:'试探',stage:'done',disclosed:true,firsthand:true,value,ref:'journal/3/方嫔'};
+  const lines=[player('可曾帮过她？'),say(value+'。')];
+  for(const extra of [{value:'没有说过的话'},{disclosed:false},{firsthand:false},{ref:'other'},{target:'王贵妃'}]){
+    f.run('reset()');await hearBond(f,{...fact,...extra},lines);
+    assert.equal(f.run('PalaceBonds.known(state).length'),0);
+  }
+  f.run('reset()');await hearBond(f,fact,lines);
+  assert.match(f.run('UI.sheetPalaceBonds()'),/亲述.*方嫔帮了沈美人/);
+  assert.equal(f.run("!!PalaceBonds.pair(state,'方嫔','沈美人').events[0].open"),false);
+  assert.equal(f.run("bondTalkOptions(state,sceneCtx,'沈美人').facts"),undefined);
+  assert.doesNotMatch(f.run("dialogueFactPrompt(state,sceneCtx)"),/journal\/3|bonds/);
+  f.run('reload();normalizePalaceBonds(state)');
+  assert.match(f.run('UI.sheetPalaceBonds()'),/亲述.*方嫔帮了沈美人/);
+  assert.equal(f.run("bondTalkOptions(state,sceneCtx,'沈美人').facts"),undefined);
+  assert.equal(f.run("courtTie('方嫔','沈美人')"),8);
+  f.run("reset();PalaceBonds.record(state,'方嫔','沈美人','结盟','secret')");
+  const prior=f.run('UI.sheetPalaceBonds()');
+  await hearBond(f,{...fact,ref:'secret'},lines);
+  assert.equal(f.run('UI.sheetPalaceBonds()'),prior);
+  assert.doesNotMatch(prior,/盟友|立约/);
+});
+test('信物只认手中原件和确知来历的听者，不因同名、冒称、转交后或旁人知晓而透露交情',async()=>{
+  const f=fixture();
+  f.run(`const it={name:'双鱼佩',kind:'首饰',count:1};
+    state.inventory.push(it);Keepsakes.receive(state,it,{npc:'沈美人',proof:'旧礼',witnesses:['王贵妃']});`);
+  const id=f.s.inventory[0].pieceId;
+  assert.ok(id);
+  await hearBond(f,{pieceId:id});
+  assert.equal(f.s.dialogueReceipts?.length||0,0);
+  f.run("reset();Keepsakes.learn(state,it,'方嫔',{giver:'沈美人'})");
+  await hearBond(f,{pieceId:id},[player('可记得这双鱼佩？也请你帮沈妹妹一把。'),say('我会帮她。')]);
+  assert.equal(f.s.dialogueReceipts[0].pieceId,id);
+  f.run("reset();Keepsakes.move(state,it,'王贵妃','交付',{});state.inventory=[{name:'双鱼佩',kind:'首饰',count:1}]");
+  assert.equal(f.run("bondTalkOptions(state,sceneCtx,'方嫔').pieces"),undefined);
+  assert.equal(f.run("PalaceBonds.known(state).length"),0);
+});
+
+test('联合布局绑定真把柄和对象，独立复核才可应允。兑现仅一次，不能看到别人的把柄清单',async()=>{
+  const f=fixture();
+  const setup=`const lead={id:'玉牒',createdTurn:4,spyLeverage:{npc:'沈美人',level:2,quality:35,fact:'暗中涂了赤纹图章'}};
+    state.spyLeverages=[lead,{id:'禁物',spyLeverage:{npc:'王贵妃',fact:'另案私物'}},
+      {id:'伪印',spyLeverage:{npc:'沈美人',forgery:{quality:12}}}];
+    const choose=()=>resolveLeverageLayout(state,lead,{id:'favor'});
+    const base=layoutOdds(lead);`;
+  f.run(setup);
+  const consent=[player('我手里这张玉牒能证明沈美人动了图章。你愿一道办吗？'),say('此事我愿出力。')];
+  for(const ref of ['虚构','禁物','伪印']){
+    await hearBond(f,{action:'合谋',ref},consent);
+    assert.equal(f.s.dialogueReceipts?.length||0,0);
+    f.run('reset()');
+  }
+  assert.doesNotMatch(f.run("dialogueFactPrompt(state,sceneCtx)"),/玉牒|禁物|赤纹图章|另案私物/);
+  await hearBond(f,{action:'合谋',ref:'玉牒'},consent);
+  assert.ok(f.run('requests.at(-1).roles[0].bonds.plans.some(x=>x.ref==="玉牒")'));
+  assert.equal(f.run("layoutOdds(lead)-base"),5);
+  assert.match(f.run("UI.leverageGoalHtml(lead,'玉牒')"),/方嫔应过此事/);
+  assert.equal(f.s.spyLeverages.length,3);
+  f.run('reload();normalizePalaceBonds(state);const item=state.spyLeverages[0];const result=resolveLeverageLayout(state,item,{id:"favor"})');
+  assert.equal(f.run('result.chance-base'),5);
+  assert.match(f.run('result.effect'),/方嫔依约出力/);
+  assert.equal(f.run("PalaceBonds.view(state,'方嫔','沈美人').event.kind"),'谋划');
+  assert.equal(f.run("PalaceBonds.view(state,'沈美人','方嫔')"),undefined);
+  assert.equal(f.run("courtTie('沈美人','方嫔')"),0);
+  assert.equal(f.run("PalaceBonds.known(state).length"),0);
+  assert.equal(f.run('resolveLeverageLayout(state,item,{id:"favor"})'),null);
+  assert.equal(f.s.layoutResults.length,1);
+});
+
+test('应下后改口、转而护住盟友或退场，不再给联合布局加成。临时站队不会直接告知玩家',async()=>{
+  for(const stop of ['改口','转向','退场','过期']){
+    const f=fixture();
+    f.run(`const it={id:'红笺',createdTurn:3,spyLeverage:{npc:'沈美人',level:2,quality:35,fact:'私改花名册'}};
+      state.spyLeverages=[it];const base=layoutOdds(it)`);
+    const offer={action:'合谋',ref:'红笺'};
+    await hearBond(f,offer,[player('请你同我用红笺揭出沈美人。'),say('我愿相帮。')]);
+    assert.equal(f.run('layoutOdds(it)-base'),5);
+    if(stop==='改口')await hearBond(f,{...offer,stage:'withdrawn',basis:'L3',line:'L4'},[player('还肯吗？'),say('不能再帮你了。')]);
+    if(stop==='退场')f.s.npcs.方嫔.status='离宫';
+    if(stop==='过期')f.s.turn+=3;
+    if(stop==='转向'){
+      f.run("PalaceBonds.record(state,'方嫔','沈美人','作保','case/1');state.relationships.方嫔.value=0");
+      assert.equal(f.run('layoutOdds(it)-base'),5,'成算预览不能泄露私下改口');
+    }
+    const result=f.run("resolveLeverageLayout(state,it,{id:'fear'})");
+    assert.equal(result.chance,f.run('base'));
+    assert.doesNotMatch(result.effect,/依约出力|提醒|私盟/);
+    assert.equal(f.run("PalaceBonds.known(state).length"),0);
+    if(stop==='转向')assert.equal(f.run("PalaceBonds.view(state,'沈美人','方嫔').event.kind"),'提醒');
+  }
+});
+
+test('沿用同一句提议的后续亲口撤回可以覆盖原承诺，复核重放只留一次改口',async()=>{
+  const f=fixture();
+  await hearBond(f);
+  const withdrawn={...bondReply,stage:'withdrawn',line:'L3'};
+  await hearBond(f,withdrawn,[say('且慢，我方才应得太快了。这件事我不能做。')]);
+  await f.audit([],{dialogueFacts:[bondReply,withdrawn]},{end:true});
+  assert.deepEqual(list(f.s.dialogueReceipts.map(x=>x.stage)),['promised','withdrawn']);
+  assert.equal(f.run("PalaceBonds.promise(state,'方嫔','沈美人')"),undefined);
+});
+test('劝和后只在有实际回应时串起旧事，另一宫不会从此事倒推出私下劝说',async()=>{
+  const f=fixture();
+  f.run("PalaceBonds.record(state,'方嫔','沈美人','结怨','old')");
+  await hearBond(f,{action:'劝和'},[player('沈美人的事不如各退一步。'),say('我愿与她言和。')]);
+  assert.equal(f.run("PalaceBonds.known(state).length"),0);
+  f.run(`state.turn++;
+    PalaceBonds.record(state,'方嫔','沈美人','修好','case/9/4',{open:true,seen:'公报',subject:'女学席位'});`);
+  assert.match(f.run('UI.sheetPalaceBonds()'),/你曾向方嫔劝和.*女学席位/);
+  assert.equal(f.run("PalaceBonds.promise(state,'方嫔','沈美人')"),undefined);
+  assert.doesNotMatch(f.run("PalaceBonds.brief(state,'沈美人',['方嫔'])"),/你曾|主控|劝和|应允/);
+  assert.equal(f.s.npcs.沈美人.memories,undefined);
+});
+test('拉拢她为自己出力只影响下次真实求援的意愿，交情太浅仍会被拒绝',async()=>{
+  for(const [value,success] of [[23,true],[2,false]]){
+    const f=fixture();
+    f.s.relationships.方嫔.value=value;
+    f.run(`const sc={id:'help',who:'沈美人',method:'allotment',severity:1,stage:'布子',clues:[]};
+      state.schemes=[sc];openResponse(sc);`);
+    assert.equal(f.run("responseAidOffer(state,sc,'方嫔').points"),0);
+    await hearBond(f,{target:'player'},[player('若有人递状，能替我说句话么？'),say('好，我会尽力。')]);
+    assert.equal(!!f.run("askResponseAid(state,sc,'方嫔').points"),success);
+    assert.equal(f.run("PalaceBonds.promise(state,'方嫔','player')"),undefined);
+    assert.equal(f.run('PalaceBonds.known(state).length'),0);
+  }
+});
+
+test('拒绝另一件提议不替本人撤约，先前的承诺只影响下一次往来',async()=>{
+  const f=fixture();
+  await hearBond(f);
+  await hearBond(f,{action:'离间',stage:'refused',basis:'L3',line:'L4'},
+    [player('那你也提防着沈美人，可好？'),say('我不愿疑她。')]);
+  const pledge="PalaceBonds.promise(state,'方嫔','沈美人')";
+  assert.equal(f.run(pledge+'.action'),'拉拢');
+  f.run(`state.turn++;
+    PalaceBonds.record(state,'方嫔','沈美人','声援','case/c/0',{open:true,seen:'公报'});
+    PalaceBonds.record(state,'方嫔','沈美人','互惠','case/c/1',{open:true,seen:'公报'});`);
+  assert.equal(f.run(pledge),undefined);
+  assert.equal(f.run("PalaceBonds.pair(state,'方嫔','沈美人').events.filter(e=>e.talk).length"),1);
+  assert.equal(f.run("PalaceBonds.pair(state,'方嫔','沈美人').ally"),false);
+});

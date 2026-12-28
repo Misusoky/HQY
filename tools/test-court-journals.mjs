@@ -69,7 +69,7 @@ function game({hostname=dev,ink=false}={}){
 const pair={祁妃:'她想让妹妹能自己选夫婿',葛贵人:'她已许诺替兄长促成这门亲事',
   经过:'祁妃当面退还庚帖，葛贵人拒绝接手，转身请媒人回了葛家。',交情:'结怨'};
 const single={桑嫔:'她不想让父亲再替自己求人',经过:'桑嫔把父亲托人送来的请托书原封退了回去。'};
-const all={npcLife:{'祁妃+葛贵人':[pair.祁妃,pair.葛贵人,pair.经过],桑嫔:[single.桑嫔,single.经过]}};
+const all={npcLife:{'祁妃+葛贵人':[pair.祁妃,pair.葛贵人,pair.经过,['葛贵人',pair.交情,'当面']],桑嫔:[single.桑嫔,single.经过]}};
 const plan={pair:1,move:'设局',stake:'北军遗孤能否保住学籍',item:'赤缎保结',why:'争取军中旧部相助',
   act:'把对方认领的孤儿名字挪到逃军一栏',seen:'兵部递回赤缎保结，要两宫重新报出孩子的姓名',
   sign:'赤缎背面有两道针孔',next:'逼她自己撤名'};
@@ -308,7 +308,7 @@ test('合写支持每人单独叙述一场交锋，双方各有下文。读档�
   const {run,requests,json}=game();
   run('var job=beginNpcJournal()');
   requests[0].reply({npcLife:{
-    祁妃:['她要替妹妹留下退婚的余地','祁妃当面拒绝了葛贵人送来的庚帖。'],
+    祁妃:['她要替妹妹留下退婚的余地','祁妃当面拒绝了葛贵人送来的庚帖。',['葛贵人','结怨','当面']],
     葛贵人:['她知道兄长不肯背上悔婚的骂名','葛贵人拦住祁妃，把退亲书一并还给了她。'],
     桑嫔:'桑嫔得知旧友在外求告无门，私下送还了她留作凭据的家书。'}});
   await run('job.promise');run('advance()');
@@ -894,7 +894,7 @@ test('她先婉拒一人，再向另一人求助。第三人能看见交集，�
   const {run,requests,json}=game();
   run('var job=beginNpcJournal()');
   requests[0].reply({npcLife:{
-    祁妃:{私心:'她得保住妹妹亲自选婿的机会。',经过:'祁妃当面婉拒桑嫔的试探，转身寻葛贵人替妹妹说情。'}
+    祁妃:{私心:'她得保住妹妹亲自选婿的机会。',经过:'祁妃当面婉拒桑嫔的试探，转身寻葛贵人替妹妹说情。',来往:['桑嫔','结怨','当面']}
   }});
   await run('job.promise');run('advance()');
   assert.deepEqual(json('[courtTie(A,W),courtTie(W,A),courtTie(A,B),courtTie(B,W)]'),[-8,-8,-11,0]);
@@ -1087,4 +1087,59 @@ test('求援接上当旬的公开下文。肯说情的人可以到时没开口�
   assert.match(run("after('结盟','桑嫔当众替葛贵人说了话，却没有签字担保。',B,true,true)"),/说了话，没有签字/);
   assert.equal(run("after('结盟','桑嫔接受了别人的请求。',B)"),'');
   assert.equal(run("after('结盟','葛贵人见了桑嫔。',B)"),'');
+});
+
+test('旧经过、只在心里惦念的人和结构不合法的来往均不结交情，不按措辞猜行动',()=>{
+  const {run}=game();
+  run(`const draft=npcJournalRequest(17);
+    const decide=extra=>npcJournalRows(draft,{祁妃:{私心:'她担心桑嫔说出去。',经过:'祁妃当众交还庚帖，葛贵人拦住她，当面说要绝交。',...extra}})[0]`);
+  for(const relation of [null,'结怨',['桑嫔','结怨','当面'],['祁妃','结怨','当面'],
+    ['葛贵人','结怨'],['葛贵人','结怨','据说'],['葛贵人','结盟','当众'],['葛贵人','还情','当众'],['葛贵人','交好','当面','补记']]){
+    const row=run('decide({来往:'+JSON.stringify(relation)+'})');
+    if(relation==null)assert.ok(row?.text);
+    else assert.equal(row,undefined);
+    assert.equal(row?.bond,undefined);
+  }
+  assert.equal(run("decide({来往:['葛贵人','结怨','当面']}).bond"),'结怨');
+  assert.equal(run('courtTie(A,B)'),-11);
+  assert.equal(run('PalaceBonds.known(state).length'),0);
+});
+test('当面与当众的范围不同，后台落账和听到公报分开，迟到的同页不覆盖后来的事',async()=>{
+  for(const scope of ['当面','当众']){
+    const {run,requests}=game();
+    run('var job=beginNpcJournal()');
+    requests[0].reply({npcLife:{'祁妃+葛贵人':[pair.祁妃,pair.葛贵人,'祁妃当众交还庚帖，葛贵人接过后递回了退婚书。',['葛贵人','互惠',scope]]}});
+    await run('job.promise');run('advance(true);npcJournalBulletin(state.npcLife)');
+    assert.equal(run('PalaceBonds.known(state).length'),0);
+    assert.equal(run('PalaceBonds.pair(state,A,B).events.length'),1);
+    const privateBrief=run('PalaceBonds.brief(state,A,[B],true)');
+    assert.match(privateBrief,/庚帖.*退婚书/);
+    assert.doesNotMatch(privateBrief,/妹妹能自己选夫婿|已许诺替兄长/);
+    assert.equal(run('npcLifeReadyNews().filter(x=>x.journalFact).length'),Number(scope==='当众'));
+    run('npcLifeReadNews(npcLifeReadyNews());npcLifeReadNews(npcLifeReadyNews())');
+    assert.equal(run('PalaceBonds.known(state).length'),Number(scope==='当众'));
+    assert.doesNotMatch(run('UI.sheetPalaceBonds()'),/妹妹能自己选夫婿|已许诺替兄长/);
+    const before=run('JSON.stringify(state.npcLife.bonds)');
+    assert.equal(run('npcJournalStore(state,state.npcLife.journals[0],{})'),0);
+    assert.equal(run('JSON.stringify(state.npcLife.bonds)'),before);
+  }
+});
+
+test('同一份交集互报相反结果或公开范围时不留可转述的底稿，换人和迁居后旧稿作废',()=>{
+  const {run}=game();
+  run(`const draft=npcJournalRequest(13),pair=${JSON.stringify(pair)};
+    const text='祁妃当众交还庚帖，葛贵人接过后递回了退婚书。';
+    const decide=(kind,scope)=>npcJournalRows(draft,{
+      祁妃:{私心:pair.祁妃,经过:text,来往:[B,'互惠','当面']},
+      葛贵人:{私心:pair.葛贵人,经过:text,来往:[A,kind,scope]}
+    });
+    const again=()=>decide('互惠','当面');`);
+  assert.match(run('draft.messages[1].content'),/"来往":\[\]/);
+  assert.equal(run('again().length'),1);
+  assert.equal(run("decide('互惠','当众').length"),0);
+  assert.equal(run("decide('结怨','当面').length"),0);
+  run(`const previous=state.npcs[B].realName;state.npcs[B].realName='葛云凝'`);
+  assert.equal(run('again().length'),0);
+  run("state.npcs[B].realName=previous;state.npcs[B].residence='凝晖宫东暖阁'");
+  assert.equal(run('again().length'),0);
 });

@@ -3692,7 +3692,7 @@ const Game={
     if(!a)return;
     ctx.miaoyan?.controller?.abort();
     const d=RESPONSE_CASES[sc.response.kind],odds=responseOdds(sc);
-    const line='为「'+d.title+'」一事向你求助。';
+    const line='为「'+d.title+'」一事向你求助。'+(sc.response.identified?'我已查明是'+npcLifeName(sc.who,owner)+'递的状。':'');
     logXunAction('求助·'+a.name);
     syncActionState(false);
     const saved=saveActionProgress(false,true);
@@ -3705,7 +3705,8 @@ const Game={
     try{
       if(saved&&routedModelReady('story')){
         gesture=await requestLayoutStory(owner,{status:a.points?'help':'decline',target:a.name,
-          summary:line+'对方已经决定'+a.role+'。'},job);
+          summary:line+'对方已经决定'+a.role+'。'+
+            (sc.response.identified?PalaceBonds.brief(owner,a.id,[sc.who],true):'')},job);
       }
     }catch{/* 未拿到合规的表态时，完整的本地答复已就绪。 */}
     finally{
@@ -4587,6 +4588,8 @@ const Game={
     const visibleKeepsakes=Keepsakes.context(state,[opts?.visitId||opts?.meetWho||opts?.displayGuest||opts?.whoHint]);
     if(visibleKeepsakes)msg+='\n眼前衣饰：'+JSON.stringify(visibleKeepsakes);
     if(opts?.whoHint)msg+=relOpeningNote(opts.visitId||opts.whoHint);
+    const contact=opts?.visitId||opts?.meetWho||opts?.displayGuest||opts?.socialAppointment?.who;
+    if(contact&&!opts?.envoy)msg+=PalaceBonds.brief(state,npcVisitKey(contact));
     if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
@@ -7478,6 +7481,7 @@ const Game={
     const known=row.steps.filter(x=>row.found.includes(x.id)).map(x=>courtIntelEvidenceText(row,x));
     const npcSelf=sceneServantSelf(speaker),address=sceneAddress(speaker);
     const msg=JSON.stringify({情报:row.report,对话人:speaker,
+      本人立场仅影响口气:row.suspect&&PalaceBonds.brief(state,speaker,[row.suspect],true)||undefined,
       称谓:npcSelf?{对话人自称:npcSelf,称主控:address.callMe}:address,性情:npcActCue(speaker),交情:relCue(speaker),
       主控已知:known,角色与此事的关系:row.source==='spy'?'主控本宫承办暗查、私下回报的亲信，不是被查人。'+step.lead:step.lead||'与这条线索有关的知情人',顾虑:concern&&{缘由:step.reserve,状态:{unspoken:'尚未提过',raised:'已说过，玩家还没明确回答',addressed:'玩家已经给出处理方式',declined:'玩家已经拒绝'}[concern.stage],玩家原话:concern.answer||''},
       本人可交证的方式:step.type||'say',事实底本:answerable?courtGossipReport(row,step)||step.quote:null,原信已经实际到手:!!row.received?.[step.id],证词编号:step.id,可查无实据:row.source==='spy'&&!row.level,
