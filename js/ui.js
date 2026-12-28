@@ -870,8 +870,8 @@ const UI={
       if(!p.confirmed)preg=`<div class="sheet-note">月信未至，晨起发闷；太医尚未请脉。</div>`;
       else{
         const m=Math.max(1,Math.min(10,Number(p.month)||1)),left=pregnancyTimeLeft(state,p);
-        const envy=Array.isArray(p.envy)&&p.envy.length?`<div class="sheet-note">六宫生嫉：${p.envy.slice(0,3).map(x=>esc(dispName(x))).join('、')}</div>`:'';
-        preg=`<div class="meter m-cinnabar"><span class="meter-nm">孕期</span><span class="meter-track"><span class="meter-fill" style="width:${m*10}%"></span></span><span class="meter-v num">${m}/10</span></div><div class="itemrow"><span>胎象</span><span class="cnt">${esc(p.health||'平稳')}${p.doctor?` · ${esc(p.doctor)}请脉`:''} · 约${left}旬后临盆</span></div>${envy}`;
+        const envy=Array.isArray(p.envy)&&p.envy.length?`<div class="sheet-note">六宫生嫉：${p.envy.slice(0,4).map(x=>esc(dispName(x?.who||x))).join('、')}</div>`:'';
+        preg=`<div class="meter m-cinnabar"><span class="meter-nm">孕期</span><span class="meter-track"><span class="meter-fill" style="width:${m*10}%"></span></span><span class="meter-v num">${m}/10</span></div><div class="itemrow"><span>胎象</span><span class="cnt">${esc(p.health||'平稳')} · ${esc(physicianLabel(state,hospitalPhysician(state,p.doctor)))}当值 · 约${left}旬后临盆</span></div>${envy}`;
       }
     }
     const mine=heirMine(state);
@@ -1178,7 +1178,9 @@ const UI={
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(sceneNameNow(pendText(item),state))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
-    const pend=pending.filter(x=>!x.work).map(x=>pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
+    const pend=pending.filter(x=>!x.work).map(x=>hospitalCareRow(x)?
+      '<button class="itemrow" onclick="UI.goSheet(\'太医院\')"><span>孕中保养</span><span class="cnt">太医请脉</span><span class="go">详情 ›</span></button>':
+      pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
     const giftReplies=incomingGifts.map(x=>pendingRow(x,x.dialogueGift.stage==='arrived'?'待收礼':pendingWaitLabel(x.work.due)||'等对方')).join('');
     const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
@@ -1404,6 +1406,7 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    if(hospitalCareRow(item))return this.sheetHospital();
     if(feastDutyPending(item))return back+`<div class="sec"><div class="sec-cap">${esc(item.t)}</div><p class="sheet-note">宫务 · 宴席，散席时核验。</p></div>`;
     if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">按日程行礼</div></div>
       <div class="sec"><div class="sec-cap">礼仪日程</div><div class="sheet-note">${esc(item.work?.note||'')}</div>
@@ -1499,7 +1502,7 @@ const UI={
       <div class="sec"><div class="sec-cap">${esc(name)} · ${esc(SKILL_LEVEL(value))} ${value}</div>
         <div class="itemrow"><span>余精力 ${state.energy}</span><span class="num">每次 −${cost}</span></div>
         ${!canAct?'<div class="sheet-note">当前只能查看，请先结束应对。</div>':!canPractice&&canRead&&hasBook?'<div class="sheet-note">精力只够凭书修习。</div>':!canPractice?'<div class="sheet-note">精力不足，可回住处歇息或吃用食品。</div>':''}
-        ${restricted?'<div class="sheet-note">有孕期间暂停习舞。</div>':''}
+        ${restricted?`<div class="sheet-note">${pregnancyRestriction('有孕期间暂停习舞。')}</div>`:''}
         <div class="skillgrid practice-methods">
           <button class="skillcell" ${canPractice&&!restricted?'':'disabled'} onclick="Game.practiceSkill('solo')">独自苦练</button>
           <button class="skillcell" ${canRead&&hasBook&&!restricted?'':'disabled'} onclick="Game.practiceSkill('book')">临帖／读谱${bookDiscount?' · 精力 −'+Math.max(0,cost-bookDiscount):''}</button>
@@ -2595,8 +2598,8 @@ const UI={
     const disguised=!!disguiseActive(state);
     const disabled=phase!=='FOCUS_SELECT'||disguised;
     const examined=h.examined===turn,treated=h.treated===turn;
-    const doctor=dispName(hospitalPhysicians()[0]||'当值太医');
-    const lowSilver=Number(state.protagonist.silver||0)<HOSPITAL_TREATMENT.silver;
+    const doctor=physicianLabel(state,hospitalPhysician(state,state.pregnancy?.doctor));
+    const lowSilver=!Number.isFinite(+state.protagonist.silver)||+state.protagonist.silver<HOSPITAL_TREATMENT.silver;
     const treatment=treated?'本旬已领药':!care.gain?'气血已足，无须领药':!examined?'先请脉，再领药':
       lowSilver?`需 ${HOSPITAL_TREATMENT.silver} 两，银两不足`:`${HOSPITAL_TREATMENT.silver} 两 · 气血 +${care.gain}`;
     const review=h.review&&!h.review.done?h.review:null;
@@ -2614,7 +2617,7 @@ const UI={
       ${examined?`<div class="hospital-note"><strong>本旬已诊脉</strong><div>${esc(care.advice)}</div></div>`:
         this.hospitalActionRow('请脉看诊',doctor+' · 免费','examine',disabled,!reviewReady)}
       ${this.hospitalActionRow('领药调养',treatment,'treat',disabled||!examined||treated||!care.gain||lowSilver,examined&&!reviewReady)}
-      ${review&&!reviewReady?this.hospitalActionRow(review.title,serialTimeText(xunSerial(state.time)+review.due-turn)+'起可复诊','review',true):''}
+      ${review&&!reviewReady?this.hospitalActionRow(review.title,turnDateLabel(review.due)+'起可复诊','review',true):''}
       </div>
       <div class="sec"><div class="sec-cap">查阅与往来</div>
         <button class="itemrow" ${disabled?'disabled':''} onclick="UI.goSheet('翻阅妃嫔脉案')"><span>打点翻脉案</span><span class="cnt">${HOSPITAL_PULSE_FEE} 两／次</span><span class="go">›</span></button>
@@ -2630,6 +2633,7 @@ const UI={
   hospitalCaseStatus(c){
     if(c.stage==='clue')return '待核查';
     if(c.stage==='closed')return '已结案';
+    if(c.stage!=='waiting'&&!hospitalCaseVerified(c))return '核查记录不全';
     return (state.turn||0)>=c.due?'可交更正条':'等回音';
   },
   sheetConsortPulse(rows){
@@ -2661,11 +2665,12 @@ const UI={
         this.hospitalActionRow(route.label,`${route.cost} 精力 · ${route.wait?'下旬有回音':'本旬有回音'}`,id,disabled||state.energy<route.cost)).join('');
       return back+progress+`<p class="hospital-note">${clue}</p></div><div class="sec"><div class="sec-cap">选一种办法核查</div>${routes}</div>`;
     }
+    if(!hospitalCaseVerified(c))return back+progress+'<p class="hospital-note">旧案缺少核查记录。</p></div>';
     const route=HOSPITAL_CASE.routes[c.route];
-    if(!route)return back;
-    const proof=(c.physician?dispName(c.physician)+'来回话。':'')+route.proof;
+    const witness=c.witness||(c.physician&&physicianOnDuty(state,c.physician)?physicianLabel(state,c.physician):'');
+    const proof=(c.route==='witness'&&witness?witness+'当时作证。':'')+route.proof;
     const result=c.stage==='closed'?'<p class="hospital-note">院判收了更正条，命人重抄存档，赏银六两。</p>':
-      turn<c.due?`<div class="itemrow"><span>${route.label}</span><span class="cnt">${esc(serialTimeText(xunSerial(state.time)+c.due-turn))}有回音</span></div>`:
+      turn<c.due?`<div class="itemrow"><span>${route.label}</span><span class="cnt">${esc(turnDateLabel(c.due))}有回音</span></div>`:
       this.hospitalActionRow('交回更正条',`赏银 ${HOSPITAL_CASE.reward} 两`,'closeCase',disabled,true);
     return back+progress+`<p class="hospital-note">${turn>=c.due?esc(proof):clue}</p>${result}</div>`;
   },
@@ -2709,7 +2714,7 @@ const UI={
     const left=Math.max(1,next-v);
     const energy=Math.round(state.energy??0);
     const canTrain=phase==='FOCUS_SELECT'&&energy>=HORSE_TRAIN_COST&&qi>=20&&!state.pregnancy;
-    const trainNote=state.pregnancy?'有孕在身，太医不许下场':(qi<20?'气血太虚，先养一养':(energy<HORSE_TRAIN_COST?'精力不足':(qi>=70?'气血充盈，进益更快':'基础骑射 +1—3，逢二十点根基 +1')));
+    const trainNote=state.pregnancy?pregnancyRestriction('有孕在身，太医不许下场'):(qi<20?'气血太虚，先养一养':(energy<HORSE_TRAIN_COST?'精力不足':(qi>=70?'气血充盈，进益更快':'基础骑射 +1—3，逢二十点根基 +1')));
     return `<div class="sec"><div class="sec-cap">马球场</div>
       <div class="itemrow"><span>骑射</span><span class="cnt num">${esc(v)} · ${esc(SKILL_LEVEL(v))}</span></div>
       <div class="itemrow"><span>距下一槛</span><span class="cnt num">${esc(left)} 点（${esc(next)}）</span></div>
@@ -3093,7 +3098,7 @@ const UI={
     if(cityTripActive(state))return `<div class="sec"><div class="sec-cap">已在宫外</div>
       <button class="npcrow" onclick="Game.openCity()">返回宫外地图 ›</button></div>`;
     if(state.pregnancy)return `<div class="sec"><div class="sec-cap">宫门</div>${status}
-      <div class="sheet-note">有孕在身，暂不出宫。</div></div>`;
+      <div class="sheet-note">${pregnancyRestriction('有孕在身，暂不出宫。')}</div></div>`;
     return `<div class="sec"><div class="sec-cap">宫门</div>${status}
       <div class="sheet-note">这一趟只过一次门禁；逛完每一处可回宫外地图，点「回宫」结束行程。</div></div>
       ${typeof RomanceTalk!=='undefined'?RomanceTalk.meeting('gate','npcrow')+(pass?RomanceTalk.escortHint():''):''}
@@ -3310,7 +3315,7 @@ const UI={
       `Game.familyAction('${visit?'visit':'reply'}',${i},'${key}')`,
       phase!=='FOCUS_SELECT'||!familyActionAllowed(visit)||state.energy<cost||Number(state.protagonist.silver||0)<(choice.silver||0)
     )).join(''):'';
-    const visitButton=!visit&&open?action('回府当面办理'+(canVisit?'':' · 孕期暂缓'),
+    const visitButton=!visit&&open?action('回府当面办理'+(canVisit?'':' · '+(state.pregnancy?pregnancyRestriction('孕期暂缓'):'暂缓')),
       'Game.goFamilyOuting()',!canVisit||phase!=='FOCUS_SELECT'):'';
     const transcript=({record,story,text})=>{
       const choice=story.choices[record.reply?.index];

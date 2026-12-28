@@ -2469,7 +2469,7 @@ const Game={
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn?.kind==='me'){
       Game._dawnPending=true;
-      Game._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
+      Game._pregPending=pregnancyDue(state);
       UI.dawnReport(state.xunDawn);
       xunMainQuestCheck();
       return;
@@ -2477,7 +2477,7 @@ const Game={
     if(!skipNotices&&state.npcLife?.turn===state.turn){
       const book=state.npcLife;
       const resume=book.staged!==state.turn&&book.resolved!==state.turn;
-      if(resume)Game._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
+      if(resume)Game._pregPending=pregnancyDue(state);
       checkMainQuestNotices();
       if(Game._questOpen){Game._pendingXunPop=resume;return}
       if(resume){this._xunAfterDawn();return}
@@ -2485,7 +2485,7 @@ const Game={
     }
     // 旧档可能有待看的敬事房记档，却还没有同旬暗账。
     if(!skipNotices&&state.xunDawn&&state.npcLife?.turn!==state.turn){
-      this._pregPending=!!(state.pregnancy&&!state.pregnancy.confirmed&&state.turn>=state.pregnancy.confirmTurn);
+      this._pregPending=pregnancyDue(state);
       xunMainQuestCheck();
       if(this._questOpen)this._pendingXunPop=true;
       else this._xunAfterDawn();
@@ -2703,7 +2703,7 @@ const Game={
       `<div class="sheet-note">医嘱：忌骑射、忌远行、忌操劳，静养为宜。</div>`+
       (names?`<div class="sheet-note">消息传出去，${names}的笑意淡了。</div>`:`<div class="sheet-note">消息传出去，六宫一时看不出动静。</div>`));
     $('#pregModal').classList.add('on');
-    UI.flashDeltas(envy.map(x=>`${dispName(x.who||x)} 好感 -${x.drop||3}`));
+    UI.flashDeltas(envy.filter(x=>x.drop).map(x=>`${dispName(x.who)} ${x.label} ${x.label==='仇恨'?'+':'-'}${x.drop}`));
     return true;
   },
   closePregNotice(){
@@ -3114,7 +3114,7 @@ const Game={
     if(!state?.protagonist){toast('尚未开局');return}
     if(courtDetained()){toast('禁足期间不能出宫');return}
     if(cityTripActive(state)){this.openCity();return}
-    if(state.pregnancy){toast('有孕在身，不便出宫');return}
+    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，不便出宫'));return}
     if(!hasPalacePass()||atGate&&typeof Romance!=='undefined'&&Romance.ids.some(id=>!Romance.meetingReason(state,id,'gate'))){
       UI.openSheet('出宫');return;
     }
@@ -3123,7 +3123,7 @@ const Game={
   departCity(pay=false){
     if(phase!=='FOCUS_SELECT'||!state?.protagonist||courtDetained())return;
     if(cityTripActive(state)){this.openCity();return}
-    if(state.pregnancy){toast('有孕在身，不便出宫');return}
+    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，不便出宫'));return}
     const pass=hasPalacePass();
     if(!pass&&!pay){UI.openSheet('出宫');return}
     if(!pass){
@@ -3323,7 +3323,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
     const p=state.protagonist,at=p.attributes=p.attributes||{};
-    if(state.pregnancy){toast('有孕在身，太医不许你上马、下场骑射',3200);return}
+    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，太医不许你上马、下场骑射'),3200);return}
     const qi=Number(at['体质'])||0;
     if(qi<20){toast('气血太虚，上不了马；先养一养',3200);return}
     if((state.energy??0)<HORSE_TRAIN_COST){toast(`精力不足：下场学骑射要耗 ${HORSE_TRAIN_COST} 精力`);return}
@@ -3829,7 +3829,7 @@ const Game={
     const ids=consortPulseChoices();
     if(!ids.length)return;
     const silver=Number(state.protagonist?.silver)||0;
-    if(silver<HOSPITAL_PULSE_FEE){toast('银两不足');return;}
+    if(!Number.isFinite(silver)||silver<HOSPITAL_PULSE_FEE){toast('银两不足');return;}
     const rows=ids.map(id=>{
       const n=state.npcs[id];ensureConsortVitality(id,n);
       return {name:dispName(id),qi:hiddenFormulaVitality(n,id),cap:consortVitalityCap(n,id)};
@@ -3844,45 +3844,48 @@ const Game={
     if(disguiseActive(state)){toast('请以本人的身份入诊');return}
     const h=hospitalState();
     const turn=Number(state.turn)||0;
-    const doctor=hospitalPhysicians()[0]||'当值太医';
+    const doctor=hospitalPhysician(state,state.pregnancy?.doctor);
+    const name=physicianLabel(state,doctor);
     const care=hospitalCare();
     let label='';
     let sheet='太医院';
     if(action==='examine'){
       if(h.examined===turn)return;
       h.examined=turn;
-      if(state.npcs[doctor]&&!state.npcs[doctor].known){
+      if(physicianOnDuty(state,doctor)&&!state.npcs[doctor].known){
         state.npcs[doctor].known=true;
         state.npcs[doctor].metAt=fmtTime();
       }
-      hospitalRecord('请脉',`气血 ${care.qi}/${care.cap}。${care.advice}`,dispName(doctor));
+      hospitalRecord('请脉',`气血 ${care.qi}/${care.cap}。${care.advice}`,name);
       if(!h.case)h.case={stage:'clue'};
       label='太医院请脉';
     }else if(action==='treat'){
       if(h.examined!==turn||h.treated===turn||!care.gain)return;
-      if(Number(state.protagonist.silver||0)<HOSPITAL_TREATMENT.silver){toast('银两不足');return}
+      if(!Number.isFinite(+state.protagonist.silver)||+state.protagonist.silver<HOSPITAL_TREATMENT.silver){toast('银两不足');return}
       withDeltas(()=>{
         state.protagonist.silver-=HOSPITAL_TREATMENT.silver;
         state.protagonist.attributes['体质']=care.qi+care.gain;
+        syncPregRate(state.protagonist.attributes);
         h.treated=turn;
-        hospitalRecord('领药调养',`支银 ${HOSPITAL_TREATMENT.silver} 两，气血回升至 ${care.qi+care.gain}/${care.cap}。`,dispName(doctor));
+        hospitalRecord('领药调养',`支银 ${HOSPITAL_TREATMENT.silver} 两，气血回升至 ${care.qi+care.gain}/${care.cap}。`,name);
       });
       label='太医院领药';
     }else if(action==='review'){
       if(!h.review||h.review.done||turn<h.review.due)return;
       h.review.done=true;
-      hospitalRecord(h.review.title,`气血 ${care.qi}/${care.cap}。${care.advice}`,dispName(doctor));
+      hospitalRecord(h.review.title,`气血 ${care.qi}/${care.cap}。${care.advice}`,name);
       label=h.review.title;
     }else if(action==='archive'||action==='witness'){
       if(h.case?.stage!=='clue')return;
       const route=hospitalCaseOptions()[action];
-      if(Number(state.energy||0)<route.cost){toast('精力不足');return}
+      if(!Number.isFinite(+state.energy)||+state.energy<route.cost){toast('精力不足');return}
       state.energy-=route.cost;
-      h.case={stage:'checking',route:action,due:turn+route.wait,physician:route.physician};
+      h.case={stage:'checking',route:action,due:turn+route.wait,physician:route.physician,
+        witness:route.physician?physicianLabel(state,route.physician):undefined};
       label=route.label;
       sheet=HOSPITAL_CASE.title;
     }else if(action==='closeCase'){
-      if(h.case?.stage!=='checking'||turn<h.case.due)return;
+      if(h.case?.stage!=='checking'||!hospitalCaseVerified(h.case)||turn<h.case.due||!Number.isFinite(+state.protagonist.silver))return;
       withDeltas(()=>{
         h.case.stage='closed';
         state.protagonist.silver=(Number(state.protagonist.silver)||0)+HOSPITAL_CASE.reward;
@@ -4561,7 +4564,7 @@ const Game={
       UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus"><b>今岁选秀 · 新人入宫</b></div></div>${UI.seal()}</div><div class="card-body">${esc(dispName(newcomer.name))}，封${esc(courtLabel(newcomer.rank,newcomer.name))}，性情${esc(tr)}${esc(fac)}。${esc((newcomer.hidden||{}).对主控||'')}你还没与她照面。<br><span style="color:var(--ink-soft);font-size:13px">已记入待续：宜往见或探她站哪一边。</span></div></article>`);
       toast(`新人入宫：${dispName(newcomer.name)}（${courtLabel(newcomer.rank,newcomer.name)}）`,3600);
     }
-    const pregDue=!!(state.pregnancy&&!state.pregnancy.confirmed&&(state.turn||0)>=Number(state.pregnancy.confirmTurn||0)); // 有孕未验：本旬旬首要太医请脉
+    const pregDue=pregnancyDue(state); // 有孕未验：本旬旬首要太医请脉
     Game._pregPending=pregDue;
     xunMainQuestCheck();
     if(!Game._questOpen)this._xunAfterDawn();
@@ -8615,6 +8618,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
+    if(hospitalCareRow(item)){UI.goSheet('太医院');return}
     if(feastDutyPending(item))return;
     if(isHeirRiteRow(item)){toast('皇嗣礼仪按日程办理，无须听回话。');return;}
     if(item.proxyGift){this.readProxyGift(key);return;}
@@ -8770,7 +8774,7 @@ const Game={
   },
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const item=pendingByKey(key);if(!item||isHeirRiteRow(item))return;
+    const item=pendingByKey(key);if(!item||isHeirRiteRow(item)||hospitalCareRow(item))return;
     if(item.proxyGift){toast('尚在代送，先听复命再了结。',2600);return;}
     if(item.dialogueTask?.effect||item.allyVisit||item.dialogueGift?.direction==='receive'){toast('对方已应允，等回音即可。');return;}
     state.pending=(state.pending||[]).filter(x=>x!==item);
@@ -9573,7 +9577,7 @@ const Game={
     const k=selSkill;
     if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
     if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
-    if(k==='舞'&&state.pregnancy){toast('有孕在身，舞艺先搁下：太医不许你动这些',3200);return}
+    if(k==='舞'&&state.pregnancy){toast(pregnancyRestriction('有孕在身，舞艺先搁下：太医不许你动这些'),3200);return}
     const book=libHeldBook(state,k);
     const teacher=mode==='teacher'?practiceTeacherFor(k):null;
     if(mode==='book'&&!book){toast('手边没有此艺谱册');return}
@@ -9605,7 +9609,7 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(k==='骑射'){toast('骑射须往马球场下场练',3000);return}
     if(k==='烹饪'){toast('烹饪须往庭院小厨房下厨',3000);return}
-    if(k==='舞'&&state.pregnancy){toast('有孕在身，舞艺先搁下：太医不许你动这些',3200);return}
+    if(k==='舞'&&state.pregnancy){toast(pregnancyRestriction('有孕在身，舞艺先搁下：太医不许你动这些'),3200);return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前应对');return}
     if((state.energy??0)<0){this.collapse();return}
     ensureXunBook();

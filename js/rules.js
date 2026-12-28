@@ -4992,7 +4992,7 @@ function applyPendingPatch(patch){
   }
   for(const x of add){
     const text=pendText(x).trim();
-    if(feastDutyPending(x)||feastJob()&&/掌宴|宴差|核签引座|席签|掌席女史/.test(text))continue;
+    if(hospitalCareRow(x)||feastDutyPending(x)||feastJob()&&/掌宴|宴差|核签引座|席签|掌席女史/.test(text))continue;
     if(heirRiteTitleMatches(state,text))continue; // 皇嗣礼仪由日程维护，模型不得补回旧待办。
     if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
     const item=pendingExact(x);
@@ -5057,7 +5057,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
-  const pendStaleAll=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
+  const pendStaleAll=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!hospitalCareRow(x)&&!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
@@ -5086,7 +5086,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
   if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
-  const freshPend=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!pendStale.includes(x));
+  const freshPend=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!hospitalCareRow(x)&&!x.work&&!pendStale.includes(x));
   if(!casualLedger&&freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
   const invInPlay=[...due,...overdue,...stale].filter(isInvestigationPlot);
@@ -5791,9 +5791,7 @@ function heirAidSpent(prog){
   return Math.max(spent,prog?.heirAidUsed===true?1:0);
 }
 function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认的身孕（兼容无 confirmed 字段的旧档）
-  const n=heirMine(s).length;
-  const p=s&&s.pregnancy;
-  return n+(p&&p.confirmed!==false?1:0);
+  return heirMine(s).length+Number(pregnancyDiagnosed(s));
 }
 function occupyingQueen(s){
   return Object.entries(s?.npcs||{}).find(([id,n])=>{
@@ -5937,10 +5935,10 @@ function pregnancyBrief(s){ // 孕中每旬点一次：孕况、禁令与六宫�
   if(!p)return '';
   if(!p.confirmed)return `\n【孕事·未验】主控这旬晨起易倦、闻不得油腻，月信也迟了（太医尚未请脉，正文不得写成已知有孕，更不得自己报喜）。`;
   const m=Math.max(1,Number(p.month)||1);
-  const left=pregnancyTimeLeft(st,p);
-  return `\n【孕事】已孕 ${m} 月，胎象${p.health||'平稳'}，约 ${left} 旬后临盆（太医${p.doctor?dispName(p.doctor):'按时请脉'}）。禁令：不上马、不下场骑射、不习舞、不出宫、不承宠——玩家点了也写成劝阻未成。` +
+  const left=pregnancyTimeLeft(st,p),doctor=physicianLabel(st,hospitalPhysician(st,p.doctor));
+  return `\n【孕事】已孕 ${m} 月，胎象${p.health||'平稳'}，约 ${left} 旬后临盆（${doctor}当值）。禁令：不上马、不下场骑射、不习舞、不出宫、不承宠——玩家点了也写成劝阻未成。` +
     '有孕会影响宫中的利害，日常相见仍从眼前的事说起，未有确切消息不替旁人点破心思。' +
-    `孕中易乏：同等精力下比平日少办一件事。不报数值与档位。`;
+    `孕中易乏，依实际气血写身体感受，不另限行动次数，不报数值与档位。`;
 }
 function schemeMetaOf(){return state.schemeMeta=state.schemeMeta||{lastSpawn:-99,tickTurn:-1};}
 /* 护身道具：启用中才挡险，每次实际触发只扣一件。 */
@@ -7438,7 +7436,7 @@ function courtCrisisRival(s,eligible=()=>true){
       (!grudge&&!enemy)||schemeHostReluctant(s,id))return null;
     const rankGap=mlRankNow(s)-rankScoreOf(n.rank);
     if(rankGap>=4&&!enemy&&Math.abs(bond)<70)return null;
-    return {id,context:[enemy?f.name:'旧怨',courtLabel(s.protagonist?.rank,'',s),s.pregnancy?'孕中':mlFavor(s)>=80?'盛宠':'寻常'].join('/'),score:(grudge?Math.abs(bond)+30:30)+(enemy?18:0),cause:enemy?'与你对立的一系在背后支持此事。':'旧怨未消，她这次把事情闹到了明面。'};
+    return {id,context:[enemy?f.name:'旧怨',courtLabel(s.protagonist?.rank,'',s),pregnancyDiagnosed(s)?'孕中':mlFavor(s)>=80?'盛宠':'寻常'].join('/'),score:(grudge?Math.abs(bond)+30:30)+(enemy?18:0),cause:enemy?'与你对立的一系在背后支持此事。':'旧怨未消，她这次把事情闹到了明面。'};
   }).filter(x=>x&&eligible(x)).sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))[0];
 }
 function finishCourtCrisis(s,result){
@@ -7460,7 +7458,7 @@ function finishCourtCrisis(s,result){
       const drop=playerVitalityLoss(s,Math.max(0,total-(c.struck||0))),fatigue=full&&!c.tended?25:12;
       book.effect={kind:c.kind,until:turn+span,fatigue,priorHealth:c.priorHealth||s.protagonist.health||'康健'};
       s.protagonist.health='暗伤休养';
-      if(s.pregnancy&&full&&!c.tended){s.pregnancy.health='不稳';s.pregnancy.hurtUntil=Math.max(turn+2,s.pregnancy.hurtUntil||0);changes.push('孕况 不稳');}
+      if(pregnancyDiagnosed(s)&&full&&!c.tended){s.pregnancy.health='不稳';s.pregnancy.hurtUntil=Math.max(turn+2,s.pregnancy.hurtUntil||0);changes.push('孕况 不稳');}
       text=c.tended?'太医稳住了病势。这次没查明下手的人，已伤的气血还得慢慢养。':full?'没能及时拦下，你这次真病倒了。太医请你这两旬少劳神。':'有一处及时叫停，太医仍查出了轻伤，嘱咐你歇一旬。';
       changes.unshift(...(drop?['气血 −'+drop]:[]),'每旬起身精力 −'+fatigue);
       s.energy=Math.max(0,(Number(s.energy)||0)-fatigue);
@@ -7541,7 +7539,7 @@ function courtCrisisTick(s=state){
   if(pendingResponse(s)||turn<8||book.effect||turn-(book.last?.turn??-99)<8||(s.plotMeta?.graceTurn||0)>turn)return;
   const keyFor=host=>JSON.stringify([host.id,host.context]);
   const harmNew=host=>!book.usedCauses?.[keyFor(host)];
-  const order=s.pregnancy||mlFavor(s)>=55?['harm','charge']:['charge','harm'];
+  const order=pregnancyDiagnosed(s)||mlFavor(s)>=55?['harm','charge']:['charge','harm'];
   let kind,host;
   for(const next of order){
     if(next==='charge'&&book.completedKinds?.charge)continue;
@@ -7575,7 +7573,7 @@ function schemeMethodFor(s){
   const turn=Number(s.turn)||0;
   const used=new Set((s.schemes||[]).filter(sc=>sc&&sc.result!=='stood-down'&&(!sc.done||(sc.resolvedTurn!=null&&turn-Number(sc.resolvedTurn)<(['frame','accounts'].includes(sc.method)?12:6)))).map(sc=>sc.method));
   if(used.has('accounts'))used.add('frame');
-  if(s.pregnancy&&!used.has('medicine'))return SCHEME_METHOD_BY_ID.medicine;
+  if(pregnancyDiagnosed(s)&&!used.has('medicine'))return SCHEME_METHOD_BY_ID.medicine;
   const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
   const pool=favor>=65
     ?['steal','rumor','divide','frame','medicine']
@@ -7905,7 +7903,7 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
       continue; // 普通案件不进入剧情骰、到期引线或模型结算。
     }
     if(sc.stage==='布子'&&now>=sc.clueAt&&!sc.clueShown){clues.push(sc);lines.push(schemeClueLine(sc))}
-    if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!state.pregnancy)sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
+    if(sc.stage==='布子'&&now>=sc.fireAt){if(sc.target==='子嗣'&&!pregnancyDiagnosed(state))sc.target='恩宠';sc.stage='发难'} // 孕期已过：药食的账改冲恩宠，不写空胎气
     if(sc.stage==='发难'){
       if(fire.length)continue; // 一场只交给主持人一个发难，其他条目没有出场，不记成玩家漏办。
       if(sc.firedTurn==null){
@@ -7999,7 +7997,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
   }else if(sc.target==='子嗣'){
     const p=state.protagonist;
     const preg=state.pregnancy;
-    if(preg){
+    if(pregnancyDiagnosed(state)){
       preg.health=k>=1?'不稳':'将稳';
       if(k>=1)preg.hurtUntil=(state.turn||0)+2; // 两旬内不自动转稳：要吃药、要静养
       ch.push(`孕况 ${preg.health}`);
@@ -10772,9 +10770,9 @@ function dutyAuthorityPrompt(s){
   return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
     '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
 }
-function dialogueTaskManaged(x){return !!(feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
+function dialogueTaskManaged(x){return !!(hospitalCareRow(x)||feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function dialogueKnownPending(row,who){
-  if(row.spyLeverage)return false;
+  if(row.spyLeverage||hospitalCareRow(row))return false;
   if(row.proxyGift)return !!who&&[row.proxyGift.payer,row.proxyGift.carrier].includes(who);
   const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.factionTalk?.npc||row.allyVisit||canonicalSceneWho(row.work?.who);
   return !owner||owner===who;
@@ -12557,19 +12555,39 @@ function npcLifeSetRank(id,title,verb){
 function npcLifeRestricted(n,s=state){
   return (n.lifeArc?.penaltyUntil||0)>(s.turn||0);
 }
+function npcPregnancyInCourt(s,id,n){
+  // 禁足期间不见客，不会暂停孕期。退场后的记录只保留在人物档内。
+  const p=n?.lifeArc?.pregnancy;
+  return !!p&&typeof p==='object'&&!Array.isArray(p)&&isConsortNpc(id,n)&&!npcStoryExit(s,id,n);
+}
+function npcPregnancyElapsed(s,p){
+  const turn=Number(s.turn)||0;
+  // 旧条目只有确认日或孕月时，按其已有进度补一次起始日，不能用开局第零旬补算临盆。
+  if(!Number.isSafeInteger(p.start)){
+    if(hospitalTurn(p.due)!=null)p.start=Number(p.due)-20;
+    else if(hospitalTurn(p.confirm)!=null)p.start=Number(p.confirm)-2;
+    else{
+      let at=turn;
+      const elapsed=Math.max(0,Math.min(10,Number(p.month)||(p.confirmed?1:0)))*2;
+      while(at>turn-20&&paceElapsedSince(s,at)<elapsed)at--;
+      p.start=at;
+    }
+  }
+  return paceElapsedSince(s,p.start);
+}
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
   if(!n||!nightNpcEligible(id,n))return;
   if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
-  if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
-  (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
+  if(Object.entries(state.npcs).filter(([key,npc])=>npcPregnancyInCourt(state,key,npc)).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
+  (n.lifeArc??(n.lifeArc={})).pregnancy={start:turn,confirm:turn+2,due:turn+20};
 }
 function npcLifePregnancyTick(){
   const turn=state.turn||0;
   for(const [id,n] of Object.entries(state.npcs||{})){
-    const a=n.lifeArc,p=a?.pregnancy;
-    if(!p||!npcLifeEligible(id,n))continue;
-    const elapsed=paceElapsedSince(state,(Number(p.due)||20)-20);
+    if(!npcPregnancyInCourt(state,id,n))continue;
+    const a=n.lifeArc,p=a.pregnancy;
+    const elapsed=npcPregnancyElapsed(state,p);
     if(!p.confirmed&&elapsed>=2){
       p.confirmed=true;
       npcLifeIssue(id,'孕事',npcLifeName(id)+'经太医请脉，已确认有孕。');
@@ -13656,12 +13674,15 @@ function nightGossip(id,n){
   ];
   return pool[Math.floor(Math.random()*pool.length)];
 }
+function playerConstitution(p){
+  const v=p?.attributes?.['体质'];
+  return v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v):50;
+}
 function conceptionChance(){
-  const p=state.protagonist||{},at=p.attributes||{};
-  let c=0.10+(Number(at['体质'])||50)/2*0.0035; // 孕率＝体质一半
+  const ti=playerConstitution(state.protagonist);
+  let c=0.10+ti/2*0.0035;
   if(nightCharmActive())c+=0.14;
   c+=0.04; // 成年主角不按年龄另分孕率档
-  const ti=Number(at['体质'])||50;
   if(ti<50)c-=0.08;if(ti<35)c-=0.07;
   if(chamberFavor()>=70)c+=0.03;
   return Math.max(0.02,Math.min(0.75,c));
@@ -13674,20 +13695,77 @@ const HOSPITAL_CASE={title:'药房错旬簿',reward:6,routes:{
 const HOSPITAL_PREG_PENDING='孕中保养：太医请脉、忌骑射出宫';
 function physicianOnDuty(s,id){
   const n=s.npcs?.[id];
-  return n&&npcKind(id,n,s)==='医'&&!npcStoryExit(s,id,n)&&!suspendedFromCourt(s,id,n)&&
+  return !!n&&npcKind(id,n,s)==='医'&&!npcStoryExit(s,id,n)&&!suspendedFromCourt(s,id,n)&&
     !courtInPeril(id,s)&&!['告老','告老还乡','病休','停职','停职中','离任'].includes(n.status);
 }
-function hospitalPhysicians(){
-  return Object.keys(state.npcs||{}).filter(id=>physicianOnDuty(state,id));
+function hospitalPhysicians(s=state){
+  return Object.keys(s.npcs||{}).filter(id=>physicianOnDuty(s,id));
+}
+function hospitalPhysician(s,preferred){
+  const id=courtNpcKey(s,preferred);
+  return id&&physicianOnDuty(s,id)?id:hospitalPhysicians(s)[0]||'当值太医';
+}
+function physicianLabel(s,id){
+  const n=s.npcs?.[id];
+  return n?.realName||n?.name||id||'当值太医';
+}
+function pregnancyDiagnosed(s){return !!s?.pregnancy&&s.pregnancy.confirmed!==false}
+function pregnancyDue(s){
+  const p=s?.pregnancy;
+  const due=p?.confirmTurn??(p?.startTurn==null?s?.turn:Number(p.startTurn)+1);
+  return !!p&&!p.confirmed&&Number(s.turn)>=Number(due);
+}
+function pregnancyRestriction(text,s=state){
+  return s.pregnancy?.confirmed===false?'月信未至，待太医请脉再作安排。':text;
+}
+const HOSPITAL_PREG_ID='hospital-pregnancy-care';
+const HOSPITAL_OLD_LOSS='小月调养，查清缘由';
+function hospitalCareRow(x){
+  return x?.id===HOSPITAL_PREG_ID||pendText(x)===HOSPITAL_PREG_PENDING&&
+    !x?.id&&!x?.work&&!x?.note&&!x?.next&&!x?.dialogueTask&&!x?.delivery&&!x?.proxyGift;
+}
+function hospitalTurn(v){
+  return (typeof v==='number'||typeof v==='string'&&v.trim())&&Number.isSafeInteger(+v)&&+v>=0?+v:null;
 }
 function hospitalState(s=state){
-  if(!s.hospital||typeof s.hospital!=='object'||Array.isArray(s.hospital)){
-    s.hospital={records:[]};
-    if(Number(s.postpartumUntil)>Number(s.turn||0)){
-      s.hospital.review={title:'产后复诊',due:s.postpartumUntil-1};
-    }
+  if(!s.hospital||typeof s.hospital!=='object'||Array.isArray(s.hospital))s.hospital={};
+  const h=s.hospital;
+  if(!Array.isArray(h.records))h.records=[];
+  else if(h.records.some(x=>!x||typeof x!=='object'))h.records=h.records.filter(Boolean).map(x=>
+    typeof x==='string'?{title:'旧脉案',text:x}:x).filter(x=>typeof x==='object');
+  for(const key of ['examined','treated'])if(h[key]!=null)h[key]=hospitalTurn(h[key]);
+  if(h.review&&typeof h.review!=='object')delete h.review;
+  if(h.review)h.review.due=hospitalTurn(h.review.due);
+  const until=hospitalTurn(s.postpartumUntil);
+  if(!h.review?.done&&until>(Number(s.turn)||0)&&h.review?.due==null){
+    const loss=s.pending?.some(x=>pendText(x)===HOSPITAL_OLD_LOSS);
+    h.review={title:h.review?.title||(loss?'小月复诊':'产后复诊'),due:until-1};
   }
-  return s.hospital;
+  if(h.review&&h.review.due==null&&!h.review.done)delete h.review;
+  if(h.case&&typeof h.case!=='object')delete h.case;
+  if(h.case&&h.case.stage!=='clue'){
+    h.case.due=hospitalTurn(h.case.due);
+    if(h.case.stage==='waiting'&&Object.hasOwn(HOSPITAL_CASE.routes,h.case.route))h.case.stage='checking';
+  }
+  return h;
+}
+function hospitalCaseVerified(c){
+  return !!c&&['checking','closed'].includes(c.stage)&&typeof c.route==='string'&&
+    Object.hasOwn(HOSPITAL_CASE.routes,c.route)&&hospitalTurn(c.due)!=null;
+}
+function syncPregnancyCare(s){
+  const h=hospitalState(s),confirmed=pregnancyDiagnosed(s),pending=s.pending||[];
+  // 旧档的自动提示交给脉案。玩家另行委办、已在办理的查问保留原单。
+  const turn=s.pregnancy?.confirmTurn??s.turn;
+  const reminder={id:HOSPITAL_PREG_ID,t:HOSPITAL_PREG_PENDING,touch:turn,createdTurn:turn,staleMiss:0};
+  let found=false;
+  s.pending=pending.filter(x=>{
+    if(h.review?.title==='小月复诊'&&pendText(x)===HOSPITAL_OLD_LOSS&&!x?.id&&!x?.work&&!x?.note&&!x?.next&&!x?.dialogueTask)return false;
+    if(!hospitalCareRow(x))return true;
+    if(!confirmed||found)return false;
+    found=true;return true;
+  }).map(x=>hospitalCareRow(x)?reminder:x);
+  if(confirmed&&!found)s.pending.push(reminder);
 }
 function hospitalRecord(title,text,doctor){
   const h=hospitalState();
@@ -13696,7 +13774,7 @@ function hospitalRecord(title,text,doctor){
 function hospitalCare(){
   const p=state.protagonist;
   const qi=Number(p.attributes['体质'])||0;
-  const cap=Math.min(100,Number(p.constitutionBase)||qi);
+  const cap=vitalityCap(p);
   const gain=Math.max(0,Math.min(HOSPITAL_TREATMENT.gain,cap-qi));
   const advice=state.pregnancy?.confirmed?'忌骑射、习舞和远行，静养为宜。':
     Number(state.postpartumUntil)>(state.turn||0)?'产后静养，调养期满前不宜承宠。':
@@ -13705,7 +13783,7 @@ function hospitalCare(){
 }
 function hospitalReview(title){
   hospitalState().review={title,due:state.postpartumUntil-1};
-  state.pending=(state.pending||[]).filter(x=>pendText(x)!==HOSPITAL_PREG_PENDING);
+  syncPregnancyCare(state);
 }
 function hospitalCaseOptions(){
   const sk=state.protagonist.skills||{};
@@ -13717,7 +13795,8 @@ function hospitalCaseOptions(){
   };
 }
 function startPregnancy(){ // 有孕之初先不落孕月：须等下一旬太医请脉报喜（confirmPregnancy）
-  const doctor=hospitalPhysicians()[0]||'当值太医';
+  if(state.pregnancy)return;
+  const doctor=hospitalPhysician(state);
   const turn=Number(state.turn)||0;
   state.pregnancy={startTurn:turn,confirmTurn:turn+1,dueTurn:turn+20,month:0,health:'未验',doctor,confirmed:false,envy:[]};
   state.postpartumUntil=0;
@@ -13730,8 +13809,8 @@ function pregnancyEnvy(){ // 报喜之后谁生嫉：看派系态度、性情与
     const n=state.npcs[id];
     if(!npcLifeEligible(id,n))continue;
     if(me.name&&id===me.name)continue;
-    const rel=state.relationships[id];
-    const v=(rel&&typeof rel==='object'&&typeof rel.value==='number')?rel.value:50;
+    const rel=layoutRelation(state,id);
+    const v=rel.r==null?50:rel.value;
     let sc=0;
     const att=attitudeOf(id),tr=normalizePersona((n.profile&&n.profile.traits)||[]).join(' ');
     if(/敌对/.test(att))sc+=3;else if(/压制/.test(att))sc+=2;else if(/盟友|拉拢/.test(att))sc-=2.4;
@@ -13741,34 +13820,36 @@ function pregnancyEnvy(){ // 报喜之后谁生嫉：看派系态度、性情与
     if((state.heirs||[]).some(h=>h&&(h.mother===id||h.raisedBy===id)))sc-=0.6; // 自己已有子女：没那么急
     sc+=Math.random()*1.2;
     if(sc>=2){
-      const drop=3+Math.floor(Math.random()*4);
-      if(rel&&typeof rel==='object'&&typeof rel.value==='number'){
-        rel.value=Math.max(-100,Math.round(v-drop));
-        layoutIncidentalLoss(state,id,v,rel.value);
-      }
-      out.push({who:id,drop});
+      const change=relAdjust(rel.key,-(3+Math.floor(Math.random()*4)));
+      const after=layoutRelation(state,id).value;
+      layoutIncidentalLoss(state,id,rel.value,after);
+      out.push({who:id,drop:Math.max(0,rel.value-after),label:change.label});
+      if(out.length===4)break;
     }
   }
-  return out.slice(0,4);
+  return out;
 }
 function confirmPregnancy(){ // 太医把脉报喜：落孕月与胎象、记档，六宫自此各有心思
   const p=state.pregnancy;
-  if(!p||p.confirmed)return null;
-  const ti=Number((state.protagonist&&state.protagonist.attributes||{})['体质'])||50;
+  if(!pregnancyDue(state))return null;
+  const ti=playerConstitution(state.protagonist);
+  p.doctor=hospitalPhysician(state,p.doctor);
+  const doctor=physicianLabel(state,p.doctor);
   p.confirmed=true;p.month=1;p.health=(p.health==='不稳')?'不稳':(ti<45?'偏弱':'平稳');
   p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(Number(state.turn)||0);
   const envy=pregnancyEnvy();
   p.envy=envy.map(x=>x.who);
-  chronicleAdd(`太医请脉，诊出喜脉：孕一月，胎象${p.health}${p.doctor?`（${p.doctor}请脉）`:''}。`);
-  addPending(HOSPITAL_PREG_PENDING);
-  hospitalRecord('喜脉',`孕一月，胎象${p.health}。忌骑射、习舞和远行。`,p.doctor||'当值太医');
+  chronicleAdd(`太医请脉，诊出喜脉：孕一月，胎象${p.health}（${doctor}请脉）。`);
+  syncPregnancyCare(state);
+  hospitalRecord('喜脉',`孕一月，胎象${p.health}。忌骑射、习舞和远行。`,doctor);
   if(Array.isArray(state.factions))for(const f of state.factions)recalcFactionAttitude(f); // 有孕是六宫大事：态度按新局势校正
-  return {month:1,health:p.health,doctor:p.doctor||'',envy};
+  return {month:1,health:p.health,doctor,envy};
 }
 function losePregnancy(report){
   const p=state.pregnancy;if(!p)return;
   const at=state.protagonist.attributes||(state.protagonist.attributes={});
-  at['体质']=clamp01_100((Number(at['体质'])||50)-3);
+  at['体质']=clamp01_100(playerConstitution(state.protagonist)-3);
+  syncPregRate(at);
   const month=Math.min(10,Number(p.month)||1);
   state.pregnancy=null;
   state.postpartumUntil=(state.turn||0)+3;
@@ -13776,21 +13857,23 @@ function losePregnancy(report){
   const text=`${fmtTime()}，孕${month}月小产，太医令静养。`;
   state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
   state.chronicle.push({time:fmtTime(),text});
-  (state.pending=state.pending||[]).push({t:'小月调养，查清缘由',touch:state.turn});
+  hospitalRecord('小月',text,physicianLabel(state,hospitalPhysician(state,p.doctor)));
   report.loss={month,text};
 }
 function advancePregnancy(report){
   const p=state.pregnancy;if(!p)return;
   const turn=Number(state.turn)||0;
+  if(p.reviewedTurn===turn)return;
   if(!p.confirmed){ // 未验：只报“身子有些不对”，孕月与胎象等太医请脉
     p.month=0;if(p.health!=='不稳')p.health='未验';
-    if(turn>=Number(p.confirmTurn??turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
+    if(pregnancyDue(state))confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
     else return;
   }
   const month=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(state,Number(p.confirmTurn??p.startTurn??turn))/2)+1));
   p.month=month;
   if(pregnancyTimeLeft(state,p)===0){birthChild(report);return}
-  const ti=Number((state.protagonist.attributes||{})['体质'])||50;
+  p.reviewedTurn=turn;
+  const ti=playerConstitution(state.protagonist);
   let risk=0;
   if(ti<30)risk=0.18;else if(ti<40)risk=0.06;else if(ti<50)risk=0.02;
   if(p.health==='不稳')risk+=0.06; // 被人动过手脚、胎象转不稳：再跌一档就容易保不住
@@ -14293,7 +14376,7 @@ function birthChild(report){
   const name=newHeirName();
   const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.heirTraits))?WORLD_LIB.heirTraits:['懂事'];
   const trait=pool[Math.floor(Math.random()*pool.length)];
-  const ti=Number((p.attributes||{})['体质'])||50;
+  const ti=playerConstitution(p);
   const weak=ti<35;
   const heir={id:'h-'+(state.turn||0)+'-'+Math.floor(Math.random()*900+100),name,...heirNameParts({name},heirSurname()),gender,age:0,birthTurn:state.turn,
     mother:p.name,raisedBy:p.name,traits:[trait],health:weak?'偏弱':'康健',teacher:null,
@@ -14312,13 +14395,14 @@ function birthChild(report){
   npc.avatar=giveAvatar(state,name,'皇嗣',[trait],0,cat);
   state.npcs[name]=npc;
   state.relationships[name]={type:'亲子',value:0};
-  if(p.attributes)p.attributes['体质']=clamp01_100((Number(p.attributes['体质'])||50)-(weak?5:2));
-  const rel=state.relationships[chamberFavorKey()];
-  if(rel&&typeof rel==='object')rel.value=Math.min(heqinFavorCap(state),(Number(rel.value)||0)+2+Math.floor(Math.random()*3));
-  state.emperor=state.emperor||{};
-  state.emperor.memories=Array.isArray(state.emperor.memories)?state.emperor.memories:[];
-  state.emperor.memories.push({xun:fmtTime(),text:`${p.name}诞下${gender}${name}`,type:'共历',open:false});
-  trimEmperorMemories(state.emperor);
+  if(p.attributes){p.attributes['体质']=clamp01_100(ti-(weak?5:2));syncPregRate(p.attributes)}
+  if(activeEmperor(state)){
+    relAdjust(chamberFavorKey(),2+Math.floor(Math.random()*3));
+    state.emperor=state.emperor||{};
+    state.emperor.memories=Array.isArray(state.emperor.memories)?state.emperor.memories:[];
+    state.emperor.memories.push({xun:fmtTime(),text:`${p.name}诞下${gender}${name}`,type:'共历',open:false});
+    trimEmperorMemories(state.emperor);
+  }
   state.pregnancy=null;
   state.postpartumUntil=(state.turn||0)+3;
   hospitalReview('产后复诊');
@@ -14562,10 +14646,10 @@ function resolveNight(prevTurn){
 function revivePregnancy(s){ // 读档/旧档：补孕月与产期；字段残缺则按月份推算
   const st=s||state;
   const p=st.pregnancy;
-  if(!p||typeof p!=='object'){st.pregnancy=null;return}
+  if(!p||typeof p!=='object'||Array.isArray(p)){st.pregnancy=null;return}
   const validTurn=v=>v!=null&&v!==''&&Number.isSafeInteger(Number(v));
   const now=Number(st.turn)||0;
-  if(p.confirmed==null)p.confirmed=Number(p.month)>=1;
+  if(typeof p.confirmed!=='boolean')p.confirmed=p.confirmed==='true'||p.confirmed===1||Number(p.month)>=1;
   // 先用档内日期。仅有孕月的老档按历法回推，不能读一次就从第一个月重新开始。
   if(validTurn(p.startTurn))p.startTurn=Number(p.startTurn);
   else if(validTurn(p.confirmTurn))p.startTurn=Number(p.confirmTurn)-1;

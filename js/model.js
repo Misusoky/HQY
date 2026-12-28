@@ -209,8 +209,9 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     const b=s.bedchamber;
     out.bedchamber={last:b.last||null,log:Array.isArray(b.log)?b.log.slice(-6).map(x=>({turn:x.turn,time:x.time,kind:x.kind,who:x.who,rank:x.rank||'',note:String(x.note||'').slice(0,40),favor:x.favor||0,intent:x.intent||'',paid:!!x.paid})):[]};
   }
-  out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
-    confirmed:!!s.pregnancy.confirmed}:null;
+  out.pregnancy=!s.pregnancy?null:!pregnancyDiagnosed(s)?{confirmed:false,month:0,health:'未验'}:{
+    month:Number(s.pregnancy.month)||1,health:String(s.pregnancy.health||'平稳'),confirmed:true,
+    doctor:physicianLabel(s,hospitalPhysician(s,s.pregnancy.doctor))};
   if(Array.isArray(s.heirs))out.heirs=s.heirs.filter(h=>h?.name&&!heirExit(s,h)).map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,raisedBy:h.raisedBy||undefined,health:h.health,
     ...((typeof heirVisitRestricted==='function'&&heirVisitRestricted(s,h))?{探视:'御前已令不得单独相见'}:{}),
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
