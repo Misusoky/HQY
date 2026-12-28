@@ -28,11 +28,11 @@ const SocialVisits=(()=>{
     s.socialVisits=rows(s).filter(r=>r&&typeof r.who==='string'&&['player','npc'].includes(r.from)&&
       Object.hasOwn(kinds,r.kind)&&Number.isInteger(r.turn)&&r.turn>=0&&r.turn<=turn(s)&&validStatuses.includes(r.status))
       .filter(r=>{r.id=id({turn:r.turn},r.who,r.from);if(seen.has(r.id))return false;seen.add(r.id);return true})
-      .map(r=>({...r,food:Array.isArray(r.food)?[...new Set(r.food.filter(x=>typeof x==='string'))].slice(0,4):[]}));
+      .map(r=>({...r,...(!privateWho(r.who)&&npcStoryExit(s,r.who)&&['booked','offered'].includes(r.status)?{status:'cancelled'}:{}),food:Array.isArray(r.food)?[...new Set(r.food.filter(x=>typeof x==='string'))].slice(0,4):[]}));
   }
   function available(s,who){
     if(privateWho(who))return Romance.met(s,who)&&!Romance.contactReason(s,who);
-    if(UI.isEmperorId(who))return !String(s.emperor?.absence||'').trim();
+    if(isEmperorInSave(s,who))return !npcStoryExit(s,who)&&!s.emperor?.absence;
     const n=s.npcs?.[who];
     return !!n&&!npcStoryExit(s,who)&&!courtInPeril(who,s)&&!npcLifeRestricted(n)&&
       !/幽禁|冷宫|禁足|病重|卧床|薨|殁/.test(String(n.status||'')+String(n.note||''));

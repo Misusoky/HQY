@@ -576,26 +576,13 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       const obj=patch[k];
       if(obj&&typeof obj==='object'&&!Array.isArray(obj))for(const nm in obj){
         const f=(state.factions||[]).find(x=>x&&(x.name===nm||x.leader===nm));
-        if(!f||f.fearDissolution)continue;
+        if(!f||f.defunct||f.fearDissolution)continue;
         const v=obj[nm]||{};
         if(FACTION_ATTITUDES.includes(v.attitude))f.attitude=v.attitude;
-        if(Array.isArray(v.members)){
-          const meName=String((state.protagonist||{}).name||'').trim();
-          const wasMember=!!meName&&(f.members||[]).includes(meName); // 主控已入这一系：模型回写成员时不得把她挤掉
-          const known=new Set([...Object.keys(state.npcs||{}).map(id=>((state.npcs[id]||{}).name||id)),...Object.keys(state.relationships||{})]);
-          if(factionInvitationReplyPending(state))known.delete(meName);
-          // 对话派系待办由本人台词结算；普通场景回写不能抢跑或把刚退系的人塞回去。
-          const protectedNpc=id=>id&&(state.npcs[id]?.factionTalkSettled||
-            state.pending?.some(row=>row.factionTalk?.npc===id));
-          const keep=(f.members||[]).filter(name=>protectedNpc(factionNpcKey(state,name)));
-          f.members=[...new Set([...keep,...v.members.map(String).filter(m=>known.has(m)&&!protectedNpc(factionNpcKey(state,m)))])].slice(0,12);
-          pruneFactionMembers(f,state); // 位份高于领袖的、帝后太后，一律不进成员
-          if(wasMember&&meName&&!f.members.includes(meName)&&f.leader!==meName)f.members.push(meName);
-        }
+        factionUpdateMembers(state,f,v.members);
         if(v.step!=null)f.step=String(v.step).slice(0,90);
         if(v.note)f.notes=[...(f.notes||[]),{xun:fmtTime(),text:String(v.note).slice(0,90)}].slice(-4);
-        if(v.defunct===true&&factionCanCollapse(f))f.defunct=true;
-        if(v.defunct===false)f.defunct=false;
+        if(v.defunct===true&&factionCanCollapse(f))retireFaction(state,f);
       }
       continue;
     }
@@ -775,7 +762,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(rankChanged){
     try{servantQuotaSync()}catch(e){console.warn('[宫人] 晋位补人失败',e)} // 位份上去，内务府按编制添人
     try{syncAvatarsToRanks()}catch(e){console.warn('[头像] 位份变动后校正失败',e)}
-    residenceNormalize(state);
+    syncPalaceRoster(state,'player');
   }
   clampStateAttrs();
   checkCourtStanding(state);
@@ -4012,6 +3999,7 @@ const Game={
     const msg=sv.mole&&sv.mole.known&&!servantMoleStopReason(id)?`${name}已被别宫收买，仍要发落出宫？`:`将${name}发落出宫？本宫会少一个当差的人。`;
     if(!confirm(msg))return;
     sv.status='已遣出';sv.job='';delete sv.extraJobs;
+    syncPalaceRoster(state,id);
     state.servantIds=(state.servantIds||[]).filter(x=>x!==id);
     syncServantMaids(state);
     n.known=true;

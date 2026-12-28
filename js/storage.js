@@ -681,7 +681,6 @@ function normalizeChamberNight(s){
   if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'))delete n.offer;
 }
 function normalizeState(s){
-  if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
   normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
@@ -914,7 +913,8 @@ function normalizeState(s){
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   checkCourtStanding(s);
-  residenceNormalize(s);
+  if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
+  syncPalaceRoster(s);
   if(typeof Romance!=='undefined')Romance.normalize(s);
   if(typeof LifeEndings!=='undefined'){
     LifeEndings.sync(s);

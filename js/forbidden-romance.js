@@ -87,7 +87,7 @@ const Romance=(()=>{
     return {id,name,identity:JSON.stringify([id,name,a.age]),role:a.role,rank:a.rank,age:a.age,residence:a.home,status:'在京',stage:'known',
       meetings:[],memories:[],known:[],visits:0,rev:0};
   }
-  const dead=(s,id,p=person(s,id))=>!!p&&(npcStoryExit(s,id,p)==='已故'||p.dead||p.alive===false||p.lifeArc?.dead||p.secretFormulaEffects?.death);
+  const dead=(s,id,p=person(s,id))=>!!p&&(npcStoryExit(s,id,p)==='已故'||p.dead||p.alive===false||p.lifeArc?.dead);
   function contactReason(s,id){
     const p=person(s,id),a=cast[id];
     if(!p||p.id!==id||!a||p.invalid||p.identity!==JSON.stringify([id,p.name,a.age])||

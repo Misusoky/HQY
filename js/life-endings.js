@@ -27,14 +27,14 @@ const LifeEndings=(()=>{
   function crowned(s){
     return rankTitleOf(s.protagonist.rank)==='皇后'&&(!s.courtTable||s.topGrant?.office==='中宫');
   }
-  const children=s=>heirMine(s).filter(h=>!h.dead&&h.alive!==false&&!npcStoryExit(s,h.name,h)&&!npcStoryExit(s,h.name)&&!s.npcs?.[h.name]?.lifeArc?.dead&&!s.npcs?.[h.name]?.secretFormulaEffects?.death);
+  const children=s=>heirMine(s).filter(h=>!h.dead&&h.alive!==false&&!npcStoryExit(s,h.name,h)&&!npcStoryExit(s,h.name)&&!s.npcs?.[h.name]?.lifeArc?.dead);
   const closeChild=h=>Number(h.growth?.parentVisits)>=3&&Number(h.依赖)>=60;
   const strength=(s,h)=>heirAgeOf(h,s.turn,s)>=3&&['学识','礼仪','体魄'].find(k=>Number(h[k])>=60);
   const grownClose=(s,h)=>closeChild(h)&&strength(s,h);
   function emperorAvailable(s){
     const id=Object.keys(s.npcs||{}).find(id=>isEmperorInSave(s,id))||emperorRelKeyIn(s);
     const n=s.npcs?.[id];
-    return !n?.lifeArc?.dead&&!n?.secretFormulaEffects?.death&&!npcStoryExit(s,id,n)&&
+    return !n?.lifeArc?.dead&&!npcStoryExit(s,id,n)&&
       !npcStoryExit(s,id,s.world?.emperor)&&!npcStoryExit(s,id,s.emperor);
   }
   function available(s){

@@ -10,7 +10,7 @@ const RomanceRisk=(()=>{
   function live(s,id){
     if(!id||!Object.hasOwn(s.npcs||{},id))return false;
     const n=s.npcs[id];
-    if(!n||npcStoryExit(s,id,n)||courtInPeril(id,s)||n.lifeArc?.dead||n.secretFormulaEffects?.death||n.servant?.status==='已遣出'||
+    if(!n||npcStoryExit(s,id,n)||courtInPeril(id,s)||n.lifeArc?.dead||n.servant?.status==='已遣出'||
       n.left||n.away||['离宫','已离宫','离宫为尼','出宫','离京','外派','幽禁','禁足'].includes(n.status)||n.lifeArc?.penaltyUntil>s.turn)return false;
     return !isEmperorInSave(s,id)||!s.emperor?.absence&&!s.emperor?.dead&&s.emperor?.alive!==false&&
       !npcStoryExit(s,id,s.world?.emperor);
