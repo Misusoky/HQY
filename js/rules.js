@@ -1641,7 +1641,7 @@ function courtBirthFamily(id){
 // 仅给谋划的一小段材料。秘密取题眼，不交出未获知的整段原文或玩家的存档。
 function courtPortrait(id,opening=false,journal=false){
   const n=state.npcs[id],a=n.lifeArc||{};
-  const secrets=(state.secrets||[]).filter(s=>s?.who===id&&!s.used&&typeof s.text==='string');
+  const secrets=(state.secrets||[]).filter(s=>s?.who===id&&!s.used&&usableSecret(state,s));
   const sensitive=!journal&&secrets[0]?.text.match(/生辰帖|旧档|母家|母族|宫外|回礼|夜祭|旧人|母亲|亡母|选秀|出身|旧识|私信|御赐|医案|太医|皇后|兄长|避宠|生母|家书|先帝|潜邸|外放/)?.[0];
   const faction=(state.factions||[]).find(f=>!f.defunct&&f.name===n.faction);
   const aim=npcCurrentAim(state,id)||faction?.goal||'';
@@ -4164,7 +4164,10 @@ function discoverLeverage(s,npc,source,key,title,fact){
   const found=Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[];
   if(found.includes(key))return null;
   const turn=Number(s.turn)||0;
-  const item={id:'discovered-'+(found.length+1),t:title,discoverySource:source,createdTurn:turn,touch:turn,
+  let seq=found.length,id;
+  do{id='discovered-'+(++seq)}while(spyLeverageRows(s).some(x=>x.id===id)||layoutReceipt(s,'布局-'+id)||
+    s.pending?.some(x=>x.id===id));
+  const item={id,t:title,discoverySource:source,discoveryKey:key,createdTurn:turn,touch:turn,
     ...(source==='御花园偶得'?{evidence:[{title:'御花园亲见',text:fact}]}:{}),
     spyLeverage:{npc,fact,level:1,goal:source==='读心笺'?'让她在这件事上让一步':COURT_LEVERAGE_GOALS[1]}};
   s.leverageDiscoveries=[...found,key];
@@ -4190,13 +4193,13 @@ function gardenLeverage(s,random=Math.random){
   return null;
 }
 function mindSecretFor(s,id){
-  const list=(s.secrets||[]).filter(sec=>sec?.who===id&&!sec.used);
+  const list=(s.secrets||[]).filter(sec=>sec?.who===id&&!sec.used&&!sec.layoutReceipt&&usableSecret(s,sec));
   const receipts=new Set(Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[]);
   const usable=eligibleForgeryTarget(s,id)?list.filter(sec=>sec.kind==='把柄'&&!receipts.has('mind:'+sec.id)):[];
   return usable.find(sec=>!sec.learned)||usable[0]||list.find(sec=>!sec.learned)||null;
 }
 function mindLeverage(s,sec){
-  if(sec?.kind!=='把柄'||sec.used||!sec.learned||!s.secrets?.includes(sec))return null;
+  if(sec?.kind!=='把柄'||sec.used||sec.layoutReceipt||!sec.learned||!usableSecret(s,sec))return null;
   return discoverLeverage(s,sec.who,'读心笺','mind:'+sec.id,'窥心所见',sec.text);
 }
 const FORGED_LEVERAGE_TIERS={1:{wisdom:65,cost:10},2:{wisdom:75,cost:20}};
@@ -4369,7 +4372,7 @@ function resolveLeverageSearch(item,job){
   return true;
 }
 function collectLeverageEvidence(s,item,maidId=null,random=Math.random){
-  if(!spyLeverageRows(s).includes(item)||!eligibleForgeryTarget(s,item.spyLeverage?.npc)||
+  if(!item?.id||spyLeverageByKey(pendingKey(item),s)!==item||!eligibleForgeryTarget(s,item.spyLeverage?.npc)||
     leverageEvidenceRows(item).length>=LEVERAGE_EVIDENCE_LIMIT||leverageEvidenceAttempts(item)>=LEVERAGE_EVIDENCE_LIMIT||item.evidenceAssignment)
     return null;
   const maid=maidId&&leverageEvidenceMaids(s).find(row=>row.id===maidId);
@@ -4392,7 +4395,7 @@ function tickLeverageEvidence(s){
     const job=item.evidenceAssignment;
     if(!job||!Number.isSafeInteger(job.due)||job.due>(Number(s.turn)||0))continue;
     delete item.evidenceAssignment;
-    const available=servantRows(s).some(x=>x.id===job.maid)&&eligibleForgeryTarget(s,item.spyLeverage?.npc);
+    const available=spyLeverageByKey(pendingKey(item),s)===item&&servantRows(s).some(x=>x.id===job.maid)&&eligibleForgeryTarget(s,item.spyLeverage?.npc);
     if(available)resolveLeverageSearch(item,job);
     else item.evidenceReport='经手的人已无法办这趟差，未带回凭据。';
     results.push({id:item.id,text:job.name+'回报「'+pendText(item)+'」：'+item.evidenceReport});
@@ -4825,7 +4828,28 @@ function recentLayoutReaction(s,id){
   if(!last||layoutReconciled(s,id,last)||last.usedAgainstPlayer&&pendingResponse(s)?.response.source?.id!==last.id)return;
   if(turn-last.turn<=(last.reaction==='隐忍'?LAYOUT_RULES.reaction.memory:LAYOUT_RULES.historyTurns))return last;
 }
+// 读心所得仍是同一条原证。旧档没有关联号时，只能用同一人、同一原文和原有领取记录唯一反查。
+function leverageSecret(s,item){
+  if(item?.discoverySource!=='读心笺')return null;
+  const lever=item.spyLeverage;
+  if(!lever?.npc||!lever.fact||lever.forgery)return null;
+  const matching=(s.secrets||[]).filter(x=>x?.id&&x.kind==='把柄'&&x.who===lever.npc&&x.text===lever.fact&&
+    (item.discoveryKey?item.discoveryKey==='mind:'+x.id:s.leverageDiscoveries?.includes?.('mind:'+x.id)));
+  return matching.length===1&&usableSecret(s,matching[0])?matching[0]:null;
+}
+function realLeverageOrigin(s,item){
+  if(item?.discoverySource!=='读心笺')return !String(item?.discoveryKey||'').startsWith('mind:');
+  const sec=leverageSecret(s,item);
+  if(sec)return sec.learned===true&&!sec.used&&!sec.layoutReceipt;
+  // 仅有旧卡时保留既有用法。原账仍在却无从核实归属，不能回退成孤卡。
+  const lead=item.spyLeverage;
+  return !!lead?.npc&&!item.discoveryKey&&!lead.forgery&&
+    !(s.secrets||[]).some(x=>x?.who===lead.npc&&x.text===lead.fact);
+}
 function recordLeverageResult(s,item,receipt){
+  const sec=leverageSecret(s,item);
+  if(sec){sec.used=true;sec.layoutReceipt=receipt.id;receipt.discoveryKey='mind:'+sec.id}
+  else if(item.discoveryKey)receipt.discoveryKey=item.discoveryKey;
   if(receipt.loss>0)receipt.bondAfter=layoutRelation(s,receipt.target).value;
   receipt.reaction=layoutReaction(s,receipt);
   s.spyLeverages=spyLeverageRows(s).filter(x=>x!==item);
@@ -4835,7 +4859,7 @@ function recordLeverageResult(s,item,receipt){
 }
 function resolveLeverageLayout(s,item,selection){
   const lever=item?.spyLeverage,target=lever?.npc,n=s?.npcs?.[target];
-  if(!n||!item.id||!spyLeverageRows(s).includes(item)||npcStoryExit(s,target)||isConsortNpc(target,n)&&!PalaceBonds.active(s,target))return null;
+  if(!n||!item.id||spyLeverageByKey(pendingKey(item),s)!==item||npcStoryExit(s,target)||isConsortNpc(target,n)&&!PalaceBonds.active(s,target))return null;
   const spec=leverageGoalSpec(item,selection,s);
   if(!spec||!LEVERAGE_NEW_GOALS.has(spec.id)||!spec.purpose)return null;
   const id='布局-'+item.id,level=layoutLevel(lever.level),c=LAYOUT_RULES;
@@ -4870,11 +4894,24 @@ function spyLeverageRows(s=state){
   return Array.isArray(s?.spyLeverages)?s.spyLeverages:[];
 }
 function spyLeverageByKey(key,s=state){
-  return spyLeverageRows(s).find(item=>pendingKey(item)===key);
+  const hits=spyLeverageRows(s).filter(item=>pendingKey(item)===key);
+  return hits.length===1&&realLeverageOrigin(s,hits[0])?hits[0]:undefined;
 }
 function migrateSpyLeverages(s){
   const old=Array.isArray(s.pending)?s.pending:[];
   const rows=[],seen=new Set();
+  const found=new Set((Array.isArray(s.leverageDiscoveries)?s.leverageDiscoveries:[]).filter(x=>typeof x==='string'&&x));
+  for(const receipt of layoutResultRows(s)){
+    const key=receipt?.discoveryKey;
+    if(typeof key==='string'&&key.startsWith('garden:'))found.add(key);
+    const possible=(s.secrets||[]).filter(x=>x?.kind==='把柄'&&x.learned&&x.who===receipt?.target&&x.text===receipt?.leverage&&
+      (key?key==='mind:'+x.id:found.has('mind:'+x.id)));
+    if(possible.length!==1||!usableSecret(s,possible[0])||!receipt.id)continue;
+    const sec=possible[0];
+    sec.used=true;sec.layoutReceipt=receipt.id;
+    found.add('mind:'+sec.id);
+  }
+  s.leverageDiscoveries=[...found];
   for(const raw of [...spyLeverageRows(s),...old]){
     const lead=normalizeSpyLeverage(raw?.spyLeverage);
     if(!lead)continue;
@@ -4885,8 +4922,17 @@ function migrateSpyLeverages(s){
     const verified=id.startsWith('verified-')&&courtIntelRows(s).find(x=>x.id===id.slice(9)&&x.closed&&x.awarded);
     const evidence=Array.isArray(raw.evidence)?leverageEvidenceRows(raw):verified?verifiedLayoutEvidence(verified):
       raw.discoverySource==='御花园偶得'?[{title:'御花园亲见',text:lead.fact}]:[];
-    if(!layoutResultRows(s).some(r=>r.id==='布局-'+id))
-      rows.push({...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead,evidence});
+    const item={...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead,evidence};
+    const sec=leverageSecret(s,item),receipt=layoutReceipt(s,'布局-'+id);
+    if(sec&&receipt?.target===lead.npc&&receipt.leverage===lead.fact){
+      sec.used=true;sec.layoutReceipt=receipt.id;
+    }
+    if(sec)item.discoveryKey='mind:'+sec.id;
+    if(receipt||!realLeverageOrigin(s,item)||item.discoveryKey&&rows.some(x=>x.discoveryKey===item.discoveryKey))continue;
+    if(item.discoveryKey){
+      if(!s.leverageDiscoveries.includes(item.discoveryKey))s.leverageDiscoveries.push(item.discoveryKey);
+    }
+    rows.push(item);
   }
   s.spyLeverages=rows;
   s.pending=old.filter(raw=>!normalizeSpyLeverage(raw?.spyLeverage));
@@ -6506,7 +6552,7 @@ function responseSource(s,who){
   const prior=layoutResultRows(s).findLast(r=>matches(r.judge||r.target)&&
     (recent(r.turn)||r.reaction==='隐忍'&&turn>r.turn&&turn-r.turn<=LAYOUT_RULES.reaction.memory));
   // 旧档中只写 who 的秘密是她自己的。新证、暴露的眼线和已识破的伪件只可兑现一次。
-  const held=(s.secrets||[]).find(x=>x?.id&&x.kind==='把柄'&&!x.used&&matches(x.holder)&&
+  const held=(s.secrets||[]).find(x=>x?.id&&x.kind==='把柄'&&!x.used&&verifiedSecret(s,x)&&matches(x.holder)&&
     ['player','主控',s.protagonist?.name].filter(Boolean).includes(x.who));
   if(held)return {type:'把柄',id:held.id,ref:'proof:'+held.id,kind:responseKind(held.text)||'frame',level:layoutLevel(held.level),
     quality:held.quality,proofs:leverageEvidenceRows(held).length};
@@ -6833,6 +6879,12 @@ function openResponse(sc,host=null){
   let source=origin;
   if(origin?.kind&&origin.kind!==kind)
     source=host&&origin.type==='还击'&&origin.occasion?.kind===kind?{...origin,kind}:null;
+  const held=source?.type==='把柄'&&secretById(s,source.id);
+  if(source?.type==='把柄'){
+    const actual=responseSource(s,sc.who);
+    if(actual?.type!=='把柄'||actual.id!==source.id||actual.kind!==kind||!held)return;
+    source=actual;
+  }
   const level=responseLevel(s,sc,source,host);
   if(level===3)schemeMetaOf().lastHighTurn=turn;
   const r=sc.response={kind,source,interest:host?.interest,...goal,aid:[],evidence:[],checked:[],prepared:!!sc.exposed};
@@ -6856,7 +6908,7 @@ function openResponse(sc,host=null){
     }
   }
   if(source?.type==='眼线')s.npcs[sc.who].spy.usedAgainstPlayer=true;
-  if(source?.type==='把柄')s.secrets.find(x=>x.id===source.id).used=true;
+  if(held)held.used=true;
   npcLifeIssue('本宫','暗流/待应对','有人指你「'+d.title+'」。本旬结束前，去宫务查证，拜访时可求助。');
   return r;
 }
@@ -9694,7 +9746,7 @@ function bondTalkOptions(s,ctx,who){
   for(const r of held)if(r?.id)counts.set(r.id,(counts.get(r.id)||0)+1);
   const plans=held.filter(r=>typeof r?.id==='string'&&r.id&&r.id.length<=160&&!r.spyLeverage?.forgery&&
     peers.includes(r.spyLeverage?.npc)&&normalizeSpyLeverage(r.spyLeverage)&&!resolved.has('布局-'+r.id)&&
-    counts.get(r.id)===1)
+    counts.get(r.id)===1&&realLeverageOrigin(s,r))
     .map(r=>({ref:r.id,target:r.spyLeverage.npc,fact:r.spyLeverage.fact.trim().slice(0,42)})).reverse();
   // 同名首饰不可替代。见证过来历或确实听到过说明，才可能据此与主控谈起原赠主。
   const pieces=[];
@@ -9885,7 +9937,7 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
     visit:typeof SocialVisits!=='undefined'?SocialVisits.dialogueOptions(npc)||undefined:undefined};
   const lesson=currentDialogueLesson(s,ctx,npc);
   if(lesson)roles.lesson=lesson.skill;
-  const known=(Array.isArray(s.secrets)?s.secrets:[]).filter(x=>playerOwnSecret(x,s)&&x.who===npc&&x.learned&&!x.used);
+  const known=(Array.isArray(s.secrets)?s.secrets:[]).filter(x=>x?.who===npc&&x.learned&&!x.used&&!x.layoutReceipt&&usableSecret(s,x));
   if(known.length)roles.secrets=known.map(({id,kind,text})=>({id,kind,text}));
   if(ctx.displayTalk?.who===npc&&!ctx.lookPaid)roles.display=ctx.displayTalk.name;
   if(s.openingRoute?.id==='heqin'&&!heqinSecret(s)&&!s.openingRoute.letterRulesApproved&&isEmperorInSave(s,npc))
@@ -17704,12 +17756,12 @@ const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——�
   {kind:'隐私',text:'{w}枕下压着一枚磨旧的铜钱，是潜邸时一位旧人留下的；那旧人的名字，如今宫里没人敢提'}
 ];
 function secretAddS(s,who,text,kind){ // 新立一条秘密（s 可为任意存档对象；全局态走 secretAdd）
-  if(!s||!who||!text)return null;
+  if(!s||typeof who!=='string'||!who.trim()||typeof text!=='string'||!text.trim())return null;
   s.secrets=Array.isArray(s.secrets)?s.secrets:[];
   // 旧档可能只留有明细或计数落后，不能复用已有凭据号。
   if(!Number.isSafeInteger(s.secretSeq)||s.secretSeq<0||s.secretSeq>=Number.MAX_SAFE_INTEGER-s.secrets.length-1)s.secretSeq=0;
   do{s.secretSeq++}while(s.secrets.some(x=>x?.id==='sec'+s.secretSeq));
-  const sec={id:'sec'+s.secretSeq,who:String(who).slice(0,20),text:String(text).slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time)};
+  const sec={id:'sec'+s.secretSeq,who:s.npcs?.[who]?who:who.trim().slice(0,80),text:text.trim().slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time)};
   s.secrets.push(sec);
   return sec;
 }
@@ -17731,10 +17783,22 @@ function secretAssign(who,traits){secretAssignS(state,who,traits)}
 function playerOwnSecret(x,s=state){
   return !!x&&(!x.holder||['主控','player',s?.protagonist?.name].includes(x.holder));
 }
+function secretById(s,id){
+  if(typeof id!=='string'||!id||!Array.isArray(s?.secrets))return null;
+  const list=s.secrets.filter(x=>x?.id===id);
+  return list.length===1?list[0]:null;
+}
+function verifiedSecret(s,x){
+  return !!x&&secretById(s,x.id)===x&&typeof x.who==='string'&&!!x.who.trim()&&typeof x.text==='string'&&!!x.text.trim()&&
+    !x.rumor&&!x.doubt&&x.verified!==false&&!x.source?.rumor&&!x.source?.doubt&&x.source?.verified!==false&&
+    !['rumor','听说','传闻'].includes(x.source?.kind||x.source||x.src);
+}
+function usableSecret(s,x){return playerOwnSecret(x,s)&&verifiedSecret(s,x)}
 function secretLearn(ref,{record=true}={}){ // 主控掌握一条秘密：按 id，或按 who 取此人最早未掌握的一条
   if(!state||!Array.isArray(state.secrets))return null;
-  const s=state.secrets.find(x=>x.id===ref&&playerOwnSecret(x))||state.secrets.find(x=>x.who===ref&&playerOwnSecret(x)&&!x.learned);
-  if(!s||s.learned)return s||null;
+  const s=state.secrets.some(x=>x?.id===ref)?secretById(state,ref):state.secrets.find(x=>x?.who===ref&&!x.learned&&usableSecret(state,x));
+  if(!usableSecret(state,s)||s.used||s.layoutReceipt)return null;
+  if(s.learned)return s;
   s.learned=true;
   if(!record)return s;
   toast(`掌握了${s.who}的一条${s.kind}`,3200);
@@ -17743,14 +17807,18 @@ function secretLearn(ref,{record=true}={}){ // 主控掌握一条秘密：按 id
 }
 function secretUse(id,{record=true}={}){
   if(!state||!Array.isArray(state.secrets))return;
-  const s=state.secrets.find(x=>x.id===id&&playerOwnSecret(x)&&x.learned&&!x.used);
-  if(!s)return;
+  const s=secretById(state,id);
+  if(!usableSecret(state,s)||!s.learned||s.used||s.layoutReceipt)return;
+  if(Array.isArray(state.spyLeverages))state.spyLeverages=state.spyLeverages.filter(x=>leverageSecret(state,x)!==s);
   s.used=true;
   if(!record)return;
   npcMemoryAdd(s.who,`把柄被抖了出来：${s.text.slice(0,36)}`);
   chronicleAdd(`抖出了${s.who}的隐秘：${s.text.slice(0,40)}`);
 }
-function secretsKnownOf(who){return ((state&&state.secrets)||[]).filter(s=>s.who===who&&playerOwnSecret(s)&&s.learned)}
+function secretsKnownOf(who){
+  return (state?.secrets||[]).filter(x=>x?.who===who&&x.learned&&!x.layoutReceipt&&playerOwnSecret(x)&&
+    (x.id?verifiedSecret(state,x):!x.doubt&&!x.rumor&&x.verified!==false)); // 无编号的旧见闻只作回忆，不作使用凭据。
+}
 let toastHoldUntil=0; // 新得物品的提示要看完：这段时间里别的寒暄提示不许覆盖它
 function toast(msg,ms=2200){const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),ms)}
 /* ============================================================ 世界书库（本地随机开局）

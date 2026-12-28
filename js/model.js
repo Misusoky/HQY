@@ -346,11 +346,11 @@ function buildStaticSystem(kind){
   return _staticCache[kind];
 }
 function secretsBrief(who=dialogueFocus()){ // 主控掌握的把柄：随每旬请求附上，是对话里的硬通货
-  const known=((state&&state.secrets)||[]).filter(s=>s.learned&&playerOwnSecret(s)&&(!who||s.who===who));
+  const known=(state?.secrets||[]).filter(x=>x?.learned&&!x.layoutReceipt&&usableSecret(state,x)&&(!who||x.who===who));
   if(!known.length)return '';
   const rows=known.filter(s=>!s.used).map(s=>`${s.id}（${s.who}·${s.kind}）：${s.text}`);
   const used=known.filter(s=>s.used).length;
-  return '\n\n【主控掌握的把柄】（已掌握的隐秘；可暗示、交易、要挟、当众抖出；自由对白只报 dialogueFacts，其他专门查证沿用 statePatch.secrets）\n'
+  return '\n\n【主控掌握的把柄】（仅供核对主控明确说出或使用的隐秘，旁人不自动知情，私事不作定案的证据。对白用 dialogueFacts 核对原编号，其他专门查证仅可报 statePatch.secrets.add）\n'
     +(rows.length?rows.map((r,i)=>`${i+1}. ${r}`).join('\n'):'（手头暂无未用的把柄）')
     +(used?`\n另有 ${used} 条已抖出成公开旧事。`:'');
 }

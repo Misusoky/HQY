@@ -1268,7 +1268,7 @@ const UI={
       ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
   },
   gongLeveragesHtml(){
-    const items=spyLeverageRows().slice().sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
+    const items=spyLeverageRows().filter(x=>x?.id&&spyLeverageByKey(pendingKey(x))===x).sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
       const {npc,goal,level,forgery}=item.spyLeverage;
       const title=dispName(npc);

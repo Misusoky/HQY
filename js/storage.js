@@ -751,11 +751,12 @@ function normalizeState(s){
     s.secrets=[];s.secretSeq=0;
     for(const id in s.npcs){const n=s.npcs[id];if(n&&n.rank)secretAssignS(s,id,((n.profile||{}).traits)||[])}
   }
+  s.secrets=s.secrets.filter(x=>x&&typeof x==='object'&&!Array.isArray(x));
   { // 旧档把妃嫔池秘密错发给帝的，换发帝专用池：只换未掌握的（玩家已见过的留在账上，不改口）
     const empKeys=[...new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})])]
       .filter(k=>isEmperorInSave(s,k));
     for(const k of empKeys){
-      const foreign=(s.secrets||[]).filter(x=>x.who===k&&!x.learned&&!SECRET_POOL_EMPEROR.some(p=>p.text.split('{w}').join(k)===x.text));
+      const foreign=(s.secrets||[]).filter(x=>x.who===k&&!x.learned&&!x.used&&playerOwnSecret(x,s)&&!x.source&&SECRET_POOL.some(p=>p.text.split('{w}').join(k)===x.text)&&!SECRET_POOL_EMPEROR.some(p=>p.text.split('{w}').join(k)===x.text));
       if(!foreign.length)continue;
       s.secrets=s.secrets.filter(x=>!foreign.includes(x));
       secretAssignS(s,k,(((s.npcs||{})[k]||{}).profile||{}).traits||[],true);

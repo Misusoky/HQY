@@ -8955,7 +8955,7 @@ const Game={
       const id='布局-'+item.id,goal=dialogueLayoutGoal(mark),level=layoutLevel(mark.level||item.spyLeverage.level);
       if(layoutReceipt(state,id))return;
       const receipt={id,target:mark.npc,judge:mark.judge||'',name,title:label,
-        level,turn:state.turn||0,goal:mark.goal,purpose:goal.purpose,dialogue:true,
+        level,turn:state.turn||0,goal:mark.goal,purpose:goal.purpose,dialogue:true,leverage:item.spyLeverage.fact,
         status:exposed?'exposed':r==='win'?'success':'failure',evidence:leverageEvidenceRows(item).map(e=>e.title),story:text};
       withDeltas(()=>{
         effects.push(...settleLayoutEffects(state,{attacker:'player',level,won:r==='win',target:mark.npc,goal,receipt}));
@@ -10849,8 +10849,8 @@ const Game={
     // 人名出现在另一场私话或旁白里，不是两人有过往来的依据。
     const hist=history.slice(-14).filter(h=>Array.isArray(h?.knownTo)&&storyRecordKnown(state,h,id))
       .map(h=>({旬:xunNoOf(h.turn),经过:(storyRecordNarrative(h)||h.log||'').slice(0,150)}));
-    const origins=mindReadOrigins(state,id);
-    const stamp=()=>JSON.stringify([mindReadCourt(state,id),npc.realName,mindReadOrigins(state,id),state.relationships?.[relKey],item]);
+    const origins=mindReadOrigins(state,id),sec=mindSecretFor(state,id);
+    const stamp=()=>JSON.stringify([mindReadCourt(state,id),npc.realName,mindReadOrigins(state,id),state.relationships?.[relKey],item,sec]);
     const before=stamp();
     const sys='你是文字游戏《红墙引》的主持人。这是读心笺，只返回 JSON 对象 {"impression":"…"}。用被窥人物本人一两句心里话，最多80字。「我」始终是被窥人物，「你」始终是玩家主控。origins.speaker 是我自己的家世，origins.player 是你自己的家世；空白就从关系和眼下见闻写。碰到身世，写清「我」或具体是谁。来劝我的人不因此有了我的来历；recentTogether 是共同经历，heard 是本人听过的主控原话；都为空时不能自拟旧交。playerBackground 是主控原稿，其中写到旁人不等于两人同一出身。家世、人物档案和性情只作底本，不据此补写谈话、传闻或既成约定。以 currentCourt 的现位号和尊卑为准，优先于 hidden 类资料（speakerHidden）和旧履历；封号不等于位份。只说一项有依据的心思。';
     const payload={speaker:name,listener:court.player.name,currentCourt:court,origins:{speaker:origins.speaker,player:origins.player},speakerHidden:npc.hidden||{},
@@ -10863,18 +10863,17 @@ const Game={
     return callModel(msg,{messages:[{role:'system',content:sys},{role:'user',content:msg}],maxTokens:220,expect:'impression',review,strictReview:true,signal:job.controller.signal})
       .then(raw=>{
         if(!live())return;
-        if(state.turn!==turn||state.npcs?.[id]!==npc||!mindReadable(state,id)||stamp()!==before)throw Error('人物境况已有变化，未耗读心笺');
+        if(state.turn!==turn||state.npcs?.[id]!==npc||!mindReadable(state,id)||sec!==mindSecretFor(state,id)||stamp()!==before)throw Error('人物境况已有变化，未耗读心笺');
         const {impression}=parseMindImpression(raw);
         if(!mindReadOriginConsistent(impression,origins,court)||!mindReadPerspective(impression,court))throw new Error('这次所见弄反了人物，读心笺已退回');
         if(!mindReadRankConsistent(impression,court))throw new Error('所见与当前位份不符，读心笺已退回');
         if(!courtConsumable(item,'读心笺')||!consumeInventoryRef(item))throw Error('原来的读心笺已不在囊中');
         this._mindRequest=null;job.committed=true;
-        const sec=mindSecretFor(state,id);
         if(sec&&!sec.learned)secretLearn(sec.id);
         const found=sec&&mindLeverage(state,sec);
         impView[id]={text:impression.slice(0,200),turn:state.turn,
           secret:sec?.text||'',discovery:found?'leverage':sec?'private':'none'};
-        if(found){toast('获得一级把柄 · 读心笺');persistCurrent();}
+        if(found)toast('获得一级把柄 · 读心笺');
         syncActionState();UI.renderSheet('NPC详情',id);
       })
       .catch(e=>{
