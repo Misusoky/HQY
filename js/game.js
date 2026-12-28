@@ -1557,18 +1557,18 @@ function miaoyanKnownPeople(s){
 function miaoyanSelection(ctx){
   const frame=miaoyanFrame(ctx);
   if(!ctx.miaoyanSelection||ctx.miaoyanSelection.frame!==frame)
-    ctx.miaoyanSelection={frame,topic:'随便聊聊',npc:'',attitude:''};
+    ctx.miaoyanSelection={frame,topic:'',npc:'',attitude:''};
   return ctx.miaoyanSelection;
 }
 function miaoyanMenuHtml(ctx){
   const pick=miaoyanSelection(ctx),people=miaoyanKnownPeople(state);
   const person=people.some(r=>r.id===pick.npc)?pick.npc:'';
-  if(pick.topic==='NPC'&&!person){pick.topic='随便聊聊';pick.npc=''}
+  if(pick.topic==='NPC'&&!person){pick.topic='';pick.npc=''}
   const topic=['近况','随便聊聊','追问','反驳','告退'].map(t=>`<button type="button" data-miao-topic="${t}" class="chat-tool" aria-pressed="${pick.topic===t}" onclick="Game.pickMiaoyanTopic('${t}')">${t}</button>`).join('');
   const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" data-miao-style="${t}" class="chat-tool" aria-pressed="${pick.attitude===t}" onclick="Game.pickMiaoyanStyle('${t}')">${t}</button>`).join('');
   return '<button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button>'+
     '<div class="miao-panel" id="chatMiaoMenu" role="group" aria-label="妙言" hidden>'+
-    '<div class="miao-topic"><div class="miao-section-label">内容</div><div class="miao-topic-list">'+
+    '<div class="miao-topic"><div class="miao-section-label">内容 <small>可不选</small></div><div class="miao-topic-list">'+
     '<select id="chatMiaoNpc" class="chat-tool miao-npc-select" aria-label="选择NPC" aria-pressed="'+(pick.topic==='NPC')+'" onchange="Game.pickMiaoyanNpc(this.value)"><option value="">选择NPC</option>'+
     people.map(p=>'<option value="'+escAttr(p.id)+'" '+(p.id===person?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>'+topic+'</div></div>'+
     '<div class="miao-attitudes"><div class="miao-section-label">态度 <small>可不选</small></div><div class="miao-attitude-grid">'+menu+'</div></div>'+
@@ -6244,12 +6244,12 @@ const Game={
   },
   pickMiaoyanTopic(topic){
     if(!sceneCtx||!['近况','随便聊聊','追问','反驳','告退'].includes(topic))return;
-    Object.assign(miaoyanSelection(sceneCtx),{topic,npc:''});this.refreshMiaoyanPick();
+    const pick=miaoyanSelection(sceneCtx);Object.assign(pick,{topic:pick.topic===topic?'':topic,npc:''});this.refreshMiaoyanPick();
   },
   pickMiaoyanNpc(id){
     if(!sceneCtx)return;
     if(id&&!miaoyanKnownPeople(state).some(p=>p.id===id))return;
-    Object.assign(miaoyanSelection(sceneCtx),{topic:id?'NPC':'随便聊聊',npc:id});this.refreshMiaoyanPick();
+    Object.assign(miaoyanSelection(sceneCtx),{topic:id?'NPC':'',npc:id});this.refreshMiaoyanPick();
   },
   pickMiaoyanStyle(style){
     if(!sceneCtx||!Object.hasOwn(MIAOYAN_STYLES,style))return;
@@ -6289,8 +6289,8 @@ const Game={
         .map(({who,name,text,rumor})=>({角色:who,人物:role&&name===ctx.who?role.name:name,原话:String(text||'').slice(0,420),转述:!!rumor||who==='quote'}));
       const visible=privateScene?[]:sceneReplyEvidence(state,ctx).filter(r=>r.current&&r.source!=='主控已说').slice(-10)
         .map(r=>({来源:r.source,内容:r.text}));
-      const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic:undefined,
-        内容要求:style==='拟一句'?MIAOYAN_TOPICS[pick.topic]:undefined,谈及人物:person?.name,
+      const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic||undefined:undefined,
+        内容要求:style==='拟一句'?(MIAOYAN_TOPICS[pick.topic]||'由当前真实对话和场景自由择取自然的一句接话：有待回应的问题就接住它，否则顺势推进或聊些贴合当下的话；不要预设固定话题。'):undefined,谈及人物:person?.name,
         态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
         说话对象:speaker,称谓:miaoyanAddress(ctx.who),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,
         本场来意:role?(ctx.romance.session.visit?'已约好赴约':'你自行到此与对方照面，并非奉召或执行差事。'):undefined,

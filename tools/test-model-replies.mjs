@@ -541,3 +541,15 @@ test('妙言追问和反驳是内容而不是态度，选择不调用模型，�
   await run("Game.makeMiaoyan('拟一句')");assert.equal(run('calls[1].内容'),'反驳');assert.equal(run('calls[1].态度'),undefined);assert.match(run('calls[1].内容要求'),/不同看法/);
   assert.equal(get('#chatInput').value,'娘娘，此事可有旁证？');assert.equal(run('sceneCtx.lines.length'),1);
 });
+
+
+test('妙言内容可空，默认按上下文自由接话，重按选项及清空NPC恢复未选状态',async()=>{
+ const {run,get}=fixture();run(readFileSync('js/model.js','utf8'));
+ run(`let calls=[];callModel=async(msg)=>{calls.push(JSON.parse(msg));return '{"reply":"娘娘，这章程还有何处要改？"}'};Game.renderSceneOpts([])`);
+ assert.equal(run('miaoyanSelection(sceneCtx).topic'), '');assert.equal(run('miaoyanSelection(sceneCtx).attitude'),'');
+ assert.doesNotMatch(get('#chatOpts').innerHTML,/data-miao-topic="[^"]+"[^>]*aria-pressed="true"/);
+ await run("Game.makeMiaoyan('拟一句')");assert.equal(run('calls[0].内容'),undefined);assert.equal(run('calls[0].态度'),undefined);assert.match(run('calls[0].内容要求'),/自然的一句接话/);
+ run("Game.pickMiaoyanTopic('追问');Game.pickMiaoyanTopic('追问')");assert.equal(run('miaoyanSelection(sceneCtx).topic'),'');
+ run("Game.pickMiaoyanNpc('皇后');Game.pickMiaoyanNpc('')");assert.equal(run('miaoyanSelection(sceneCtx).topic'),'');assert.equal(run('calls.length'),1);
+ assert.equal(get('#chatInput').value,'娘娘，这章程还有何处要改？');
+});
