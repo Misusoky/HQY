@@ -2855,12 +2855,13 @@ const Game={
       p.scene={state:'ongoing',who:ctx.who,parts:chamberDisplayParts(p.scene.parts,reaction)};
       if(!p.scene.parts.length)throw new Error('本轮夜话缺少当面原话');
       p.statePatch={};p.changes=[];p.dossier=[];p.narrative='';
+      if(perf&&interactionIssue(state,ctx,perf))throw new Error('原动作已失效');
       if(gift||perf)this.displayInteraction(p,gift,perf);
       else this.sayParts(p.scene.parts,ctx.who);
       const rows=this.sceneItemReviewRows(ctx),items=this.sceneItemCandidates(ctx,rows);
       const review=await this.reviewDialogue(p,ctx,rows,entries,items);
       if(!live())return;
-      if(review===STALE_DIALOGUE_REVIEW||!chamberAvailable(n))throw new Error('本场记录有变');
+      if(review===STALE_DIALOGUE_REVIEW||!chamberAvailable(n)||perf&&interactionIssue(state,ctx,perf))throw new Error('本场记录有变');
       const accepted=settleAtXun(()=>{
         const posted=this.settleSceneItemReview(p,ctx,items,rows);
         if(gift)this._giftResolve(p,gift,posted);
@@ -5158,11 +5159,7 @@ const Game={
         }
         opts.teaDeltas=['银两 −'+TEAHOUSE_FEE,'精力 −'+TEAHOUSE_ENERGY,...(gain?['慧心 +'+gain]:[])];
       }
-      if(opts?.incense){
-        p._incense=opts.incense;
-        p.hasEvent=true;
-        p.scene={...p.scene,state:'ongoing',who:opts.incense.who};
-      }
+      if(opts?.incense)p._incense=opts.incense;
       if(opts?.visitId&&!adj.fest) this.recoverVisitOpening(p,opts.visitId);
       if(!adj.fest&&p.scene)guardScenePresence(p);
       if(adj.schemeFire?.length)keepCourtSettlement(p);
@@ -5330,6 +5327,8 @@ const Game={
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
     const visitCastWho=ordinaryVisit&&!adj.empDue&&(opts?.visitId||opts?.socialAppointment&&meetingWho||opts?.meetWho||opts?.displayGuest);
     const review=p0=>{
+      if(opts?.incense&&!this.incenseWitness(p0,opts.incense.who,true))
+        return '【用香】请按已判定的成败，写目标本人在场的说话或动作。hasEvent=true，scene.state="ongoing"，who 为目标。不能用旁人代答或转述。';
       if(visitCastWho){const issue=this.visitOpeningCastIssue(p0,visitCastWho);if(issue)return issue}
       if(plotPlan.direct&&(p0.scene?.state!=='ongoing'||!this.sceneParts(p0.scene)?.length&&!p0.scene?.line))
         return '【去办】需与实际经手人见面，scene.state="ongoing"，等玩家开口，不能以独白或收场代办。';
@@ -5356,7 +5355,7 @@ const Game={
         (!opts.visitKind||opts.visitKind==='visit'||samePalaceActions(owner,id).includes(opts.visitKind)))&&
       (!opts?.gardenWalk||courtItemTargets(owner,'择人').includes(id))&&
       (!opts?.incense||courtItemTargets(owner,'迷香').includes(id)));
-    const canUse=()=>state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
+    const canUse=()=>(!opts?.incense||incenseStock(owner,used))&&state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
       !used.displayed&&!used.durable&&(!opts.foodFx||Number(state.energy)<ENERGY_MAX);
     const openingForm=adj.fest?'banquet':
       (opts?.visitId||opts?._pendingWork||opts?.socialAppointment)&&!adj.schemeFire?.length&&!adj.empDue&&!adj.due?.length&&!adj.overdue?.length?'appointment':'';
@@ -5373,12 +5372,13 @@ const Game={
       lastRequest=request;request.busy=true;
       const job={kind:reqKind,review,planTask,openingForm,openingWho};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      const strictReview=!!(adj.schemeFire?.length||adj.gardenMeet||opts?.socialAppointment||plotPlan.direct||visitCastWho);
+      const strictReview=!!(opts?.incense||adj.schemeFire?.length||adj.gardenMeet||opts?.socialAppointment||plotPlan.direct||visitCastWho);
       const reviewError=adj.schemeFire?.length?'这次暗流铺排未能和实际剧情状态一致，请重试。':'这次相见的人物或来意未能铺排正确，请重试。';
       return callModel(msg,{...job,inkAction,storyAction,strictReview,reviewError}).then(raw=>{
         if(!live()||lastRequest!==request)return;
         if(!targetLive()){UI.hideBusy();this.errBackHome();toast('会面对象或地点有变，未消耗物件和精力');return}
         const p=parsePayload(raw,inkAction&&storyAction);
+        if(opts?.incense&&!this.incenseWitness(p,opts.incense.who,true))throw new Error('没有收到用香对象的当面反应，尚未扣香与精力。');
         if(plotPlan.direct){
           if(activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
             this.errBackHome();toast('这条已不在账上');return;
@@ -6271,7 +6271,7 @@ const Game={
     const offer=chamberOffer(night);
     const endLabel=night?CHAMBER_BUTTONS.separate:'结束对话';
     const interBtn='<button type="button" class="chat-tool gift" id="chatInterTrigger" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>';
-    const hasIncense=((state&&state.inventory)||[]).some(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
+    const hasIncense=incenseFaceTarget(state,sceneCtx)&&state.inventory?.some(it=>incenseStock(state,it));
     const interItem=(kind,label,attrs='')=>`<button type="button" class="chat-tool"${attrs} onclick="Game.interAct('${kind}')">${label}</button>`;
     const interMenu=banquet?interItem('fest','献艺'):
       chamber?(night?chamberChoices(night).filter(k=>night.actions.includes(k)).map(k=>interItem(k,CHAMBER_ACTS[k])).join(''):'')+
@@ -6596,7 +6596,12 @@ const Game={
   stageSceneAct(text,send,editable=false){
     sceneCtx.miaoyan?.controller?.abort();
     const prior=sceneCtx.pendingAct;
-    sceneCtx.pendingAct={text,send,editable};
+    const ctx=sceneCtx,owner=state,epoch=runEpoch,turn=state.turn,who=ctx.who;
+    const act=ctx.pendingAct={text,editable,send(note){
+      if(sceneCtx!==ctx||state!==owner||epoch!==runEpoch||ctx.pendingAct!==act||phase!=='EVENT_CHOICE')return;
+      if(turn!==state.turn||ctx.who!==who){Game.clearActChip();toast('场上已有变化，请重新选择');return}
+      return send(note);
+    }};
     UI.closeSheet();
     const inp=$('#chatInput');
     if(inp){
@@ -6665,12 +6670,10 @@ const Game={
   useIncenseInScene(){ // 对话中用香：对眼前这个人，成与败都由这一场演出来
     if(phase!=='EVENT_CHOICE'||!sceneCtx||sceneCtx.chamber){toast('此刻不便');return}
     if(sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
-    const who=sceneCtx.who;
-    if(!who||isPlaceholderWho(who)){toast('不知眼前是谁，用不得');return}
-    if(typeof UI!=='undefined'&&UI.isEmperorId(who)){toast('御前用这种东西，是拿命去赌，不必给这个口子');return}
-    const inv=state.inventory||[];
-    const j=inv.findIndex(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
-    if(j<0){toast('囊中没有迷魂香');return}
+    const who=incenseFaceTarget(state,sceneCtx);
+    if(!who){toast('此刻不便用香');return}
+    const useRef=state.inventory?.find(it=>incenseStock(state,it));
+    if(!useRef){toast('囊中没有迷魂香');return}
     const cost=focusEnergyCost('使用道具');
     const beforeEnergy=Math.round(Number(state.energy)||0);
     if(beforeEnergy<cost){toast(`精力不足（需 ${cost}）`);return}
@@ -6680,7 +6683,7 @@ const Game={
     const name=dispName(who);
     this.bubble('me','',`（不动声色地取出一小块香，投进手边的炭盆）`);
     this.recordLine('me',`（趁人不备，把一小块迷魂香投进炭盆）`);
-    this.requestScene(this.incenseMsg(incense,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',incense,who,beforeEnergy,cost});
+    return this.requestScene(this.incenseMsg(incense,true),`迷魂香·${name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'incense',incense,who,useRef,cost});
   },
   giftMsg(it,who,note,canTransfer){
     const inscription=studioInscriptionOf(it);
@@ -7302,7 +7305,7 @@ const Game={
     const perfume=offerScene?.incense;
     const incenseAnswer=!endReq&&!gift&&!perf&&perfume?.remaining>0&&sameNpcName(offerScene.who,perfume.who)&&
       offerScene.lines.at(-1)?.who==='me'?perfume:null;
-    const request={type:'sc',msg:originalMsg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
+    const request={type:'sc',busy:true,ctx:offerScene,owner:state,turn:state.turn,epoch:runEpoch,msg:originalMsg,choice,maxTokens,noHistory,compact,endReq,gift:gift||null,perf:perf||null};
     lastRequest=request;
     if(!endReq&&sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.intrigue&&!perf){
       const target=gift?.who||sceneCtx.wantWho||sceneCtx.who;
@@ -7345,12 +7348,13 @@ const Game={
     const initial=primaryRecord();
     const requestCurrent=(result,primary=false)=>{
       if(state!==owner||epoch!==runEpoch||sceneCtx!==offerScene||lastRequest!==request)return false;
-      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&(!primary||primaryRecord()===initial))return true;
+      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&(!primary||primaryRecord()===initial)&&
+        (!perf||!interactionIssue(owner,offerScene,perf)))return true;
       // 同一页面仍是原请求在等，才解开它的输入区。不要触碰后来才打开的场景。
       phase='EVENT_CHOICE';lastRequest=null;
       this.chatBusy(false);
       if(gift)offerScene.giftBusy=false;
-      if(perf)offerScene.perfBusy=false;
+      if(perf){offerScene.perfBusy=false;offerScene.incenseBusy=false}
       this.renderSceneOpts(offerScene.lastOptions||[]);
       this.bubble('sys','','本场记录或原单有变，这次回话未结算。');
       return false;
@@ -7379,7 +7383,7 @@ const Game={
         return '【纠正】玩家尚未结束对话。scene.state 写 "ongoing"，在 scene.parts 中直接回应玩家的言行，暂不结算。';
       }
     };
-    callModel(msg,req).then(async raw=>{
+    return callModel(msg,req).then(async raw=>{
       if(!requestCurrent(null,true))return;
       if(offerScene?.who&&npcStoryExit(state,canonicalSceneWho(offerScene.who)||offerScene.who)){
         lastRequest=null;this.chatBusy(false);this.sceneDone();return;
@@ -7415,6 +7419,9 @@ const Game={
           if(e.name==='AbortError'||emptyResolve)throw e;
         }
       }
+      if(perf&&(p._exitBlocked||issue.handoff||perf.kind==='incense'&&!this.incenseWitness(p,perf.who)||
+        !this.sceneParts(p.scene||{})?.length&&!p.scene?.line?.trim()&&!String(p.narrative||'').trim()))
+        throw new Error('这次没有收到有效的当面回应，未扣精力或物件。');
       if(issue.handoff||issue.echo&&!scenePaceEffect(p)){
         p=scenePaceHold();paceHeld=true;acceptedInkReply=null;
         if(issue.handoff&&offerScene.envoy){
@@ -7475,7 +7482,7 @@ const Game={
           if(gift)this._giftResolve(p,gift,posted);
           else this._perfResolve(p,perf);
           if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,offerScene,{review:rows});
-                this.renderSceneOpts(sopts);
+          this.renderSceneOpts(sopts);
           this.scrollChatEnd();
         })!==false)accept();
         return;
@@ -7556,7 +7563,7 @@ const Game={
       phase='EVENT_CHOICE';
       this.renderSceneOpts(sceneCtx?sceneCtx.lastOptions||[]:[]);
       this.handleCallErr(e);
-    });
+    }).finally(()=>{request.busy=false});
   },
   archiveHeardRumor(raw,speaker,reviewed=false){
     if(!reviewed&&(courtStoryText(raw?.text)||courtStoryText(raw?.quote)))return false;
@@ -7633,7 +7640,7 @@ const Game={
     let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${progressNote}`+this.sceneContextBlock({currentChoice:choice});
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(sceneCtx.who,incense.who)){
-      msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
+      msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测，香效下的回答不能证明自愿、许诺或授权；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
     }
     const h=sceneCtx.supplyHearing;
     const caseNote=h?`
@@ -8792,7 +8799,19 @@ const Game={
     lastRequest=null;
     if(r.run)return r.run();
     else if(r.type==='r1')return this.round1(r.msg,r.focus,r.cost,r.opts);
-    else if(r.type==='sc')this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf,r.inkAction);
+    else if(r.type==='sc'){
+      if(r.ctx!==sceneCtx||r.epoch!==runEpoch||r.owner!==state||r.turn!==state.turn||phase!=='EVENT_CHOICE')return;
+      if(r.gift&&(!state.inventory?.includes(r.gift.item)||!(r.gift.item.count>0)||r.gift.item.displayed||
+         r.gift.who!==sceneCtx.who)){toast('原物或收取人已有变化');return}
+      if(r.perf){
+        const issue=interactionIssue(state,sceneCtx,r.perf);
+        if(issue){toast(issue);return}
+        if(r.perf.kind==='incense')sceneCtx.incenseBusy=true;
+        else sceneCtx.perfBusy=true;
+      }
+      if(r.gift)sceneCtx.giftBusy=true;
+      return this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf,r.inkAction);
+    }
     else if(r.type==='intel'&&sceneCtx===r.ctx)this.requestCourtIntel(r.choice);
     else if(r.type==='craft')this.craftRun(r.input);
     else if(r.type==='cook'&&this._place==='kitchen')this.kitRun(r.input);
@@ -9466,6 +9485,7 @@ const Game={
     const key=skillKeyIn(sk,k);
     if(!key){toast('这门还没入门');return}
     const pc=pieceId?pieceById(pieceId):null;
+    if(pieceId&&(!pc||pc.skill!==k)){toast('这件作品与所选才艺不符');return}
     const act=pc?({琴:`抚了一曲${pc.name}`,歌:`唱起自己谱的${pc.name}`,舞:`当席舞了一折${pc.name}`}[k]||`献上${pc.name}`):({琴:'抚了一曲',棋:'对了一局',书:'当席写了一幅字',画:'即席勾了一幅小景',歌:'起身唱了一支',舞:'在席前舞了一段',女红:'呈上一件绣样',医术:'讲了一段脉理',莳花:'呈上一盆新培的花',香道:'当席焚了一炉香'}[k]||'献了一艺');
     if(note===undefined){this.stageSceneAct(`（${act}）`,n=>this.festPerform(k,pieceId,n));return}
     this.sendSceneAct(`（${act}）`,note);
@@ -9605,6 +9625,9 @@ const Game={
     if(beforeEnergy<cost){toast('精力不足，先歇一歇');return}
     const who=sceneCtx.who;
     const chm=sceneCtx.chamber,sp=pc.skill;
+    const perf={kind:'perform',piece:pc,who,cost};
+    const issue=interactionIssue(state,sceneCtx,perf);
+    if(issue){toast(issue);return}
     const act=pc.improv
       ?(chm?(sp==='琴'?'（就着灯影，轻轻抚了一曲）':`（就着灯影，轻轻${sp==='舞'?'旋了':'哼唱了'}一段）`)
              :(sp==='琴'?'（起身，即席抚了一曲）':`（起身，即席${sp==='舞'?'舞':'唱'}了一段）`))
@@ -9617,7 +9640,7 @@ const Game={
     sceneCtx.perfBusy=true;
     ensureXunBook();
     this.sendSceneAct(act,note);
-    return this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'perform',piece:pc,who,beforeEnergy,cost});
+    return this.requestScene(this.perfMsg(pc,who,note),`献艺·${pc.name}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
   },
   sceneImprov(k){ // 没有成曲时即席唱／舞／抚一段
     if(!sceneCtx)return;
@@ -9658,8 +9681,14 @@ const Game={
     const pc=pieceId?pieceById(pieceId):null;
     if(pieceId&&!pc){toast('此作已不在');return}
     const who=sceneCtx.who;
+    const perf={kind:'chess',piece:pc,who,cost};
+    const issue=interactionIssue(state,sceneCtx,perf);
+    if(issue){toast(issue);return}
     const act=pc?`（命人摆下棋盘，按${pc.name}里记的旧局，与${dispName(who)}对坐手谈）`:`（命人摆下棋盘，与${dispName(who)}对坐手谈）`;
-    if(note===undefined){this.stageSceneAct(act,n=>this.sceneChess(pieceId,n));return}
+    if(note===undefined){this.stageSceneAct(act,n=>{
+      if(pc&&pieceById(pieceId)!==pc){this.clearActChip();toast('原作已不在');return}
+      return this.sceneChess(pieceId,n)
+    });return}
     const my=Number(sk[key])||0;
     const opp=npcSkillValue(sceneCtx.who,'棋')||25;
     const bonus=chessPieceBonus(pc);
@@ -9667,7 +9696,7 @@ const Game={
     sceneCtx.perfBusy=true;
     ensureXunBook();
     this.sendSceneAct(act,note);
-    this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result},note),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'chess',piece:pc,who,beforeEnergy,cost,result,my,opp});
+    return this.requestScene(this.chessMsg(pc,who,{my,opp,bonus,result},note),'对弈',MAX_OUTPUT_TOKENS,true,true,false,null,{...perf,result,my,opp});
   },
   chessMsg(pc,who,info,note){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
@@ -9691,12 +9720,18 @@ const Game={
     const pc=pieceId?pieceById(pieceId):null;
     if(pieceId&&!pc){toast('此作已不在');return}
     const who=sceneCtx.who;
+    const perf={kind:'consult',piece:pc,who,cost};
+    const issue=interactionIssue(state,sceneCtx,perf);
+    if(issue){toast(issue);return}
     const act=pc?`（取出一册亲录的医案${pc.name}，要为${dispName(who)}诊看）`:`（伸手为${dispName(who)}搭脉问诊）`;
-    if(note===undefined){this.stageSceneAct(act,n=>this.sceneConsult(pieceId,n));return}
+    if(note===undefined){this.stageSceneAct(act,n=>{
+      if(pc&&pieceById(pieceId)!==pc){this.clearActChip();toast('原作已不在');return}
+      return this.sceneConsult(pieceId,n)
+    });return}
     sceneCtx.perfBusy=true;
     ensureXunBook();
     this.sendSceneAct(act,note);
-    this.requestScene(this.consultMsg(pc,who,note),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,{kind:'consult',piece:pc,who,beforeEnergy,cost});
+    return this.requestScene(this.consultMsg(pc,who,note),`问诊${pc?'·'+pc.name:''}`,MAX_OUTPUT_TOKENS,true,true,false,null,perf);
   },
   consultMsg(pc,who,note){
     const ta=npcSexOf(state,who)==='m'?'他':'她';
@@ -9713,20 +9748,20 @@ const Game={
       ornamentGiftGuide()+this.sceneContextBlock();
   },
   _perfResolve(p,perf){
-    if(!sceneCtx||!perf)return;
-    const beforeStats=statSnapshot();
+    if(!sceneCtx||!perf||perf.posted)return;
+    if(p._exitBlocked||interactionIssue(state,sceneCtx,perf))throw new Error('互动条件在交割中发生变化');
+    const beforeStats=statSnapshot(),balance=Number(state.energy);
+    perf.posted=true;
+    if(perf.kind==='incense'&&!consumeInventoryRef(perf.useRef))throw new Error('原香已不在手边');
     guardDialoguePatch(p,sceneCtx);
     p=stripStandaloneGrowth(p); // 献艺／对弈／问诊只结算关系与任务，不结算才艺与属性成长
-    try{
-      applyPatch(settlementPatch(p),castSetOf(p));
-      applyDossier(p.dossier);
-    }catch(e){console.warn('[互动] 结算失败',e)}
+    applyPatch(settlementPatch(p),castSetOf(p));
+    applyDossier(p.dossier);
     flushAcquired(); // 献艺／问诊当场得的赏赐与回礼当场报
     const pc=perf.piece;
     const kind=perf.kind||'perform';
     const label=kind==='incense'?'迷魂香':(kind==='chess'?'对弈':kind==='consult'?'问诊':(pc&&pc.skill==='医术'?'施治':(pc&&pc.improv?'即席献艺':'献艺')));
-    state.energy=Math.max(0,Math.round((Number(perf.beforeEnergy)||0)-(Number(perf.cost)||0))); // 精力由前端照扣，覆盖模型回写
-    if(kind==='incense')this.spendIncense(); // 成败都耗香；请求失败不扣
+    state.energy=Math.round(balance-perf.cost);
     if(pc&&pc.id){pc.perfCount=(Number(pc.perfCount)||0)+1;pc.lastPerfSerial=xunSerial(state.time)}
     sceneCtx.perfBusy=false;
     sceneCtx.incenseBusy=false;
@@ -9739,47 +9774,6 @@ const Game={
     state.lastNode=[label,result,perfName].filter(Boolean).join('·');
     logXunAction(state.lastNode);
     syncActionState();UI.updateStatusbar();
-  },
-  askMaidSkill(k){ // 侍女打听：耗 5 精力，问出一位精于此道的能人，写入其 skillIntel
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if((state.energy??0)<0){this.collapse();return}
-    ensureXunBook();
-    const skillName=CR_SKILLNAME[k]||k;
-    if(skillUnlocked(state.protagonist.skills||{},k)){toast('此艺已入门');return}
-    const cost=5;
-    const cands=[];
-    for(const who in (state.npcs||{})){
-      const n=state.npcs[who];if(!n)continue;
-      const key=skillKeyIn(n.skills||{},k),v=key?Number(n.skills[key])||0:0;
-      if(!(v>SKILL_TEACH_MIN))continue; // 只打听真正教得了的人
-      if(n.skillIntel&&n.skillIntel[skillName])continue; // 已经听说了
-      cands.push({who,n,v});
-    }
-    UI.closeSheet();
-    const maids=(state.protagonist.maids||[]).filter(Boolean);
-    const maid=maids.length?maids[Math.floor(Math.random()*maids.length)]:'身边的宫女';
-    state.energy=Math.max(0,Math.round((state.energy??0)-cost));
-    let flavor,deltas;
-    if(cands.length){
-      const c=cands[Math.floor(Math.random()*cands.length)];
-      if(!c.n.known)unlockNpc(c.who,'听说');
-      revealNpcSkill(c.n,skillName,'侍女打听');
-      const name=c.n.name||c.n.realName||c.who;
-      const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
-      flavor=(c.who===maid)
-        ?`你唤${maid}来问，她脸一红，低声道：“奴婢自己倒会些${skillName}，只是不敢说教得了${hon}。${hon}若不嫌弃，奴婢把知道的都说给您听。”`
-        :`你唤${maid}来问，宫里谁在${skillName}上有真本事。她想了一会儿，压低声音道：“若说${skillName}，${name}是下过苦功的。${hon}若想学，怕是得亲自登门。”`;
-      deltas=[`听说${name}精于${skillName}`];
-      history.push({turn:state.turn,focus:`侍女打听·${skillName}`,choice:'',narrative:flavor,log:`听说${name}精于${skillName}`});
-    }else{
-      flavor=`你唤${maid}来问，她绞着帕子想了半晌，摇头道：“奴婢在宫里当差这些年，没听说谁在${skillName}上特别出挑。许是问错人了。”`;
-      deltas=['未打听到新的能人'];
-    }
-    logXunAction(`侍女打听·${skillName}`);
-    syncActionState();UI.updateStatusbar();
-    UI.actResult('侍女打听',flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   findHiddenFormulas(){
     if(phase!=='FOCUS_SELECT')return;
@@ -10163,7 +10157,7 @@ const Game={
   openIncensePick(i){this.openTargetPick(i,'迷魂香','迷香')},
   pickIncenseTarget(who){
     const it=this.selectedTargetItem('迷香',who);
-    if(!it)return;
+    if(!incenseStock(state,it))return;
     const cost=focusEnergyCost('使用道具');
     if((state.energy??0)<cost){toast(`精力不足（需 ${cost}）`);return}
     const incense=this.rollIncense(who);
@@ -10172,16 +10166,15 @@ const Game={
     UI.closeSheet();
     return this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,useRef:it,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
   },
-  spendIncense(){
-    const inv=state.inventory||[];
-    const j=inv.findIndex(x=>x&&x.name==='迷魂香'&&(Number(x.count)||0)>0);
-    if(j<0)return;
-    inv[j].count=Number(inv[j].count)-1;
-    if(inv[j].count<=0)inv.splice(j,1);
-  },
   rollIncense(who,roll=Math.random()){
-    const gap=rankGapToMe(who);
-    return {who,ok:roll<(gap>=5?.25:gap>=3?.5:.8)};
+    return {who,ok:roll<incenseChance(who)};
+  },
+  incenseWitness(p,who,opening=false){
+    const id=canonicalSceneWho(who),sc=p?.scene;
+    if(!id||!sc||p._exitBlocked||sc.state!=='ongoing'||opening&&(!p.hasEvent||sceneEnvoy(p))||canonicalSceneWho(sc.who||(!opening&&sceneCtx?.who))!==id)return false;
+    const parts=this.sceneParts(sc)||[];
+    return parts.some(x=>x&&!x.unverified&&['say','act'].includes(x.type)&&
+      canonicalSceneWho(x.who||sc.who)===id&&String(x.text||'').trim())||!parts.length&&!!String(sc.line||'').trim();
   },
   showIncenseOutcome(incense){
     if(!sceneCtx||!incense)return;
@@ -10193,7 +10186,7 @@ const Game={
   },
   incenseMsg(incense,inScene){
     const {who,ok}=incense;
-    return `第${xunNo()}旬${inScene?'剧情对话中':'第一轮'}：玩家对「${who}」使用迷魂香。只对这个目标有效。游戏已判定${ok?'生效':'未生效'}，不得另判、不得写出与结果相反的反应。`+
+    return `第${xunNo()}旬${inScene?'剧情对话中':'第一轮'}：玩家对「${who}」使用迷魂香。只对这个目标有效。目标本人当面开口或有可见动作，scene.who 写目标。香效不能作为自愿亲近、承诺或授权的凭据。游戏已判定${ok?'生效':'未生效'}，不得另判、不得写出与结果相反的反应。`+
       (ok
         ?'目标这轮明确恍惚、失去戒心。若玩家已有未答的直接问题，立即按目标已知的实情回答；没有就留出开口追问的机会，别替玩家发问。目标不知道的就说不知道，不得顺着问题编造实情，也不得反问、起疑、搪塞或忽然清醒。其他人清醒，仍按正常性格行事。'
         :'目标仍清醒，可以没留意到，也可以闻出异样、提防或翻脸，不能出现被迫吐真话的效果。若实际察觉并要追究，才写关系变化或待续。')+

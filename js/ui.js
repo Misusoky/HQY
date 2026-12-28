@@ -2881,7 +2881,7 @@ const UI={
     const my=key?Number(sk[key])||0:0;
     const opp=npcSkillValue(who,'棋')||25;
     if(!key)return `<button class="backbtn" onclick="UI.closeSheet()">◀ 返回对话</button>
-      <div class="sec"><div class="sheet-note">棋艺尚未入门，眼下只能观棋。要学棋，先打听宫中谁精于此道。</div></div>`;
+      <div class="sec"><div class="sheet-note">棋艺尚未入门。可到藏书阁寻棋谱，或在人物档案向精于棋艺的人求教。</div></div>`;
     const list=piecesOfSkill('棋');
     const rows=list.map(pc=>{
       const mt=Math.max(0,Math.min(100,Number(pc.mastery)||0));
@@ -3076,8 +3076,7 @@ const UI={
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role;
-      const gap=rankGapToMe(id);
-      const risk=gap>=5?'极易败露':gap>=3?'难成':gap<=0?'较易':'不易';
+      const risk='成算 '+Math.round(incenseChance(id)*100)+'%';
       return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.pickIncenseTarget(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${esc(risk)}</span></button>`;
     }).join('');
     return `<div class="sec"><div class="sec-cap">迷谁</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>

@@ -14721,6 +14721,44 @@ function courtItemTargets(s,kind){
     return !!n?.known;
   });
 }
+function incenseStock(s,it){
+  return !!it&&it.name==='迷魂香'&&s?.inventory?.includes(it)&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
+    it.usable!==false&&!it.displayed&&!it.pawned&&!it.durable&&!it.plotId;
+}
+function incenseFaceTarget(s,ctx){
+  if(!ctx||ctx.chamber||ctx.night||ctx.banquet||ctx.investigation||ctx.supplyHearing||ctx.romance||ctx.outside||ctx.heirFamily)return '';
+  const id=courtNpcKey(s,ctx.who);
+  if(!id||isEmperorInSave(s,id)||ctx.departed?.includes(id)||npcStoryExit(s,id)||courtInPeril(id,s)||
+    isDowagerOf(s,id)&&dowagerUnavailable(s))return '';
+  return id;
+}
+function incenseChance(id){
+  const gap=rankGapToMe(id);
+  return gap>=5?.25:gap>=3?.5:.8;
+}
+// 动作签只记录所选对象。发送、原请求重试和实际交割分别复核，不按照旧余额支付。
+function interactionIssue(s,ctx,perf){
+  const {kind,who,piece,incense,useRef,cost}=perf;
+  const label={incense:'使用道具',perform:'献艺',chess:'对弈',consult:'问诊'}[kind];
+  if(!ctx||perf.posted||!label||ctx.outside||ctx.romance||ctx.heirFamily||ctx.investigation||ctx.supplyHearing||ctx.banquet||
+     (ctx.chamber||ctx.night)&&kind!=='perform')return '这场不便如此';
+  const id=courtNpcKey(s,who);
+  if(!id||id!==courtNpcKey(s,ctx.who)||ctx.departed?.includes(id)||npcStoryExit(s,id)||courtInPeril(id,s)||
+     isEmperorInSave(s,id)&&s.emperor?.absence||isDowagerOf(s,id)&&dowagerUnavailable(s))return '眼前的人已有变';
+  if(!Number.isSafeInteger(cost)||cost<=0||!Number.isFinite(Number(s.energy))||Number(s.energy)<cost)return '精力不足';
+  // 旧的独立演出只传本地已报价的耗费，不带作品，也不能获得曲目次数。菜单即席演出也有明确的技艺。
+  if(kind==='perform'&&!piece)return '';
+  if(cost!==focusEnergyCost(label))return '互动耗费已改变';
+  if(kind==='incense'){
+    if(incenseFaceTarget(s,ctx)!==id||courtNpcKey(s,incense?.who)!==id||typeof incense?.ok!=='boolean')return '此刻不便用香';
+    return incenseStock(s,useRef)?'':'这一份香已不在手边';
+  }
+  const k=kind==='chess'?'棋':kind==='consult'?'医术':piece?.skill;
+  if(!skillUnlocked(s.protagonist?.skills||{},k)||kind==='perform'&&!['歌','舞','琴'].includes(k))return '此艺尚未入门';
+  if(piece&&(piece.skill!==k||!(kind==='perform'&&piece.improv&&!piece.id)&&
+    (!piece.id||s.repertoire?.find(pc=>pc?.id===piece.id)!==piece)))return '原作已不在或与所选才艺不符';
+  return '';
+}
 function gardenWalkRecovery(s,report){
   const p=s?.protagonist,at=p?.attributes,hp=Number(at?.体质);
   if(!p||!Number.isFinite(hp)||hp<=0||s.walkCount>0||s.playerIllness?.active||
@@ -17849,7 +17887,7 @@ const SHOP_CATALOG = {
     fx:'医理入门：医术·药理小幅进益，兼能识毒辨药。'},
   '迷魂香': {kind:'consumable', mode:'scene', cost:55,
     desc:'甜腻香饼一块，嗅之骨软神恍。',
-    usage:'行囊里点「使用 · 择一人」，先选对谁下手；或在剧情对话中点「互动 → 迷魂香」，对眼前这个人用。占本旬一轮、耗 5 精力。',
+    usage:'行囊里点「使用 · 择一人」选定对象，或在普通对话中点「互动 → 迷魂香」对眼前人用。御前对话和寝殿里不可用。本人有了回应才耗香一份、精力 5，成败都耗。',
     fx:'嗅者恍惚一盏茶工夫，问什么答什么；位份越高越难成，败露则当场翻脸、记仇告状。'},
   '承恩香': {kind:'consumable', mode:'instant', cost:60,
     desc:'一匣暗红香末，甜暖里带一点辛，据说是前朝教坊司流出来的方子。',

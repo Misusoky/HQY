@@ -438,6 +438,7 @@ test('当旬献艺只扣一次精力，失败不扣。献艺回包不能改夜�
   await open();
   const cost=run("focusEnergyCost('献艺')");
   run("const pc={id:'test',skill:'琴',name:'雨声',perfCount:0}");
+  run('state.repertoire=[pc]'); // 与才艺面板相同，所选曲目仍由当事人持有
   answers.push({narrative:'无效',scene:{state:'resolve'}});
   await run("Game.scenePerform(pc,'听雨。')");
   assert.deepEqual(read('[state.energy,pc.perfCount,!!sceneCtx.perfBusy]'),[65,0,false]);
