@@ -297,7 +297,7 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
     schemeId:p.schemeId?String(p.schemeId):undefined, // 暗流账的镜像条目：到期/发酵结账交给暗流账，不让台账代结
     factionId:p.factionId?String(p.factionId):undefined, // 派系排期的条目：到期无人应对时由派系账记一笔损失
     investigation:p.investigation===true?true:p.investigation===false?false:undefined,
-    rumor:p.rumor?true:undefined, // 传闻：线索先放着，玩家追查后才占「正在办理」的位置
+    rumor:p.rumor||p.rivalry?true:undefined, // 传闻：线索先放着，玩家追查后才占「正在办理」的位置
     seed:p.seed?String(p.seed):undefined, // 故事引子的条目：铺垫/回响的分段提示靠它认
     rivalry:p.rivalry&&typeof p.rivalry==='object'?{a:String(p.rivalry.a||''),b:String(p.rivalry.b||''),sideA:String(p.rivalry.sideA||''),sideB:String(p.rivalry.sideB||''),cause:String(p.rivalry.cause||'')}:undefined // 派系互斗：a/b 两派，sideA/sideB 领袖，玩家可插手
   };
@@ -380,7 +380,7 @@ function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类
   const n=(now==null&&typeof xunSerial==='function'&&state&&state.time)?xunSerial(state.time):Number(now)||0;
   const dueSoon=p.latest!=null&&p.latest-n<=1;
   if(dueSoon||(p.line==='敌对'&&!p.factionId))return 'urgent';
-  if(p.rumor||p.factionId)return 'rumor';
+  if(p.rumor||p.rivalry||p.factionId)return 'rumor';
   return 'doing';
 }
 function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明年月的期限以 dueText 为准（模型给的旬号常自相矛盾）
@@ -5031,19 +5031,19 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
   const parked=!!(mode&&(mode.kind==='act'||mode.kind==='fest'||mode.kind==='intervene'));
-  const staleAll=eligible.filter(p=>!courtAlreadyShown(p)&&!p.rumor&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
+  const staleAll=eligible.filter(p=>!courtAlreadyShown(p)&&!p.rumor&&!p.rivalry&&p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN); // 无期限条目久未推进：发酵（传闻不催，等玩家追查或自然错过）
   const pendStaleAll=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!x.spyLeverage&&!storyExitText(pendText(x),exits)&&(state.turn||0)-(x.touch??state.turn)>=STALE_PLOT_XUN); // 已立为在办的待办由办理对话结算
   const parkedList=parked?[...overdueAll,...dueAll]:[];
   const due=parked?[]:dueAll;
   const overdue=parked?[]:overdueAll;
   const stale=parked?[]:staleAll;
   const pendStale=parked?[]:pendStaleAll;
-  const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
+  const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
   const invLedged=ledged.filter(isInvestigationPlot);
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
-  const casualLedger=!!mode?.casualVisit&&!schemeFire&&!due.length&&!overdue.length&&!stale.length&&!pendStale.length;
+  const casualLedger=!!(mode?.casualVisit||mode?.kind==='intervene')&&!schemeFire&&!due.length&&!overdue.length&&!stale.length&&!pendStale.length;
   const lines=[];
   if(festJoining){lines.push(festivalBlock(fest));lines.push(festApproachBlock(fest,meta,now));}
   else if(fest&&state.lastFestSerial===now)lines.push(`【节令】主控已赴「${fest.name}」，不再重复摆宴；只在自然相关时承接余波。`);
@@ -5104,7 +5104,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(!casualLedger&&parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!(state.factions||[]).some(f=>f&&Number(f.stepNow)===now),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+factionMoveBrief(self)+factionRivalryBrief()+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  return {due,overdue,stale,pendStale,factionNow:!!currentFactionMove(state),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -5166,7 +5166,7 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   if(!adj||!state)return [];
   const now=xunSerial(state.time);const expired=[];
   for(const p of (state.plots||[])){ // 传闻搁久了就自然错过：不催办，也不占办理位
-    if(!p||p.stage!=='进行中'||!p.rumor||String(p.id)===DESTINY_PLOT_ID)continue;
+    if(!p||p.stage!=='进行中'||!p.rumor&&!p.rivalry||String(p.id)===DESTINY_PLOT_ID)continue;
     if(p.touch===now)continue;
     if(now-(p.touch??now)<RUMOR_EXPIRE_XUN)continue;
     p.stage='已作废';
@@ -8355,13 +8355,10 @@ function factionUpdateMembers(s,f,names){
     if(name!==me&&id)s.npcs[id].faction=f.name;
   }
 }
-function factionRelValue(who,s){
+function factionRelValue(who,s=state){
   if(!who)return null;
-  const rels=((s||state||{}).relationships)||{};
-  const r=rels[who];
-  if(r==null)return null;
-  const v=(r&&typeof r==='object')?Number(r.value):Number(r);
-  return Number.isFinite(v)?v:null;
+  const {r,value}=layoutRelation(s,factionNpcKey(s,who)||who);
+  return r!=null&&Number.isFinite(Number(r?.value??r))?value:null;
 }
 function factionRelLine(f){ // 派系对你的数值化交代：只给一个关系值（首领×0.6＋相识成员均值×0.4，另有实力表）；明细不逐项列出
   if(!f||f.defunct)return '';
@@ -8547,7 +8544,11 @@ function sanitizeFaction(raw,s){
     power:0,
     attitude:FACTION_ATTITUDES.includes(raw.attitude)?raw.attitude:'观望',
     members:Array.isArray(raw.members)?raw.members.map(x=>String(x)).filter(Boolean).slice(0,12):[],
-    step:String(raw.step||'').slice(0,90),
+    step:String(raw.step||'').slice(0,300),
+    stepNext:String(raw.stepNext||'').slice(0,200),
+    stepNow:raw.step&&Number.isSafeInteger(raw.stepNow)&&raw.stepNow>=0?raw.stepNow:null,
+    esc:Math.max(0,Math.min(2,Math.floor(Number(raw.esc)||0))),
+    hostileTurns:Array.isArray(raw.hostileTurns)?[...new Set(raw.hostileTurns.filter(t=>Number.isSafeInteger(t)&&t>=0))].slice(-9):[],
     stepPlotId:String(raw.stepPlotId||'').slice(0,40),
     stepLine:['支线','敌对','引线'].includes(raw.stepLine)?raw.stepLine:'支线',
     stepGoal:String(raw.stepGoal||'').slice(0,60),
@@ -8650,25 +8651,25 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
   const id=String((f&&f.name)||'');
   const now=xunSerial(s&&s.time)||0;
   const when=new Set();
-  let hasPlot=false;
+  for(const t of (f?.hostileTurns||[]))if(Number.isSafeInteger(t)&&t<=now)when.add(t);
   for(const p of ((s&&s.plots)||[])){
     if(!p||p.factionId!==id||p.stage==='已作废')continue;
     if(p.line!=='敌对'&&!p.esc)continue; // 这一系的账只要是敌对路数（含升级发难），就算一次
-    if(p.stage==='进行中')hasPlot=true;
-    const t=Number(p.touch||p.earliest||0);
-    if(t)when.add(t);
+    if(p.stage==='进行中'&&isFactionPlanNote(p.note))continue;
+    const t=Number(p.touch??p.earliest);
+    if(Number.isSafeInteger(t)&&t>=0&&t<=now)when.add(t);
   }
-  if(f&&f.stepLine==='敌对'&&Number(f.lastMove))when.add(Number(f.lastMove)); // 派系记的这一步本身就是敌对动作：账结了也算
-  // 暗流：本系的人瞒着派系动手也算这一系的手脚——账上没有 factionId 时，只此一处能认出来
-  const lead=String((f&&f.leader)||''),mem=((f&&f.members)||[]).map(String);
-  for(const sc of ((s&&s.schemes)||[])){
-    if(!sc||sc.response&&!sc.response.identified||sc.stage==='布子'||['stood-down','shelved'].includes(sc.result))continue; // 只放征兆、未出手或自行收手的不算
-    const who=String(sc.who||'');
-    if(!who||(who!==lead&&!mem.includes(who)))continue;
-    const t=Number(sc.fireAt||0);
-    if(t)when.add(t);
+  // 旧档可能只保留上一次已出的敌对动作与日期。存在尚未演出的 step 时只认现场实录。
+  if(f?.stepNow==null&&!f?.step&&f?.stepLine==='敌对'&&Number.isSafeInteger(f.lastMove)&&
+    f.lastMove>=0&&f.lastMove<=now)when.add(f.lastMove);
+  // 排期本身不算已经出手。旧案按事发时间和已查明的本人归属，未揭晓的发难不泄密。
+  const actors=new Set([f?.leader,...(f?.members||[])].map(n=>factionNpcKey(s,n)||n).filter(Boolean));
+  for(const sc of (s?.schemes||[])){
+    if(!sc||sc.response&&!sc.response.identified||sc.stage==='布子'||['stood-down','shelved'].includes(sc.result))continue;
+    if(!actors.has(factionNpcKey(s,sc.who)||sc.who))continue;
+    const t=Number(sc.fireAt);
+    if(sc.fireAt!=null&&Number.isSafeInteger(t)&&t>=0&&t<=now)when.add(t);
   }
-  if(!when.size&&f&&f.step&&f.stepLine==='敌对')when.add(now); // 旧档只留了这一步、没立账的，也算一次
   let near=0,mid=0;
   for(const t of when){if(now-t<=4)near++;if(now-t<=8)mid++;}
   return {near,mid};
@@ -8706,7 +8707,7 @@ function factionMovePick(f){
 }
 function factionClearStep(f){ // 该步已结（兑现/作废/到期落地）：清掉当前一步，别让模型照着旧棋继续演
   if(!f)return;
-  f.step='';f.stepPlotId='';
+  f.step='';f.stepPlotId='';f.stepNow=null;f.stepLine='';f.stepGoal='';f.stepNext='';
 }
 function factionCanCollapse(f,s=state){
   if(!f)return false;
@@ -8738,68 +8739,74 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
   if((state.turn||0)<(meta.graceTurn||0)||courtAftermathActive(state)?.turn===state.turn)return null; // 初入宫或猝逝当旬先让过正事
-  for(const f of state.factions)if(f.stepNow!=null&&Number(f.stepNow)!==now){ // 上旬那一步已经演过：按结局升降升级计数，再清掉
-    const last=String(((f.notes||[]).slice(-1)[0]||{}).text||'');
-    if(/挫败|败露|化解|自证|洗清|拆穿|驳倒|夺回|翻回|现形|没成|落空/.test(last))f.esc=0;
-    else f.esc=Math.min(2,(Number(f.esc)||0)+1);
-    f.stepNow=null;f.step='';f.stepLine='';f.stepGoal='';f.stepNext='';
-  }
+  // 错过或没上演的一步不能靠上条笔记推断胜负，也不充作本旬动过手。
+  for(const f of state.factions)if(f.stepNow!=null&&Number(f.stepNow)!==now&&!f.stepPlotId)factionClearStep(f);
+  if(currentFactionMove(state)||meta.factionRollTurn===state.turn)return null;
+  meta.factionRollTurn=state.turn;
   if((state.plots||[]).some(p=>p&&p.factionId&&p.stage==='进行中'))return null; // 旧档遗留的派系账仍在途：先让它走完
-  if(now-(Number(meta.lastFactionMove)||-99)<3)return null; // 派系出手之间留两三旬，别一旬一场
+  if(meta.lastFactionMove!=null&&now-Number(meta.lastFactionMove)<3)return null; // 派系出手之间留两三旬，别一旬一场
   meta.factionGap=meta.factionGap||0;
   const exits=storyExitAliases(state);
   const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
-  const softBlock=festivalOf(state.time)||eligible.some(p=>(p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN));
+  const softBlock=festivalOf(state.time)||eligible.some(p=>!p.rivalry&&!p.rumor&&((p.latest!=null&&now>=p.latest)||(p.latest==null&&now-(p.touch??now)>=STALE_PLOT_XUN)));
   if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null}
   else meta.factionGap=0;
   for(const f of state.factions)recalcFactionAttitude(f);
   const mine=protagonistFactionOf(state); // 主控自领或加入的这一系不另排棋
-  const ready=state.factions.filter(f=>!f.defunct&&!f.player&&f!==mine&&f.leader&&(!f.lastMove||now-(Number(f.lastMove)||0)>=FACTION_MOVE_GAP)); // 自己这一系不另排棋
+  const ready=state.factions.filter(f=>!f.defunct&&!f.player&&f!==mine&&f.leader&&activeFactionLeader(state,f)&&(!f.lastMove||now-(Number(f.lastMove)||0)>=FACTION_MOVE_GAP)); // 自己这一系不另排棋
   if(!ready.length)return null;
   ready.sort((a,b)=>(Number(a.lastMove)||0)-(Number(b.lastMove)||0)); // 最久没动的一派先走
   const f=ready[0],mv=factionMovePick(f);
   f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;f.stepNext=mv.next||'';
   f.stepNow=now; // 本旬当场演：事后只记反应，不立账、不进「要紧事」
   f.lastMove=now;f.lastMoveKind=mv.kind;
-  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:`${mv.title}：${mv.step}`}].slice(-4);
   meta.lastFactionMove=now;
   return f;
 }
 
-function factionOpeningAgenda(s,allowed){
-  if(!allowed)return '';
-  const f=(s?.factions||[]).find(f=>!f.defunct&&f.step&&f.stepNow!=null&&Number(f.stepNow)===xunSerial(s.time));
-  if(!f||!f.leader||npcStoryExit(s,f.leader))return '';
-  return '\n【本轮派系来意】'+npcLifeName(factionNpcKey(s,f.leader)||f.leader,s)+'打算：'+f.step+
-    '。这一安排尚未发生；若本轮演这件事，从主控能够亲历或当面听见的第一步开始，交代来人、事情与物件的由来，停在玩家可以应对的地方。';
+function activeFactionLeader(s,f){
+  const id=f&&!f.defunct&&!f.player&&factionNpcKey(s,f.leader);
+  return id&&!npcStoryExit(s,id)&&!courtInPeril(id,s)?id:'';
 }
-function factionMoveBrief(adj){ // 灌进剧情裁决：本旬各派各走哪一步、这一步要落到谁身上；本旬已有主戏时各派只留痕迹
-  if(!state||!Array.isArray(state.factions)||!state.factions.length)return '';
-  const live=state.factions.filter(f=>!f.defunct);
-  const dead=state.factions.filter(f=>f.defunct);
-  if(!live.length&&!dead.length)return '';
-  const now=xunSerial(state.time);
-  const active=(state.plots||[]).filter(p=>p&&p.factionId&&p.stage==='进行中');
-  const rows=live.map(f=>{
-    const npc=factionNpc(f.leader);
-    const tr=npc?normalizePersona((npc.profile||{}).traits||[]).join('、'):'';
-    const ls=f.leader?factionMemberRank(f.leader):0;
-    const mem=(f.members||[]).filter(m=>{const n=factionNpc(m);if(!n||!n.known)return false;if(/皇帝|皇上|太后|皇后/.test(m))return false;const sc=rankScoreOf(n.rank);return !(sc>0&&ls>0&&sc>ls)}).slice(0,6);
-    const pl=active.find(p=>p.factionId===f.name);
-    const due=pl?(pl.latest!=null?serialTimeText(pl.latest):pl.dueText||'缓图'):'';
-    return `${f.name}｜领袖 ${f.leader||'未明'}${npc&&npc.rank?`（${courtLabel(npc.rank,f.leader)}${tr?`，${tr}`:''}）`:''}｜${f.stance}·${f.goal||'目标未明'}｜实力 ${factionPowerOf(f,state)}｜对你：${f.attitude}（${factionRelLine(f)}）`
-      +`\n  成员：${mem.length?mem.join('、'):'尚无相识的成员'}`
-      +(Number(f.stepNow)===now?`\n  本旬出手：${f.step||''}`:(pl?`\n  旧账在途：${pl.title}（限期 ${due}）`:''));
-  }).join('\n');
-  const own=protagonistFactionOf();
-  const ownLine=own?`\n自己这一系：${own.name}｜领袖 ${own.leader}｜实力 ${factionPowerOf(own,state)}｜成员 ${ (own.members||[]).join('、')||'尚无' }——主控自领或已入，不另排棋；她行事时这一系可替她出力，但不能写成旁人拿主意。`:'';
-  const off=dead.length?`\n名存实亡：${dead.map(f=>f.name+(f.leader?`（${f.leader}）`:'')).join('、')}——旧人还在，人心已散，只可写她们的零星动静，不得当作活派系发号施令。`:'';
-  const anyNow=live.some(f=>Number(f.stepNow)===now);
-  const busy=adj&&(adj.due.length||adj.overdue.length||adj.stale.length||adj.schemeFire.length||adj.fest);
-  const rule2=busy
-    ? (anyNow?'本旬主戏已有着落：这一派的出手只作背景痕迹（谁来了、动了什么、传了什么话）写进正文或 haremNews 一句；不展开、不逼主控当场表态，也不另立账。':'本旬主戏已有着落，各派按兵不动：只在 haremNews 留一句可见痕迹，不得平地起派系冲突。')
-    : (anyNow?'本旬有一派出了一手，就地演出来：hasEvent=true，用 scene 写清谁、在哪、怎么试主控（当众递话、即席点名、借物试探都行），由主控当场接话；收场写结果与实际反应（statePatch 的 factions／relationships／changes），不要预告成未来的事，也不要另立剧情账——这事演完即止，最多在 haremNews 留一句。':'本旬各派按兵不动：只在 haremNews 留一句可见痕迹（谁得了差事、谁被赏），不得平地起派系冲突。');
-  return `\n【派系动向·本旬】\n${rows}${ownLine}${off}\n${rule2}不得替主控表态或站队。`;
+function currentFactionMove(s){
+  const now=xunSerial(s.time);
+  return s.factions?.find(f=>f?.step&&!f.stepPlotId&&f.stepNow===now&&activeFactionLeader(s,f));
+}
+function factionOpeningAgenda(s,allowed){
+  const f=allowed&&currentFactionMove(s);
+  if(!f)return '';
+  const lead=activeFactionLeader(s,f);
+  return '\n【本轮派系来意】'+f.name+'由'+npcLifeName(lead,s)+'领衔，打算：'+f.step+
+    '。这一安排尚未发生。只写主控亲历或当面听见的第一步，按真实在场人员标 who。确由使者传话才标明 envoy。交代人、事与物件的由来，停在玩家可回应之处，不把计划当成已知的往事。';
+}
+// 一步只跟随发出这份来意的场次。发言须可回到收尾前原行，旁人转述不能证明这派得手。
+function factionStepSnapshot(s,f){
+  if(!f||currentFactionMove(s)!==f)return null;
+  return {f,who:activeFactionLeader(s,f),serial:f.stepNow,step:f.step,hostile:f.stepLine==='敌对'};
+}
+function sameFactionMove(s,ref){
+  return !!ref&&currentFactionMove(s)===ref.f&&ref.f.step===ref.step&&ref.f.stepNow===ref.serial&&
+    activeFactionLeader(s,ref.f)===ref.who;
+}
+function settleFactionMove(s,ref,claim,rows,envoy){
+  if(!sameFactionMove(s,ref))return false;
+  const {f,serial,hostile}=ref;
+  factionClearStep(f);
+  if(!claim||claim.name!==f.name||!['foiled','landed','attempted'].includes(claim.outcome))return false;
+  const who=factionNpcKey(s,claim.who),quote=typeof claim.quote==='string'?claim.quote.trim():'';
+  const row=rows[dialogueIndex(claim.line)];
+  const principal=who&&[f.leader,...(f.members||[])].some(w=>factionNpcKey(s,w)===who);
+  const messenger=who&&envoy&&factionNpcKey(s,envoy.who)===who&&factionNpcKey(s,envoy.from)===ref.who;
+  if(!who||npcStoryExit(s,who)||!principal&&!(messenger&&claim.outcome==='attempted')||
+    !quote||!dialogueWitnessFor(row)||factionNpcKey(s,row.who)!==who||row.text?.trim()!==quote)return false;
+  if(hostile){
+    f.hostileTurns=[...new Set([...(f.hostileTurns||[]),serial])].slice(-9);
+    if(claim.outcome==='foiled')f.esc=0;
+    else if(claim.outcome==='landed')f.esc=Math.min(2,(Number(f.esc)||0)+1);
+  }
+  f.notes=[...(f.notes||[]),{xun:fmtTime(),text:(npcLifeName(who,s)+'：'+quote).slice(0,90)}].slice(-4);
+  if(s===state)recalcFactionAttitude(f);
+  return true;
 }
 
 /* ============================================================ 派系互斗与自动入系
@@ -8964,7 +8971,7 @@ function factionRivalryTick(){ // 派系互斗：两派之间自己起一场，�
   const title=`${a.name}与${b.name}起了争执`;
   state.plots.push({id:`p-rivalry-${now}`,line:'支线',title,stage:'进行中',
     earliest:now,latest:null,dueText:'',goal:`${a.name}（领袖${a.leader}）与${b.name}（领袖${b.leader}）${cause.goal}。`,note:'六宫里只传了些风声，谁占上风还不清楚。',next:cause.next,tie:'派系争斗',rumor:true,
-    rivalry:{a:a.name,b:b.name,sideA:a.leader,sideB:b.leader,cause:cause.title}});
+    rumor:true,touch:now,rivalry:{a:a.name,b:b.name,sideA:a.leader,sideB:b.leader,cause:cause.title}});
   meta.lastRivalry=now;
   console.info('[派系互斗] '+title);
   return {a,b,cause};
@@ -12074,7 +12081,7 @@ function npcLifeReadNews(entries){
 }
 function npcLifePrompt(){
   const book=npcLifeBook();
-  if(book.turn!==state.turn||book.resolved===book.turn||!book.slots.length)return '';
+  if(book.turn!==state.turn||book.resolved===book.turn||!book.slots?.length)return '';
   const rows=book.slots.filter(id=>npcLifeEligible(id)&&!book.fixedSlots?.[id]&&!npcLifeFixed(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed)).map(id=>{
     const n=state.npcs[id],a=n.lifeArc||{};
     const openingFam=n.profile?.biography?.find(entry=>/^出身|选秀.*出身/.test(entry?.text||''));

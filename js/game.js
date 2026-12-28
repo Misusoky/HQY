@@ -579,7 +579,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         const v=obj[nm]||{};
         if(FACTION_ATTITUDES.includes(v.attitude))f.attitude=v.attitude;
         factionUpdateMembers(state,f,v.members);
-        if(v.step!=null)f.step=String(v.step).slice(0,90);
         if(v.note)f.notes=[...(f.notes||[]),{xun:fmtTime(),text:String(v.note).slice(0,90)}].slice(-4);
         if(v.defunct===true&&factionCanCollapse(f))retireFaction(state,f);
       }
@@ -1295,7 +1294,7 @@ function plotChangesFor(payload,ctx,action){
   const edits=[payload.statePatch.plots].flat(),proof=plotWitnesses(payload,ctx);
   const words=ctx?(ctx.lines||[]).filter(x=>x.who==='me').map(x=>x.text):[action];
   const open=activePlots(),known=new Set(state.plots?.map(p=>p?.id));
-  let space=PLOT_ACTIVE_CAP-open.filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId).length;
+  let space=PLOT_ACTIVE_CAP-open.filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry).length;
   const accepted=[];
   for(const x of edits){
     if(!patchRecord(x)||typeof x.id!=='string'||!x.id.trim()||x.id===DESTINY_PLOT_ID||x.schemeId)continue;
@@ -4854,9 +4853,12 @@ const Game={
     }
     if(woo&&state.openingWoo)state.openingWoo.done=true;
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
+    // 旬首空出的时机才承接排期。拒见来客后不改派另一个人敲门。
+    const factionTurn=!!(adj.factionNow&&noOther&&!visitHit&&!npcVisit&&!adj.empDue&&!courtDetained(state)&&
+      meta.factionShownTurn!==state.turn&&!festivalOf(state.time));
     let emperorAtGate=false;
     const proceed=()=>{
-      if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!visitHit&&!npcVisit&&!dueNow.length){
+      if(!schemeHit&&!adj.stale.length&&!adj.pendStale.length&&!visitHit&&!npcVisit&&!dueNow.length&&!factionTurn){
         this._runNpcLife();
         return;
       }
@@ -4873,8 +4875,8 @@ const Game={
       if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
       else msg+='玩家点「结束对话」后统一结算本旬；';
       const focusLabel=schemeHit?'旬首·暗流 '+adj.schemeFire[0].who:dueNow.length?'旬首·引线到期 '+dueNow[0].title:
-        visitHit?'旬首·帝至':npcVisit?'旬首·来访 '+dispName(npcVisit.id):'旬首·发酵处置';
-      this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
+        visitHit?'旬首·帝至':npcVisit?'旬首·来访 '+dispName(npcVisit.id):factionTurn?'旬首·派系动向':'旬首·发酵处置';
+      return this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_factionTurn:factionTurn,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
     };
     const consortGate=()=>{
       if(npcVisit&&!woo&&typeof SocialVisits!=='undefined'&&SocialVisits.offer(npcVisit,()=>{npcVisit=null;proceed()}))return;
@@ -4883,7 +4885,7 @@ const Game={
         if(!yes)npcVisit=null;
         proceed();
       }))return;
-      proceed();
+      return proceed();
     };
     // 真实登门才过门房；帝低恩宠时的旬首召见/偶逢不改成自家来客。
     if(visitHit&&favor>=60&&this.offerGateVisit(emperorKey(),yes=>{
@@ -4891,7 +4893,7 @@ const Game={
       if(!yes)visitHit=false;
       consortGate();
     }))return;
-    consortGate();
+    return consortGate();
   },
   chooseTopTitle(index){
     const pick=this._topPick;
@@ -5074,9 +5076,12 @@ const Game={
       opts?.whoHint||opts?._npcLifeVisitor||opts?.freeAction||opts?.mode?.kind==='act'||opts?.mode?.kind==='fest');
     const primaryEvent=!!(adj.due?.length||adj.overdue?.length||adj.stale?.length||
       adj.pendStale?.length||adj.schemeFire?.length||adj.fest||adj.gardenMeet||adj.empDue);
-    const factionAgenda=factionOpeningAgenda(state,adj.factionNow&&!namedVisit&&!primaryEvent);
+    const factionAgenda=factionOpeningAgenda(state,!!opts?._factionTurn&&adj.factionNow&&!namedVisit&&!primaryEvent);
     adj.factionNow=!!factionAgenda;
-    if(factionAgenda)msg+=factionAgenda;
+    if(factionAgenda){
+      adj.factionMove=factionStepSnapshot(state,currentFactionMove(state));
+      msg+=factionAgenda;
+    }
     const bigEvent=!!((adj.due&&adj.due.length)||(adj.overdue&&adj.overdue.length)||(adj.stale&&adj.stale.length)||(adj.pendStale&&adj.pendStale.length)||(adj.schemeFire&&adj.schemeFire.length)||adj.fest||adj.gardenMeet||adj.empDue||adj.factionNow);
     const sceneLike=!!(opts&&(opts.allowScene||opts._xunPop||opts.whoHint||opts.meetWho||opts.foodFx||(opts.mode&&(opts.mode.kind==='fest'||opts.mode.who))));
     if(adj.text)msg+='\n'+adj.text;
@@ -5087,7 +5092,7 @@ const Game={
     msg+=sceneConflictContinuity(state,opts?.whoHint,conflictAsked,recall);
     const spyPrompt=npcSpyPrompt();
     msg+=spyPrompt;
-    if(opts?._lifeOpening)msg+=npcLifePrompt();
+    if(opts?._lifeOpening)msg+=npcLifePrompt()+(namedVisit||primaryEvent?'':factionRivalryBrief());
     const meetingWho=opts?._npcLifeVisitor||opts?.meetWho||opts?.displayGuest||(!opts?._xunPop&&opts?.whoHint);
     if(meetingWho)msg+=npcDisclosureBrief(canonicalSceneWho(meetingWho),recall);
     const lifeCandidate=meetingWho&&!adj.fest?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
@@ -5301,6 +5306,7 @@ const Game={
         chronicleAdd('御花园偶得把柄：'+gardenFind.t);
         persistCurrent();
       }
+      if(adj.factionMove&&p.hasEvent&&p.scene&&!p._exitBlocked)ensurePlotMeta().factionShownTurn=state.turn;
       state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0)); // 用尽即从行囊除名，别留一行「已典出」
       syncActionState();UI.updateStatusbar();
       if(this.showCourtEnding())return;
@@ -5347,12 +5353,12 @@ const Game={
     const target=opts?.visitId||opts?.meetWho||opts?.incense?.who;
     const id=target&&(canonicalSceneWho(target)||target);
     const actor=id&&owner.npcs?.[id],room=opts?.visitId&&residenceOf(owner,id);
-    const targetLive=()=>!id||(
+    const targetLive=()=>(!adj.factionMove||sameFactionMove(owner,adj.factionMove))&&(!id||(
       (actor?owner.npcs?.[id]===actor:isEmperorInSave(owner,id))&&!npcStoryExit(owner,id)&&!courtInPeril(id,owner)&&
       (!opts?.visitId||!courtDetained(owner)&&!npcVisitedThisXun(target)&&room===residenceOf(owner,id)&&
         (!opts.visitKind||opts.visitKind==='visit'||samePalaceActions(owner,id).includes(opts.visitKind)))&&
       (!opts?.gardenWalk||courtItemTargets(owner,'择人').includes(id))&&
-      (!opts?.incense||courtItemTargets(owner,'迷香').includes(id)));
+      (!opts?.incense||courtItemTargets(owner,'迷香').includes(id))));
     const canUse=()=>(!opts?.incense||incenseStock(owner,used))&&state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
       !used.displayed&&!used.durable&&(!opts.foodFx||Number(state.energy)<ENERGY_MAX);
     const openingForm=adj.fest?'banquet':
@@ -7732,7 +7738,10 @@ const Game={
         (sceneCtx.intrigue?'主控布局的目的、数值和处分由游戏按原目标处理。不另判失势，不写数值变动。':'另判公开失势：如果在场盟友或有权者已经撤回支持、收回差事或公开改口，顶层写 schemeImpactSide 为 attacker 或 defender，并在 schemeImpactEvidence 逐字引用这一幕；否则两字段都留空。私下让步、失去一轮机会、只是有传闻或个别人心里害怕都不算公开失势。忌惮与派系实力只由游戏据此计算，不写任何相关数值进 statePatch。'),
       '本场完整记录（按先后）：'+JSON.stringify(schemeSettlementRows(sceneCtx.lines).map(r=>({type:r.who,who:r.name,rumor:r.rumor||undefined,text:r.text})))
     ].join('\n'):'';
-    const plotAsk=scenePlotAsk(sceneCtx);
+    const move=this._sceneBookings.get(sceneCtx)?.adj?.factionMove;
+    const factionAsk=sameFactionMove(state,move)?'\n【本场派系核验】原来意'+JSON.stringify({name:move.f.name,step:move.step})+
+      '。只对已经演到的这一步报顶层 factionResult:{name,who,line,quote,outcome}。who 为在场领袖或成员，line 和 quote 为整场实况的 L 行号与该行完整原话或动作。实际得手 landed，明确受阻 foiled，仅尝试 attempted。使者传话至多算尝试。传闻、假设、转述、未演到或无依据则不报。':'';
+    const plotAsk=scenePlotAsk(sceneCtx)+factionAsk;
     const promiseMentioned=(sceneCtx.lines||[]).some(l=>!l.rumor&&['me','npc'].includes(l.who));
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
@@ -7747,7 +7756,7 @@ const Game={
 【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
     const tests=sceneCtx.skillTests?.some(t=>t.known&&t.win)?
       '\n【考较实练】仅当已习之艺当场判胜，且确实凭这一手办成，顶层 skillResults:[{skill:"该艺",done:true,quote:"判定后实录中确认办成的原话或动作",gain:1或2}]。每艺一次，不写入 statePatch。':'';
-    this.requestScene(msg+lookNote+pendingNote+promotion+rank+tests+promiseAsk+SCENE_GIFT_CONTINUITY+npcSpyPrompt(),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    return this.requestScene(msg+lookNote+pendingNote+promotion+rank+tests+promiseAsk+SCENE_GIFT_CONTINUITY+npcSpyPrompt(),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     if(sceneCtx?.night)return;
@@ -7826,6 +7835,8 @@ const Game={
       row.giftOnly&&=g.kind==='gift'&&g.removed;giftTotals.set(g.who,row);
     }
     const agenda=this._sceneBookings.get(sceneCtx);
+    if(agenda?.adj?.factionMove&&!p._exitBlocked)settleFactionMove(state,agenda.adj.factionMove,p.factionResult,
+      this.sceneItemReviewRows(sceneCtx),sceneCtx.envoy);
     finalize(p,{focus:agenda?.focus||Game._lastFocus||'剧情',choice:'剧情应对',adj:agenda?.adj,playerWords:scenePlayerWords(sceneCtx)});
     this._sceneBookings.delete(sceneCtx);
     if(sceneCtx?.banquet){
