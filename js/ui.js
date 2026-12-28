@@ -3088,7 +3088,7 @@ const UI={
   },
   sheetOuting(){ // 出宫：腰牌与银两打点是各自独立的门禁方式
     const p=state.protagonist||{};
-    const pass=hasPalacePass(),fav=chamberFavor();
+    const {pass,fav,cost,block}=palacePetition();
     const status=`<div class="itemrow"><span>御赐腰牌</span><span class="cnt">${pass?'在身':'无'}</span></div>
       <div class="itemrow"><span>银两</span><span class="cnt num">${esc(p.silver??0)} 两</span></div>`;
     if(cityTripActive(state))return `<div class="sec"><div class="sec-cap">已在宫外</div>
@@ -3104,9 +3104,9 @@ const UI={
         `<button class="npcrow" ${Number(p.silver||0)<CITY_GATE_COST?'disabled':''} onclick="Game.departCity(true)">
           <span class="nr-main"><span class="nr-name">打点出宫</span><span class="nr-role">本次离宫付一次，同一趟逛多处不重复付钱</span></span>
           <span class="nr-rel num">${CITY_GATE_COST} 两</span></button>
-        <button class="npcrow" ${fav>50?'':'disabled'} onclick="Game.askPalacePass()">
-          <span class="nr-main"><span class="nr-name">向皇帝求腰牌</span><span class="nr-role">帝宠 ${esc(fav)}／需 51</span></span>
-          <span class="nr-rel num">精力 ${focusEnergyCost('社交拜访')}</span></button>`}
+        <button class="npcrow" ${block?'disabled':''} onclick="Game.askPalacePass()">
+          <span class="nr-main"><span class="nr-name">向皇帝求腰牌</span><span class="nr-role">帝宠 ${esc(fav)}／需 51${fav>50&&block?' · '+esc(block):''}</span></span>
+          <span class="nr-rel num">精力 ${cost}</span></button>`}
       </div>`;
   },
   sheetBlackMarket(){

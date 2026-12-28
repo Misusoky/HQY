@@ -15,7 +15,7 @@ function env(){
     HIDDEN_FORMULAS:[{skill:'药',threshold:80,title:'《隐脉遗抄》'}],MAIN_LINE_IDS:['a'],MAIN_LINES:{a:{name:'岁安'}},
     loadSettings:()=>({apiKey:ctx.key,baseUrl:ctx.base||'https://fixture.example/v1',model:'test-model',otherModel:ctx.otherModel}),
     configuredApi:(s,lane)=>lane==='other'&&ctx.otherConfig?ctx.otherConfig:{...s,model:lane==='other'&&(s.otherModel||'').trim()||s.model},
-    fmtTime:()=>'三月上旬',wisdomOf:()=>63,mlFavor:()=>52,courtDetained:()=>false,cityTripActive:()=>false,
+    fmtTime:()=>'三月上旬',wisdomOf:()=>63,mlFavor:()=>52,courtDetained:()=>false,cityTripActive:()=>false,hasPalacePass:()=>false,
     persistCurrent:()=>{if(ctx.failSave)return false;saves.push({points:ctx.state.protagonist.points,known:ctx.state.butterflyKnown});return true},
     UI:{openNativePopup:d=>d.open=true,closeNativePopup:d=>d.open=false,updateStatusbar(){}},
     callModel:(q,opts)=>{calls.push({q,opts});return ctx.response(q,opts)},

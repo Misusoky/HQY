@@ -1086,7 +1086,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     return it;
   }
   if(it.src==='御赐'||it.hiddenFormula)it.pawnable=false;
-  if(rankGiftOf(it)||it.plotId||it.heqinRelic){it.usable=false;it.pawnable=false}
+  if(it.name==='出宫腰牌'||rankGiftOf(it)||it.plotId||it.heqinRelic){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=(isOrnament(it)||(typeof Dressing!=='undefined'&&Dressing.partOf(it)==='makeup'))&&!CRAFT_MATERIALS[it.name];
   if(ornament&&!it.description&&typeof Dressing!=='undefined'){
@@ -1217,7 +1217,7 @@ function consumeStoryStock(it){
 }
 function sameStock(a,b){
   if(a.name!==b.name||(a.note||'')!==(b.note||'')||a.plotId!==b.plotId||
-    a.pieceId||b.pieceId||a.displayed||b.displayed||a.crafted||b.crafted||
+    a.pawned||b.pawned||a.pieceId||b.pieceId||a.displayed||b.displayed||a.crafted||b.crafted||
     a.cook||b.cook||a.keepsake||b.keepsake)return false;
   // 早期赠物只在备注内保存来源。仅凭完整同一备注兼容，并且不能有相互冲突的实物字段。
   const legacy=!a.src&&b.src&&a.note?.startsWith(b.src+' · ');
@@ -1259,7 +1259,7 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
       }
       continue;
     }
-    const candidates=state.inventory.filter(o=>sameStock(o,it));
+    const candidates=it.name==='出宫腰牌'?[]:state.inventory.filter(o=>sameStock(o,it));
     const existing=candidates.length===1?candidates[0]:null;
     if(existing){
       const count=Number(existing.count);
@@ -1290,12 +1290,12 @@ function purchaseStock(item,amount,currency='silver',options={}){
   return true;
 }
 function pawnAllowed(it){
-  return !!it?.pawnable&&!it.displayed&&!it.pawned&&!it.durable&&!it.equipped&&!it.plotId&&!it.heqinRelic&&
+  return !!it?.pawnable&&it.name!=='出宫腰牌'&&!it.displayed&&!it.pawned&&!it.durable&&!it.equipped&&!it.plotId&&!it.heqinRelic&&
     !it.keepsake&&!it.hiddenFormula&&!it.rankGift&&it.src!=='御赐'&&!SHOP_SYSTEM.has(it.name)&&
     Number.isSafeInteger(Number(it.count))&&Number(it.count)>0;
 }
 function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/毒物，当票不算
-  if(!it||!it.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0||it.displayed||
+  if(!it||!it.name||it.name==='出宫腰牌'||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0||it.displayed||
     it.pawned||it.plotId||it.heqinRelic||it.hiddenFormula||it.rankGift||it.durable||it.equipped||SHOP_SYSTEM.has(it.name))return false;
   const blob=String(it.name)+' '+String(it.note||'')+' '+String(it.src||'')+' '+((Array.isArray(it.traits)?it.traits:[]).join(''));
   if(/御赐|禁物|剧毒|信物/.test(blob))return false;

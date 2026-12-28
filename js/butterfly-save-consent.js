@@ -31,7 +31,7 @@ const ButterflySaveConsent=(()=>{
         data[label]={日期:fmtTime(s.time),旬次:num(s.turn)+1,位份:text(s.courtTable?courtLabel(p.rank,'',s):p.rank),精力:num(s.energy),银两:num(p.silver),
           积分:num(p.points),气血:num(attrs.体质),根基:num(p.constitutionBase),慧心:wisdomOf(s),忌惮:num(attrs.忌惮),帝宠:mlFavor(s),
           禁足:!!courtDetained(s),不宜出宫:!!s.pregnancy,在宫外:cityTripActive(s),
-          有御赐出宫腰牌:inventory.some(x=>x?.name==='出宫腰牌'&&(x.src==='御赐'||/^御赐/.test(x.note||''))&&num(x.count)>0)};
+          有御赐出宫腰牌:hasPalacePass(s)};
       }else if(id==='inventory'){
         data[label]=inventory.filter(x=>x?.name&&num(x.count)>0).map(x=>({名称:text(x.name),件数:num(x.count),品质:text(x.quality,24)}));
       }else if(id==='tasks'){

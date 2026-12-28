@@ -21057,8 +21057,19 @@ function cityMarketStock(s,key,good){
 const CITY_GATE_COST=15;
 const PALACE_OUTSIDE='京城·宫外';
 function hasPalacePass(s=state){
-  return (s?.inventory||[]).some(it=>it?.name==='出宫腰牌'&&
-    (it.src==='御赐'||/^御赐/.test(it.note||''))&&(Number(it.count)||0)>0);
+  // 早期腰牌仅把御赐记在备注。已有明确的其它来源时，备注不能当作验牌凭证。
+  return (Array.isArray(s?.inventory)?s.inventory:[]).some(it=>it?.name==='出宫腰牌'&&
+    (it.src==='御赐'||(!it.src||it.src==='行囊')&&/^御赐(?:[· ]|$)/.test(it.note||''))&&
+    !it.pawned&&!it.displayed&&!it.keepsake&&!it.plotId&&!it.pieceId&&!it.crafted&&!it.mat&&!it.cook&&
+    Number.isSafeInteger(Number(it.count))&&Number(it.count)>0);
+}
+function palacePetition(s=state){
+  const cost=focusEnergyCost('社交拜访'),fav=mlFavor(s),pass=hasPalacePass(s);
+  const audience=courtDetained(s)?'禁足期间不能求见':cityTripActive(s)?'请先回宫':
+    !activeEmperor(s)||s.emperor?.absence||currentEmperorIds(s).some(id=>courtInPeril(id,s))?'圣驾暂不接见':
+    !Number.isFinite(s.energy)||s.energy<cost?'精力不足':'';
+  const eligible=!pass&&Number.isFinite(fav)&&fav>50;
+  return {cost,fav,pass,eligible,audience,block:pass?'御赐腰牌已在囊中':!eligible?'帝宠尚浅（宠爱须超过 50）':audience};
 }
 function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}
 function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
@@ -21075,8 +21086,8 @@ const OUTINGS={
 const PLACES={
   yangxin:{name:'养心殿',keys:['养心殿','御案','御书房'],bg:'assets/scenes/yangxin.jpg',acts:[
     {label:'求见',go:'visitNpc',arg:'皇帝',cost:20},
-    {label:'请赐封号',go:'askEpithet',cost:20},
-    {label:'求出宫腰牌',go:'askPalacePass',cost:20,show:()=>chamberFavor()>50&&!hasPalacePass()}
+    {label:'请赐封号',go:'askEpithet',cost:focusEnergyCost('社交拜访')},
+    {label:'求出宫腰牌',go:'askPalacePass',cost:focusEnergyCost('社交拜访'),show:()=>palacePetition().eligible}
   ]},
   liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[]},
   library:{name:'藏书阁',keys:['藏书阁','书阁'],bg:'assets/scenes/library.jpg',acts:[

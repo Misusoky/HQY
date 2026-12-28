@@ -1595,7 +1595,10 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
 function guardActionCosts(p,opts){
   const patch=p?.statePatch;
   if(!patchRecord(patch))return;
-  if(opts?.cityOuting||opts?.foodFx)guardSceneSilver(p);
+  if(opts?.cityOuting||opts?.foodFx||opts?.passPetition)guardSceneSilver(p);
+  if(opts?.passPetition)for(const k of Object.keys(patch)){
+    if(k==='inventory'||k.startsWith('inventory.')||k.startsWith('items.'))delete patch[k];
+  }
   if(opts?.cityOuting||opts?.useRef){
     for(const k of Object.keys(patch)){
       if(k.startsWith('items.')){delete patch[k];continue}
@@ -1862,6 +1865,7 @@ function sceneRecordAudience(ctx){
 }
 function turnRecordAudience(meta,payload,act,awaitsChoice){
   if(meta?.choice==='剧情应对')return sceneRecordAudience(sceneCtx);
+  if(meta?.opts?.passPetition)return [meta.opts.passPetition.who];
   if(awaitsChoice)return [canonicalSceneWho(payload.scene?.who)].filter(Boolean);
   if(act)return [pendingWorkTickets.get(act)?.id||act.order?.npc].filter(Boolean);
   // 没能见到本人不能算共同经历。个人行动留给玩家，公报、明发的旨意及席间献艺另有公共记录。
@@ -3549,7 +3553,7 @@ const Game={
         if(note)return `<div class="place-act" role="status">${esc(note)}</div>`;
       }
       const tea=a.arg==='teahouse',teaBlocked=tea&&this.teahouseBlock(marketKey());
-      const visited=a.go==='visitNpc'&&(npcVisitBlock(state,npcVisitKey(a.arg))||(npcVisitedThisXun(a.arg)?'本旬已拜访':''));
+      const visited=['askEpithet','askPalacePass'].includes(a.go)?palacePetition().audience:a.go==='visitNpc'&&(npcVisitBlock(state,npcVisitKey(a.arg))||(npcVisitedThisXun(a.arg)?'本旬已拜访':''));
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${visited||short||teaBlocked||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">'+esc(visited)+'</span>':tea?'<span class="pa-cost">'+esc(teaBlocked||'精力 '+TEAHOUSE_ENERGY+' · 银两 '+TEAHOUSE_FEE)+'</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
     }).join('')+(typeof OutsideTalk!=='undefined'?OutsideTalk.placeAction(this._place):'')+
@@ -3932,33 +3936,50 @@ const Game={
   },
   askEpithet(){
     if(this._place!=='yangxin'||phase!=='FOCUS_SELECT'||state.epithetPetition?.turn===state.turn)return;
-    if(courtDetained()||disguiseActive(state)){toast('禁足或易容期间不能请封');return}
+    const {audience,cost}=palacePetition();
+    if(audience){toast(audience);return}
     const {title,epithet}=protagonistRankParts(state);
-    if(epithet||(!RANK_ORDER.includes(title)&&state.protagonist.rank!==TOP_PEER)||title==='皇后'||!(state.energy>=20))return;
+    if(epithet||(!RANK_ORDER.includes(title)&&state.protagonist.rank!==TOP_PEER)||title==='皇后')return;
     // 与御赐腰牌同一宠爱门槛。御答由本地裁定，普通对话没有赐号权限。
     const favor=chamberFavor();
     const grant=favor>50?wlPick(['嘉','昭','温','静','安','惠','柔','和']):'';
     const reply=grant?`帝曰：「准了。赐你一个『${grant}』字。」`:
       `帝曰：「情分尚浅，此事容后再议。」（宠爱 ${favor}／需 51）`;
     state.epithetPetition={turn:state.turn,reply};
-    state.energy-=20;
+    state.energy-=cost;
+    if(state.time)noteImperialContact(state);
     if(grant)state.protagonist.rankEpithet=grant;
     chronicleAdd('养心殿请赐封号。'+reply,[emperorKey()]);
     syncActionState();
     UI.updateStatusbar();
     this.renderPlaceActs();
   },
-  askPalacePass(){ // 出宫腰牌：宠爱 > 50 时向帝开口，得一块御赐腰牌（入行囊，可反复出入）
+  askPalacePass(){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(courtDetained()){toast('禁足期间不能求见');return}
-    if(hasPalacePass()){toast('御赐腰牌已在囊中');return}
-    const fav=chamberFavor();
-    if(!(fav>50)){toast(`帝宠尚浅（宠爱 ${fav}／需 51），此时开口只会碰壁`,3200);return}
-    if((state.energy??0)<0){$('#mapview').classList.remove('on');this.collapse();return}
+    const {block,cost}=palacePetition();
+    if(block){toast(block);return}
+    const who=emperorSceneId(),where=PLACES.yangxin.name;
+    const passPetition={who,where,king:state.world?.emperor,name:state.world?.emperor?.name,
+      place:this._place,room:state.location,player:state.protagonist,rank:state.protagonist.rank};
     UI.closeSheet();
-    addToInventory([{name:'出宫腰牌',count:1,note:'御赐·可出入宫门',usable:false,pawnable:false,src:'御赐'}],{palacePass:true});
-    const msg=`第${xunNo()}旬第一轮：玩家往养心殿，向帝开口求一块出宫的腰牌。她如今的宠爱为 ${fav}（已过五十），帝会应下。腰牌已由前端落入行囊——不要写拒绝，也不要写她再讨第二次；正文只写她如何开口、帝如何给、给了什么话或叮嘱。可带一处帝设的招牌细节，也可让他提一句口头约束（几时回、不可声张），但不扣腰牌、不另设条件。本旬其余安排与在途引线照常承接。`;
-    this.round1(msg,'求腰牌',focusEnergyCost('社交拜访'),{skipDice:true,whoHint:'皇帝',mode:{kind:'act',text:'向帝求腰牌',who:'皇帝',ctx:['养心殿','出宫','腰牌']}});
+    const receipt={from:who,to:'player',where,item:'出宫腰牌',stage:'done',effective:true,quote:'逐字引述交付的完整原句'};
+    const msg=`第${xunNo()}旬第一轮：你往${where}求出宫腰牌，帝宠已过五十，帝当面赐下一块。写亲授与叮嘱，交到手为止，不另设条件、不代你答应别的事。顶层 palacePass 填 ${JSON.stringify(receipt)}。引文用正文完整叙述句，或本场帝本人交付的整段动作或原话。若继续相谈，scene.who、where 与授牌人、地点一致；前端验收后入囊，不在 statePatch 重发或另收银两。`;
+    return this.round1(msg,'求腰牌',cost,{passPetition,skipDice:true,whoHint:who,mode:{kind:'act',text:'向帝求腰牌',who,ctx:[where,'出宫','腰牌']}});
+  },
+  passPetitionCurrent(t){
+    return !t||!palacePetition().block&&state.world?.emperor===t.king&&state.world?.emperor?.name===t.name&&
+      emperorSceneId()===t.who&&state.location===t.room&&t.place===this._place&&
+      t.player===state.protagonist&&t.rank===state.protagonist.rank;
+  },
+  passPetitionIssue(p,t){
+    if(!t)return '';
+    const r=p?.palacePass,sc=p?.scene;
+    const here=p?.hasEvent?sc?.state==='ongoing'&&sc.where===t.where&&isEmperorInSave(state,sc.who)&&
+      !this.visitOpeningCastIssue(p,t.who):!sc;
+    if(here&&(!p.visitReception||p.visitReception==='met')&&r?.from===t.who&&r.to==='player'&&r.where===t.where&&
+      r.item==='出宫腰牌'&&r.stage==='done'&&r.effective===true&&typeof r.quote==='string'&&r.quote.trim()&&
+      plotWitnesses(p).some(w=>(w.type==='narr'||isEmperorInSave(state,w.who))&&witnessQuoteMatches(w,r.quote.trim())))return '';
+    return '【授牌】帝在养心殿当面授予你出宫腰牌。请在顶层按原格式回填 palacePass，逐字引用授牌的完整原句。';
   },
   openFamily(key){
     gongpuPane='家族';
@@ -5766,6 +5787,13 @@ const Game={
         }
         if(p.statePatch)for(const k of Object.keys(p.statePatch))if(k==='inventory'||k.startsWith('inventory.'))delete p.statePatch[k];
       }
+      if(opts?.passPetition){
+        const added=[];
+        addToInventory([{name:'出宫腰牌',count:1,note:'御赐·可出入宫门',usable:false,pawnable:false,src:'御赐'}],{palacePass:true,added});
+        if(added.length!==1||!state.inventory.includes(added[0])||!hasPalacePass())throw new Error('腰牌未能入囊，未扣精力。');
+        noteImperialContact(state);
+        recordCardNote(p,'御赐出宫腰牌 ×1');
+      }
       if(opts?.arrival)this.resolveArrival(opts.arrival,true);
       if(taught)recordCardNote(p,taught);
       const posted=finalize(p,{focus,adj,opts,plotPlan});
@@ -5866,6 +5894,7 @@ const Game={
     const visitCastWho=ordinaryVisit&&!adj.empDue&&(opts?.visitId||opts?.socialAppointment&&meetingWho||opts?.meetWho||opts?.displayGuest);
     const visitPlan=opts?.visitId?npcVisitPlan(state,opts.visitId,opts.visitKind||'visit'):null;
     const review=p0=>{
+      if(opts?.passPetition){const issue=this.passPetitionIssue(p0,opts.passPetition);if(issue)return issue}
       if(visitPlan){const issue=this.visitOpeningIssue(p0,opts.visitId,visitPlan.room);if(issue)return issue}
       if(adj.rivalry&&(p0?.scene?.state!=='ongoing'||this._gardenMeetMissed(p0,adj.rivalry.who)))
         return '【两派争执】请让选定交谈的本人开口，scene.state="ongoing"。先听当事人怎么说，不代玩家帮忙。';
@@ -5899,7 +5928,7 @@ const Game={
     const id=target&&(canonicalSceneWho(target)||target);
     const actor=id&&owner.npcs?.[id];
     const arrivalRoom=opts?.arrival&&this.homeLocation(),arrivalName=opts?.arrival&&actor?.realName;
-    const targetLive=()=>pendingWorkLive(opts?._pendingWork)&&(!opts?.arrival||(
+    const targetLive=()=>this.passPetitionCurrent(opts?.passPetition)&&pendingWorkLive(opts?._pendingWork)&&(!opts?.arrival||(
       !courtDetained(owner)&&arrivalRoom===this.homeLocation()&&actor?.realName===arrivalName&&
       ordinaryVisitorAvailable(owner,id,opts.arrival.reasonKind==='woo')&&
       (opts.arrival.reasonKind!=='woo'||openingWooActive())))&&(!opts?.socialAppointment||SocialVisits.canCommit(opts.socialAppointment))&&
@@ -5926,12 +5955,13 @@ const Game={
       lastRequest=request;request.busy=true;
       const job={kind:reqKind,review,planTask,openingForm,openingWho,plotIds:plotPlan.refs.map(p=>p.id)};
       const inkAction=request.inkAction=storyInk(modelLaneFor(job),request.inkAction);
-      const strictReview=!!(adj.rivalry||opts?.incense||adj.schemeFire?.length||adj.gardenMeet||opts?.socialAppointment||plotPlan.direct||visitCastWho);
+      const strictReview=!!(opts?.passPetition||adj.rivalry||opts?.incense||adj.schemeFire?.length||adj.gardenMeet||opts?.socialAppointment||plotPlan.direct||visitCastWho);
       const reviewError=adj.schemeFire?.length?'这次暗流铺排未能和实际剧情状态一致，请重试。':'这次相见的人物或来意未能铺排正确，请重试。';
       return callModel(msg,{...job,inkAction,storyAction,strictReview,reviewError}).then(raw=>{
         if(!live()||lastRequest!==request)return;
         if(!targetLive()){UI.hideBusy();this.errBackHome();toast('会面对象或地点有变，未消耗物件和精力');return}
         const p=parsePayload(raw,inkAction&&storyAction);
+        if(this.passPetitionIssue(p,opts?.passPetition))throw new Error('未能核准授牌经过，未扣精力，请重试。');
         if(adj.rivalry&&(p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,adj.rivalry.who)))throw new Error('未能与约谈的当事人见面，尚未扣精力。');
         if(opts?.incense&&!this.incenseWitness(p,opts.incense.who,true))throw new Error('没有收到用香对象的当面反应，尚未扣香与精力。');
         if(plotPlan.direct){
