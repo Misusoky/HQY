@@ -101,6 +101,10 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     delete out.world.residenceOrders;
     if(Array.isArray(s.factions))delete out.world.factionLeaders;
   }
+  if(s.rankProg){
+    const {recognized,meritLog,previousTitle,...rank}=s.rankProg;
+    out.rankProg=rank;
+  }
   if(s.feastOffice&&typeof state!=='undefined'&&s===state)out.掌宴=feastBrief();
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
@@ -123,7 +127,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       out.protagonist.courtStatus=courtTopNote(s);
       delete out.courtTable;
       delete out.topGrant;
-      if(s.rankProg)out.rankProg={...s.rankProg,lastRank:out.protagonist.rank};
+      if(out.rankProg)out.rankProg.lastRank=out.protagonist.rank;
     }
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
@@ -475,7 +479,7 @@ function emperorSocialScene(who){
   const c=sceneCtx;
   if(!c||!UI.isEmperorId(who))return false;
   if(c.chamber)return true;
-  if(c.banquet||c.scheme||c.intrigue||c.supplyHearing||c.investigation||c.promotion||c.pendingWork||c.plotId)return false;
+  if(c.banquet||c.scheme||c.intrigue||c.supplyHearing||c.investigation||c.pendingWork||c.plotId)return false;
   return !c.brief||['social','encounter'].includes(c.brief.kind);
 }
 const EMPEROR_SCENE_ROMANCE=[
@@ -701,7 +705,7 @@ function sceneSkillTestRule(){
 function visitContextScope(s,scene,who,choice,interaction){
   if(choice===undefined||interaction||!scene||scene.who!==who||
       (scene.brief&&!['social','encounter'].includes(scene.brief.kind))||
-      ['chamber','banquet','scheme','intrigue','supplyHearing','investigation','promotion','pendingWork',
+      ['chamber','banquet','scheme','intrigue','supplyHearing','investigation','pendingWork',
        'plotId','lifeMeeting','courtMove','maid','incense','wantWho','craft',
        'skillVerdict'].some(k=>scene[k]))return null;
   const n=s.npcs?.[who];

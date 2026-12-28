@@ -2466,8 +2466,9 @@ const UI={
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.k==='忌惮'&&x.need>100?'另择晋资':x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
-    const logs=(rankProgOf(state).meritLog||[]).slice(-3);
-    const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} +${x.d}`).join(' · ')}</div>`:'';
+    const ledger=rankProgOf(state).meritLog;
+    const logs=Array.isArray(ledger)?ledger.filter(x=>Number.isFinite(x?.xun)&&Number.isFinite(x.d)).slice(-3):[];
+    const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} ${x.reason?esc(x.reason)+' ':''}+${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋级条件</div>${items}${logText}

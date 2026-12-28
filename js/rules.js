@@ -5714,7 +5714,7 @@ function rankScoreOf(rank){
 /* 晋位：门槛与进度全由前端算，模型不得擅自升位。
    四样「晋位之资」——宠爱、忌惮、子嗣、功绩——满足一项即可呈报，每多满足一项多晋一阶
    （PROMOTION_RUNGS 台阶，答应→美人→贵人→嫔…）；need 固定 1，留着只为沿用旧结构。
-   资足那几旬必须把晋位摆上台面（风闻／廷议／名单／册文，或被压一笔「再议」）。 */
+   实际册命才算升位。闲谈和已排定的其他剧情不强插风声或进展。 */
 const RANK_GATE=[
   {max:3, need:1, favor:35, merit:1},   // 官女子—选侍
   {max:7, need:1, favor:50, merit:1},   // 答应—美人
@@ -5772,6 +5772,18 @@ function rankProgOf(s){
   if(!Number.isFinite(Number(p.denied)))p.denied=0;
   p.lastRank=String((st.protagonist||{}).rank||'');
   return p;
+}
+// 出生、宫务按各自已有的一次性记录结算；剧情功绩只随核准的原案或御前实录入账。
+function addCourtMerit(s,reason,amount=1,{story=false}={}){
+  if(!Number.isSafeInteger(amount)||amount<1)return 0;
+  const prog=rankProgOf(s),before=Number(prog.merit)||0;
+  const gain=story?Math.max(0,Math.min(9-before,paceDelta(amount,s))):amount;
+  if(gain<=0)return 0;
+  prog.merit=before+gain;
+  const row={xun:xunSerial(s.time||{}),d:gain};
+  if(reason)row.reason=reason;
+  prog.meritLog=[...(Array.isArray(prog.meritLog)?prog.meritLog:[]),row].slice(-6);
+  return gain;
 }
 function heirAidSpent(prog){
   const spent=Number.isSafeInteger(prog?.heirAidSpent)&&prog.heirAidSpent>=0?prog.heirAidSpent:0;
@@ -5879,29 +5891,16 @@ function rankBrief(s){
   if(L.full)return '\n【晋位】可晋位份已满，不可升位。';
   if(!L.next&&L.queenOccupied&&rankTitleOf(L.cur)==='皇贵妃')return '\n【晋位】主控已至皇贵妃，现任皇后仍在位，不得册立第二位皇后，也不得擅改现任皇后的生死或位份。';
   if(!L.next)return `\n【晋位】已至${L.cur}，位极六宫，无阶可升；册后、夺位、废立皆属重大变局，须有前朝与宫中双重由头，不得轻写。`;
-  const turn=Number(st.turn)||0;
-  const has=L.items.filter(x=>x.ok).map(x=>x.label);
-  const miss=L.items.filter(x=>!x.ok).map(x=>`${x.label} ${x.have}／${x.need}`);
-  const lines=[`\n【晋位·${courtLabel(L.cur,'',st)}】
-已备 ${L.met} 项：${has.join('、')||'无'}${miss.length?`｜还差：${miss.join('、')}`:''}。满足一项即可呈报，每多一项册命多晋一阶。`];
-  lines.push('忌惮门槛随品级上升，晋位后需积攒新的威势；子嗣每实际用于一次晋位，下次门槛增加一位。');
-  lines.push('晋位御赐由册命时自动发放，不在剧情里另发首饰、衣料或赏银，不重复写入行囊和银两。');
+  const current=courtLabel(L.cur,'',st);
+  const lines=['\n【晋位】现为'+current+'。只有本场确实涉及才承接，不强加风声、说项或阻力。'];
+  if(!L.ok)lines.push('目前实绩不足。');
+  else if(!L.canPush)lines.push('暂不能晋位。'+rankBlockText(L));
+  else lines.push('可由玩家在位份页争取，资格不等于已授。');
+  lines.push('册命和相应御赐由游戏核准，不写 protagonist.rank，不另发首饰、衣料或赏银。');
   if(st.courtTable)lines.push(courtTopNote(st));
-  else if(L.queenOccupied)lines.push('现任皇后仍在位，晋位最高到皇贵妃，不得演册后，也不得擅改现任皇后的生死或位份。');
-  if(L.lastDenied===turn&&!(L.ok&&(L.windowOpen||L.breakOpen)))lines.push(`本旬的位份改写已被驳回（${rankBlockText(L)}），本轮不得再写 protagonist.rank。`);
-  if(L.ok){
-    const canNow=L.windowOpen||L.breakOpen;
-    if(!canNow){
-      lines.push(`资已足，但名分不能凭空挪：一年只有四个晋位窗口（季末下旬），下一次在 ${L.nextWinLabel}，还差 ${L.nextWinIn} 旬。本旬只做造势——递话、备礼、托人说项、让风声先出去、摸清谁掌着名单；不得写 protagonist.rank，也不许无缘无故就下旨。`);
-    }else if(turn-L.lastPush>=1){
-      lines.push(`资已足${L.breakOpen?'，且御前那道口子正开着':(L.windowSerial===xunSerial(st.time)?'，本旬正是季末晋位窗口':'，上次晋位窗口的机会仍在')}：晋位由前端直接下册命（位份页「争取晋位」），本旬不必另开与帝的对话，也不要写 protagonist.rank。可写宫中听见风声、谁在拟名单、谁不情愿、谁在等消息，把册命的来由铺出来；册命本身由弹窗呈现。被压住时写清阻力（谁、为什么、下一步找谁），并写 rankPush=true 与 rankBlock。`);
-    }else{
-      lines.push(`本旬晋位已有进展或阻力，承接已经发生的事。`);
-    }
-  }else if(turn-L.lastPush>=4){
-    lines.push(`距上次进展已久：本旬须给一件与晋位相关的实际进展或明确阻力（谁替你说项、谁压着、走哪道手续），落到人、物或文书上；确有进展或受阻写 statePatch.rankPush=true，受阻另写 rankBlock。`);
-  }
-  lines.push(`功绩另记：查清一桩旧案、救驾、家族立功、诞育皇嗣等，写 statePatch["rankProg.merit"]＝现有功绩（${Math.round(Number(rankProgOf(st).merit)||0)}）＋1。位份升降由前端核准，资未足时不认你的改写。`);
+  else if(L.queenOccupied)lines.push('中宫在位，不得另立皇后或擅改其生死、位份。');
+  lines.push('功绩、破格不直接写 statePatch。原案刚查清、救驾或家族立功且确实归功于你，只在对应已兑现的 plots 项附 merit（查清旧案／救驾／家族立功）及 evidence 原文。生产与核查宫务另结。');
+  lines.push('当面确有议位进展、暂缓、皇帝明准破格或亲口记功，顶层 rankEvent:{action:"progress|blocked|exception|merit",speaker:"本人",quote:"对你亲口说的完整一句"}。无原单的记功另填 deed（救驾或家族立功）和 evidence（本场先前亲见的完整实证）。询问、试探、传闻、旧功和未兑现的许诺不报。');
   return lines.join('\n');
 }
 function fearBrief(s){ // 忌惮每旬点一次：不给模型自己忘掉的机会
@@ -12890,6 +12889,7 @@ function sceneReplyArchive(s,who,recall=null){
 }
 // 锦囊与互动入口共用这份只读判断。案卷只摘主控已经看到的部分，不带底本、暗账或预定结果。
 function strategyScene(s,ctx,visitor){
+  // 旧版议位专场仍是只读的专场，不能借旧标记授位或打开布局工具。
   if(!s||!ctx?.who||ctx.wantWho||ctx.outside||ctx.heirFamily||ctx.chamber||ctx.banquet||ctx.promotion)return null;
   const {intrigue,scheme,supplyHearing:hearing,investigation}=ctx;
   if(intrigue){
@@ -14273,6 +14273,7 @@ function tickHeirRites(){
   }
 }
 function birthChild(report){
+  if(report.birth)return;
   const p=state.protagonist||{};
   const gender=Math.random()<0.5?'皇子':'皇女';
   const name=newHeirName();
@@ -14307,14 +14308,7 @@ function birthChild(report){
   state.pregnancy=null;
   state.postpartumUntil=(state.turn||0)+3;
   hospitalReview('产后复诊');
-  { // 诞育皇嗣记一笔功绩：晋位之资里的「功绩」由前端落账
-    const prog=rankProgOf(state);
-    const before=Number(prog.merit)||0;
-    prog.merit=before+1;
-    prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];
-    prog.meritLog.push({xun:xunSerial(state.time||{}),d:1});
-    if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6);
-  }
+  addCourtMerit(state,'诞育'+gender);
   state.chronicle=Array.isArray(state.chronicle)?state.chronicle:[];
   state.chronicle.push({time:fmtTime(),text:`诞下${gender}${name}，生母${p.name}。`});
   planHeirRites(state,heir);

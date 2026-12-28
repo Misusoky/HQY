@@ -523,11 +523,13 @@ function grantPromotionGifts(rank,localGrant){
 }
 function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
+  const source=patch;
   patch=normalizeCourtPatch(patch);
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
   _relBlockedGains=[];
   let rankChanged=false;
+  settleImperialMerit(source);
   const buffBefore=relSnapshotNum(); // 命途长赐：本轮结束后统一给上涨的关系补点
   const dgNow=disguiseActive(state); // 本旬易容：旁人认的是这张脸，主控自己的关系与帝前账本旬不动
   let baseCap=Number(state&&state.protagonist&&state.protagonist.constitutionBase)||0; // 体质根基：气血上限
@@ -599,6 +601,11 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       const doneNow=[];
       for(const p of (state.plots||[]))if(p?.id&&p.stage==='已兑现'&&!p.paid&&wasActive.delete(p.id))doneNow.push({id:p.id,title:p.title||p.id});
       if(doneNow.length){ // 任务兑现：前端发积分，翻手为云另补长赐，提示里写明是哪几件
+        for(const d of doneNow){
+          const edit=edits.find(x=>x.id===d.id&&checkedPlotResults.has(x));
+          const reason=plotMeritReasons.get(edit);
+          if(reason)addCourtMerit(state,reason,1,{story:true});
+        }
         const base=awardQuestPoints(doneNow.length);
         const bonus=longBuffQuestPoints(doneNow.length,true);
         for(const d of doneNow){const p=(state.plots||[]).find(x=>x.id===d.id);if(p){p.paid=true;p.paidXun=xunSerial(state.time)}}
@@ -699,9 +706,10 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='protagonist.rank'&&rankTitleOf(v)==='皇后'&&occupyingQueen(state))continue;
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
     if(k==='rankProg.merit'&&typeof v==='number'){
-      v=Math.max(0,Math.min(9,Math.round(v)));
-      const prog=rankProgOf(state),before=Number(prog.merit)||0;
-      if(v>before){prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];prog.meritLog.push({xun:xunSerial(state.time||{}),d:v-before});if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6)}
+      // 兼容内部总值型补丁，进入剧情的补丁不走此路径。倍率已由 normalizeCourtPatch 换算。
+      const before=Number(rankProgOf(state).merit)||0;
+      addCourtMerit(state,'',Math.min(9,v)-before);
+      continue;
     }
     if(/protagonist\.skills\./.test(k)&&typeof v==='number')v=Math.max(0,Math.min(SKILL_MAX,Math.round(v)));
     else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=clamp01_100(v);
@@ -851,7 +859,7 @@ const DIALOGUE_MANAGED_ROOTS=new Set(['pending','items','inviteTurn','socialVisi
   'dialogueTaskSeq','dialogueTaskClosed','servantIds','servants','secrets','secretSeq','schemeExpose','schemeDefuse',
   'schemes','spyLeverages',...DIALOGUE_PROPOSAL_FIELDS]);
 const DIALOGUE_FREE_FIELDS=new Set(['location','plots','inventory.add','relationships','servantMood','emperor',
-  'log','servantNote','npcSpyReports','rankProg.merit','mainBeat']);
+  'log','servantNote','npcSpyReports','mainBeat']);
 function dialoguePatchRequested(p){
   const patch=p?.statePatch;
   return !!patch&&Object.keys(patch).some(key=>{
@@ -866,7 +874,7 @@ function dialoguePatchRequested(p){
 // 互动轮会先调用 applyPatch，故须在进入各自的结算分支以前收拢写入口。
 // 已有任务凭证继续走剧情物品机制，普通赠物和钱款只按核实的交接办理。
 function guardDialoguePatch(p,ctx){
-  if(ctx?.scheme||ctx?.intrigue||ctx?.promotion||ctx?.supplyHearing||ctx?.investigation)return;
+  if(ctx?.scheme||ctx?.intrigue||ctx?.supplyHearing||ctx?.investigation)return;
   if(!p)return;
   // 已核准的动作由专用回执、记忆与待办表述。主叙事的变化条、摘要和档案不能给失败提案背书。
   const controlled=!!(ctx?.dialogueAction||ctx?.confirmedDialogue||ctx?.pendingWork?.order||dialoguePatchRequested(p));
@@ -888,7 +896,7 @@ function guardDialoguePatch(p,ctx){
     if(key==='secrets'&&ctx?.plotId&&!ctx.pendingWork?.order&&activePlots().some(x=>scenePlotIncludes(ctx,x.id)&&x.investigation!==false))continue;
     const unsupported=ctx&&!DIALOGUE_FREE_FIELDS.has(key)&&!['relationships','emperor'].includes(root);
     if(unsupported||DIALOGUE_MANAGED_ROOTS.has(root)||root==='plots'&&key!=='plots'||
-       root==='rankProg'&&(!ctx?.plotId||key!=='rankProg.merit')||
+       root==='rankProg'||
        root==='inventory'&&key!=='inventory.add'||
        /^protagonist\.(?:family|origin|familyBackstory)(?:\.|$)/.test(key)||
        root==='protagonist'&&['energy','pregnancy','heirs','children','maids','rankProg','title','palaceOffice'].includes(prop)||
@@ -1287,14 +1295,14 @@ function scenePlotAsk(ctx){
     '。按整场实录逐件回写 statePatch.plots，以 evidence 逐字引述非转述的结果。达到原条件才兑现，改期须写可核的新期限与缘由；暂缓、被拒或未着手不得虚构进展、代价或玩家答应。收尾旁白不能补证。';
 }
 // 原单、实录和当场结果共同决定是否能推进。有效标记只保存在本轮内存，不能随回包伪造。
-const checkedPlotResults=new WeakSet();
+const checkedPlotResults=new WeakSet(),plotMeritReasons=new WeakMap();
 function plotWitnesses(payload,ctx){
   const rows=ctx?Game.sceneItemReviewRows(ctx):Game.sceneParts(payload.scene||{})||[];
   const seen=rows.filter(r=>!r.unverified&&!r.rumor&&['say','act','narr'].includes(r.type)&&typeof r.text==='string');
   if(!ctx&&!payload._exitBlocked&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
   return seen;
 }
-function plotChangesFor(payload,ctx,action){
+function plotChangesFor(payload,ctx,action,leadIds=[]){
   const edits=[payload.statePatch.plots].flat(),proof=plotWitnesses(payload,ctx);
   const words=ctx?(ctx.lines||[]).filter(x=>x.who==='me').map(x=>x.text):[action];
   const open=activePlots(),known=new Set(state.plots?.map(p=>p?.id));
@@ -1321,6 +1329,11 @@ function plotChangesFor(payload,ctx,action){
     if(terminal){
       if(['foiled','landed'].includes(x.outcome))row.outcome=x.outcome;
       checkedPlotResults.add(row);
+      const current=ctx?scenePlotIncludes(ctx,x.id):Array.isArray(leadIds)&&leadIds.includes(x.id);
+      if(current&&x.stage==='已兑现'&&x.outcome!=='landed'&&
+         ['查清旧案','救驾','家族立功'].includes(x.merit)&&
+         proof.some(r=>r.text.trim()===quote&&(r.type==='narr'||dialogueWitnessFor(r)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)))))
+        plotMeritReasons.set(row,x.merit);
     }
     accepted.push(row);
   }
@@ -1392,17 +1405,51 @@ function settleSkillTrials(payload,ctx){
     recordWisdomPractice(state,test.art,before,skills[test.skill]);
   }
 }
+// 只有已经上屏的直接发言可以作为御前凭据，收尾旁白、转述、名单与场外补写均不作数。
+function reviewRankEvent(payload,ctx,meta,patch){
+  const v=payload.rankEvent;
+  if(!patchRecord(v)||!ctx||ctx.promotion||payload._exitBlocked||meta?.choice!=='剧情应对'||ctx.chamber||
+     ctx.heirFamily||ctx.pendingWork||disguiseActive(state)||courtInExile(state)||!activeEmperor(state))return;
+  const speaker=canonicalSceneWho(v.speaker);
+  if(!speaker||!dialogueActorAvailable(state,speaker)||typeof v.quote!=='string'||!v.quote.trim())return;
+  const rows=Game.sceneItemReviewRows(ctx),quote=v.quote.trim();
+  const at=rows.findIndex(r=>r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===speaker&&typeof r.text==='string'&&r.text.trim()===quote);
+  if(at<0)return;
+  const emperor=isEmperorInSave(state,speaker);
+  if(emperor&&v.action==='exception'){
+    patch.rankBreak=true;patch.rankBreakNote=quote;
+  }else if(emperor&&v.action==='merit'&&['救驾','家族立功'].includes(v.deed)&&
+      !ctx.plotId&&!ctx.plotIds?.length&&!patch.plots?.length&&typeof v.evidence==='string'&&v.evidence.trim()){
+    const evidence=v.evidence.trim();
+    if(rows.slice(0,at).some(r=>!r.unverified&&!r.rumor&&typeof r.text==='string'&&r.text.trim()===evidence&&
+       (r.type==='narr'||r.type==='act'&&dialogueWitnessFor(r)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)))))
+      imperialMerits.set(patch,{deed:v.deed,evidence});
+  }else if((emperor||isDowagerOf(state,speaker)||speaker===occupyingQueen(state))&&['progress','blocked'].includes(v.action)){
+    patch.rankPush=true;
+    if(v.action==='blocked')patch.rankBlock=quote;
+  }
+}
+const imperialMerits=new WeakMap();
+function settleImperialMerit(patch){
+  const row=imperialMerits.get(patch);
+  if(!row)return;
+  const prog=rankProgOf(state);
+  if(!Array.isArray(prog.recognized))prog.recognized=[];
+  if(prog.recognized.includes(row.evidence))return;
+  prog.recognized.push(row.evidence);
+  addCourtMerit(state,row.deed,1,{story:true});
+}
 function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
-  if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text);
+  if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text,meta?.opts?.leadIds);
+  for(const key of ['rankProg','rankProg.merit','rankPush','rankBlock','rankBreak','rankBreakNote'])delete patch[key];
+  if(!act)reviewRankEvent(payload,sceneCtx,meta,patch);
   if(sceneCtx?.skillTests?.length)guardSkillPatch(patch,true);
   // 册命窗和已核准的御前原话分别经专用入口落账。日常、后台与普通收场不自行授位。
-  if(!sceneCtx?.promotion){
-    delete patch['protagonist.rank'];
-    if(patchRecord(patch.protagonist)){
-      const {rank,...rest}=patch.protagonist;
-      patch.protagonist=rest;
-    }
+  delete patch['protagonist.rank'];
+  if(patchRecord(patch.protagonist)){
+    const {rank,...rest}=patch.protagonist;
+    patch.protagonist=rest;
   }
   if(!act)return patch; // 顶层 todo 只供展示，不能自动变成新待办。
   for(const k of Object.keys(patch)){
@@ -4535,9 +4582,7 @@ const Game={
     const changes=[];
     logXunAction('内务府核查·'+title);
     if(record.status==='done'){
-      const prog=rankProgOf(state);
-      prog.merit=(Number(prog.merit)||0)+1;
-      prog.meritLog=[...(prog.meritLog||[]),{xun:now,d:1}].slice(-6);
+      addCourtMerit(state,'核查'+title);
       changes.push('功绩 +1');
       chronicleAdd(`内务府核查「${title}」办结。${flavor}`);
     }else changes.push(`${serialTimeText(record.due)}可在内务府听回话`);
@@ -5263,7 +5308,7 @@ const Game={
       const taught=settleLessonOpening(p,opts?.lesson);
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck){
         if(p.hasEvent&&p.scene){
-          if(!adj.scheme&&!p._promotion)guardDialoguePatch(p);
+          if(!adj.scheme)guardDialoguePatch(p);
           p._taskEntries=taskEntries;
         }else this.dialogueTaskResult(p,taskEntries,'',null,{storyOnly:true});
       }
@@ -6120,7 +6165,6 @@ const Game={
     sceneCtx={who:canonicalSceneWho(who0)||(isPlaceholderWho(who0)?'':who0)||'宫中来人',round:1,lastOptions:local?.localOpening?[]:scenePayloadReplies(p),offered:[],lines:[],ledger:[],meta:{when:'',where:''},cast:[],
       scheme:adj.schemeFire?.[0]||null,schemeDone:false};
     if(agenda)this._sceneBookings.set(sceneCtx,agenda);
-    sceneCtx.promotion=!!p._promotion;
     sceneCtx.lesson=paidLessons.get(p);
     sceneCtx.envoy=sceneEnvoy(p);
     sceneCtx.ordinaryVisit=p._ordinaryVisit===true;
@@ -6288,7 +6332,7 @@ const Game={
     if(this.openingNews(sceneCtx,rows,report,'activity',meeting))syncActionState();
   },
   openDisplayTalk(guest,where){
-    if(!guest||sceneCtx.scheme||sceneCtx.banquet||sceneCtx.promotion)return;
+    if(!guest||sceneCtx.scheme||sceneCtx.banquet)return;
     const who=canonicalSceneWho(guest);
     if(!who||who!==sceneCtx.who||!isConsortNpc(who,state.npcs?.[who]))return;
     const place=String(where||'').trim();
@@ -7218,7 +7262,7 @@ const Game={
     if(ctx&&Array.isArray(p.dialogueFacts))for(const v of p.dialogueFacts.slice(0,32)){
       if(this.witnessedNews(ctx,witnessed,v,ctx.lifeMeeting||ctx.lifeCandidate))ctx.confirmedDialogue=true;
     }
-    const gifts=!storyOnly&&ctx&&!ctx.pendingWork&&!ctx.intrigue&&!ctx.scheme&&!ctx.promotion&&!ctx.supplyHearing&&!ctx.investigation
+    const gifts=!storyOnly&&ctx&&!ctx.pendingWork&&!ctx.intrigue&&!ctx.scheme&&!ctx.supplyHearing&&!ctx.investigation
       ?dialogueGiftPromises(state,ctx,p.dialogueGifts,witnessed):[];
     const events=[...gifts.map(row=>({op:'add',row,topic:pendText(row)})),...roles];
     const tasks=settleDialogueTasks(state,p,entries,witnessed,ctx,{storyOnly,fullReview:!!review});
@@ -7237,7 +7281,7 @@ const Game={
     }
     if(events.length||receipts.length||residenceNote||ctx?.confirmedDialogue){
       syncActionState();UI.updateStatusbar();
-      if(ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.promotion&&!ctx.investigation&&!ctx.supplyHearing){
+      if(ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.investigation&&!ctx.supplyHearing){
         ctx.confirmedDialogue=true;
         if(phase==='EVENT_CHOICE')saveActionProgress(false,true);
       }
@@ -7402,7 +7446,7 @@ const Game={
     if(sceneCtx?.who&&!sceneCtx.supplyHearing&&!sceneCtx.investigation)msg+=samePalaceSceneBrief(state,npcVisitKey(sceneCtx.wantWho||sceneCtx.who));
     const sharedRecord=!!taskReview&&(sceneCtx.scheme||sceneCtx.intrigue)&&msg.includes('本场完整记录（按先后）');
     if(taskEnabled)msg+=dialogueTaskPrompt(taskEntries,false,taskReview,sharedRecord)+talkFactionPrompt(state,sceneCtx,endReq?'':choice)+residenceDialoguePrompt(state,(taskReview||[]).some(r=>r.type==='say'&&residenceAuthority(state,canonicalSceneWho(r.who)||r.who))?null:sceneCtx?.wantWho||sceneCtx?.who);
-    if(taskEnabled&&!sceneCtx.scheme&&!sceneCtx.intrigue&&!sceneCtx.promotion)
+    if(taskEnabled&&!sceneCtx.scheme&&!sceneCtx.intrigue)
       msg+=dialogueFactPrompt(state,sceneCtx,!!taskReview)+'\n'+DIALOGUE_AUDIT_RULES+DIALOGUE_ROLE_RULES+
         '顶层 dialogueCheck 填 action（本轮有授权、实物交接、应承、撤回、拒收或复命）、uncertain（跨轮待确认）或 none（闲谈或纯假设）。逐轮和收场均返回 taskUpdates、dialogueFacts、dialogueGifts、itemTransfers 数组，无事填 []，无迁令填 residenceMove:null。';
     const paceTurn=!!(compact&&offerScene&&!gift&&!perf&&!endReq&&!offerScene.supplyHearing&&!offerScene.intrigue&&!offerScene.scheme&&!offerScene.lifeMeeting?.fixed);
@@ -7671,7 +7715,7 @@ const Game={
   },
   sceneWalkthrough(v,ctx){
     if(!ctx||v?.kind!=='threshold'||v.stage!=='done'||v.alone!==true||ctx.investigation||ctx.supplyHearing||
-       ctx.banquet||ctx.chamber||ctx.maid||ctx.intrigue||ctx.scheme||ctx.promotion||ctx.plotId||ctx.pendingWork||
+       ctx.banquet||ctx.chamber||ctx.maid||ctx.intrigue||ctx.scheme||ctx.plotId||ctx.pendingWork||
        ctx.pendingGift||ctx.incense||(ctx.cast||[]).some(w=>w&&!sameNpcName(w,ctx.who)))return false;
     const who=canonicalSceneWho(ctx.who),rows=this.sceneItemReviewRows(ctx);
     const prior=rows.findLast(r=>r.type==='say'||r.type==='act');
@@ -7821,20 +7865,17 @@ const Game={
       '。只对已经演到的这一步报顶层 factionResult:{name,who,line,quote,outcome}。who 为在场领袖或成员，line 和 quote 为整场实况的 L 行号与该行完整原话或动作。实际得手 landed，明确受阻 foiled，仅尝试 attempted。使者传话至多算尝试。传闻、假设、转述、未演到或无依据则不报。':'';
     const plotAsk=scenePlotAsk(sceneCtx)+factionAsk+rivalryAsk(this._sceneBookings.get(sceneCtx)?.adj?.rivalry);
     const promiseMentioned=(sceneCtx.lines||[]).some(l=>!l.rumor&&['me','npc'].includes(l.who));
-    const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&!sceneCtx.promotion&&promiseMentioned
+    const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
     const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${rapportNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
-    const promotion=sceneCtx.promotion&&state.courtTable?'\n【议位】只演商议经过，位号由玩家在授位窗选定，不写位份、册后或职权。':sceneCtx.promotion
-      ?'\n【议位结论】本场须定下准晋或暂缓。准晋则写 statePatch["protagonist.rank"] 为下方所列册命位份，勿解释计算方式。暂缓则保留原位份，在 statePatch.rankBlock 写明卡在谁或哪一道手续。'
-      :'';
     const rank=sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
 【在办事项】原委「${pending.text}」。已知进展：${pending.note||'刚来办理'}。本场要做：${pending.next||pending.text}。只核对已演出的交办或回话，未办成保留待办，并在顶层返回 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}。办妥或确定办不成可用 done，当场交代缘由。确需等候才用 waiting（wait 为 1—3 旬），写明等谁带什么消息。还有一步要亲自办则用 progress。始终保留原主题，呈递和等回话只算进展及下一步。此条由前端结算，实际办成这一步写 success:true，否则 success:false。下一步需交物另填 delivery（name 或 kind）。不要写入 todo、statePatch.pending 或另立剧情账。${pendingClosureGuide()}`:'';
     const tests=sceneCtx.skillTests?.some(t=>t.known&&t.win)?
       '\n【考较实练】仅当已习之艺当场判胜，且确实凭这一手办成，顶层 skillResults:[{skill:"该艺",done:true,quote:"判定后实录中确认办成的原话或动作",gain:1或2}]。每艺一次，不写入 statePatch。':'';
-    return this.requestScene(msg+lookNote+pendingNote+promotion+rank+tests+promiseAsk+SCENE_GIFT_CONTINUITY+npcSpyPrompt(),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
+    return this.requestScene(msg+lookNote+pendingNote+rank+tests+promiseAsk+SCENE_GIFT_CONTINUITY+npcSpyPrompt(),'（结束对话）',undefined,undefined,undefined,true); // endReq：响应必须收场结算，宫女问话亦不例外
   },
   _sceneResolve(p){
     if(sceneCtx?.night)return;
@@ -7858,7 +7899,7 @@ const Game={
       })};
     }
     if(sceneCtx&&sceneCtx.standalone)p=stripStandaloneGrowth(p); // 旬中问话不结算本旬养成，兜底剔除模型硬塞的才艺/属性成长
-    if(sceneCtx&&(sceneCtx.scheme||sceneCtx.intrigue||sceneCtx.promotion||sceneCtx.investigation))guardSceneSilver(p);
+    if(sceneCtx&&(sceneCtx.scheme||sceneCtx.intrigue||sceneCtx.investigation))guardSceneSilver(p);
     const firstNewLine=sceneCtx?.lines.length||0;
     if(sceneCtx)sceneCtx.proofEnd=firstNewLine;
     if(!p._narrShown){
@@ -7902,7 +7943,6 @@ const Game={
       if(actor)recordNpcActivity(actor,`${dispName(actor)}当面发难（${sc.methodName||'暗流'}），${schemeOutcomeText(sc.result||result)}。`,'亲见');
       this.bubble('sys','',`【暗流结账】${schemeOutcomeText(sc.result||result)}`+(sc.loss?' · '+sc.loss:''));
     }
-    if(sceneCtx&&sceneCtx.promotion)p.statePatch={...p.statePatch,rankPush:true};
 
     settleGardenRapport(p,sceneCtx);
     const giftTotals=new Map();
