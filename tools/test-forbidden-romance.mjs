@@ -1106,3 +1106,36 @@ test('待开场时取消或读档，旧回包不入册、不扣费、不重放',
   assert.equal(run('signal.aborted'),true);assert.equal(run('paid'),0);
   assert.equal(run('R.met(state,id)'),false);
 });
+
+test('写进邀帖的假设、改口和转述可保持未递状态，不强求接受或拒绝，原稿不消耗本旬邀约',async()=>{
+  for(const words of ['我说的是她从前下过的帖子。','若有空再想想这件事。','原要约你，现下作罢。']){
+    const {run}=game();
+    run('const id=linked();while(!R.venue(state,id))next();const c=R.context(state,id,'+JSON.stringify(words)+',"invite");const before=state.energy;storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(!d.choices.includes("none")||!d.context.visits.includes("none"))throw Error("缺少未邀约分支");return JSON.stringify({...d.format,decision:"none",basis:d.words})}');
+    assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>x.unposted)'),true);
+    assert.equal(run('calls'),1);
+    assert.equal(run('state.energy'),run('before'));
+    assert.equal(run('R.visitReason(state,id)'),'');
+    assert.equal(run('SocialVisits.pending(state).length'),0);
+  }
+});
+
+test('短句也必须核实模型引用，错引、拼接或缺证不能按整句替换后交割',async()=>{
+  for(const value of ['他愿意收下','把给你','',null]){
+    const {run}=game();
+    run('const se=open(),id=se.id;state.inventory.push({name:"月白荷包",kind:"礼物",count:1,crafted:true});const it=state.inventory.at(-1),c=R.context(state,id,"我把这枚荷包给你。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,decision:"give",act:"他接过荷包。",say:"我收下了。",basis:'+JSON.stringify(value)+'})}');
+    assert.equal(await run('M.turn(c,new AbortController().signal,[])'),false);
+    assert.equal(run('state.inventory.includes(it)&&it.count===1'),true);
+    assert.equal(run('calls'),2);
+    assert.equal(run('se.p.stage'),'known');
+  }
+});
+
+test('双方都明确说不时照实记下并在读档后保留，不能抹去另一人的拒绝',async()=>{
+  const {run}=game();
+  run('const se=open(),id=se.id,c=R.context(state,id,"我们暂且都退一步。","face",se);storyInk=()=>null;callModel=async(_,opts)=>{const d=JSON.parse(opts.messages.at(-1).content);return JSON.stringify(d.proposal?d.format:{...d.format,step:"refuse",you:"no",he:"no",boundaryBy:"player",say:"我也不愿再进一步。",reply:"我也不愿再进一步。",basis:d.words})}');
+  assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
+  assert.equal(run('se.p.boundary.by'),'both');
+  run('load()');
+  assert.equal(run('R.person(state,id).boundary.by'),'both');
+  assert.match(run('T.detail(id)'),/你们都已表明界限/);
+});

@@ -316,8 +316,8 @@ const Romance=(()=>{
       !c.allowed.includes(r.step)||!consent.includes(r.you)||!consent.includes(r.he)||
       !c.visits.includes(r.visit)||!c.gifts.includes(r.gift)||!['none','open','close'].includes(r.mail)||
       r.reveal&&!profileKeys.includes(r.reveal))return false;
-    if(consequential(r)&&(!validText(r.basis,120)||!c.words.includes(r.basis)))return false;
-    if(material(r)&&(!validText(r.reply,120)||![r.say,r.act].some(line=>line.includes(r.reply))))return false;
+    if((consequential(r)||r.basis)&&(!validText(r.basis,120)||!c.words.includes(r.basis)))return false;
+    if((material(r)||r.reply)&&(!validText(r.reply,120)||![r.say,r.act].some(line=>line.includes(r.reply))))return false;
     const both=r.you==='yes'&&r.he==='yes',no=r.you==='no'||r.he==='no';
     if((['friend','confidant','mutual','secret','touch','ease'].includes(r.step)||r.mail==='open'||
       ['give','accept','return'].includes(r.gift)||r.visit==='agree')&&!both)return false;
@@ -384,7 +384,7 @@ const Romance=(()=>{
     if(['accept','decline'].includes(row.gift))delete p.offered;
     if(row.gift==='accept')p.token=row.piece;
     if(['refuse','withdraw','part','end'].includes(row.step)){
-      p.boundary={turn:row.turn,by:row.you==='no'?'you':'him',step:row.step};
+      p.boundary={turn:row.turn,by:row.you==='no'?(row.he==='no'?'both':'you'):'him',step:row.step};
       delete p.offered;
     }
     if(row.step==='ease')delete p.boundary;

@@ -94,7 +94,7 @@ const RomanceTalk=(()=>{
       (m.name?note(({give:'你交出了',accept:'你收下了',return:'你收回了'})[m.gift]+'「'+m.name+'」。'):''))).join('');
     const last=!unread&&p.lastAppointment;
     const recent=last?note(date(last.turn)+' · '+({missed:'你未能赴约。',cancelled:'你们的约定已取消。',declined:'你婉辞了邀约。',booked:'你应下了邀约。',attended:'你们如约见面了。'})[last.status]):'';
-    const boundary=p.boundary&&!unread?note((p.boundary.by==='you'?'你':'他')+'已表明界限。你可以暂缓来往，日后谈清再作打算。'):'';
+    const boundary=p.boundary&&!unread?note((p.boundary.by==='both'?'你们都':p.boundary.by==='you'?'你':'他')+'已表明界限。你可以暂缓来往，日后谈清再作打算。'):'';
     return back+'<div class="npcbody" data-guide-page="宗室宿卫">'+
       '<div class="nd-head npc-portrait"><div class="portrait-sprig" aria-hidden="true"></div>'+avatarHtml(id,'nd-av')+
       '<div class="portrait-caption"><div class="nd-rk">'+esc(p.rank)+' · '+R.age(state,p)+' 岁</div><div class="nd-nm">'+esc(p.name)+
@@ -213,6 +213,7 @@ const RomanceTalk=(()=>{
     try{
       const reply=await M.turn(c,ctrl.signal,receipts);
       if(!live())return;
+      if(reply?.unposted){status.textContent='未确认你要相邀，邀帖未递出。草稿仍在。';return}
       if(reply&&withDeltas(()=>persist(()=>R.commit(c,reply.r,reply.audit),c.letter?'托人递信':'递帖相邀')))result=reply.r;
       else status.textContent=rejected+'草稿仍在。';
     }catch(e){

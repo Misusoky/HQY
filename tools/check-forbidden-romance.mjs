@@ -35,7 +35,7 @@ async function run(width,height){
       }
       if(input)calls.push(input);
       const reply=!input?{statePatch:{npcLife:{}}}:input.proposal?input.format:
-        input.format?.id?.startsWith('opening-')?{...input.format,narrative:`你看见${input.profile.name}在${input.scene.where}停步。${input.scene.duty||''}${input.near.map(w=>w.name).join('、')}` ,say:input.firstMeeting?`见过${input.player.address}。今日也来此处走走？`:'你来了，可还记得我们上次所谈之事？'}:replies.shift()?.(input);
+        input.format?.id?.startsWith('opening-')?{...input.format,narrative:`你看见${input.profile.name}在${input.scene.where}停步。${input.scene.duty||''}${input.near.map(w=>w.name).join('、')}` ,say:input.firstMeeting?`见过${input.player.address}。今日也来此处走走？`:'你来了，可还记得我们上次所谈之事？'}:await replies.shift()?.(input);
       if(!reply)errors.push('意外请求 '+Object.keys(input||{}));
       return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{
         finish_reason:'stop',message:{role:'assistant',content:JSON.stringify(reply||{})}}]}});
@@ -190,6 +190,14 @@ async function run(width,height){
     await tap('[data-private="invite"]');
     await guide(/改写邀帖/,1);
     await shot('invite');
+    const draft=await $('#familyCompose textarea').inputValue();
+    const beforeInvite=await page.evaluate(()=>[state.energy,state.inviteTurn,state.romance.seq]);
+    await $('#familyCompose textarea').fill('先前说本旬相见，还是改日再议吧。');
+    replies.push(c=>{assert.ok(c.choices.includes('none'));return {...c.format,decision:'none',basis:c.words}});
+    await tap('#familyComposeSend');
+    assert.match(await $('#familyComposeStatus').innerText(),/未递出/);
+    assert.deepEqual(await page.evaluate(()=>[state.energy,state.inviteTurn,state.romance.seq]),beforeInvite);
+    await $('#familyCompose textarea').fill(draft);
     plan({visit:'agree',say:'就依约在此等你。'});
     await tap('#familyComposeSend');
     await dismiss();
@@ -213,6 +221,17 @@ async function run(width,height){
     await tap('[data-private="letter"]');
     await guide(/递什么话/,1);
     await $('#familyCompose textarea').fill('上次说的事情，后来可有进展？');
+    let late;
+    replies.push(c=>new Promise(resolve=>{late=()=>resolve({...c.format,say:'旧回话。'})}));
+    await tap('#familyComposeSend');
+    assert.equal(await $('#familyComposeCancel').innerText(),'取消发送');
+    assert.equal(await $('#familyCompose textarea').isDisabled(),true);
+    await tap('#familyComposeCancel');
+    late();
+    await pause();
+    assert.equal(await $('#familyCompose textarea').inputValue(),'上次说的事情，后来可有进展？');
+    assert.equal(await $('#familyCompose textarea').isDisabled(),false);
+    assert.equal(await page.evaluate(()=>state.familyHouse.mail.filter(m=>m.romance).length),0);
     plan({say:'你问的事，已有些眉目。'});
     await tap('#familyComposeSend');
     await dismiss();
