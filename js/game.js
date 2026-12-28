@@ -1275,10 +1275,14 @@ function schemeContradictorySanction(payload){
     /(?:朕|哀家|本宫).{0,24}(?:着|命|令|即日起|旨意|决定|就|便)|(?:旨|诏|已|当场|即刻|即日|从今|奉命|下令|宣布|裁定)|(?:赐死|处死|杖毙|处决)了/.test(line)));
 }
 // 待办目标与叙事用同一份证据：只在已经演出的终局上补办结，不能替模型完成实际交物。
+function pendingPlayed(act){
+  if(!act||sceneCtx?.pendingWork!==act)return null;
+  return (sceneCtx.lines||[]).slice(0,sceneCtx.proofEnd);
+}
 function errandEvidence(item,out,payload,played){
   const quote=typeof out?.completionEvidence==='string'?out.completionEvidence.trim():'';
   if(!quote||quote.length>500||payload?._exitBlocked)return '';
-  if(!played?.length)return typeof payload?.narrative==='string'&&payload.narrative.includes(quote)?quote:'';
+  if(!played)return typeof payload?.narrative==='string'&&payload.narrative.includes(quote)?quote:'';
   const rows=Game.sceneItemReviewRows({lines:played});
   const owner=item.dialogueTask?.npc||item.dialogueGift?.npc||canonicalSceneWho(item.work?.who);
   const ref=out.line==null?null:dialogueIndex(out.line);
@@ -1289,7 +1293,7 @@ function errandEvidence(item,out,payload,played){
   });
   return found.length===1?quote:'';
 }
-function pendingClosureFromStory(act,item,payload,result,played=[]){
+function pendingClosureFromStory(act,item,payload,result,played=null){
   if(act.delivery||result?.status||result?.success===false||result?.goalReached!==true)return '';
   return errandEvidence(item,result,payload,played);
 }
@@ -1317,7 +1321,7 @@ function verifiedErrandOutcome(act,item,payload,played){
      dialogueQuantity(out)!==out.count))return unresolvedErrand('收件凭据与所选物品不一致');
   if(!hand&&pendingDeliveryOf(item))return unresolvedErrand('尚未提交指定物品');
   const note=evidence||(typeof out.note==='string'&&payload.narrative?.includes?.(out.note)?out.note:payload.narrative);
-  if(!note||played?.length&&!evidence)return unresolvedErrand();
+  if(!note||played&&!evidence)return unresolvedErrand();
   // 已交过的实物不因下一步缺省或重复提及而再交一次。
   return {status:out.status,success:out.success===true,accepted:out.accepted===true,note,completionEvidence:evidence,
     next:out.next,wait:out.wait,delivery:hand&&out.accepted?false:out.delivery};
@@ -1409,9 +1413,9 @@ function activePendingReply(act,item,payload){
   }
   return {unresolved:true,note:'这次没问到新的进展，待办保留。'};
 }
-function finalPendingReply(act,item,payload,played=[]){
+function finalPendingReply(act,item,payload,played=null){
   const order=dialogueWorkOrder(item);
-  const out=order?verifiedDialogueOutcome(item,payload.pendingOutcome,payload.narrative,played.length?Game.sceneItemReviewRows({lines:played}):null):payload.pendingOutcome||{};
+  const out=order?verifiedDialogueOutcome(item,payload.pendingOutcome,payload.narrative,played?Game.sceneItemReviewRows({lines:played}):null):payload.pendingOutcome||{};
   if(!out||!order&&pendingWrongId(item,out))return {unresolved:true,note:'回话与原单、当事人或实际结论未能核对，待办保留。'};
   const proof=pendingClosureFromStory(act,item,payload,out,played);
   if(proof)return {status:'done',success:true,note:proof};
@@ -1842,7 +1846,7 @@ function settlementPatch(payload,act=null,meta=null){
     return {};
   }
   // 旧字段不能以移出待办或改写下一步代替实际办结。交付、拒绝和未核实结果均不带出通用数值补丁。
-  const checked=act.checkedReply||verifiedErrandOutcome(act,item,payload,sceneCtx?.pendingWork===act?sceneCtx.lines:null);
+  const checked=act.checkedReply||verifiedErrandOutcome(act,item,payload,pendingPlayed(act));
   if(act.delivery||checked.unresolved||!checked.success||checked.status!=='done'){
     payload.changes=[];payload.dossier=[];payload.statePatch={};
     return {};
@@ -9064,9 +9068,7 @@ const Game={
         }
       }
     }
-    const otherHandles=item.dialogueTask?.actor==='npc';
-    const cost=due==null&&!otherHandles?focusEnergyCost('宫务'):0;
-    const need=due!=null||otherHandles?null:pendingDeliveryOf(item);
+    const {cost,need,listening,activeCheck}=pendingWorkStep(item);
     let delivery=null;
     if(need){
       const choices=pendingDeliveryOptions(item,need);
@@ -9077,8 +9079,6 @@ const Game={
       delivery={need,it:picked.it,count:pendingDeliveryQuantity(item)};
     }else if(itemIndex!=null)return;
     if(!Number.isFinite(+state.energy)||+state.energy<cost){toast(`精力不足，还差 ${cost-(state.energy??0)} 点；办成时需要 ${cost} 点`);return}
-    const listening=due!=null;
-    const activeCheck=otherHandles&&!listening;
     const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
@@ -9099,7 +9099,7 @@ const Game={
   },
   async requestFinalPendingReply(msg,focus,opts,retryInk=null){
     const act=opts._pendingWork,item=pendingByKey(act.key),origin=state,turn=state.turn,epoch=runEpoch;
-    if(!item?.work||item.work.due==null||item.work.due>turn)return;
+    if(!item?.work||!pendingWorkStep(item).listening||item.work.due>turn||!pendingWorkLive(act))return;
     if(!pendingWorkLive(act)){this.errBackHome();toast('原单或经手人有变，请重新确认');return}
     const order=dialogueWorkOrder(item),signature=JSON.stringify([order,item.work]);
     if(order&&!dialogueActorAvailable(state,order.npc))return;
@@ -9180,7 +9180,7 @@ const Game={
       return;
     }
     let result=payload&&payload.pendingOutcome;
-    const played=sceneCtx?.pendingWork===act?sceneCtx.lines||[]:[];
+    const played=pendingPlayed(act);
     const order=dialogueWorkOrder(item);
     if(act.order&&JSON.stringify(order)!==JSON.stringify(act.order))return;
     if(!order&&!act.finalReply&&!act.activeCheck){
@@ -9188,7 +9188,7 @@ const Game={
       payload.pendingOutcome=result;
     }
     if(order&&!act.finalReply&&!act.activeCheck){
-      result=verifiedDialogueOutcome(item,result,payload.narrative,played.length?this.sceneItemReviewRows(sceneCtx):null);
+      result=verifiedDialogueOutcome(item,result,payload.narrative,played?this.sceneItemReviewRows(sceneCtx):null);
       if(!result)result={unresolved:true,note:'这次没有核实原单的实际结果，物品和精力未扣，原单保留。'};
       payload.pendingOutcome=result;
     }
@@ -9212,7 +9212,7 @@ const Game={
       pendingRecord(item,{note:result.note}); // Keep the actor, next step and any existing date.
       return;
     }
-    if(played.length&&item.dialogueTask?.actor==='npc'&&result?.status==='done'){
+    if(played&&item.dialogueTask?.actor==='npc'&&result?.status==='done'){
       const quote=String(result.completionEvidence||result.note||'').trim();
       if(!quote||!played.some(r=>r.who==='npc'&&!r.rumor&&!r.layoutHelp&&
          canonicalSceneWho(r.name)===item.dialogueTask.npc&&String(r.text||'').includes(quote)))return;
@@ -9237,7 +9237,7 @@ const Game={
       pendingDeliveryOptions(item,need).some(x=>x.it===it)&&(!item.dialogueGift||dialogueActorAvailable(state,item.dialogueGift.npc));
     const accepted=!!(outcomeKnown&&validItem&&result.accepted===true&&result.success===true&&
       (item.dialogueGift?.direction!=='give'||result.status==='done'&&
-        (!played.length||played.some(r=>r.who==='npc'&&!r.rumor&&!r.layoutHelp&&canonicalSceneWho(r.name)===item.dialogueGift.npc&&
+        (!played||played.some(r=>r.who==='npc'&&!r.rumor&&!r.layoutHelp&&canonicalSceneWho(r.name)===item.dialogueGift.npc&&
           result.completionEvidence&&r.text.includes(result.completionEvidence)))));
     if(delivery&&!accepted){
       pendingRecord(item,{note:result?.accepted===false?note:'本次没有确认物品已收下，待办保留，物品仍在行囊。'});
@@ -9296,7 +9296,7 @@ const Game={
     }
     if(sceneCtx){
       if(timelineTextKey(payload.narrative)!==timelineTextKey(note))this.bubble('narr','',note);
-      if(result?.status!=='done'&&item.work.due!=null)this.bubble('sys','',`「${act.text}」${pendingWaitLabel(item.work.due)}，届时在「要紧事」查看。`);
+      if(result?.status!=='done'&&item.work.due!=null)this.bubble('sys','',`「${act.text}」${pendingWorkStep(item).status}，届时在「宫务 · 行事」查看。`);
     }
   },
   plotDefer(id){ // 暂不处理：不假装办过、不改数值；期限到了自有分晓

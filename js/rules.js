@@ -599,8 +599,9 @@ function normalizePendingDelivery(raw){
 function pendingDeliveryOf(item){
   if(!item)return null;
   const data=item.work||item;
-  if(data.due!=null)return null; // 听回话不要求重交
   const specified=normalizePendingDelivery(data.delivery);
+  // 新单交清时显式写 false。另约日子提交且还欠原物的单据仍须验物。旧档只记回话日，不能由此追收。
+  if(data.due!=null&&(!item.id?.startsWith?.('errand-')||!specified||!ordinaryPending(item)))return null;
   if(specified!==undefined)return specified||null;
   // 新对白单只有结构化交物条件可以要求交物；不从办事描述反推玩家要交什么。
   if(item.id?.startsWith?.('errand-')||item.dialogueTask&&ordinaryDutyScope(item.dialogueTask.scope))return null;
@@ -614,6 +615,22 @@ function pendingDeliveryOf(item){
   if(named)return {name:named[1]};
   const kind=Object.keys(PENDING_ITEM_KINDS).find(k=>PENDING_ITEM_KINDS[k].test(step));
   return kind?{kind}:null;
+}
+// 对照同一条原单决定账页标签、办理按钮、到期提示和费用。
+function pendingWorkStep(item,s=state){
+  const work=item?.work,due=work?.due,waiting=due!=null&&due>(s?.turn||0);
+  const automatic=!!(item?.dialogueTask?.effect||item?.allyVisit||item?.dialogueGift?.direction==='receive');
+  const otherHandles=item?.dialogueTask?.actor==='npc'||item?.dialogueGift?.direction==='receive';
+  const need=otherHandles||automatic?null:pendingDeliveryOf(item);
+  const listening=due!=null&&!automatic&&!need;
+  const activeCheck=otherHandles&&!listening&&!automatic;
+  const cost=work&&!waiting&&!listening&&!otherHandles&&!automatic&&!item.proxyGift&&!item.factionTalk?focusEnergyCost('宫务'):0;
+  const appointment=need&&waiting?(turnDateLabel(due,s)||'到期')+'交物':'';
+  const status=!work?'待办':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
+    (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'正在办理':'回话已到';
+  const label=!work?'立为正在办理':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
+    activeCheck?'主动问问':need?'选物提交':'前往办理';
+  return {waiting,automatic,otherHandles,need,listening,activeCheck,cost,status,label};
 }
 function pendingDeliveryLabel(d){return d?.invalid?'物品信息待核':d?.name||d?.kind||'物品'}
 function heldItemVisible(s,it){
@@ -12699,7 +12716,12 @@ function palaceExtraNotices(s,{baseline=false}={}){
     out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
     const due=p.work?.due;
     if(Number.isInteger(due)&&due<=turn&&(!baseline||due<turn)){
-      out.push({kind:'reply',id:'todo-reply:'+key+':'+due,title,goal:'可以到「宫务 · 行事」听回话了。'});
+      const step=pendingWorkStep(p,s);
+      if(isHeirRiteRow(p)||step.automatic&&p.dialogueGift?.stage!=='arrived')continue;
+      const goal=step.need?'已到交物的日子，到「宫务 · 行事」选物提交。':
+        p.dialogueGift?.stage==='arrived'?'来礼已到，请到「宫务 · 行事」决定收下或谢绝。':
+        p.factionTalk?'请到「宫务 · 行事」续谈此事。':'可以到「宫务 · 行事」听回话了。';
+      out.push({kind:'reply',id:'todo-reply:'+key+':'+due,title,goal});
     }
   }
   const audit=s?.officeAudit;

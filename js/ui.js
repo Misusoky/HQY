@@ -1188,9 +1188,8 @@ const UI={
       pendingRow(x,pStale.has(pendingKey(x))?'久未办':'待立为在办')).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
     const giftReplies=incomingGifts.map(x=>pendingRow(x,x.dialogueGift.stage==='arrived'?'待收礼':pendingWaitLabel(x.work.due)||'等对方')).join('');
-    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?
-      (x.dialogueTask?.actor==='player'||x.dialogueGift?.direction==='give'?'我来办':x.work.due!=null&&x.work.due>(state.turn||0)?pendingWaitLabel(x.work.due):'等对方'):
-      feastDutyPending(x)?'席上验收':x.work.due==null?'可办理':pendingWaitLabel(x.work.due))).join('');
+    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,
+      isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':feastDutyPending(x)?'席上验收':esc(pendingWorkStep(x).status))).join('');
     const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
       <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
@@ -1428,16 +1427,10 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary" ${disabled} onclick="Game.answerIncomingGift('${key}',true)">收下</button>
         <button class="btn btn-line" ${disabled} onclick="Game.answerIncomingGift('${key}',false)">谢绝</button></div>`;
     }
-    const waiting=work?.due!=null&&work.due>(state.turn||0),automatic=!!item.dialogueTask?.effect||!!item.allyVisit||item.dialogueGift?.direction==='receive';
-    const otherHandles=item.dialogueTask?.actor==='npc'||item.dialogueGift?.direction==='receive';
-    const cost=work?.due==null&&!otherHandles?focusEnergyCost('宫务'):0;
-    const status=!work?'待办':waiting?pendingWaitLabel(work.due):work.due!=null&&!automatic?'可听回话':
-      (item.dialogueTask||item.dialogueGift)?(otherHandles?'等对方':'我来办'):work.due==null?'正在办理':'回话已到';
-    const need=pendingDeliveryOf(item);
-    const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';
+    const {waiting,automatic,need,cost,status,label}=pendingWorkStep(item);
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic||need?.invalid;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
-    return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${status}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
+    return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${esc(status)}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}

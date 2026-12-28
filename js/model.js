@@ -254,7 +254,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     if(!text||retired(text))return null;
     const d=x.work||x;
     return {text,id:x.id||undefined,note:String(d.note||'').slice(-120),next:String(d.next||'').slice(0,90),
-      wait:x.work?.due==null?undefined:pendingWaitLabel(x.work.due,s),doing:!!x.work};
+      wait:x.work?.due==null?undefined:pendingWorkStep(x,s).status,doing:!!x.work};
   }).filter(Boolean);
   if(Array.isArray(s.chronicle))out.chronicle=retain(playerKnownChronicle(s,speaker)).slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
@@ -872,7 +872,7 @@ function buildSceneSystem(who,interaction=false,choice){
       pending:(state.pending||[]).filter(x=>dialogueKnownPending(x,canonicalSceneWho(who))).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(-6).map(x=>{
         const t=pendText(x);if(!t)return '';
         const d=x.work||x;
-        return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWaitLabel(x.work.due)}）`:t;
+        return d.note||d.next?`${t}（进展：${String(d.note||'尚无进展').slice(-120)}；下一步：${String(d.next||'待定').slice(0,90)}${x.work?.due==null?'':'；'+pendingWorkStep(x).status}）`:t;
       }).filter(Boolean), // 在办的也带上进展：同一件事接着办，不另开一条
       npcMemories:(!isEmp&&n.memories&&n.memories.length)?prior(n.memories).slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架

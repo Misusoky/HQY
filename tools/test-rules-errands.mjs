@@ -251,3 +251,64 @@ test('普通会面选物到发送之间，切换说话人、原件、库存归�
     Game.renderActChip=Game.previewCourtReply=()=>{};UI.sheetGift();state.inventory.reverse();Game.giftItem(0)`);
   assert.equal(run('!!sceneCtx.pendingAct'),false);
 });
+
+test('约定将来交物与交清待回分开。经过存读档，账页、详细按钮、到期提醒与实际收费一致',async()=>{
+  const {run,json}=dispatch();
+  run(`row.work.due=11;reset();
+    const current=()=>pendingByKey(key),page=()=>UI.sheetPendingDetail(key);
+    const next=()=>pendingWorkStep(current()),alert=()=>palaceExtraNotices(state).find(q=>q.kind==='reply');
+    const print=()=>[next().waiting,next().cost,next().listening,next().label,next().status];
+    const sheets=[];UI.goSheet=(...a)=>sheets.push(a);`);
+  assert.deepEqual(json('print().slice(0,4)'),[true,0,false,'等待交物日']);
+  assert.match(run('page()'),/交物.*disabled.*等待交物日/s);
+  await run('Game.pendingAction(key)');
+  assert.deepEqual(json('[calls.length,sheets.length,!!alert()]'),[0,0,false]);
+  run('state.turn++;reset()');
+  assert.deepEqual(json('print()'),[false,run('fee'),false,'选物提交','待交物']);
+  assert.match(run('page()'),/选物提交.*办成才扣/s);
+  assert.match(run('UI.questLedgerHtml()'),/向尚衣局交香囊.*待交物/s);
+  assert.match(run('alert().goal'),/选物提交/);
+  await run('Game.pendingAction(key)');
+  assert.deepEqual(json('sheets'),[['提交待办物品',run('key')]]);
+  assert.equal(run('calls.length'),0);
+  await run("begin(()=>finish({status:'waiting',wait:1,next:'等签收单'}))");
+  assert.deepEqual(json('errors'),[]);
+  assert.deepEqual(json('[state.inventory[0].count,state.energy,current().work.due,current().work.delivery]'),[1,70-run('fee'),12,false]);
+  run('state.turn++;reset()');
+  assert.deepEqual(json('print()'),[false,0,true,'听回话','可听回话']);
+  assert.match(run('alert().goal'),/听回话/);
+  assert.doesNotMatch(run('page()'),/须从行囊提交/);
+  run("phase='FOCUS_SELECT';Game.backHome=()=>phase='FOCUS_SELECT';responses.push(()=>finish({accepted:false}))");
+  await run("Game.pendingAction(key)");
+  assert.deepEqual(json('[state.inventory[0].count,state.energy,state.pending.length]'),[1,70-run('fee'),0]);
+});
+
+test('旧档回话与新单付款边界。已交的或旧档仅存日期不追物，仍欠实物不能直接发起回话',async()=>{
+  const {run,json}=dispatch();
+  run(`row.work.due=10;
+    const legacy={...row,id:'旧单'};
+    const old=normalizePending([legacy],state.turn)[0];
+    const params={_pendingWork:{key,finalReply:true,cost:0}}`);
+  assert.equal(run('pendingDeliveryOf(old)'),null);
+  assert.equal(run('pendingWorkStep(old).listening'),true);
+  await run("Game.requestFinalPendingReply('旧按钮','回话',params)");
+  assert.deepEqual(json('[calls.length,state.energy,good.count,state.pending.length]'),[0,70,3,1]);
+  run('row.work.delivery=false;reset()');
+  assert.equal(run('pendingWorkStep(pendingByKey(key)).listening'),true);
+});
+
+test('收场新写的签收行、空场与转述都不能让原单扣物。真正收下的台词在截点之前才有效',()=>{
+  const {run,json}=dispatch();
+  run(`const act={key,text:row.t,cost:fee,delivery:{it:good,need:pendingDeliveryOf(row),count:2}};
+    const yes={who:'npc',name:'素心',text:evidence};
+    const trySeal=(lines,proofEnd)=>{
+      const p=finish({npc:'素心'});sceneCtx={who:'素心',pendingWork:act,lines,proofEnd};
+      Game.applyPendingOutcome(act,p);
+    };`);
+  for(const bad of ['[],0','[yes],0',"[{who:'me',text:'先别送了。'},yes],1",'[{...yes,closing:true}],1','[{...yes,unverified:true}],1']){
+    run('trySeal('+bad+')');
+    assert.deepEqual(json('stats()'),[1,70,3,3,2,0],bad);
+  }
+  run('trySeal([yes,yes],1)');
+  assert.deepEqual(json('stats()'),[0,70-run('fee'),1,3,2,0]);
+});
