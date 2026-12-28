@@ -140,13 +140,17 @@ async function run(save){
     await tap('.guide-prev');await tap('.guide-prev');await tap('#mapview button:has-text("六宫")');
     await check('03-palace',/宫|殿|阁|轩/);
     await page.evaluate(()=>saveSettings({...loadSettings(),apiKey:'local',baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false}));
-    await tap('#placeActs .palace-act[data-visitable="yes"]');
+    // 此处检验的是跨宫登门。开局名册重排后第一座可访宫殿也可能是本宫。
+    await close();
+    const home=await page.evaluate(()=>residenceParts(state,residenceOf(state,'player')).palace);
+    await tap('#placeActs .palace-act[data-visitable="yes"]:not([data-palace="'+home+'"])');
     await check('04-visit',/品/);
     const who=await page.evaluate(()=>{
       const r=document.querySelector('.guide-ring').getBoundingClientRect();
       const row=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('button');
       return row.getAttribute('onclick').split("'")[1];
     });
+    assert.equal(await page.evaluate(id=>samePalacePeer(state,id),who),false);
     const name=await page.evaluate(id=>dispName(id),who);
     replies.push(scene(name,'你来了，坐下说说话吧。'),scene(name,'我喜欢甜口的桂花糕。'));
     await tap('#sheetBody [onclick*="'+who+'"]');

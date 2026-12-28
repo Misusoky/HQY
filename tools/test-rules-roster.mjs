@@ -75,3 +75,16 @@ test('冷宫成员、跨派领袖和主控不能被回包加入，瓦解不能�
   assert.equal(run("state.factions[0].defunct&&!state.factions[0].step"),true);
   assert.equal(run("state.world.mainConsort"),'');
 });
+
+test('登门按当时宫室扣费，同宫请安与求助均为五点，迁居后恢复跨宫拜访',()=>{
+  const {run,json}=court();
+  run(`phase='FOCUS_SELECT';UI.closeSheet=()=>{};const visits=[];
+    Game.round1=(msg,focus,cost,opts)=>visits.push([opts.visitId,cost,opts.visitWhere||null]);
+    Game.visitNpc(chief);Game.visitNpc(chief,'respect');Game.visitNpc(chief,'shelter');
+    Game.visitNpc(a);Game.visitNpc(b);
+    state.energy=4;Game.visitNpc(chief);Game.visitNpc(a);
+    state.energy=100;state.npcs[a].residence='长信宫侧殿';Game.visitNpc(a);`);
+  assert.deepEqual(json('visits'),[
+    ['卢妃',5,null],['卢妃',5,'玉堂殿正殿'],['卢妃',5,'玉堂殿正殿'],
+    ['沈贵人',5,null],['姜美人',20,null],['沈贵人',20,null]]);
+});
