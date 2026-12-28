@@ -2277,3 +2277,27 @@ test('拒绝另一件提议不替本人撤约，先前的承诺只影响下一�
   assert.equal(f.run("PalaceBonds.pair(state,'方嫔','沈美人').events.filter(e=>e.talk).length"),1);
   assert.equal(f.run("PalaceBonds.pair(state,'方嫔','沈美人').ally"),false);
 });
+
+test('主叙事与复核等待时，原键换人、改位、迁宫或退场不得授权扣款；无关人物变化不影响实收',async()=>{
+  for(const part of ['story','review']){
+    for(const change of ['state.npcs.方嫔={...state.npcs.方嫔}','state.npcs.方嫔.rank="贵人"',
+      'state.npcs.方嫔.residence="永宁宫正殿"','sceneCtx.departed=["方嫔"]','state.protagonist.rank="皇后"',
+      'sceneCtx.meta={where:"宫门"}','state.time.xun="下旬"','state.npcs.沈美人.rank="嫔"']){
+      const f=fixture();f.scene.lines=pair();
+      f.run(`let settled=0,refresh=0;Game.chatBusy=()=>{};Game.renderSceneOpts=()=>{refresh++};
+        Game._sceneResolve=()=>{settled++};Game.handleCallErr=e=>{globalThis.unexpected=e};
+        callModel=async(m,o)=>{
+          const review=o.expect==='dialogueReview';
+          if(review===${part==='review'}){${change}}
+          return JSON.stringify(review?{dialogueFacts:[],taskUpdates:[],dialogueGifts:[],itemTransfers:[],payments:[${JSON.stringify(pay)}]}
+           :{narrative:'乙',scene:{who:'方嫔',state:'resolve'},statePatch:{}});
+        }`);
+      await f.run("Game.requestScene('结账','告退',500,true,false,true)");
+      assert.equal(f.run('globalThis.unexpected?.message'),undefined,part+change);
+      const active=change.includes('沈美人');
+      assert.equal(f.run('settled'),Number(active),part+change);
+      assert.equal(f.run('refresh'),Number(!active),part+change);
+      assert.deepEqual(money(f.s),active?[17.25,11.75,2]:[20,9,2],part+change);
+    }
+  }
+});

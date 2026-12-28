@@ -2253,6 +2253,27 @@ function finishNpcJournal(force=false){
   return true;
 }
 
+// 同一局、同一旬也可能换人、迁宫或改变接见资格。只核本场相关人员，不锁住其他人的独立事务。
+function dialogueCastGuard(s,ctx){
+  const names=new Set([ctx.who,ctx.wantWho,...(ctx.cast||[]),...(ctx.departed||[])]);
+  for(const r of ctx.lines||[]){
+    if(r.who==='npc')names.add(r.name);
+    if(r.who==='me')for(const w of Array.isArray(r.listeners)?r.listeners:[r.listener])names.add(w);
+    if(Array.isArray(r.evidence))for(const e of r.evidence)if(e?.to&&e.to!=='player')names.add(e.to);
+  }
+  const seats=[...names].filter(w=>typeof w==='string'&&w).map(w=>{
+    const id=courtNpcKey(s,w);
+    return {w,id,ref:s.npcs?.[id]};
+  });
+  const p=s.protagonist,king=seats.some(r=>isEmperorInSave(s,r.id)),emperor=king&&s.world?.emperor;
+  const record=()=>JSON.stringify([s.location,s.outsidePalace,s.time,ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,
+    p?.name,p?.rank,p?.rankEpithet,p?.dead,p?.alive,s.world?.residence,
+    king&&[emperor?.name,emperor?.dead,s.emperor?.absence,s.emperor?.dead],
+    seats.map(({id,ref:n})=>n&&[n.name,n.realName,n.rank,n.rankEpithet,n.residence,n.servant?.status,npcStoryExit(s,id,n)])]);
+  const start=record();
+  return ()=>s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
+    s.npcs?.[id]===ref&&courtNpcKey(s,w)===id)&&record()===start;
+}
 const dialogueAudits=new WeakMap();
 // 只由本地求师按钮授权，模型传回的同名字段无效。
 const paidLessons=new WeakMap();
@@ -7824,7 +7845,8 @@ const Game={
     const fields=new Set();
     const turn=state.turn,stamp=JSON.stringify([turn,rows]);
     const prior=dialogueAudits.get(ctx);
-    const same=prior?.stamp===stamp&&(!end||prior.closed);
+    const castCurrent=dialogueCastGuard(state,ctx);
+    const same=prior?.stamp===stamp&&(!end||prior.closed)&&prior.castCurrent();
     const proposed=!!(dialoguePatchRequested(rawProposal)||rawProposal.scene?.npcActivity||rawProposal.scene?.npcRumor||rawProposal.scene?.disclosures?.length||rawProposal.statePatch?.secrets||rawProposal.residenceMove||rawProposal.allyVisit||rawProposal.factionReply||
       DIALOGUE_PROPOSAL_FIELDS.some(k=>Array.isArray(rawProposal[k])&&rawProposal[k].length));
     // 收场独立复核，避免逐轮漏报或未通过校验的结果封住最终结算。
@@ -7864,7 +7886,7 @@ const Game={
         r?.proxyGift||ctx.pendingWork?.key&&pendingKey(r)===ctx.pendingWork.key)])];
       const snapshot=()=>JSON.stringify(relevant.map(r=>owner.pending?.includes(r)?r:null));
       const pendingAtStart=snapshot();
-      const live=()=>current()&&evidence===transcript()&&pendingAtStart===snapshot();
+      const live=()=>current()&&castCurrent()&&evidence===transcript()&&pendingAtStart===snapshot();
       let stage='request';
       try{
         const list=k=>Array.isArray(rawProposal[k])?rawProposal[k]:[];
@@ -7898,7 +7920,7 @@ const Game={
         if(complete&&checked.dialogueFacts.every(x=>x.kind!=='silver'||x.payer!=='player'||x.deliveryId||
           !['working','done'].includes(x.stage)||x.authorized===true&&x.handed===true&&x.basis&&
           typeof x.gift==='boolean'&&silverAmountValid(x.amount)&&x.target))
-          dialogueAudits.set(ctx,{stamp,result:answer,closed:end,pending});
+          dialogueAudits.set(ctx,{stamp,result:answer,closed:end,pending,castCurrent});
         if(action)void settleTrialInk(action,raw);
       }catch(e){
         if(!live()){dialogueTrace('stale');return STALE_DIALOGUE_REVIEW}
@@ -7990,10 +8012,10 @@ const Game={
     const primaryRecord=()=>JSON.stringify([offerScene?.who,offerScene?.wantWho,offerScene?.lines,offerScene?.supplyHearing,
       hearing&&owner.schemes?.includes(hearingCase)?hearingCase:null,
       originalOrders.map(x=>owner.pending?.includes(x)?x:null)]);
-    const initial=primaryRecord();
+    const initial=primaryRecord(),castCurrent=dialogueCastGuard(owner,offerScene);
     const requestCurrent=(result,primary=false)=>{
       if(state!==owner||epoch!==runEpoch||sceneCtx!==offerScene||lastRequest!==request)return false;
-      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&(!primary||primaryRecord()===initial)&&
+      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&(!primary||primaryRecord()===initial&&castCurrent())&&
         (!perf||!interactionIssue(owner,offerScene,perf)))return true;
       // 同一页面仍是原请求在等，才解开它的输入区。不要触碰后来才打开的场景。
       phase='EVENT_CHOICE';lastRequest=null;
