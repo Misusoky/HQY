@@ -952,7 +952,11 @@ function normalizeState(s){
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
   delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果
-  if(!cityTripActive(s))delete s.outsidePalace;
+  if(cityTripActive(s))s.location=PALACE_OUTSIDE;
+  else{
+    delete s.outsidePalace;
+    if(s.location===PALACE_OUTSIDE)s.location=residenceOf(s,'player')||'';
+  }
   if(!s.readMindV1)s.readMindV1=true; // 读心笺已入常备货架，由 refreshShop 统一上架
   refreshShop(s); // 商城货色按旬轮换：旧档读入即对齐到当前轮次与新版价目
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件

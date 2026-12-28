@@ -5241,7 +5241,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const pendStale=parked?[]:pendStaleAll;
   const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
-  const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
+  const sch=festJoining||cityTripActive(state)?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
   const casualLedger=!!(mode?.casualVisit||mode?.kind==='intervene')&&!schemeFire&&!due.length&&!overdue.length&&!stale.length&&!pendStale.length;
   const lines=[];
@@ -17347,21 +17347,26 @@ function familyAidAvailable(h){
 }
 function familyActionAllowed(visit=false){
   if(!state.protagonist||state.protagonist.dead||state.protagonist.alive===false||courtDetained())return false;
-  if(visit)return cityTripActive(state)&&!state.pregnancy&&familyResidenceAvailable(state)&&typeof Game!=='undefined'&&Game._place==='family';
+  if(visit)return cityTripActive(state)&&!cityAccess(state).reason&&familyResidenceAvailable(state)&&typeof Game!=='undefined'&&Game._place==='family';
   return !cityTripActive(state);
 }
-function replyFamilyLetter(index,visit=false,key){
-  if(!Number.isInteger(index)||index<0||!familyActionAllowed(visit))return false;
-  const h=state.familyHouse,turn=state.turn||0;
-  const letter=familyLetter(h,turn);
-  if(!letter||(key&&letter.key!==key))return false;
-  const {record,story}=letter;
-  const choice=story.choices[index];
-  if(!record||record.reply||record.resolved||turn<record.letterAt||!choice)return false;
+function familyReplyCost(index,visit=false,key){
+  if(!Number.isInteger(index)||index<0||!familyActionAllowed(visit))return null;
+  const turn=state.turn||0,letter=familyLetter(state.familyHouse,turn);
+  if(!letter||key!==undefined&&letter.key!==key)return null;
+  const {record,story}=letter,choice=story?.choices?.[index];
+  if(!record||record.reply||record.resolved||turn<record.letterAt||!choice)return null;
   const energy=visit?OUTINGS.family.cost:FAMILY_LETTER_COST,silver=choice.silver||0;
-  if(!(state.energy>=energy)||!(Number(state.protagonist.silver||0)>=silver))return false;
+  const balance=Number(state.protagonist.silver);
+  if(!Number.isFinite(state.energy)||state.energy<energy||silver&&(!silverAmountValid(balance)||balance<silver))return null;
+  return {energy,silver,balance,record,turn};
+}
+function replyFamilyLetter(index,visit=false,key){
+  const cost=familyReplyCost(index,visit,key);
+  if(!cost)return false;
+  const {energy,silver,balance,record,turn}=cost;
   state.energy-=energy;
-  if(silver)state.protagonist.silver-=silver;
+  if(silver)state.protagonist.silver=roundSilver(balance-silver);
   record.reply={index,turn,via:visit?'回府':'回信',due:turn+(visit?0:1)};
   if(visit)tickFamilyHouse();
   return true;
@@ -21050,7 +21055,7 @@ function cityMarketStalls(key){
   return goods.length?[...stalls,{label:'妆奁铺',goods}]:stalls;
 }
 function cityMarketStock(s,key,good){
-  const month=s?.cityMarket?.ym===marketKey()?s.cityMarket.sold:null;
+  const month=s?.cityMarket?.ym===marketKey(s)?s.cityMarket.sold:null;
   const n=Number(month?.[key]?.[good[0]])||0;
   return Math.max(0,good[2]-Math.max(0,Math.trunc(n)));
 }
@@ -21072,10 +21077,14 @@ function palacePetition(s=state){
   return {cost,fav,pass,eligible,audience,block:pass?'御赐腰牌已在囊中':!eligible?'帝宠尚浅（宠爱须超过 50）':audience};
 }
 function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}
+function cityAccess(s=state){
+  const pass=hasPalacePass(s),silver=Number(s?.protagonist?.silver);
+  const reason=!s?.protagonist?'尚未开局':courtDetained(s)?'禁足期间不能出宫':s.pregnancy?'有孕在身，不便出宫':'';
+  return {pass,reason,silver,canPay:silverAmountValid(silver)&&silver>=CITY_GATE_COST};
+}
 function disguiseActive(){return null} // 易容已移除：保留查询兼容旧剧情和存档历史，永不再启用
 const TEAHOUSE_ENERGY=15, TEAHOUSE_FEE=5;
 const OUTINGS={
-  market:{label:'东市西市',cost:10,desc:'逛市、还价、听市井闲话'},
   eastMarket:{label:'东市',cost:10},
   westMarket:{label:'西市',cost:10},
   teahouse:{label:'茶楼听书',cost:TEAHOUSE_ENERGY,desc:'每月一次，五两茶钱，听书长慧心'},
@@ -21117,22 +21126,19 @@ const PLACES={
     {label:'下场学骑射',go:'horseTrain',cost:20}
   ]},
   eastMarket:{name:'东市',keys:['东市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'eastMarket',cost:10}
+    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'eastMarket',cost:OUTINGS.eastMarket.cost}
   ]},
   westMarket:{name:'西市',keys:['西市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'westMarket',cost:10}
-  ]},
-  market:{name:'东市西市',keys:['市集','街市','市井'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'逛市',go:'outing',arg:'market',cost:10}
+    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'westMarket',cost:OUTINGS.westMarket.cost}
   ]},
   teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',back:'city',acts:[
-    {label:'听书',go:'outing',arg:'teahouse',cost:TEAHOUSE_ENERGY}
+    {label:'听书',go:'outing',arg:'teahouse',cost:OUTINGS.teahouse.cost}
   ]},
   temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',back:'city',acts:[
-    {label:'上香',go:'outing',arg:'temple',cost:10}
+    {label:'上香',go:'outing',arg:'temple',cost:OUTINGS.temple.cost}
   ]},
   family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',back:'city',acts:[
-    {label:'回府探亲',go:'outing',arg:'family',cost:20}
+    {label:'回府探亲',go:'outing',arg:'family',cost:OUTINGS.family.cost}
   ]},
   blackMarket:{name:'黑市',keys:['黑市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
     {label:'看货',go:'openPlaceSheet',arg:'黑市'}

@@ -3088,20 +3088,20 @@ const UI={
   },
   sheetOuting(){ // 出宫：腰牌与银两打点是各自独立的门禁方式
     const p=state.protagonist||{};
-    const {pass,fav,cost,block}=palacePetition();
+    const {pass,fav,cost,block}=palacePetition(),gate=cityAccess();
     const status=`<div class="itemrow"><span>御赐腰牌</span><span class="cnt">${pass?'在身':'无'}</span></div>
       <div class="itemrow"><span>银两</span><span class="cnt num">${esc(p.silver??0)} 两</span></div>`;
     if(cityTripActive(state))return `<div class="sec"><div class="sec-cap">已在宫外</div>
       <button class="npcrow" onclick="Game.openCity()">返回宫外地图 ›</button></div>`;
-    if(state.pregnancy)return `<div class="sec"><div class="sec-cap">宫门</div>${status}
-      <div class="sheet-note">${pregnancyRestriction('有孕在身，暂不出宫。')}</div></div>`;
+    if(gate.reason)return `<div class="sec"><div class="sec-cap">宫门</div>${status}
+      <div class="sheet-note">${state.pregnancy?pregnancyRestriction('有孕在身，暂不出宫。'):esc(gate.reason)}</div></div>`;
     return `<div class="sec"><div class="sec-cap">宫门</div>${status}
       <div class="sheet-note">这一趟只过一次门禁；逛完每一处可回宫外地图，点「回宫」结束行程。</div></div>
       ${typeof RomanceTalk!=='undefined'?RomanceTalk.meeting('gate','npcrow')+(pass?RomanceTalk.escortHint():''):''}
       <div class="sec"><div class="sec-cap">出宫方式</div>
         ${pass?`<button class="npcrow" onclick="Game.departCity()">
           <span class="nr-main"><span class="nr-name">持腰牌出宫</span><span class="nr-role">验牌放行，不花银两</span></span><span class="nr-rel">京城图 ›</span></button>`:
-        `<button class="npcrow" ${Number(p.silver||0)<CITY_GATE_COST?'disabled':''} onclick="Game.departCity(true)">
+        `<button class="npcrow" ${gate.canPay?'':'disabled'} onclick="Game.departCity(true)">
           <span class="nr-main"><span class="nr-name">打点出宫</span><span class="nr-role">本次离宫付一次，同一趟逛多处不重复付钱</span></span>
           <span class="nr-rel num">${CITY_GATE_COST} 两</span></button>
         <button class="npcrow" ${block?'disabled':''} onclick="Game.askPalacePass()">
@@ -3309,7 +3309,7 @@ const UI={
     const buttons=open&&(!visit||cityTripActive(state))?story.choices.map((choice,i)=>action(
       choice.label+' · '+cost+' 精力'+(choice.silver?' · '+choice.silver+' 两':''),
       `Game.familyAction('${visit?'visit':'reply'}',${i},'${key}')`,
-      phase!=='FOCUS_SELECT'||!familyActionAllowed(visit)||state.energy<cost||Number(state.protagonist.silver||0)<(choice.silver||0)
+      phase!=='FOCUS_SELECT'||!familyReplyCost(i,visit,key)
     )).join(''):'';
     const visitButton=!visit&&open?action('回府当面办理'+(canVisit?'':' · '+(state.pregnancy?pregnancyRestriction('孕期暂缓'):'暂缓')),
       'Game.goFamilyOuting()',!canVisit||phase!=='FOCUS_SELECT'):'';

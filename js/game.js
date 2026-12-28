@@ -1592,7 +1592,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
   return out;
 }
 // 行囊使用、茶钱与市集买卖都由玩家点击的入口结账。模型只补本次经历。
-function guardActionCosts(p,opts){
+function guardActionCosts(p,opts,plan){
   const patch=p?.statePatch;
   if(!patchRecord(patch))return;
   if(opts?.cityOuting||opts?.foodFx||opts?.passPetition)guardSceneSilver(p);
@@ -1605,7 +1605,12 @@ function guardActionCosts(p,opts){
       if(k!=='inventory.add')continue;
       patch[k]=[patch[k]].flat().filter(it=>{
         const name=typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name;
-        return name&&name!==opts.useRef?.name&&(!opts.cityOuting||it.plotId&&activePlots().some(x=>x.id===it.plotId));
+        if(!name||name===opts.useRef?.name)return false;
+        if(!opts.cityOuting)return true;
+        if(Object.hasOwn(CITY_MARKET_GOODS,opts.cityOuting.kind)||!it.plotId||typeof it.evidence!=='string'||sceneUnverified(it))return false;
+        const original=activeScenePlot(state,it.plotId);
+        return original&&plan?.refs.includes(original)&&plotWitnesses(p).some(r=>
+          ['narr','act'].includes(r.type)&&witnessQuoteMatches(r,it.evidence.trim()));
       });
     }
   }
@@ -3420,24 +3425,23 @@ const Game={
   goCity(atGate=false){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state?.protagonist){toast('尚未开局');return}
-    if(courtDetained()){toast('禁足期间不能出宫');return}
     if(cityTripActive(state)){this.openCity();return}
-    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，不便出宫'));return}
-    if(!hasPalacePass()||atGate&&typeof Romance!=='undefined'&&Romance.ids.some(id=>!Romance.meetingReason(state,id,'gate'))){
+    const {reason,pass}=cityAccess();
+    if(reason){toast(state.pregnancy?pregnancyRestriction(reason):reason);return}
+    if(!pass||atGate&&typeof Romance!=='undefined'&&Romance.ids.some(id=>!Romance.meetingReason(state,id,'gate'))){
       UI.openSheet('出宫');return;
     }
     this.departCity(false);
   },
   departCity(pay=false){
-    if(phase!=='FOCUS_SELECT'||!state?.protagonist||courtDetained())return;
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
     if(cityTripActive(state)){this.openCity();return}
-    if(state.pregnancy){toast(pregnancyRestriction('有孕在身，不便出宫'));return}
-    const pass=hasPalacePass();
-    if(!pass&&!pay){UI.openSheet('出宫');return}
+    const {reason,pass,canPay,silver}=cityAccess();
+    if(reason){toast(state.pregnancy?pregnancyRestriction(reason):reason);return}
+    if(!pass&&pay!==true){UI.openSheet('出宫');return}
     if(!pass){
-      const p=state.protagonist,silver=Number(p.silver)||0;
-      if(silver<CITY_GATE_COST){toast('银两不足：打点需要 '+CITY_GATE_COST+' 两');return}
-      p.silver=silver-CITY_GATE_COST;
+      if(!canPay){toast('银两不足：打点需要 '+CITY_GATE_COST+' 两');return}
+      state.protagonist.silver=roundSilver(silver-CITY_GATE_COST);
       toast('宫门已放行 · 银两 −'+CITY_GATE_COST,2600);
     }
     state.outsidePalace=pass?'pass':'paid';
@@ -3445,8 +3449,8 @@ const Game={
     this.openCity(true);
   },
   openCity(crossing=false){ // 只展示已经获准的出宫行程，不能从这里绕过门禁
+    if(phase!=='FOCUS_SELECT'||!cityTripActive(state))return false;
     $('#cityFamily').hidden=!familyResidenceAvailable(state);
-    if(!cityTripActive(state))return false;
     UI.withSceneMotion(crossing?'ink':'fade',()=>{
       UI.closeSheet();
       this.leavePlace();
@@ -3461,11 +3465,12 @@ const Game={
   endCityTrip(){
     if(!cityTripActive(state))return;
     delete state.outsidePalace;
+    this._cityStop=null;
     this.backHome();
     syncActionState();
   },
   cityBack(){ // 主动回宫，下一次出宫重新过门禁
-    if(phase!=='FOCUS_SELECT')return;
+    if(phase!=='FOCUS_SELECT'||!cityTripActive(state))return;
     UI.withSceneMotion('ink',()=>{
       this.endCityTrip();
       this.leavePlace();
@@ -3489,10 +3494,11 @@ const Game={
     if(courtDetained()&&!['courtyard','nursery','kitchen'].includes(key)){toast('禁足期间不能去别处');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state||!state.protagonist){toast('尚未开局');return}
-    if(p.back==='city'&&!this.canEnterCityPlace())return;
+    if(p.back==='city'?!this.canEnterCityPlace():cityTripActive(state))return;
     UI.withSceneMotion('fade',()=>{
       UI.closeSheet(); // 从出宫、六宫等面板点进来：面板让位给场景
       this._place=key;
+      this._cityStop=p.back==='city'?{}:null;
       $('#mapview').classList.remove('on');
       $('#cityview').classList.remove('on');
       $('#placeBg').style.backgroundImage=this.placeBgImage(key);
@@ -3565,7 +3571,8 @@ const Game={
     UI.openNurseryHeir(i);
   },
   placeAct(i){
-    const p=PLACES[this._place];if(!p)return;
+    const p=PLACES[this._place];if(!p||phase!=='FOCUS_SELECT')return;
+    if(p.back==='city'?!this.canEnterCityPlace():cityTripActive(state))return;
     const a=p.acts[i];if(!a||a.disabled||(a.show&&!a.show()))return;
     if(a.cost!=null&&(state.energy??0)<a.cost){toast(`精力不足：${a.label}要耗 ${a.cost} 精力`);return}
     if(a.go==='enterPlace'){this.enterPlace(a.arg);return}
@@ -3575,9 +3582,10 @@ const Game={
     if(typeof this[a.go]==='function')this[a.go]();
   },
   placeBack(){ // 退回上一层：庭院回住处，子女房／小厨房回庭院，出宫去处回京城图，其余回宫城图
+    if(phase!=='FOCUS_SELECT')return;
+    if(cityTripActive(state)){this.openCity();return}
     const p=PLACES[this._place]||{};
     if(p.back==='home'){UI.withSceneMotion('fade',()=>{this.leavePlace();UI.goHome()});return}
-    if(p.back==='city'){this.openCity();return}
     if(p.back&&PLACES[p.back]){this.enterPlace(p.back);return}
     UI.withSceneMotion('fade',()=>{
       $('#placeview').classList.remove('on');
@@ -3590,7 +3598,7 @@ const Game={
     this._placeCloseAfterResult=false;
     if(this._place==='qushui'&&typeof PoetryMeet!=='undefined')PoetryMeet.reset();
     if(!this._place)return;
-    this._place=null;
+    this._place=null;this._cityStop=null;
     $('#placeview').classList.remove('on');
     UI.syncGlobalBar();
   },
@@ -4273,24 +4281,25 @@ const Game={
   teahouseBlock(month){
     if(month!==marketKey())return '月份已变，请重新选择听书';
     if(state.lastTeahouseMonth===month)return '本月已听书';
-    if((state.energy??0)<TEAHOUSE_ENERGY)return '精力不足';
-    if((Number(state.protagonist?.silver)||0)<TEAHOUSE_FEE)return '银两不足';
+    if(!Number.isFinite(state.energy)||state.energy<TEAHOUSE_ENERGY)return '精力不足';
+    const silver=Number(state.protagonist?.silver);
+    if(!silverAmountValid(silver)||silver<TEAHOUSE_FEE)return '银两不足';
     return '';
   },
   settleTeahouse(month){
-    if(this.teahouseBlock(month))return null;
+    if(!cityTripActive(state)||cityAccess().reason||this._place!=='teahouse'||this.teahouseBlock(month))return null;
     state.lastTeahouseMonth=month;
-    state.protagonist.silver-=TEAHOUSE_FEE;
+    state.protagonist.silver=roundSilver(state.protagonist.silver-TEAHOUSE_FEE);
     return addWisdom(state,1);
   },
   outing(kind){ // 办完一处，留在京城继续行程
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const o=OUTINGS[kind];if(!o||kind==='family'&&!familyResidenceAvailable(state)||!this.canEnterCityPlace()||this._place!==kind)return;
-    if((state.energy??0)<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
+    const o=Object.hasOwn(OUTINGS,kind)&&OUTINGS[kind];if(!o||kind==='family'&&!familyResidenceAvailable(state)||!this.canEnterCityPlace()||this._place!==kind)return;
+    if(!Number.isFinite(state.energy)||state.energy<o.cost){toast(`精力不足：${o.label}需要 ${o.cost} 精力`);return}
     const teaMonth=kind==='teahouse'?marketKey():null;
     if(teaMonth){const reason=this.teahouseBlock(teaMonth);if(reason){toast(reason);return}}
     const house=state.familyHouse;
-    const letter=kind==='family'&&house?familyLetter(house).record:null;
+    const letter=kind==='family'&&house?familyLetter(house)?.record:null;
     if(letter&&!letter.reply&&!letter.resolved&&(state.turn||0)>=letter.letterAt){
       if($('#sheet').classList.contains('on'))UI.goSheet('回府家事');
       else UI.openSheet('回府家事');
@@ -4299,7 +4308,6 @@ const Game={
     UI.closeSheet();
     const gate=state.outsidePalace==='pass'?'这一趟出宫时已验过御赐腰牌。':'这一趟出宫时已经打点放行；不再收费。';
     const tips={
-      market:'到东市西市走一遭：看货、问价、还价、听摊贩与行人闲话。带了多少银两自己掂量；若要买什么，按实扣 protagonist.silver 并写 inventory.add，不得白拿。市井人物只作背景，不得凭空添一位与后宫有关的要紧人物；若遇见宫中旧识或某府下人，须合情理。',
       teahouse:'寻一处茶楼坐下，听说书、听邻桌闲话。可带回一两条市井传闻（写明从谁口中听来、可能失真），与宫中在途引线有关的须自然勾连，不得让主控得到上帝视角。茶钱与听书所得的慧心由游戏结算，本轮只写见闻和剧情。',
       temple:'往寺观上香、求签、听梵音。签文与香火只作心境与伏笔，不得写成灵验超自然；可遇见香客、尼道、捐资的官眷，言行合身份。',
       family:'回家探亲。仅使用以下已知亲眷与近况：'+(house?.people||[]).map(p=>p.role+(p.status?'（'+p.status+'）':'')).join('、')
@@ -4307,15 +4315,31 @@ const Game={
     };
     const cityMarket=Object.hasOwn(CITY_MARKET_GOODS,kind);
     if(cityMarket)tips[kind]='在'+o.label+'闲逛，写沿街见闻与自然听到的闲话。只叙事，不成交、不扣银、不改库存；买货由逛铺子入口处理。不要凭空添重要宫廷人物。';
-    const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:cityMarket?['市集','市井']:kind==='market'?['市集','东市','西市','采买']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
+    const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:cityMarket?['市集','市井']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
     const hits=matchLeads(ctx);
+    if(!cityMarket&&hits.length)tips[kind]+='只在本次亲手取得或交还原单实物时才填 inventory.add，写原 plotId 和 evidence（逐字引述完整旁白句或动作）。';
     const phits=matchPending(ctx);
     const pendHint=pendingHint(phits);
-    const msg=`第${xunNo()}旬第一轮：玩家已经在宫外，现在前往${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n事毕仍在京城，回宫外街道再择去处；不要替玩家回宫，不改出宫资格，不另扣打点银两。若本旬触发剧情，停下等玩家应对；若无事，完整结算本旬。${pendHint}`;
-    this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),cityOuting:true,teaMonth,mode:{kind:'act',text:'出宫·'+o.label,ctx}});
+    const msg=`第${xunNo()}旬第一轮：玩家已经在宫外，现在前往${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n事毕仍在京城，回宫外街道再择去处；不要替玩家回宫，不改出宫资格，不另扣打点银两。不另开会面，按本次行程写眼前见闻。${pendHint}`;
+    const cityOuting={kind,stop:this._cityStop,gate:state.outsidePalace,player:state.protagonist,
+      serial:xunSerial(state.time),house:kind==='family'?house:null};
+    return this.round1(msg,'出宫·'+o.label,o.cost,{leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),cityOuting,teaMonth,mode:{kind:'act',text:'出宫·'+o.label,ctx}});
+  },
+  outingCurrent(t){
+    if(!t)return true;
+    if(!cityTripActive(state)||cityAccess().reason||state.outsidePalace!==t.gate||
+       state.protagonist!==t.player||xunSerial(state.time)!==t.serial||t.kind!==this._place||t.stop!==this._cityStop||
+       !Number.isFinite(state.energy)||!(state.energy>=OUTINGS[t.kind]?.cost))return false;
+    if(t.kind==='teahouse')return !this.teahouseBlock(marketKey());
+    if(t.kind!=='family')return true;
+    if(state.familyHouse!==t.house||!familyResidenceAvailable(state))return false;
+    const letter=t.house&&familyLetter(t.house)?.record;
+    return !letter||!!letter.reply||!!letter.resolved||state.turn<letter.letterAt;
   },
   canEnterCityPlace(){
     if(!cityTripActive(state)){toast('须先凭御赐腰牌或打点出宫');return false}
+    const {reason}=cityAccess();
+    if(reason){toast(reason);return false}
     return true;
   },
   openCityMarket(){
@@ -4325,7 +4349,7 @@ const Game={
   },
   async confirmCityPurchase(key,item,price,ym){
     const saved=state,epoch=runEpoch,turn=state.turn,player=state.protagonist;
-    const dialog=$('#cityPurchaseConfirm');
+    const dialog=$('#cityPurchaseConfirm'),stop=this._cityStop,gate=state.outsidePalace;
     if(dialog.open)return;
     dialog.returnValue='';
     $('#cityPurchaseQuote').textContent='花 '+price+' 两买一份「'+item+'」？';
@@ -4334,21 +4358,24 @@ const Game={
       UI.openNativePopup(dialog);
     });
     return confirmed&&state===saved&&runEpoch===epoch&&state.turn===turn&&state.protagonist===player&&phase==='FOCUS_SELECT'
-      &&this._place===key&&marketKey()===ym&&this.canEnterCityPlace();
+      &&this._cityStop===stop&&state.outsidePalace===gate&&this._place===key&&marketKey()===ym&&this.canEnterCityPlace();
   },
   async buyCityMarket(key,name){
     if(phase!=='FOCUS_SELECT'||key!==this._place||!Object.hasOwn(CITY_MARKET_GOODS,key)||!this.canEnterCityPlace())return;
     const shop=CITY_MARKET_GOODS[key],stalls=cityMarketStalls(key);
     const index=stalls.findIndex(s=>s.goods.some(g=>g[0]===name)),good=stalls[index]?.goods.find(g=>g[0]===name);
     if(!good)return;
-    const [item,price,,type]=good,p=state.protagonist,owner=state,epoch=runEpoch;
+    const [item,price,,type]=good,p=state.protagonist,owner=state,epoch=runEpoch,stamp=this._cityStop,turn=state.turn;
+    const quoted=JSON.stringify(good);
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
-    if((Number(p.silver)||0)<price){toast('银两不足');return}
+    if(!silverAmountValid(Number(p.silver))||Number(p.silver)<price){toast('银两不足');return}
     const ym=marketKey();
     if(!await this.confirmCityPurchase(key,item,price,ym)||owner!==state||runEpoch!==epoch||p!==state.protagonist||
-      phase!=='FOCUS_SELECT'||this._place!==key||marketKey()!==ym||!this.canEnterCityPlace())return;
+      phase!=='FOCUS_SELECT'||this._place!==key||marketKey()!==ym||!this.canEnterCityPlace()||
+      stamp!==this._cityStop||state.turn!==turn||
+      !cityMarketStalls(key)[index]?.goods.some(g=>JSON.stringify(g)===quoted))return;
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
-    if((Number(p.silver)||0)<price){toast('银两不足');return}
+    if(!silverAmountValid(Number(p.silver))||Number(p.silver)<price){toast('银两不足');return}
     ensureXunBook();
     const material=type==='mat'?CRAFT_MATERIALS[item]:null,food=!type||type==='fine';
     const purchased=purchaseStock(type==='ornament'?{...Dressing.stock(item),src:'市集',note:shop.label+'购得',count:1,pawnable:true}:
@@ -5704,7 +5731,7 @@ const Game={
       if(used&&(!canUse()||!consumeInventoryRef(used))){
         UI.hideBusy();this.errBackHome();toast('原物已不在囊中或无法使用');return false;
       }
-      guardActionCosts(p,opts);
+      guardActionCosts(p,opts,plotPlan);
       if(opts?.teaMonth){
         const gain=this.settleTeahouse(opts.teaMonth);
         if(gain===null){phase='FOCUS_SELECT';UI.hideBusy();this.renderPlaceActs();toast(this.teahouseBlock(opts.teaMonth));return}
@@ -5807,10 +5834,6 @@ const Game={
       }
       p._visitId=opts?.visitId||'';
       p._pendingWork=(opts&&opts._pendingWork)||null;
-      if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
-        const hm=Game.homeLocation();if(hm)state.location=hm;
-
-      }
       if(opts?.cityOuting&&cityTripActive(state))state.location=PALACE_OUTSIDE;
       if(opts?.visitId)(ensureXunBook().visits??=[]).push(opts.visitId);
       logXunAction(focus);
@@ -5928,7 +5951,8 @@ const Game={
     const id=target&&(canonicalSceneWho(target)||target);
     const actor=id&&owner.npcs?.[id];
     const arrivalRoom=opts?.arrival&&this.homeLocation(),arrivalName=opts?.arrival&&actor?.realName;
-    const targetLive=()=>this.passPetitionCurrent(opts?.passPetition)&&pendingWorkLive(opts?._pendingWork)&&(!opts?.arrival||(
+    const targetLive=()=>this.outingCurrent(opts?.cityOuting)&&this.passPetitionCurrent(opts?.passPetition)&&
+      pendingWorkLive(opts?._pendingWork)&&(!opts?.arrival||(
       !courtDetained(owner)&&arrivalRoom===this.homeLocation()&&actor?.realName===arrivalName&&
       ordinaryVisitorAvailable(owner,id,opts.arrival.reasonKind==='woo')&&
       (opts.arrival.reasonKind!=='woo'||openingWooActive())))&&(!opts?.socialAppointment||SocialVisits.canCommit(opts.socialAppointment))&&
@@ -5945,7 +5969,7 @@ const Game={
     const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId||opts?.socialAppointment?'visit':'';
     const request={type:'r1',run:()=>{
       if(!live()||request.accepted||request.busy)return;
-      if(!targetLive()){this.errBackHome();toast('原会面已经不适用，请重新选择');return}
+      if(!targetLive()){this.errBackHome();toast(opts?.cityOuting?'行程已变，请重新选择去处':'原会面已经不适用，请重新选择');return}
       if(plotPlan.direct&&activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
         this.errBackHome();toast('这条已不在账上');return;
       }
@@ -5959,7 +5983,7 @@ const Game={
       const reviewError=adj.schemeFire?.length?'这次暗流铺排未能和实际剧情状态一致，请重试。':'这次相见的人物或来意未能铺排正确，请重试。';
       return callModel(msg,{...job,inkAction,storyAction,strictReview,reviewError}).then(raw=>{
         if(!live()||lastRequest!==request)return;
-        if(!targetLive()){UI.hideBusy();this.errBackHome();toast('会面对象或地点有变，未消耗物件和精力');return}
+        if(!targetLive()){UI.hideBusy();this.errBackHome();toast(opts?.cityOuting?'行程、精力或余额有变，未扣本次费用':'会面对象或地点有变，未消耗物件和精力');return}
         const p=parsePayload(raw,inkAction&&storyAction);
         if(this.passPetitionIssue(p,opts?.passPetition))throw new Error('未能核准授牌经过，未扣精力，请重试。');
         if(adj.rivalry&&(p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,adj.rivalry.who)))throw new Error('未能与约谈的当事人见面，尚未扣精力。');
