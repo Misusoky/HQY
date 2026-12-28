@@ -506,7 +506,7 @@ function chamberSystem(n,morning=false){
   const prior=state.bedchamber.log.findLast(r=>r?.turn<n.turn&&r.who===p.name&&['me','company'].includes(r.kind));
   const context={time:n.time,when:morning?'次日清晨':chamberTime(n),location:n.where,
     route:n.visit?'帝驾临你的住处，次晨由你送驾':'你奉召前往养心殿寝殿，次晨才离殿回宫',
-    reason:CHAMBER_REASONS[n.source],original:n.intercept?.success?n.intercept.who:undefined,
+    reason:n.source==='incense'?'敬事房奉旨传召，帝今夜召你相见。':n.source==='intercept'?'帝改了原定的牌子，今夜召你相见。':CHAMBER_REASONS[n.source],original:n.intercept?.success?n.intercept.who:undefined,
     protagonist:{name:p.name,rank:courtLabel(p.rank),age:p.age},address:sceneAddress('皇帝'),
     emperor:{name:w.name,age:w.age,persona:emperorPersonaText(state)||w.traits,health:w.health,hobby:w.hobby,
       hisState:e.hisState,relationship:empTier(),memories:emperorRecall(e,12)},
@@ -522,6 +522,15 @@ function chamberSystem(n,morning=false){
 function chamberOpeningMessages(n){
   return [{role:'system',content:chamberSystem(n)},
     {role:'user',content:'入夜，已经相见，随侍已退。只写帝今晚第一句话，可配一个动作。传召只是相见的由头，不猜她为什么来。player 填 none，phase 填 together。不要重复 lastOpening，旧事只承接确有记录的部分。'}];
+}
+// 意向轮只展示当面原话。沿用气泡标记区分台词与括号动作；不识别动作的词义。
+function chamberIntentParts(parts){
+  return parts.filter(x=>x.type==='say').flatMap(x=>(Game.playerSegs(x.text)||[])
+    .filter(seg=>seg.text).map(seg=>({...x,text:seg.text})));
+}
+function chamberDisplayParts(parts,reaction){
+  return reaction.action!=='none'||reaction.player!=='none'||reaction.emperor!=='none'?
+    chamberIntentParts(parts):parts;
 }
 // 不从台词猜意图。缺失或矛盾的意愿、越界动作、换人换地和越级收场整轮退回。
 function chamberResponse(p,n,asked='',morning=false){
@@ -548,7 +557,7 @@ function chamberResponse(p,n,asked='',morning=false){
      typeof action!=='string'||action!=='none'&&!Object.hasOwn(CHAMBER_ACTS,action))return null;
   if(n.phase==='summons'&&(player!=='none'||!['none','invite'].includes(him)))return null;
   const yes=him==='accept'||him==='invite';
-  if(yes&&(!allowed.includes(action)||!parts.some(x=>x.type==='say'))||
+  if(yes&&(!allowed.includes(action)||!chamberIntentParts(parts).length)||
      asked&&(!n.actions.includes(asked)||action!==asked&&!(action==='none'&&!yes))||
      player==='request'&&action==='none'||him==='accept'&&(player!=='request'||['emperor','both'].includes(n.distance))||
      him==='invite'&&(player!=='none'||['player','both'].includes(n.distance)||asked)||

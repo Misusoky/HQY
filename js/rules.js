@@ -13857,7 +13857,7 @@ function chamberReact(n,r){
     n.distance='';
     n.offer={action,player,emperor,step:n.step,manner:r.manner};
   }
-  n.actions=chamberChoices(n).filter(k=>r.actions.includes(k));
+  n.actions=chamberChoices(n);
 }
 // 拒绝、稍待、叫停即时生效。不依赖生成成功，也不会冲销已发生的相处。
 function chamberPause(n,result){
@@ -13868,6 +13868,7 @@ function chamberPause(n,result){
   n.step++;
   chamberEvent(n,action,result,'player');
   delete n.offer;
+  n.actions=chamberChoices(n);
   return true;
 }
 function chamberAcceptTouch(n,action,step){
@@ -13876,6 +13877,7 @@ function chamberAcceptTouch(n,action,step){
   n.step++;
   chamberEvent(n,action,'mutual','both');
   delete n.offer;
+  n.actions=chamberChoices(n);
   return true;
 }
 // 回包只表达此刻的意愿与神态，确实发生的动作在你按下确认后才写进实录。

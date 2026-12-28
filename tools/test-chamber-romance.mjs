@@ -87,7 +87,8 @@ test('传召锁在当旬，起因、真实关系、私下记忆、两种寝殿�
     assert.equal(info.location,visit?run('state.world.residence'):'养心殿');
     assert.equal(info.when,'入夜');
     assert.equal(info.time,run('fmtTime()'));
-    assert.match(info.reason,/承恩香/);
+    assert.match(info.reason,/传召/);
+    assert.doesNotMatch(info.reason,/承恩香/);
     assert.match(info.route,visit?/驾临/:/奉召/);
     assert.equal(info.emperor.relationship.favor,52);
     assert.equal(info.emperor.relationship.inti,46);
@@ -501,4 +502,19 @@ test('承宠增益按原有步速与上限，皇帝本名关系键生效。拒�
   assert.deepEqual(read('[state.energy,state.protagonist.silver]'),[55,50]);
   run("saveActionProgress(false,'chamber');reload();Game.closeDawn()");
   assert.deepEqual(read('[state.energy,state.protagonist.silver,state.bedchamber.last.paid,mlFavor(state),rolls]'),[55,50,true,52,0]);
+});
+
+test('意愿尚待确认时只展示明确原话，合法询问入口不被空动作建议吞掉',async()=>{
+  const {run,read,open,say}=fixture();
+  await open({actions:[]});
+  assert.ok(run("n().actions.includes('hand')"));
+  assert.ok(run("n().actions.includes('share')"));
+  const p=speech('（握紧她的手）朕愿意。',accepts('hand'));
+  p.scene.parts.push({who:'皇帝',type:'act',text:'他握住你的手。'});
+  await say('可愿牵手？',p);
+  assert.equal(run("n().lines.findLast(l=>l.who==='npc').text"),'朕愿意。');
+  assert.equal(run('n().events.length'),0);
+  assert.equal(run('chamberOffer(n()).action'),'hand');
+  run("choose('hesitate')");
+  assert.equal(run('n().events.at(-1).result'),'hesitate');
 });

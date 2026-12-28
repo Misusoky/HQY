@@ -676,7 +676,7 @@ function normalizeChamberNight(s){
   n.stopped=Array.isArray(n.stopped)?n.stopped.filter(v=>v&&typeof v.kind==='string'):[];
   if(!Number.isInteger(n.paymentScene))delete n.paymentScene;
   if(!['player','emperor','both'].includes(n.distance))delete n.distance;
-  n.actions=n.phase==='together'?chamberChoices(n,s).filter(k=>Array.isArray(n.actions)&&n.actions.includes(k)):[];
+  n.actions=n.phase==='together'?chamberChoices(n,s):[];
   const last=n.lines.findLast(l=>l.who!=='sys');
   if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'))delete n.offer;
 }

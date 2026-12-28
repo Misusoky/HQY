@@ -2592,7 +2592,7 @@ const Game={
       if(state!==owner||epoch!==runEpoch||this._nightRequest!==req)return;
       const p=parsePayload(raw),r=chamberResponse(p,n);
       const speech=r&&p.scene.parts.filter(x=>x.type==='say').map(x=>x.text).join('');
-      if(speech&&speech!==state.emperor.lastNightLine)opening={parts:p.scene.parts,reaction:r};
+      if(speech&&speech!==state.emperor.lastNightLine)opening={parts:chamberDisplayParts(p.scene.parts,r),reaction:r};
     }catch(e){
       if(!req.controller.signal.aborted)console.warn('[夜话] 改用本地开场',e.message);
     }finally{
@@ -2684,7 +2684,8 @@ const Game={
       if(!reaction)throw new Error('本轮夜话未能确认');
       // 普通补丁、临时收场、换人、考较等字段均无效。实物和承诺仍须通过原对白复核。
       const talk=!asked&&!gift&&!perf&&(!p.dialogueCheck||p.dialogueCheck==='none')&&!ctx.pendingGift;
-      p.scene={state:'ongoing',who:ctx.who,parts:p.scene.parts};
+      p.scene={state:'ongoing',who:ctx.who,parts:chamberDisplayParts(p.scene.parts,reaction)};
+      if(!p.scene.parts.length)throw new Error('本轮夜话缺少当面原话');
       p.statePatch={};p.changes=[];p.dossier=[];p.narrative='';
       if(gift||perf)this.displayInteraction(p,gift,perf);
       else this.sayParts(p.scene.parts,ctx.who);
