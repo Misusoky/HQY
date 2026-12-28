@@ -2939,7 +2939,7 @@ const UI={
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
-    const pawn=it.displayed&&it.pawnable?'<button class="btn" disabled>收起后可典卖</button>':it.pawnable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
+    const pawn=it.displayed&&pawnAllowed({...it,displayed:false})?'<button class="btn" disabled>收起后可典卖</button>':pawnAllowed(it)?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
     const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
     const useLabel=(it.craftFx==='quiet'||it.craftFx==='guest')?'使用 · 点在本宫（不耗精力）':it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`

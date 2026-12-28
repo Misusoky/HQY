@@ -587,7 +587,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       }
       continue;
     }
-    if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]],{fromModel:true});continue} // 行囊入库（前端合并件数）
+    if(k==='inventory.add'||k.startsWith('items.'))continue; // 同批剧情账核完再收物
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
       const wasActive=new Set(activePlots().filter(p=>!p.paid).map(p=>p.id));
       const edits=[patch[k]].flat().filter(p=>patchRecord(p)&&
@@ -636,12 +636,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='pending.add'||k==='pending.remove'||k==='pending.update'){applyPendingPatch({[k.slice(8)]:patch[k]});continue}
     if(k.startsWith('pending.'))continue; // 待办只走增删结算
     if(k.indexOf('emperor.')===0){majors.push(...applyEmperorPatch(k.slice(8),patch[k]));continue} // 恩宠账：contact 记旬/memories 追加/absence/intimacy/hisState
-    if(/^items\./.test(k)){ // 旧式分类写入：转行囊
-      const cat=k.slice(5),arr=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      const label={systemItems:'系统',medical:'医药',empressDowager:'太后所赐',emperor:'御赐',others:'其他',misc:'杂物',plants:'花草'}[cat]||cat;
-      for(const x of arr){const it=parseLegacyItem(x,label);if(it)addToInventory([it],{fromModel:true})}
-      continue;
-    }
     let v=proposal;
     if(v==null)continue;
     if(k==='rankPush'){ // 本旬晋位确有进展或受阻：只记旬号，位份由前端核准
@@ -758,6 +752,16 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     setServantAffinity(id,current+(prev===current?paceDelta(reaction?.d??0):0));
     sv.lastTouch=state.turn;
     if(reaction)sv.mood=reaction.mood;
+  }
+  // 只接收一种来源。旧分类是旧回包的替代写法，同一批已给正式清单时不再重放。
+  if(patch['inventory.add']!=null){
+    addToInventory([patch['inventory.add']].flat(),{fromModel:true});
+  }else{
+    const legacy=[];
+    for(const [kind,src] of Object.entries({systemItems:'系统',medical:'医药',empressDowager:'太后所赐',emperor:'御赐',others:'其他',misc:'杂物',plants:'花草'})){
+      for(const x of [patch['items.'+kind]].flat())if(x!=null)legacy.push(typeof x==='string'?parseLegacyItem(x,src):{src,...x});
+    }
+    if(legacy.length)addToInventory(legacy,{fromModel:true});
   }
   removeCompletedPlotItems(state); // 等这一批回写全部处理完，再清理任务道具
   if(rankChanged){
@@ -3775,25 +3779,26 @@ const Game={
     const shop=CITY_MARKET_GOODS[key],stalls=cityMarketStalls(key);
     const index=stalls.findIndex(s=>s.goods.some(g=>g[0]===name)),good=stalls[index]?.goods.find(g=>g[0]===name);
     if(!good)return;
-    const [item,price,,type]=good,p=state.protagonist;
+    const [item,price,,type]=good,p=state.protagonist,owner=state,epoch=runEpoch;
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
     if((Number(p.silver)||0)<price){toast('银两不足');return}
     const ym=marketKey();
-    if(!await this.confirmCityPurchase(key,item,price,ym))return;
+    if(!await this.confirmCityPurchase(key,item,price,ym)||owner!==state||runEpoch!==epoch||p!==state.protagonist||
+      phase!=='FOCUS_SELECT'||this._place!==key||marketKey()!==ym||!this.canEnterCityPlace())return;
     if(!cityMarketStock(state,key,good)){toast('本月售罄');return}
     if((Number(p.silver)||0)<price){toast('银两不足');return}
     ensureXunBook();
-    if(state.cityMarket?.ym!==ym||!state.cityMarket.sold)state.cityMarket={ym,sold:{}};
-    const stock=state.cityMarket.sold[key]||=(Object.create(null));
-    stock[item]=(Number(stock[item])||0)+1;
-    p.silver=Number(p.silver)-price;
     const material=type==='mat'?CRAFT_MATERIALS[item]:null,food=!type||type==='fine';
-    addToInventory([type==='ornament'?{...Dressing.stock(item),src:'市集',note:shop.label+'购得',count:1,pawnable:true}:
+    const purchased=purchaseStock(type==='ornament'?{...Dressing.stock(item),src:'市集',note:shop.label+'购得',count:1,pawnable:true}:
       {name:item,src:'市集',note:shop.label+'购得'+(type==='fine'?' · 精巧':''),
       count:1,kind:material?MARKET_MAT_DISPLAY[material.kind]:food?'食物':'玩意儿',
       usable:food,pawnable:true,quality:type==='fine'?'精巧':'寻常',
       ...(food?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[item])}:{}),
-      ...(material?{mat:true,matKind:material.kind,matTier:material.tier,matTags:material.tags.slice()}:{})}]);
+      ...(material?{mat:true,matKind:material.kind,matTier:material.tier,matTags:material.tags.slice()}:{})},price);
+    if(!purchased){toast('未能收妥，未扣银两');return}
+    if(state.cityMarket?.ym!==ym||!state.cityMarket.sold)state.cityMarket={ym,sold:{}};
+    const stock=state.cityMarket.sold[key]||=(Object.create(null));
+    stock[item]=(Number(stock[item])||0)+1;
     logXunAction(shop.label+'采买·'+item);
     syncActionState();UI.updateStatusbar();UI.refreshCityStall(key,index);
     toast('已购「'+item+'」，支银 '+price+' 两');
@@ -3805,11 +3810,10 @@ const Game={
     const p=state.protagonist;
     if((Number(p.silver)||0)<good.price){toast('银两不足');return}
     ensureXunBook();
-    p.silver=Number(p.silver)-good.price;
-    addToInventory([{
+    if(!purchaseStock({
       name:good.name,src:'黑市',note:'黑市禁物',count:1,pawnable:false,usable:!good.material,
       ...(good.material?{mat:true,matKind:good.kind,matTier:4,matTags:['禁物']}:{}),
-    }],{blackMarket:true});
+    },good.price,'silver',{blackMarket:true})){toast('未能收妥，未扣银两');return}
     logXunAction('黑市采买·'+good.name);
     syncActionState();UI.updateStatusbar();UI.renderSheet('黑市',null,true);
   },
@@ -8757,16 +8761,20 @@ const Game={
     UI.openSheet('商城');
   },
   buyItem(i){ // 购入即刻入囊：消耗品堆叠件数随用随耗；长期之物入手即随身启用（重复购买无意义，拦下）
-    const it=(state.system.shop||[])[i];if(!it)return;
-    const cat=SHOP_CATALOG[it.name]||{};
+    if(phase!=='FOCUS_SELECT'||!state?.system)return;
+    const it=state.system.shop?.[i];
+    if(!it||!Object.hasOwn(SHOP_CATALOG,it.name))return;
+    const cat=SHOP_CATALOG[it.name];
+    if(state.system.shopV!=null&&(state.system.shopV!==SHOP_VER||state.system.shopCycle!==shopCycleOf(state.turn)||it.cost!==cat.cost)){
+      refreshShop(state);UI.renderSheet('商城');toast('货架有变，请重新选购');return;
+    }
     if(cat.kind==='durable'&&(state.inventory||[]).some(x=>x.name===it.name&&(Number(x.count)||0)>0)){toast('此物已在囊中随身启用，不必复购');return}
     const pts=Number(state.protagonist.points)||0;
     if(pts<it.cost){toast('积分不足');return}
     ensureXunBook();
-    state.protagonist.points=pts-it.cost;
     const obj={name:it.name,count:1,src:'商城购入'};
     if(it.name==='读心笺')obj.note='系统道具：窥一人此刻对你的真实心意';
-    addToInventory([obj]);
+    if(!purchaseStock(obj,it.cost,'points')){toast('未能收妥，未扣积分');return}
     const mode=shopModeOf(it.name);
     toast(mode==='instant'?`已购「${it.name}」· 点「现在就用」即刻生效`:(mode==='guard'?`已购「${it.name}」，即刻随身生效`:`已购「${it.name}」，即刻入囊`));
     logXunAction(`商城·${it.name}`);
@@ -8809,12 +8817,11 @@ const Game={
     if(!it)return;
     if(it.origin==='ornament'&&(!dressingOrnaments().length||!Dressing.match(it)))return;
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if((Number(it.stock)||0)<=0){toast('此物已售罄，待下月初换新');return}
+    if(!Number.isSafeInteger(it.stock)||it.stock<=0){toast('此物已售罄，待下月初换新');return}
+    if(typeof it.name!=='string'||isPointShopProp(it)||Object.values(RANK_GIFTS).some(g=>g.name===it.name))return;
     const p=state.protagonist;
     if((Number(p.silver)||0)<it.price){toast(`银两不足（${it.name} 需 ${it.price} 两）`);return}
     ensureXunBook();
-    p.silver=Number(p.silver)-it.price;
-    it.stock-=1;
     const obj={name:it.name,kind:it.kind,count:1,note:'市中购得',usable:!!it.usable,pawnable:true,src:'市集'};
     if(it.origin==='ornament')Object.assign(obj,Dressing.stock(it.name));
     if(it.kind==='食物'){
@@ -8824,7 +8831,8 @@ const Game={
     }
     if(it.effect)obj.effect=it.effect;
     if(it.mat)Object.assign(obj,{mat:true,matKind:it.matKind,matTier:it.matTier,matTags:it.matTags});
-    addToInventory([obj]);
+    if(!purchaseStock(obj,it.price)){toast('未能收妥，未扣银两');return}
+    it.stock-=1;
     logXunAction(`采买·${it.name}`);
     if(typeof Achievements!=='undefined')Achievements.record(state,'market',{stock:it.stock,silver:p.silver});
     syncActionState();UI.updateStatusbar();UI.renderSheet('采买详情',i);
@@ -10127,12 +10135,14 @@ const Game={
     UI.closeSheet();
   },
   pawnItem(i){
-    const it=(state.inventory||[])[i];if(!it||it.displayed||!it.pawnable||it.count<=0)return;
+    const it=state?.inventory?.[i];
+    if(phase!=='FOCUS_SELECT'||!pawnAllowed(it))return;
+    const price=pawnPrice(it),balance=Number(state.protagonist.silver??0);
+    if(!silverAmountValid(price)||!silverAmountValid(roundSilver(balance+price))||balance<0)return;
     ensureXunBook();
-    const price=pawnPrice(it);
     if(!Keepsakes.move(state,it,'pawn','典当',{price}))return;
     it.count-=1;if(it.count<=0)state.inventory.splice(i,1);
-    state.protagonist.silver=Number(state.protagonist.silver||0)+price;
+    state.protagonist.silver=roundSilver(balance+price);
     if(!it.pieceId)soldNotes.push(`「${it.name}」典卖得银 ${price} 两`);
     logXunAction(`典当·${it.name}`);
     syncActionState();UI.updateStatusbar();

@@ -989,7 +989,7 @@ const TURN_CORE = [
 '【时间与权限】'+CALENDAR_RULE+'同旬可有多次行动。时间、精力、俸禄、份例、积分、商品、技艺修习、孕产、皇嗣成长、妃嫔名册与升降由游戏管，已经落账不重复。没有本轮明确的议位授权不改位份。短暂外出不改 location，宫外照本轮指令。',
 '【格式】{"narrative":"正文","haremNews":"","changes":[],"hasEvent":false,"options":[],"statePatch":{"log":"一句摘要"}}。正文必填字符串，例行≤70字、日常≤120字、重大≤'+NARRATIVE_LIMIT+'字，不用 emoji。haremNews 仅写可感知动态，传闻标明。changes 最多5条，每条≤20字。无选择时直接结算。statePatch 只写真变化，用点号路径和变动后总值，例如 "protagonist.silver"、"protagonist.attributes.体质"、"relationships.称谓.value"。不复写存档。',
 '【数值】普通变化±1—5，重大±5—20须有铺垫或代价，失去也结算，银两逐笔核。基础属性0—100，才华、才艺可过百，技艺过百进益递减至0—1。忌惮只随大事变。体质即气血，不超根基，恢复每旬至多+1。获准提升根基时同时写 protagonist.constitutionBase 和体质，至多+1。',
-'【物品】日常对白的赠受、转交和银两只报交付事实，由游戏核实去向。其他物品真正收交才写 statePatch["inventory.add"] 数组 [{name,count,note,usable,pawnable,mat?,matKind?,plotId?}]。名称不含件数，消耗/送出写负数。可消耗生效才 usable，御赐、信物、禁物及涉密不可典卖。纯材料标 mat:true 和类别。库存只列相关与近期物件，未列不推断丢失或虚构持有。'
+'【物品】日常对白的赠受、转交和银两只报交付事实，由游戏核实去向。其他物品真正收交才写 statePatch["inventory.add"] 数组 [{name,count,src?,note,usable,pawnable,mat?,matKind?,plotId?}]。件数用非零整数，同笔只报一次。消耗写负数，按原名、来源、备注和任务编号指明唯一实物。行动已扣的物件、系统道具、御赐晋封礼不重报。可消耗生效才 usable，御赐、信物、禁物及涉密不可典卖。纯材料标 mat:true 和类别。库存只列相关与近期物件，未列不推断丢失或虚构持有。'
 ].join('\n');
 const TURN_CAST = [
 '【人物】npcs 键为稳定称谓，回写用键，正文用当前 name 与 rank。妃嫔及本宫宫人只取名册，不新造姓名位份。实际册命品阶决定礼数，位号不能作自称。',

@@ -855,8 +855,8 @@ function normalizeState(s){
   s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&(!isRemovedFabric(it)||typeof Wardrobe!=='undefined'));
   if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
-  if(!s.pawnFix1){for(const it of s.inventory)it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true} // 一次性重算可否典卖
-  if(!s.itemFlagV1){for(const it of s.inventory)it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true} // 旧档一次性重算可否使用
+  if(!s.pawnFix1){for(const it of s.inventory)if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true}
+  if(!s.itemFlagV1){for(const it of s.inventory)if(typeof it.usable!=='boolean')it.usable=guessUsable(it.name,it.note);s.itemFlagV1=true}
   s.inventory=s.inventory.filter(it=>!isStudioInventoryEcho(it,s)); // 只清带旧版复发标记的模型副本，不按名字删物
   for(const it of s.inventory)itemFlags(it); // 补齐缺失词条
   for(const it of s.inventory)if(it.crafted&&it.matValue==null)revalueCraftItem(it); // 旧档手作按「料钱＋工钱」重估
@@ -1040,7 +1040,8 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     it.usable=false;it.pawnable=false;it.mat=false;it.bag='story';
     return it;
   }
-  if(rankGiftOf(it)){it.usable=false;it.pawnable=false}
+  if(it.src==='御赐'||it.hiddenFormula)it.pawnable=false;
+  if(rankGiftOf(it)||it.plotId||it.heqinRelic){it.usable=false;it.pawnable=false}
   // 旧档的桂花簪、桃枝绢花可能按名字误猜成花料或布片。只修复符合旧推断的成品。
   const ornament=(isOrnament(it)||(typeof Dressing!=='undefined'&&Dressing.partOf(it)==='makeup'))&&!CRAFT_MATERIALS[it.name];
   if(ornament&&!it.description&&typeof Dressing!=='undefined'){
@@ -1136,65 +1137,121 @@ function isStudioInventoryEcho(it,s,fromModel=false){
   // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
   return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
 }
+// 通用剧情只提交物名、件数和可见的物品说明。功效、订制、实物编号及专属物件由各自入口生成。
+function storyStock(raw){
+  if(!raw||typeof raw.name!=='string'||!raw.name.trim()||Array.isArray(raw))return null;
+  const name=raw.name.trim(),count=raw.count??raw.quantity??raw.qty??1;
+  if(raw.count===null||!Number.isSafeInteger(count)||!count||raw.quantity!==undefined&&raw.quantity!==count||
+    raw.qty!==undefined&&raw.qty!==count||isPointShopProp({...raw,name})||raw.rankGift||raw.pieceId||
+    raw.keepsake||raw.heqinRelic||raw.hiddenFormula||raw.crafted||raw.cook||raw.durable||raw.displayed||raw.equipped||
+    ['__proto__','prototype','constructor'].includes(name))return null;
+  if(Object.values(RANK_GIFTS).some(g=>g.name===name||raw.note==='晋位 · '+g.grade))return null;
+  if(name===HEQIN_SECRET_ITEM)return null;
+  const it={name,count};
+  for(const k of ['note','src','kind','category','matKind','plotId']){
+    if(raw[k]!=null&&typeof raw[k]!=='string')return null;
+    if(raw[k]?.trim())it[k]=raw[k].trim();
+  }
+  for(const k of ['usable','pawnable','mat'])if(typeof raw[k]==='boolean')it[k]=raw[k];
+  if(it.plotId){
+    if(!state.plots?.some(x=>x.id===it.plotId&&x.stage==='进行中'))return null;
+    it.usable=it.pawnable=false;
+  }
+  if(it.src==='御赐')it.pawnable=false;
+  return isStudioInventoryEcho(it,state,true)?null:it;
+}
+// 消耗必须命中唯一原件。同名但来源、备注或案号不同不能代扣，数量不足也不拆账。
+function consumeStoryStock(it){
+  const matches=state.inventory.filter(o=>o?.name===it.name&&(o.plotId||'')===(it.plotId||'')&&
+    (!it.note||o.note===it.note)&&(!it.src||o.src===it.src));
+  const item=matches.length===1&&matches[0];
+  if(!item||item.displayed||item.equipped||item.pawned||item.pieceId||item.keepsake||
+     item.rankGift||item.heqinRelic||item.hiddenFormula||item.durable||item.src==='御赐'||
+     isPointShopProp(item))return false;
+  return consumeInventoryRef(item,-it.count);
+}
+function sameStock(a,b){
+  if(a.name!==b.name||(a.note||'')!==(b.note||'')||a.plotId!==b.plotId||
+    a.pieceId||b.pieceId||a.displayed||b.displayed||a.crafted||b.crafted||
+    a.cook||b.cook||a.keepsake||b.keepsake)return false;
+  // 早期赠物只在备注内保存来源。仅凭完整同一备注兼容，并且不能有相互冲突的实物字段。
+  const legacy=!a.src&&b.src&&a.note?.startsWith(b.src+' · ');
+  if(!legacy&&a.src!==b.src)return false;
+  return ['quality','kind','matKind','matTier','effect','hiddenFormula','rankGift','pawnable','usable','durable',
+    'fabricColor','fabricTexture','tasteTags','matTags'].every(k=>
+      legacy&&a[k]==null||JSON.stringify(a[k])===JSON.stringify(b[k]));
+}
 function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false,added=null,receipt=null}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
+  const seen=new Set();
   for(const raw0 of list){
-    const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
-    if(!raw||!raw.name||(typeof Wardrobe==='undefined'&&isRemovedFabric(raw))||(fromModel&&isStudioInventoryEcho(raw,state,true)))continue;
-    // 晋位赏赐只从本地册命发出，防止剧情回声重发、扣走或冒用专属首饰。
-    if(fromModel&&(raw.rankGift||Object.values(RANK_GIFTS).some(g=>g.name===raw.name||raw.note==='晋位 · '+g.grade)))continue;
-    if(fromModel&&(raw.heqinRelic||heqinSecret(state)&&raw.name===HEQIN_SECRET_ITEM))continue;
+    const entry=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0;
+    const raw=fromModel?storyStock(entry):entry; // 兼容模型把物品写成字符串
+    if(!raw||!raw.name||(typeof Wardrobe==='undefined'&&isRemovedFabric(raw)))continue;
+    if(fromModel){
+      const id=JSON.stringify([raw.name,raw.note,raw.src,raw.plotId,Math.sign(raw.count)]);
+      if(seen.has(id))continue;
+      seen.add(id);
+    }
     if(raw.name==='易容膏'||(raw.name==='出宫腰牌'&&!palacePass))continue;
     if(!blackMarket&&(raw.hiddenFormula||HIDDEN_FORMULAS.some(f=>f.material===raw.name||f.products.some(p=>p.name===raw.name))))continue;
-    const jewelry=fromModel&&!(Number(raw.count)<0)&&dressingOrnaments().length&&Dressing.match(raw)&&dressingAllowed({count:1,...raw});
+    if(raw.count<0){if(Number.isSafeInteger(raw.count))consumeStoryStock(raw);continue}
+    if(raw.count!==undefined&&(!Number.isSafeInteger(raw.count)||raw.count<=0))continue;
+    const jewelry=fromModel&&dressingOrnaments().length&&Dressing.match(raw)&&dressingAllowed({count:1,...raw});
     const it=itemFlags(jewelry?{...raw,...Dressing.stock(raw.name),count:1,note:[raw.src,raw.note].filter(Boolean).join(' · ')||'赠礼'}:
       Object.assign({count:1,note:''},raw));
     delete it.displayed;
     delete it.pieceId;
-    const n=Number(it.count);it.count=Number.isFinite(n)?n:1;
-    it.plotId=typeof it.plotId==='string'&&(it.count<0||plotItemEligible(it))?it.plotId.trim():'';
+    if(it.plotId&&!plotItemEligible(it))continue;
+    it.plotId=typeof it.plotId==='string'?it.plotId.trim():'';
     if(!it.plotId)delete it.plotId;
     if(!fromModel&&receipt&&Keepsakes.eligible(it,receipt)){
-      // Each confirmed piece has its own identity even if several arrived together.
+      // 逐件展开独立编号，拒绝异常回包造成巨量分配。普通堆叠物无需展开。
+      if(it.count>1024)continue;
       for(let i=0;i<it.count;i++){
         const piece={...it,count:1};Keepsakes.receive(state,piece,receipt);
         state.inventory.push(piece);if(added)added.push(piece);if(!announced)acquiredThisTurn.push(piece);
       }
       continue;
     }
-    let key=state.inventory.findIndex(o=>!o.pieceId&&o.name===it.name&&o.note===it.note&&rankGiftOf(o)===rankGiftOf(it)&&o.plotId===it.plotId&&!(it.crafted||o.crafted)); // 手作成品不并堆：每件都保留自己的描述与效果
-    if(key<0&&it.count<0){
-      key=state.inventory.findIndex(o=>!o.pieceId&&o.name===it.name&&o.plotId===it.plotId);
-      if(key<0&&!it.plotId){ // 旧版回写没有任务编号，只在同名物品唯一时定位任务道具
-        const matches=state.inventory.filter(o=>!o.pieceId&&o.name===it.name);
-        if(matches.length===1)key=state.inventory.indexOf(matches[0]);
-      }
-    }
-    if(key>=0){
-      const ex=state.inventory[key];
-      if(rankGiftOf(ex)||ex.pieceId)continue;
-      if(fromModel&&ex.src==='御赐'&&ex.bag==='fabric'&&String(ex.note).startsWith('晋位 · '))continue;
-      ex.count=(Number(ex.count)||0)+it.count;
-      if(it.count>0&&it.note)ex.note=it.note;
-      if(typeof raw.usable==='boolean')ex.usable=raw.usable;
-      if(typeof raw.pawnable==='boolean')ex.pawnable=raw.pawnable;
-      if(ex.count<=0)state.inventory.splice(key,1); // 归零除名
-    }else if(it.count>0){
-      state.inventory.push(it);
-    }
-    if(it.count>0){
-      const received=key>=0?state.inventory[key]:it;
-      if(added)added.push(received);
-      if(!announced)acquiredThisTurn.push(received);
-    }
+    const candidates=state.inventory.filter(o=>sameStock(o,it));
+    const existing=candidates.length===1?candidates[0]:null;
+    if(existing){
+      const count=Number(existing.count);
+      if(rankGiftOf(existing)||!Number.isSafeInteger(count)||count<0||!Number.isSafeInteger(count+it.count))continue;
+      if(!existing.src&&it.src)Object.assign(existing,it);
+      existing.count=count+it.count;
+    }else state.inventory.push(it);
+    const received=existing||it;
+    if(added)added.push(received);
+    if(!announced)acquiredThisTurn.push(received);
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);
     _acqTimer=setTimeout(flushAcquired,350);
   }
 }
+// 同步购入只扣一件对应的价款。先核余额，再核实这一件确实进了当前行囊。
+function purchaseStock(item,amount,currency='silver',options={}){
+  const p=state?.protagonist;
+  if(!p||!['silver','points'].includes(currency)||!Number.isSafeInteger(amount)||amount<=0||item?.count!==1)return false;
+  const before=Number(p[currency]);
+  if(!Number.isFinite(before)||currency==='points'&&!Number.isSafeInteger(before)||
+    currency==='silver'&&!silverAmountValid(before)||before<amount)return false;
+  const added=[];
+  addToInventory([item],{...options,added});
+  if(added.length!==1||!state.inventory.includes(added[0]))return false;
+  p[currency]=currency==='silver'?roundSilver(before-amount):before-amount;
+  return true;
+}
+function pawnAllowed(it){
+  return !!it?.pawnable&&!it.displayed&&!it.pawned&&!it.durable&&!it.equipped&&!it.plotId&&!it.heqinRelic&&
+    !it.keepsake&&!it.hiddenFormula&&!it.rankGift&&it.src!=='御赐'&&!SHOP_SYSTEM.has(it.name)&&
+    Number.isSafeInteger(Number(it.count))&&Number(it.count)>0;
+}
 function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/毒物，当票不算
-  if(!it||!it.name||(Number(it.count)||0)<=0||it.displayed)return false;
+  if(!it||!it.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0||it.displayed||
+    it.pawned||it.plotId||it.heqinRelic||it.hiddenFormula||it.rankGift||it.durable||it.equipped||SHOP_SYSTEM.has(it.name))return false;
   const blob=String(it.name)+' '+String(it.note||'')+' '+String(it.src||'')+' '+((Array.isArray(it.traits)?it.traits:[]).join(''));
   if(/御赐|禁物|剧毒|信物/.test(blob))return false;
   if(/^当票/.test(String(it.name)))return false;

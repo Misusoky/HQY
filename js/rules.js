@@ -17725,7 +17725,7 @@ const SHOP_CYCLE=3, SHOP_ROTATE=4;
 const SHOP_CATALOG = {
   '读心笺': {kind:'consumable', mode:'system', cost:10, usable:false,
     desc:'素白小笺一张，无字无墨，入手微温。系统之物，只你可见可触。',
-    usage:'人物详情里点「其心底如何看待你」即用；不占回合、不耗精力，所知只此一瞬，不落档。',
+    usage:'人物详情里点击读心，看到心声才耗一张。等候中关窗或切换人物会取消。不占回合、不耗精力，心声不落档。',
     fx:'即时窥见一人此刻对你的真实心意。'},
   '明目露': {kind:'consumable', mode:'scene', cost:20,
     desc:'以清晨荷叶露调的眼露，清亮微凉。',
@@ -17847,7 +17847,8 @@ function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a
 function refreshShop(s){ // 常备货固定，珍品按轮次洗牌：同轮货色固定，旧档读入与新旬推进都会重算
   const sys=s.system=s.system||{};if(!Array.isArray(sys.shop))sys.shop=[];
   const cycle=shopCycleOf(s.turn);
-  if(sys.shopV===SHOP_VER&&sys.shopCycle===cycle&&sys.shop.length)return;
+  if(sys.shopV===SHOP_VER&&sys.shopCycle===cycle&&sys.shop.length&&
+    sys.shop.every(it=>it&&Object.hasOwn(SHOP_CATALOG,it.name)&&it.cost===SHOP_CATALOG[it.name].cost))return;
   const rnd=mulberry32((cycle+1)*2654435761>>>0);
   const pool=SHOP_ROTATE_POOL.slice();
   for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));const t=pool[i];pool[i]=pool[j];pool[j]=t}
