@@ -541,13 +541,15 @@ function chamberDisplayParts(parts,reaction){
 function chamberResponse(p,n,asked='',morning=false){
   const sc=p?.scene,c=sc?.chamber,parts=sc?.parts;
   const emperor=who=>typeof who==='string'&&isEmperorInSave(state,who);
-  if(!n||n!==chamberCurrent()||p?._exitBlocked||!c||!emperor(sc.who)||sc.state!==(morning?'resolve':'ongoing')||
+  const playerIds=scenePlayerAliases(state);
+  if(!n||n!==chamberCurrent()||!activeEmperor(state)||!chamberPlaceValid(n)||p?._exitBlocked||!c||!emperor(sc.who)||sc.state!==(morning?'resolve':'ongoing')||
      [sc.where,c.location].some(x=>x&&x!==n.where)||
      [sc.when,c.when].some(x=>x&&x!==(morning?'次日清晨':chamberTime(n)))||
-     sc.transition||sc.entered||sc.exit||sc.handoff||sc.focus&&!emperor(sc.focus)||sc.speaker&&!emperor(sc.speaker)||
+     sc.transition||sc.entered||sc.exit||sc.handoff||sc.move||sc.departures&&(!Array.isArray(sc.departures)||sc.departures.length)||sc.focus&&!emperor(sc.focus)||sc.speaker&&!emperor(sc.speaker)||
      [sc.speakers,sc.cast,sc.listeners].some(ids=>ids&&(!Array.isArray(ids)||!ids.every(emperor)))||
      !Array.isArray(parts)||!parts.length||parts.some(x=>!['act','say'].includes(x?.type)||
-       !emperor(x.who)||x.unverified||typeof x.text!=='string'||!x.text.trim())||
+       !emperor(x.who)||x.to&&!playerIds.has(x.to)||x.speaker&&!emperor(x.speaker)||x.name&&!emperor(x.name)||
+       x.unverified||typeof x.text!=='string'||!x.text.trim())||
      parts.reduce((sum,x)=>sum+x.text.length,0)>SCENE_TEXT_LIMIT)return null;
   if(morning)return n.phase==='rest'&&c.phase==='morning'&&c.outcome===n.outcome&&
     [c.action,c.player,c.emperor].every(x=>x==null||x==='none')&&

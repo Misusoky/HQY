@@ -12523,7 +12523,7 @@ function npcLifeRestricted(n){
 }
 function npcLifeConceive(id){
   const n=state.npcs[id],turn=state.turn||0;
-  if(!n||!chamberAdults(state,n)||!npcLifeEligible(id,n)||courtInPeril(id))return;
+  if(!n||!nightNpcEligible(id,n))return;
   if(n.lifeArc?.pregnancy||(n.lifeArc?.postpartumUntil||0)>turn)return;
   if(Object.values(state.npcs).filter(npc=>npc.lifeArc?.pregnancy).length>=2||Math.random()>=npcConceptionChance(n,turn))return;
   (n.lifeArc??(n.lifeArc={})).pregnancy={confirm:turn+2,due:turn+20};
@@ -13397,17 +13397,46 @@ function protagonistAdult(s){
   if(!Number.isSafeInteger(s.turn)||months<0||months>s.turn)return false;
   return age+Math.floor(months/12)>=18;
 }
+function currentEmperorIds(s){
+  return [...new Set(['皇帝',s?.world?.emperor?.name,emperorRelKeyIn(s),
+    ...Object.keys(s?.npcs||{}).filter(id=>isEmperorInSave(s,id))].filter(Boolean))];
+}
+function activeEmperor(s){
+  const id=s?.world?.emperor?.name||'皇帝';
+  return !npcStoryExit(s,id,s?.world?.emperor)&&!npcStoryExit(s,id,s?.emperor)&&
+    !currentEmperorIds(s).some(key=>npcStoryExit(s,key));
+}
 function chamberAdults(s,partner=s?.protagonist){
   const adult=age=>(chamberAgeYears(age)??-1)>=18;
   const emperor=s?.world?.emperor;
   return (partner===s?.protagonist?protagonistAdult(s):adult(partner?.age))&&adult(emperor?.age)&&
-    ['皇帝',emperor.name,emperorRelKeyIn(s)].every(k=>s.npcs?.[k]?.age==null||adult(s.npcs[k].age));
+    (s.emperor?.age==null||adult(s.emperor.age))&&
+    currentEmperorIds(s).every(k=>s.npcs?.[k]?.age==null||adult(s.npcs[k].age));
 }
-function nightSummonAllowed(s=state){
-  if(!chamberAdults(s)||courtDetained(s)||s.pregnancy||s.butterflyEnd||s.heqinFinale)return false;
-  if((Number(s.postpartumUntil)||0)>(s.turn||0))return false;
-  const ti=Number(s.protagonist?.attributes?.体质)||0;
-  return ti>=30;
+function nightSummonIssue(s,requireHealth=true){
+  if(!chamberAdults(s))return '仅在双方明确成年时开放承宠';
+  const p=s.protagonist;
+  if(s.butterflyEnd||s.heqinFinale||p.dead||p.alive===false||!activeEmperor(s)||s.emperor?.absence?.reason)return '帝今夜不进后宫';
+  if(cityTripActive(s))return '你还在宫外，暂不能承宠';
+  if(courtDetained(s))return '禁足期间已撤牌，不能承宠';
+  if(s.pregnancy)return s.pregnancy.confirmed===false?'月信未至，太医尚未请脉，本旬不宜承宠':'有孕在身，太医嘱咐静养，本旬不宜承宠';
+  if((Number(s.postpartumUntil)||0)>(s.turn||0))return '产后调养中，暂不宜承宠';
+  if(requireHealth&&!(Number(p?.attributes?.体质)>=30))return '你气血不足，今夜不宜承宠';
+  return '';
+}
+function nightSummonAllowed(s=state){return !nightSummonIssue(s)}
+const NIGHT_PETITION_COST=Object.freeze({energy:10,silver:10});
+function nightIntentStatus(s=state){
+  const turn=s.turn||0,intel=chamberIntelCurrent(s),incense=s.nightForce!=null&&Number(s.nightForce)===turn;
+  const current=s.xunIntent?.turn===turn?s.xunIntent:null;
+  const submitted=current?.mode==='strive'||current?.submitted===true;
+  const paid=!!(submitted&&current.paid===true);
+  const locked=s.bedchamber?.last?.turn===turn||chamberCurrent(s);
+  const issue=locked?'今夜已有安排':nightSummonIssue(s,false)||
+    (incense?'已点承恩香，今夜获召仍可辞召':intel?.status==='attempted'?'本旬已托御前内侍递话':'');
+  const strive=issue||(intel?'御前已递来消息，按本旬安排处置':nightSummonIssue(s)||
+    (!submitted&&!(Number(s.energy)>=NIGHT_PETITION_COST.energy)?'精力不足十点，本旬无法打点争取':''));
+  return {issue,strive,submitted,paid,mode:current?.mode,incense,locked};
 }
 const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,base:50,slope:1.5,bondLoss:2,successLoss:2};
 function palaceStaffInfo(s,id){
@@ -13425,7 +13454,7 @@ function imperialMessengerName(s=state){
   const id=chamberChief(s);return id?npcLifeName(id,s):'御前内侍';
 }
 function nightNpcEligible(id,n=state.npcs?.[id]){
-  return !!(n&&chamberAdults(state,n)&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
+  return !!(n&&chamberAdults(state,n)&&activeEmperor(state)&&!state.emperor?.absence?.reason&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
     !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
 }
 function chamberIntelBond(s,id){return id?layoutRelation(s,id).value:0}
@@ -13470,7 +13499,7 @@ function chamberIntelUpdate(){
     if(!state.npcs[chief].known)unlockNpc(chief,'听说');
   }
   const e=state.emperor||{},intent=state.xunIntent?.turn===state.turn?state.xunIntent:{mode:'wait'};
-  const choice=e.absence?.reason?{kind:'none'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'plan'));
+  const choice=e.absence?.reason||!activeEmperor(state)?{kind:'none'}:pickNightPartner(intent,()=>chamberIntelRoll(state,'plan'));
   const p=intel.plan={turn:state.turn,chief,kind:choice.kind,target:choice.id||'',status:'pending'};
   const who=p.kind==='npc'?dispName(p.target):p.kind==='me'?'你':'无人';
   const line=dispName(chief)+'私下递来话：'+(p.kind==='npc'?'陛下今夜原定去'+who+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。');
@@ -13479,12 +13508,12 @@ function chamberIntelUpdate(){
 }
 function chamberIntelCanAct(s=state){
   const p=chamberIntelCurrent(s);if(!p||p.status!=='pending'||p.kind!=='npc')return false;
-  return !!(s===state&&chamberIntelReady(s)&&nightNpcEligible(p.target)&&nightSummonAllowed()&&
+  return !!(s===state&&s.bedchamber?.last?.turn!==s.turn&&chamberIntelReady(s)&&p.chief===chamberChief(s)&&nightNpcEligible(p.target)&&nightSummonAllowed()&&
     !s.emperor?.absence?.reason&&s.xunIntent?.mode!=='avoid'&&(s.nightForce==null||Number(s.nightForce)!==Number(s.turn))&&!disguiseActive(s));
 }
 function chamberIntelAttempt(){
   const p=chamberIntelCurrent(),c=CHAMBER_INTEL;
-  if(!chamberIntelCanAct()||Number(state.energy)<c.cost)return null;
+  if(!chamberIntelCanAct()||!(Number(state.energy)>=c.cost))return null;
   const chance=chamberIntelChance(p.target),roll=Math.floor(chamberIntelRoll(state,'intercept')*100)+1;
   p.status='attempted';p.chance=chance;p.roll=roll;p.win=roll<=chance;
   state.energy-=c.cost;
@@ -14269,9 +14298,13 @@ function chamberCurrent(s=state){
   return n?.v===1&&n.turn===s.turn&&n.kind==='me'&&n.who===s.protagonist?.name&&n.emperor===s.world?.emperor?.name&&
     b.last?.turn===s.turn&&b.last.who===n.who?n:null;
 }
+function chamberPlaceValid(n,s=state){
+  return typeof n?.visit==='boolean'&&typeof n.where==='string'&&!!n.where.trim()&&
+    n.where===(n.visit?s.world?.residence||'你的住处':'养心殿');
+}
 function chamberAvailable(n,s=state){
   const pick=chamberIntelCurrent(s)?.settled?.pick;
-  return !!n&&n===chamberCurrent(s)&&s.bedchamber.last.kind==='summoned'&&(!pick||pick.kind==='me')&&
+  return !!n&&n===chamberCurrent(s)&&chamberPlaceValid(n,s)&&s.bedchamber.last.kind==='summoned'&&(!pick||pick.kind==='me')&&
     !s.bedchamber.log.some(r=>r?.turn===n.turn)&&
     ['summons','together'].includes(n.phase)&&nightSummonAllowed(s)&&!s.emperor?.absence?.reason;
 }
@@ -14286,7 +14319,7 @@ function chamberChoices(n,s=state,initiative=false){
 }
 function chamberOffer(n,s=state){
   const o=n?.offer;
-  if(!o||n.phase!=='together'||o.step!==n.step||n.distance||
+  if(!o||n.phase!=='together'||o.step!==n.step||n.distance||n.events.some(e=>e.step===o.step)||
     !chamberChoices(n,s).includes(o.action))return null;
   return (o.player==='request'&&o.emperor==='accept'||o.player==='none'&&o.emperor==='invite')?o:null;
 }
@@ -14438,9 +14471,9 @@ function resolveNight(prevTurn){
   const intent=(state.xunIntent&&state.xunIntent.turn===prevTurn)?state.xunIntent:{mode:'wait'};
   report.intent=intent.mode;
   const e=state.emperor||(state.emperor={});
-  if(e.absence&&e.absence.reason){
+  if(e.absence?.reason||!activeEmperor(state)){
     if(state.nightForce!=null)delete state.nightForce; // 帝不进后宫：承恩香也白点
-    report.kind='none';report.reason=String(e.absence.reason).slice(0,60);
+    report.kind='none';report.reason=String(e.absence?.reason||'今夜不进后宫').slice(0,60);
     const p=chamberIntelCurrent();if(p?.status==='attempted')report.intercept={who:dispName(p.target),success:false,interrupted:true,bondLoss:p.bondLoss};
     chamberRecord({turn:state.turn,time:fmtTime(),kind:'none',who:'',note:'帝未召人：'+report.reason,intent:intent.mode,paid:!!intent.paid});
     state.xunIntent=null;
@@ -14533,7 +14566,12 @@ function migrateChamber(s){ // 旧档接入：建承宠账/皇嗣册，旧档 wo
   }
   if(s.pregnancy&&typeof s.pregnancy!=='object')s.pregnancy=null;
   if(typeof s.postpartumUntil!=='number')s.postpartumUntil=0;
-  if(!s.xunIntent||typeof s.xunIntent!=='object'||s.xunIntent.turn!==s.turn)s.xunIntent=null; // 跨旬旧打算作废
+  if(s.xunIntent?.turn!==s.turn||!['strive','wait','avoid'].includes(s.xunIntent?.mode))s.xunIntent=null;
+  else{
+    const x=s.xunIntent;
+    x.submitted=x.mode==='strive'||x.submitted===true;
+    x.paid=x.submitted&&x.paid===true;
+  }
   normalizeChamberIntel(s);
   s.chamberV1=true;
 }

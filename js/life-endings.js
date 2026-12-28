@@ -31,12 +31,6 @@ const LifeEndings=(()=>{
   const closeChild=h=>Number(h.growth?.parentVisits)>=3&&Number(h.依赖)>=60;
   const strength=(s,h)=>heirAgeOf(h,s.turn,s)>=3&&['学识','礼仪','体魄'].find(k=>Number(h[k])>=60);
   const grownClose=(s,h)=>closeChild(h)&&strength(s,h);
-  function emperorAvailable(s){
-    const id=Object.keys(s.npcs||{}).find(id=>isEmperorInSave(s,id))||emperorRelKeyIn(s);
-    const n=s.npcs?.[id];
-    return !n?.lifeArc?.dead&&!npcStoryExit(s,id,n)&&
-      !npcStoryExit(s,id,s.world?.emperor)&&!npcStoryExit(s,id,s.emperor);
-  }
   function available(s){
     if(!s?.protagonist||s.tutorialOpening||s.butterflyEnd||s.heqinFinale||s.protagonist.dead===true||
       s.protagonist.alive===false||mlAttr(s,'忌惮')<0)return [];
@@ -45,7 +39,7 @@ const LifeEndings=(()=>{
     const ids=[],elapsed=duration(s);
     if(typeof Romance!=='undefined')ids.push(...Object.keys(Romance.endings(s)));
     if(crowned(s))ids.push('phoenix');
-    if(elapsed>=48&&mlFavor(s)>=60&&mlIntimacy(s)>=70&&emperorAvailable(s))ids.push('together');
+    if(elapsed>=48&&mlFavor(s)>=60&&mlIntimacy(s)>=70&&activeEmperor(s))ids.push('together');
     const kids=children(s);
     if(kids.length&&(heirAidSpent(s.rankProg)||kids.some(h=>grownClose(s,h))))ids.push('mother');
     if(elapsed>=72&&!crowned(s)&&!s.palaceOffice&&!courtDetained(s)&&s.feastOffice?.holder!==FEAST_ME)ids.push('quiet');

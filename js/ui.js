@@ -845,27 +845,21 @@ const UI={
     return '<section class="sec chamber-intel"><h2 class="sec-cap focus-section-title">御前消息</h2>'+body+'</section>';
   },
   nightIntentHtml(){ // 承宠：本旬争/候/避；结果在旬末结算，点结束本旬后弹出夜账
-    const turn=state.turn||0;
-    const cur=state.xunIntent&&state.xunIntent.turn===turn?state.xunIntent:null;
-    const mode=cur?cur.mode:null;
-    const preg=!!state.pregnancy;
-    const pp=(Number(state.postpartumUntil)||0)>turn;
-    const lowE=(Number(state.energy)||0)<10;
-    const banned=courtDetained();
-    const revealed=!!chamberIntelCurrent(),attempted=chamberIntelCurrent()?.status==='attempted';
-    const adults=chamberAdults(state),unavailable=!adults||!!chamberCurrent()||phase!=='FOCUS_SELECT';
-    const canStrive=!unavailable&&!revealed&&nightSummonAllowed()&&!lowE;
+    const cur=nightIntentStatus(),mode=cur.mode;
+    const unavailable=!!cur.issue||phase!=='FOCUS_SELECT';
+    const canStrive=!unavailable&&!cur.strive;
     const opt=(m,label,desc,dis)=>`<button class="nightopt${mode===m?' on':''}" ${dis?'disabled':''} onclick="Game.setNightIntent('${m}')"><span class="no-main">${esc(label)}</span><span class="no-sub">${esc(desc)}</span></button>`;
     let status='尚未打算；不选则按静候。';
     if(mode==='strive')status=`已递牌子${cur&&cur.paid?'，敬事房已打点':'，银两不足未打点'}。`;
     else if(mode==='avoid')status='已称病避宠。';
     else if(mode==='wait')status='本旬静候。';
-    const hint=!adults?'仅在双方明确成年时开放承宠。':chamberCurrent()?'今夜已有安排。':revealed?'御前已递来消息，按本旬安排处置。':banned?'禁足期间已撤牌，不能承宠。':preg?((state.pregnancy&&state.pregnancy.confirmed===false)?'月信未至，太医尚未请脉；本旬不宜承宠。':'有孕在身，太医嘱咐静养，本旬不宜承宠。'):pp?'产后调养中，暂不宜承宠。':!nightSummonAllowed()?'你气血不足，今夜不宜承宠。':lowE?'精力不足十点，本旬无法打点争取。':'';
+    if(cur.submitted&&mode!=='strive')status+='本旬已递过牌子，恢复争取不再扣费。';
+    const hint=cur.strive?cur.strive+'。':'';
     return this.chamberIntelHtml()+`<div class="sec"><div class="sec-cap">承宠 · 本旬打算</div>
       <div class="sheet-note" style="margin:0 0 6px">${esc(status)}${hint?'　'+esc(hint):''}</div>
-      ${opt('strive','争取','耗精力10 · 打点10两（银两不足则只递牌子）',!canStrive)}
-      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',unavailable||attempted||banned||preg||pp)}
-      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，但恩宠会缓跌',unavailable||attempted||banned||preg||pp)}
+      ${opt('strive','争取',cur.submitted?'本旬已递牌 · 不重复扣费':'耗精力'+NIGHT_PETITION_COST.energy+' · 打点'+NIGHT_PETITION_COST.silver+'两（银两不足则只递牌子）',!canStrive||mode==='strive')}
+      ${opt('wait','静候','不耗精力 · 听凭敬事房安排',unavailable)}
+      ${opt('avoid','避宠','不耗精力 · 免去争宠风险，恩宠可能缓跌',unavailable)}
       <div class="sheet-note" style="margin-top:6px">你结束本旬后才知道是否有夜召。你可以辞召，也可以只谈心、各自安寝。</div>
     </div>`;
   },

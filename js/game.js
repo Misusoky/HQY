@@ -2513,39 +2513,28 @@ const Game={
       syncActionState();saveActionProgress();UI.updateStatusbar();UI.renderSheet('宫务',null,true);
     }
   },
-  setNightIntent(mode){ // 承宠打算：争取（耗精力10、打点10两）/ 静候 / 避宠；结果在歇下一旬时结算
+  setNightIntent(mode){
     if(!state||phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    if(courtDetained()){toast('禁足期间已撤牌');return}
-    if(!chamberAdults(state)){toast('仅在双方明确成年时开放承宠');return}
-    if(state.pregnancy){toast('有孕在身，太医嘱咐静养，不宜承宠');return}
-    if((Number(state.postpartumUntil)||0)>(state.turn||0)){toast('产后调养未满，暂不宜承宠');return}
-    const turn=state.turn||0;
-    const intel=chamberIntelCurrent();
-    if(intel&&(mode==='strive'||intel.status==='attempted')){toast('御前已有安排，请查看御前消息');return}
-    const cur=state.xunIntent&&state.xunIntent.turn===turn?state.xunIntent:null;
-    if(cur&&cur.mode==='strive'&&mode!=='strive'&&!confirm('已递了牌子、花了打点，改口也不退；仍要改吗？'))return;
-    if(mode==='strive'){
-      if(!nightSummonAllowed()){toast('你气血不足，今夜先好好歇息');return}
-      if(cur&&cur.mode==='strive'){toast('本旬已经递过牌子了');return}
-      if((state.energy??0)<10){toast('精力不足：递牌子打点要耗 10 精力');return}
-      const p=state.protagonist,silver=Number(p.silver)||0,pay=silver>=10;
-      state.energy=Math.max(0,Math.round((state.energy??0)-10));
-      if(pay)p.silver=silver-10;
-      state.xunIntent={turn,mode:'strive',paid:pay};
+    if(!['strive','avoid','wait'].includes(mode))return;
+    const current=nightIntentStatus(),issue=mode==='strive'?current.strive:current.issue;
+    if(issue){toast(issue);return}
+    if(current.mode===mode)return;
+    if(current.mode==='strive'&&!confirm('已递过牌子，改口不退已花的精力和银两。本旬再选争取不另扣。仍要改吗？'))return;
+    const turn=state.turn||0,petition=mode==='strive',cost=NIGHT_PETITION_COST;
+    let paid=current.paid;
+    if(petition&&!current.submitted){
+      ensureXunBook();
+      const p=state.protagonist,silver=Number(p.silver)||0;
+      state.energy=Math.round(Number(state.energy)-cost.energy);
+      paid=silver>=cost.silver;
+      if(paid)p.silver=roundSilver(silver-cost.silver);
       logXunAction('承宠·争取');
-      syncActionState();UI.updateStatusbar();gongPane='承宠';UI.renderSheet('宫务');
-      toast(pay?'牌子递上去了，敬事房也打点过了':'银两不足，只递了牌子；敬事房那边未必肯上心',3000);
-      if(state.energy<0){UI.closeSheet();this.collapse();return}
-    }else if(mode==='avoid'){
-      state.xunIntent={turn,mode:'avoid',paid:false};
-      logXunAction('承宠·避宠');
-      syncActionState();gongPane='承宠';UI.renderSheet('宫务');
-      toast('你称病避了牌子：这一旬图个安稳，恩宠会缓跌');
-    }else{
-      state.xunIntent={turn,mode:'wait',paid:false};
-      syncActionState();gongPane='承宠';UI.renderSheet('宫务');
-      toast('本旬静候敬事房安排');
-    }
+    }else if(mode==='avoid')logXunAction('承宠·避宠');
+    state.xunIntent={turn,mode,submitted:petition||current.submitted,paid};
+    syncActionState();UI.updateStatusbar();gongPane='承宠';UI.renderSheet('宫务');
+    const receipt=current.submitted?'仍按本旬递过的牌子办，没有再花精力或银两':
+      paid?'牌子递上去了，敬事房也打点过了':'银两不足，只递了牌子，敬事房那边未必肯上心';
+    toast(petition?receipt:mode==='avoid'?'你称病避了牌子，这一旬图个安稳，恩宠可能缓跌':'本旬静候敬事房安排',3000);
   },
   closeDawn(){
     if(!palaceNoticesActive())return;
@@ -10071,10 +10060,10 @@ const Game={
     if(state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     if(it.name==='同心结'){this.openKnotPick(i);return}
     if(it.name==='承恩香'){ // 只定相见，不能替双方同意
-      if(!chamberAdults(state)){toast('仅在双方明确成年时可用承恩香');return}
-      if(!nightSummonAllowed()){toast('今夜不宜承宠（有孕、产后或气血太虚）');return}
-      const e0=state.emperor||{};
-      if(e0.absence&&String(e0.absence.reason||'').trim()){toast('帝这几日不进后宫');return}
+      const info=nightIntentStatus(),why=nightSummonIssue(state);
+      if(why||info.locked||info.incense){toast(why||'今夜已有安排');return}
+      if(info.mode==='avoid'){toast('本旬已选避宠。要点承恩香，请先到承宠改回静候');return}
+      if(chamberIntelCurrent()?.status==='attempted'&&!confirm('你已托人递话。点香后按承恩香传召，递话不会另记成功。仍要用吗？'))return;
       ensureXunBook();
       state.nightForce=state.turn;
       it.count=(Number(it.count)||0)-1;

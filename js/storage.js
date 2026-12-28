@@ -654,8 +654,7 @@ function normalizeChamberNight(s){
       b.report={...b.last,reason:'临时改变安排'};
     }
   };
-  if(!n||!chamberAdults(s)||typeof n.where!=='string'||!n.where.trim()||
-     typeof n.visit!=='boolean'||n.where!==(n.visit?s.world?.residence||'你的住处':'养心殿')||
+  if(!n||!chamberAdults(s)||!activeEmperor(s)||!chamberPlaceValid(n,s)||
      typeof n.source!=='string'||!Object.hasOwn(CHAMBER_REASONS,n.source)||
      !Number.isSafeInteger(n.step)||n.step<0||!Array.isArray(n.lines)||!Array.isArray(n.events)||
      !['summons','together','rest','morning'].includes(n.phase))return cancel();
@@ -673,7 +672,8 @@ function normalizeChamberNight(s){
       ['decline','hesitate','withdraw'].includes(v.result)&&['player','emperor'].includes(v.by)));
   n.lines=n.lines.filter(l=>l&&['me','npc','sys','narr'].includes(l.who)&&typeof l.text==='string'&&
     (l.who!=='npc'||isEmperorInSave(s,l.name)&&Array.isArray(l.evidence)&&l.evidence.every(x=>
-      ['act','say'].includes(x?.type)&&typeof x.text==='string')));
+      ['act','say'].includes(x?.type)&&typeof x.text==='string'&&!x.unverified&&
+      (!x.to||scenePlayerAliases(s).has(x.to))&&(!x.who||isEmperorInSave(s,x.who)))));
   n.ledger=Array.isArray(n.ledger)?n.ledger.filter(l=>typeof l==='string').slice(-12):[];
   if(n.phase==='together'&&!n.lines.some(l=>l.who==='npc'))return cancel();
   n.gifts=Array.isArray(n.gifts)?n.gifts.filter(x=>x&&typeof x.name==='string'):[];
@@ -684,7 +684,7 @@ function normalizeChamberNight(s){
   if(!['player','emperor','both'].includes(n.distance))delete n.distance;
   n.actions=n.phase==='together'?chamberChoices(n,s):[];
   const last=n.lines.findLast(l=>l.who!=='sys');
-  if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'))delete n.offer;
+  if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'&&e.text.trim()&&last.text.includes(e.text)))delete n.offer;
 }
 function normalizeState(s){
   normalizeLayoutResults(s);
