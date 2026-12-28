@@ -1138,14 +1138,19 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   return it;
 }
 let acquiredThisTurn=[]; // 新得之物：入库即显示名称，不攒到下一旬
-let _acqTimer=null;
-function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
-  if(_acqTimer){clearTimeout(_acqTimer);_acqTimer=null}
-  if(!Array.isArray(acquiredThisTurn)||!acquiredThisTurn.length)return;
-  const list=acquiredThisTurn.slice(0,3).map(x=>`「${x.name}」`).join('、');
-  toast('获得'+list+(acquiredThisTurn.length>3?' 等':''),4200);
-  toastHoldUntil=Date.now()+4300;
+let _acqTimer=null,_acqNotice=null;
+function clearAcquired(){
+  if(_acqTimer!=null)clearTimeout(_acqTimer);
+  _acqTimer=_acqNotice=null;
   acquiredThisTurn=[];
+}
+function flushAcquired(){ // 本地得到的画、手作、买的东西当场报，别等下一次模型结算才冒出来
+  const items=acquiredThisTurn,notice=_acqNotice;
+  clearAcquired();
+  if(notice&&notice.owner!==state||!Array.isArray(items)||!items.length)return;
+  const list=items.slice(0,3).map(x=>`「${x.name}」`).join('、');
+  toast('获得'+list+(items.length>3?' 等':''),4200);
+  toastHoldUntil=Date.now()+4300;
 }
 function plotItemEligible(it){
   return it&&it.bag==='story'&&!it.durable&&!it.usable&&!SHOP_CATALOG[it.name];
@@ -1232,6 +1237,7 @@ function sameStock(a,b){
 }
 function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false,added=null,receipt=null}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
+  if(_acqNotice&&_acqNotice.owner!==state)clearAcquired();
   const seen=new Set();
   for(const raw0 of list){
     const entry=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0;
@@ -1277,7 +1283,8 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);
-    _acqTimer=setTimeout(flushAcquired,350);
+    const notice=_acqNotice={owner:state};
+    _acqTimer=setTimeout(()=>{if(_acqNotice===notice)flushAcquired()},350);
   }
 }
 // 同步购入只扣一件对应的价款。先核余额，再核实这一件确实进了当前行囊。

@@ -52,14 +52,27 @@ function resetWorkshopDrafts(){
   craftSel={mats:{},energy:20,inspiration:'',kind:null};
   kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
 }
+// 读心原话和典卖通报属于这一份进度。读档失败时还要留给原档，换档成功才清空。
+function resetSessionNotes(){
+  Game.cancelMindRead();
+  impView={};soldNotes=[];
+  if(typeof clearAcquired==='function')clearAcquired();
+  toastHoldUntil=0;
+}
 function cancelInFlight(){
   runEpoch++;
   Game.cancelOpeningWork();
   resetWorkshopDrafts();
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
-  Game.cancelMindRead();Game._targetPick=null;
+  resetSessionNotes();
+  Game._targetPick=null;
+  Game._forgedLeverageDraft?.controller?.abort();Game._forgedLeverageDraft=null;
+  if(Game._visitGate){
+    Game._visitGate=null;
+    document.getElementById?.('visitGateModal')?.classList.remove('on');
+  }
   if(Game._shiftItem)Game.closeShiftCharm();
-  if(typeof UI!=='undefined')UI._stockView=UI._itemPicker=null;
+  if(typeof UI!=='undefined')UI._stockView=UI._itemPicker=UI._leverageDraft=UI._focusDraft=null;
   Game._familyRequest?.cancel();
   Game.cancelMarket();
   Game._practiceJob?.cancel();
@@ -2285,6 +2298,7 @@ const Game={
   /* 开局 */
   continueGame(){
     const cur=loadCurrent();
+    resetSessionNotes();
     if(cur){state=normalizeState(cur.state);history=cur.history||[];toast('已恢复本机进度（第'+xunNo()+'旬）')}
     else{state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));history=[];toast('已载入 v36 存档：'+fmtTime())}
 
@@ -2732,7 +2746,7 @@ const Game={
     UI.show('#screen-main');
     state=null;history=[];
     const stream=$('#stream');if(stream)stream.innerHTML='';cardCount=0;
-    soldNotes=[];sceneCtx=null;
+    resetSessionNotes();sceneCtx=null;
     UI.showBusy('正在生成初始时代背景与宫册名录','从世界书库中抽取时代、帝后、妃嫔与派系——不必等模型落笔。',false);
     const request=lastRequest={type:'newgame'},epoch=runEpoch;
     const player=this._createdProtagonist,table=this.openingTable;
@@ -9520,7 +9534,6 @@ const Game={
 
     phase='FOCUS_SELECT';
     currentEvent=null;sceneCtx=null;sceneWhoHint=null;lastRequest=null;
-    impView={};selSkill=null;acquiredThisTurn=[];soldNotes=[];
     Game._pendingEvent=null;
     if(state)persistCurrent();
 

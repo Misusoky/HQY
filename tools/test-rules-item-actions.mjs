@@ -109,3 +109,55 @@ test('读心回包到达前关系、当事人、原件或现称变动即作废�
   await run("state.npcs[a].known=false;read(a)");
   assert.equal(run("jobs.length"),0);
 });
+
+test('读心、典卖、待确认的来客和入囊提醒不跨档。无效档或存储失败保留原会话，迟到的计时器不抢新提示',async()=>{
+  const {run,json,timers}=room();
+  run(`const log=[];toast=x=>log.push(x);
+    const original=state,newGame=cloneGameData(state),slot=SV.manual(1),bad=SV.manual(2);
+    newGame.protagonist.name='褚雪';newGame.npcs[a].realName='许芸';
+    localStorage.setItem(slot,JSON.stringify({state:newGame,history:[]}));
+    localStorage.setItem(bad,'{"state":{"turn":5}}');`);
+  const read=run('read(a)');
+  run('jobs[0].answer(answer)');await read;
+  run(`const v=UI.mindSection(a);
+    state.inventory.push({name:'旧档花笺',pawnable:true,count:1});Game.pawnItem(state.inventory.length-1);
+    Game._visitGate={who:a,save:state};$('#visitGateModal').classList.add('on');
+    addToInventory([{name:'旧档玉扣'}]);
+    const overview=()=>[state===original,!!impView[a],soldNotes.length,acquiredThisTurn.length,
+      !!Game._visitGate,$('#visitGateModal').classList.contains('on')];`);
+  const oldTimer=timers.findLast(t=>t.delay===350);
+  assert.ok(oldTimer);
+  assert.ok(run('v.includes(answer.impression)'));
+  assert.deepEqual(json('overview()'),[true,true,1,1,true,true]);
+  assert.equal(run('loadFromSlot(bad)'),false);
+  assert.deepEqual(json('overview()'),[true,true,1,1,true,true]);
+  assert.equal(run(`const saveImpl=localStorage.setItem;
+    localStorage.setItem=()=>{throw Error('QuotaExceeded')};
+    const ok=loadFromSlot(slot);localStorage.setItem=saveImpl;ok`),false);
+  assert.deepEqual(json('overview()'),[true,true,1,1,true,true]);
+  assert.equal(run('loadFromSlot(slot)'),true);
+  assert.deepEqual(json('overview()'),[false,false,0,0,false,false]);
+  assert.doesNotMatch(run('UI.mindSection(a)'),/细心人|怕打雷/);
+  assert.equal(run('state.protagonist.name'),'褚雪');
+  assert.equal(oldTimer.cancelled,true);
+  run("log.length=0;addToInventory([{name:'新档点心'}])");
+  const next=timers.findLast(t=>t.delay===350);
+  oldTimer.fn();
+  assert.deepEqual(json('log'),[]);
+  assert.equal(run('acquiredThisTurn.length'),1);
+  next.fn();next.fn();
+  assert.deepEqual(json('log'),['获得「新档点心」']);
+});
+
+test('切档途中迟到的读心回复不扣新档笺，未落盘的旧显示不覆盖相同编号的新人物',async()=>{
+  const {run,json}=room();
+  run("const next=cloneGameData({state,history});next.state.npcs[a].realName='许婉';");
+  const later=run('read(a)');
+  run("restoreSave(next);jobs[0].answer(answer)");
+  await later;
+  assert.equal(run('jobs[0].signal.aborted'),true);
+  assert.deepEqual(json('[state.inventory[0].count,!!impView[a],!!state.secrets[0].learned]'),[2,false,false]);
+  const current=run('read(a)');
+  run("jobs[1].answer({impression:'我同你今日才相识。'})");await current;
+  assert.deepEqual(json('[state.inventory[0].count,impView[a]?.text]'),[1,'我同你今日才相识。']);
+});
