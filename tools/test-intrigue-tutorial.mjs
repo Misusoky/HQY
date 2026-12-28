@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const read=file=>readFileSync(file,'utf8');
 const ui=read('js/ui.js'),html=read('index.html'),game=read('js/game.js'),rules=read('js/rules.js');
-const src=read('js/panel-guides.js');
+const src=read('js/panel-guides.js'),outside=read('js/outside-talk.js');
 const {pages,tabs,places,except,aliases}=vm.runInNewContext(src+';PanelGuides');
 const ids=(s,r)=>[...s.matchAll(r)].map(m=>m[1]);
 function check(table,keys){
@@ -30,7 +30,9 @@ test('检查实际路由、直达入口、场景、原生窗口和弹窗',()=>{
   const names=ids(routes,/name\s*===\s*['"]([^'"]+)/g);
   assert.ok(names.length>=65);
   check(pages,names.map(k=>aliases[k]||k).concat(ids(rules,/const HOSPITAL_CASE=\{title:'([^']+)'/g)));
-  check(pages,ids(html+ui+game,/\b(?:goSheet|openSheet|renderSheet)\(['"]([^'"]+)/g).map(k=>aliases[k]||k));
+  check(pages,['宫外故交','宫外来信','家中来信','当面所托','递信回报','亲眷详情','familyCompose','回府家事']);
+  check(tabs.chatview,['宫外交谈','子女聊天']);
+  check(pages,ids(html+ui+game+outside,/\b(?:goSheet|openSheet|renderSheet)\(['"]([^'"]+)/g).map(k=>aliases[k]||k));
   check(places,ids(rules.split('const PLACES={')[1].split('\n};')[0],/^  (\w+):\{name:/gm));
   const windows=html.match(/<(?:dialog|div)\b[^>]*>/g).filter(t=>/^<dialog|class="(?:restmodal|mapview|chatview|placeview|sheet )/.test(t));
   check({...pages,...except,placeview:'场景按地点登记',sheet:'按实际路由登记'},windows.map(t=>t.match(/id="([^"]+)"/)?.[1]).filter(Boolean));

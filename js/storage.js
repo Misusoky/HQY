@@ -768,6 +768,7 @@ function normalizeState(s){
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
   delete s.protagonist.avatar; // 主角头像只从本档已穿戴的立绘生成。
   initFamilyHouse(s);
+  if(typeof OutsidePalace!=='undefined')OutsidePalace.normalize(s);
   initPalaceNotices(s);
   syncFamilySisterFaction(s);
   normalizeDisplays(s);

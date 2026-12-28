@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=469">
+<link rel="stylesheet" href="css/game.css?v=470">
 <link rel="stylesheet" href="css/panel-guides.css?v=368">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=378">
@@ -89,7 +89,17 @@ if (navigator.standalone === true ||
       <h2 id="courtOriginTitle">自定义家世</h2>
       <details id="courtOriginPresets" class="court-preset-list" ontoggle="Game.positionCourtPreset(this)">
         <summary>预设特殊身世</summary>
-        <div class="court-preset-pop"><button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button></div>
+        <div class="court-preset-pop">
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('heqin')">和亲公主</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('surrender')">献城之女</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('convict')">掖庭罪女</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('borrowed')">借名入宫</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('minister')">权相明珠</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('star')">应星之女</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('orphan')">忠烈遗孤</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('pact')">会盟之女</button>
+          <button type="button" class="cr-chip" onclick="Game.applyFamilyStoryPreset('witness')">封口恩宠</button>
+        </div>
       </details>
       <div id="courtOriginCustom">
         <div class="cr-empbar">
@@ -97,7 +107,7 @@ if (navigator.standalone === true ||
           <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
         </div>
         <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、家中、性情、入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
-        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">留空则随机初封。自拟身世只影响初封与剧情，不另开剧情线。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">你可以改写身世，再拟定初封与家谱。留空则随机初封。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
         <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">拟定初封和家谱</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>
     </section>
@@ -471,16 +481,18 @@ if (navigator.standalone === true ||
   <form id="familyComposeForm" class="rm-card" onsubmit="event.preventDefault();Game.sendFamilyMail()">
     <div class="rm-title" id="familyComposeTitle">写家书</div>
     <div class="rm-body family-compose">
+      <p id="familyReplyTo" class="sheet-note family-letter-text" hidden></p>
       <textarea class="craftinsp" name="letter" rows="5" maxlength="800" required placeholder="写下想对家里说的话" aria-label="家书正文"></textarea>
       <div class="family-compose-presets" role="group" aria-label="家书常用话">
         <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('health')">问近来身体可好</button>
         <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('safe')">报个平安</button>
         <button type="button" class="btn btn-line" onclick="Game.addFamilyLetterPreset('favor')">有事相求</button>
+        <button type="button" class="btn btn-line" id="familyDecline" onclick="Game.addFamilyLetterPreset('decline')" hidden>婉拒</button>
         <button type="button" class="btn btn-line" onclick="Game.clearFamilyLetter()">清空正文</button>
       </div>
       <div role="status" id="familyPresetStatus" hidden></div>
       <label>递信方式 <select name="route" onchange="Game.updateFamilyCompose()"><option value="official">按章递信 · 每月下旬</option><option value="secret">托人私递</option></select></label>
-      <label>家中请托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option></select></label>
+      <label>信中所托 <select name="request" onchange="Game.updateFamilyCompose()"><option value="letter">只写家书</option><option value="sister">请族中姐妹入宫</option><option value="silver">请家中捎银</option><option value="gift">请家中捎违禁物</option><option value="errand" hidden disabled>另托一事 · 5 精力</option><option value="remit" hidden disabled>随信寄五两</option></select></label>
       <div role="status" id="familyComposeStatus"></div>
     </div>
     <div class="rm-ops"><button type="button" class="btn btn-line" onclick="UI.closeNativePopup(document.getElementById('familyCompose'))">收起</button><button type="submit" class="btn btn-primary btn-paper" id="familyComposeSend">递出</button></div>
@@ -719,15 +731,18 @@ if (navigator.standalone === true ||
 </div>
 
 <!-- 脚本共享当前对局，按此顺序加载。 -->
-<script src="js/content.js?v=461"></script>
-<script src="js/rules.js?v=467"></script>
+<script src="js/content.js?v=470"></script>
+<script src="js/rules.js?v=470"></script>
+<script src="js/family-origins.js?v=470"></script>
+<script src="js/outside-palace.js?v=470"></script>
 <script src="js/wardrobe.js?v=467"></script>
 <script src="js/social-visits.js?v=467"></script>
-<script src="js/storage.js?v=466"></script>
+<script src="js/storage.js?v=470"></script>
 <script src="js/trial.js?v=331"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=464"></script>
-<script src="js/ui.js?v=464"></script>
+<script src="js/model.js?v=470"></script>
+<script src="js/ui.js?v=470"></script>
+<script src="js/outside-talk.js?v=470"></script>
 <script src="js/dev-numbers.js?v=224"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=377"></script>
@@ -751,8 +766,8 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=177"></script>
 <script src="js/poetry-meet.js?v=463"></script>
-<script src="js/game.js?v=467"></script>
-<script src="js/panel-guides.js?v=469"></script>
+<script src="js/game.js?v=470"></script>
+<script src="js/panel-guides.js?v=470"></script>
 <script src="js/courtyard-planting.js?v=284"></script>
 </body>
 </html>

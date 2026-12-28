@@ -68,6 +68,7 @@ function compactState(s,focusMsg,recall=null){ // 只压缩送入模型的那一
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
   const retain=rows=>recall?rows.filter(recall.keep):rows;
   const out={};
+  if(typeof OutsidePalace!=='undefined'&&s.familyHouse?.outsideHints?.length)out.outsideNews=OutsidePalace.known(s);
   for(const k of ['time','location','lastNode','energy','world','protagonist','system']){
     if(s[k]!==undefined)out[k]=s[k];
   }
@@ -759,6 +760,7 @@ function buildSceneSystem(who,interaction=false,choice){
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who,recall),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
+      outsideNews:typeof OutsidePalace!=='undefined'?OutsidePalace.known(state):undefined,
       replies:(Array.isArray(state.dialogueTaskClosed)?state.dialogueTaskClosed:[])
         .filter(x=>x?.npc===canonicalSceneWho(who)&&typeof x.success==='boolean'&&keep(x.topic,x.note))
         .slice(-4).map(x=>({旬:x.turn,事项:x.topic,办成:x.success,状态:x.stage,依据:x.note})),

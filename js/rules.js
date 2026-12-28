@@ -14235,7 +14235,7 @@ const FAMILY_STORIES=[
     ties:['肯替你留一条递信的路','盼着读到你的亲笔信','原先让下人代收家书'],
     letter:'姑母送来一封你原以为已经寄到的信。她说嫡母仍叫人代收你的家书，问你今后想走哪条路。',
     choices:[
-      {label:'改由姑母转交家书',result:'姑母另留了送信的地址。今后生母的信经她转手，府中不再代拆。',status:'家书经姑母转寄'},
+      {label:'改由姑母转交家书',result:'姑母另留了送信的地址。今后生母的信经她转手，府中不再代拆。',status:'家书经姑母转寄',courier:0},
       {label:'请姑母当面立下规矩',result:'姑母把原信摊在桌上。嫡母答应家书原封转交，一月只许送一次。',subject:2,status:'家书原封转交，按月收寄',delay:2}]},
   {origin:'家庭幸福、野心勃勃想上位的嫡女',kin:['兄长','母亲','父亲'],subject:0,title:'借名作保',
     ties:['常与同乡往来','遇到请托会先问你的意思','留在家里照料门户'],
@@ -14248,7 +14248,7 @@ const FAMILY_STORIES=[
     letter:'旧仆抄出当年寄居时交割的清单，托族中长辈送进宫。叔父愿还回旧物，却避谈账上的银钱。',
     choices:[
       {label:'请长辈照清单清点',result:'长辈与旧仆对清了箱柜。叔父交还还在的几件旧物，把少去的银钱留在字据上。',status:'交还旧物，短少之数留有字据',delay:2},
-      {label:'取回遗物，另留旧账',result:'旧仆取回一箱遗物，清单交给族中长辈收存。以后家书也由长辈转递。',subject:0,status:'由族中长辈转送家书'}]},
+      {label:'取回遗物，另留旧账',result:'旧仆取回一箱遗物，清单交给族中长辈收存。以后家书也由长辈转递。',subject:0,status:'由族中长辈转送家书',courier:0}]},
   {origin:'被未婚夫退婚的女子',kin:['母亲','舅父','旧日婚家的媒人'],subject:2,title:'未退的庚帖',
     ties:['留着两家当年的文书','肯替你出面交割','经手过旧日婚约'],
     letter:'母亲说旧日的媒人又登门，称退婚时少交还一份庚帖，想请你家先递一封说明。',
@@ -14304,7 +14304,7 @@ const CR_ORIGINS=FAMILY_STORIES.map(story=>story.origin);
 const FAMILY_OLD_STORY={kin:['家中长辈','家中旧识'],title:'家里近况',
   letter:'家中长辈托旧识捎来问候，问往后可否照旧给你递信。',
   choices:[
-    {label:'请旧识往后带信',result:'长辈回了信，往后的家书仍由旧识转送。',status:'替家中递送书信'},
+    {label:'请旧识往后带信',result:'长辈回了信，往后的家书仍由旧识转送。',status:'替家中递送书信',courier:1},
     {label:'只在有事时来信',result:'长辈另留了口信，往后有正事才托旧识来宫门。',status:'只在有事时捎信',delay:2}]};
 const FAMILY_AID={
   平民:{label:'请亲眷捎些盘缠',silver:5},
@@ -14388,6 +14388,10 @@ function customFamilyParentsDeath(text){
 }
 function customFamilyRoster(story,raw,playerName=''){
   const body=normalizeFamilyBackstory(story),rows=Array.isArray(raw)?raw.slice(0,24):[],taken=new Set([playerName]);
+  if(typeof FamilyOrigins!=='undefined'){
+    const typed=FamilyOrigins.roster(body,raw,playerName);
+    if(typed)return typed;
+  }
   const died=/(?:已故|亡故|早逝|亡于|死于|丧生|遇难|殉国|殁|去世|身亡|病逝|战死|双亡|同亡|俱亡|皆亡|不在人世|先后过世|病故|身故|已死)/;
 
   const alive=/(?:尚在世|仍在世|两人健在|双亲健在|健在|俱在世|一直在|仍任|现任|现居)/;
@@ -14418,12 +14422,16 @@ function customFamilyRoster(story,raw,playerName=''){
 function initCustomFamilyHouse(s){
   const p=s.protagonist,story=normalizeFamilyBackstory(p?.familyBackstory);
   if(!story)return false;
-  const previous=s.familyHouse,yan=isYanPrincessBackground(p);
-  const houseTitle=yan?'雁国遗族':/^门第[：:][ \t]*([^\n。；]+)/m.exec(story)?.[1]?.slice(0,24)||'自拟家世';
+  const previous=s.familyHouse,roster=p.openingFamilyRoster;
+  const preset=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(story);
+  // 新家谱按整篇原稿与拟封回包确认。旧版身世标识只供没有结构化人物的旧档迁移。
+  const typed=typeof FamilyOrigins!=='undefined'&&(!!preset||Array.isArray(roster)||previous?.typedRoster===true);
+  const yan=typed?!!preset?.yan:isYanPrincessBackground(p);
+  const houseTitle=preset?preset.house:yan?'雁国遗族':/^门第[：:][ \t]*([^\n。；]+)/m.exec(story)?.[1]?.slice(0,24)||'自拟家世';
   p.family=houseTitle;p.origin=yan?'雁国公主':'自拟身世';
-  const roster=p.openingFamilyRoster;delete p.openingFamilyRoster;
+  delete p.openingFamilyRoster;
   if(previous?.customFamilyV===1){
-    const parentDeath=customFamilyParentsDeath(story);
+    const parentDeath=!previous.typedRoster&&previous.people?.some(p=>!p.route)&&customFamilyParentsDeath(story);
     if(parentDeath)for(const person of previous.people||[]){
       if(!/^(父亲|母亲)$/.test(person?.role)||person.status!=='未记明')continue;
       person.status='已故';person.evidence=parentDeath.slice(0,80);
@@ -14433,13 +14441,16 @@ function initCustomFamilyHouse(s){
   }
   const archive=previous?.backgroundOnly?previous.archive:previous;
   s.familyHouse={house:houseTitle,backgroundOnly:true,customFamilyV:1,people:customFamilyRoster(story,roster,p.name),mail:[],
+    ...(typed?{typedRoster:true}:{}),
     ...(archive?{archive}:{})};
   prepareCustomFamilyContacts(s.familyHouse);
   return true;
 }
 function customFamilyContact(p){
-  if(!p||p.status==='已故')return 'dead';
+  if(!p||p.status==='已故'||p.route==='dead')return 'dead';
+  if(p.route==='held'||p.route==='lost')return 'closed';
   if(p.contactFound===true)return 'private';
+  if(p.route)return p.route==='open'?'known':'unknown';
   if(p.status==='在世'&&!CUSTOM_FAMILY_MISSING.test(String(p.evidence||'')))return 'known';
   return 'unknown';
 }
@@ -14496,8 +14507,9 @@ function prepareFamilyPeople(s){
   if(!Array.isArray(h.mail))h.mail=[];
 }
 function familySecretRoute(){
-  if(state.familyHouse?.courier)return state.familyHouse.courier;
-  return activePersonalMaids().find(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.privateMail)?.id||'';
+  const h=state.familyHouse;
+  if(h?.courier&&!h.people?.some(p=>p.name===h.courier&&p.status==='已故'))return h.courier;
+  return familyInquiryCourier();
 }
 function familyInquiryCourier(){
   return activePersonalMaids().find(({id,sv})=>sv.status!=='已遣出'&&!servantMoleActive(id,state)&&
@@ -14506,6 +14518,7 @@ function familyInquiryCourier(){
 function familyInquiryBlocked(index){
   const h=state.familyHouse,p=h?.people?.[index];
   if(h?.customFamilyV!==1||customFamilyContact(p)!=='unknown')return '不需再打听这位亲眷。';
+  if(courtDetained()||cityTripActive(state))return '你眼下不便差人打听，待回宫且行动如常再问。';
   if(p.contactInquiry)return '已经托人打听，等下一旬回话。';
   if(!familyInquiryCourier())return '须有一位忠诚至少 '+SERVANT_BOND.privateMail+' 的贴身侍女，才可托人寻信路。';
   return '';
@@ -14525,18 +14538,32 @@ function tickCustomFamilyContacts(h,turn){
     if(customFamilyContact(p)!=='unknown')continue;
     const active=activePersonalMaids().some(({id,sv})=>id===inquiry.courier&&sv.status!=='已遣出'&&
       !servantMoleActive(id,state)&&servantEffectiveLoyalty(id,state)>=SERVANT_BOND.privateMail);
-    if(!active){p.contactInquiryFailed=true;continue}
+    if(!active||courtDetained()){p.contactInquiryFailed=true;continue}
     p.contactFound=true;p.contactChannel='private';
-    chronicleAdd((p.name||p.role)+'的递信门路已打听到，可以托人私递家书。');
+    if(typeof OutsidePalace!=='undefined')npcMemoryAdd(inquiry.courier,'你托她打听过'+(p.name||p.role)+'的递信门路。');
+    chronicleAdd('你打听到了'+(p.name||p.role)+'的递信门路，可以托人私递家书。');
   }
   if(h.mail?.length)receiveFamilyMail(h,turn);
+  if(typeof OutsidePalace!=='undefined')OutsidePalace.greet(h);
 }
-function familyMailBlocked(via,request,contact=null){
+function familyMailBlocked(via,request,contact=null,replyTo=''){
   const h=state.familyHouse;
+  if(!state.protagonist||state.protagonist.dead||state.protagonist.alive===false||courtDetained())return '你眼下不便递信。';
+  if(cityTripActive(state))return '你还在宫外，回宫后才可递信。';
+  if(!['secret','official'].includes(via))return '没有这条递信门路。';
+  if(typeof OutsidePalace!=='undefined'){
+    const friend=OutsidePalace.isFriend(contact);
+    if(OutsidePalace.mode(request)&&(friend||!h?.secret&&OutsidePalace.person(h,contact)))
+      return OutsidePalace.blocked(contact,via,request,replyTo);
+    if(friend||request==='errand'||request==='remit')return '这条信路不能办此事。';
+    if(!h?.secret&&request!=='letter'&&h?.outsideAidAt>(state.turn||0))return '这桩请托还须等一等。';
+  }
+  if(h?.people?.[contact]?.status==='已故')return '这位亲眷已故，不能递信。';
   if(h?.customFamilyV===1){
     const p=h.people?.[contact],channel=customFamilyContact(p);
     if(!p)return '眼下没有能递家书的亲眷。';
     if(channel==='dead')return '这位亲眷已故，不能递信。';
+    if(channel==='closed')return '这位亲眷眼下无法收信。';
     if(channel==='unknown')return '还不知如何联系这位亲眷，先托人打听。';
     if(request!=='letter')return '这条家书只通书问候，不接家族请托。';
     if(channel==='private'&&via!=='secret')return '这位亲眷目前只能托贴身侍女私递。';
@@ -14624,6 +14651,10 @@ function admitFamilySister(h){
 }
 function receiveFamilyMail(h,turn){
   for(const m of h.mail){
+    if(m.outside===1){
+      if(typeof OutsidePalace!=='undefined')OutsidePalace.deliver(h,m);
+      continue;
+    }
     if(m.rejected||m.arrived||turn<m.due)continue;
     const person=h.people[m.contact];
     if(!person)continue;
@@ -14679,8 +14710,9 @@ function familyArrivals(h=state.familyHouse){
   return familyLetters(h).filter(({record})=>!record.resolved&&!record.reply&&!record.notified&&(state.turn||0)>=record.letterAt)
     .map(({key,record,story,text})=>({key,record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
     .concat(h.mail.flatMap((m,i)=>m.arrived&&!m.rejected&&!m.read&&!m.notified
-      ?[{index:i,record:m,title:(h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
-          receipt:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
+      ?[{index:i,record:m,title:m.stage==='undelivered'?'递信回报':
+          (m.outside&&typeof OutsidePalace!=='undefined'?OutsidePalace.label(OutsidePalace.person(h,m.contact)):h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
+          receipt:m.outside?'outside:'+m.id+':'+m.stage:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
     .filter(a=>!seen.has(a.receipt));
 }
 function familyStory(h=state.familyHouse){return FAMILY_STORIES[h?.story]||FAMILY_OLD_STORY}
@@ -14691,6 +14723,7 @@ function prepareFamilyFollowup(h,turn){
 }
 function noteFamilyPromotion(rank){
   const h=state.familyHouse;
+  if(typeof OutsidePalace!=='undefined')OutsidePalace.onPromotion(h);
   if(!h||h.secret||h.backgroundOnly||h.promotion)return;
   h.promotion={rank,...(state.courtTable?{label:rankWithoutGrade(courtLabel(rank))}:{}),letterAt:(state.turn||0)+1};
 }
@@ -14742,7 +14775,13 @@ function familyAid(h=state.familyHouse){
   return aid;
 }
 function familyAidCost(h=state.familyHouse){return h.aidCredit?0:FAMILY_LETTER_COST}
+function familyActionAllowed(visit=false){
+  if(!state.protagonist||state.protagonist.dead||state.protagonist.alive===false||courtDetained())return false;
+  if(visit)return cityTripActive(state)&&!state.pregnancy&&familyResidenceAvailable(state)&&typeof Game!=='undefined'&&Game._place==='family';
+  return !cityTripActive(state);
+}
 function replyFamilyLetter(index,visit=false,key){
+  if(!familyActionAllowed(visit))return false;
   const h=state.familyHouse,turn=state.turn||0;
   const letter=familyLetter(h,turn);
   if(!letter||(key&&letter.key!==key))return false;
@@ -14762,8 +14801,9 @@ function familyContactBook(index,h=state.familyHouse){
   return id&&!state.library?.owned?.includes(id)?libBook(id):null;
 }
 function askFamilyAid(contact=null){
+  if(!familyActionAllowed(false))return false;
   const h=state.familyHouse,turn=state.turn||0;
-  if(!h?.resolved||h.secret||h.backgroundOnly||h.request||turn<h.aidAt)return false;
+  if(!h?.resolved||h.secret||h.backgroundOnly||h.request||turn<h.aidAt||turn<h.outsideAidAt)return false;
   const cost=familyAidCost(h);
   const book=contact===null?null:familyContactBook(contact,h);
   const person=h.people[contact];
@@ -14781,6 +14821,7 @@ function askFamilyAid(contact=null){
 function tickFamilyHouse(){
   const h=state.familyHouse,turn=state.turn||0;
   if(!h)return '';
+  if(typeof OutsidePalace!=='undefined')OutsidePalace.clearSpentLead(state);
   if(h.customFamilyV===1){tickCustomFamilyContacts(h,turn);return ''}
   if(h.backgroundOnly)return '';
   if(h.secret){receiveFamilyMail(h,turn);return '';}
@@ -14790,7 +14831,7 @@ function tickFamilyHouse(){
       const choice=story.choices[record.reply.index];
       const person=h.people[choice.subject??story.subject??1];
       if(person&&choice.status)person.status=choice.status;
-      if(person&&/转寄|转送|递送/.test(choice.status||''))h.courier=person.name;
+      if(Number.isInteger(choice.courier)&&h.people[choice.courier]?.name)h.courier=h.people[choice.courier].name;
       if(record.reply.via==='回信')h.mail.push({contact:choice.subject??story.subject??1,arrived:true,reply:choice.result});
       record.resolved={turn,text:choice.result};
       if(record===h){
