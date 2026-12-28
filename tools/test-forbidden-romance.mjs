@@ -920,3 +920,13 @@ test('六张专属像按个人键登记，缺图用本人姓氏，常规发像�
     assert.equal(run('avatarOf(who)'),'');
   }
 });
+
+test('普通试探无需捏造行动凭据，拒绝者由模型明确报告并独立核对',async()=>{
+  const {run}=game();
+  run('const se=open(),id=se.id;const c=R.context(state,id,"不愿再有私下往来。","face",se);storyInk=()=>null;let mode="probe",calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,say:"我记下了。",step:mode,basis:mode==="refuse"?d.words:"",reply:mode==="refuse"?"我记下了。":"",boundaryBy:mode==="refuse"?"player":"none",you:"yes",he:"yes",reveal:"none",witness:"none"})}');
+  assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.confirmed(c,x.r,x.audit))'),true);
+  assert.equal(run('calls'),1);
+  assert.equal(await run('mode="refuse";M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
+  assert.equal(run('se.p.boundary.by'),'you');
+  assert.equal(run('calls'),3);
+});
