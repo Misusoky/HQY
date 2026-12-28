@@ -1543,7 +1543,7 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
     proposals:proposals.slice(0,16).map(({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId,scope,actor,effective,npc,part,draftOnly},i)=>
       ({ref:'P'+(i+1),...(entries.some(x=>x.ref===id)?{taskId:id}:{}),topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId,scope,actor,effective,npc,part,draftOnly})),
     tasks:entries.map(({ref,row})=>({id:ref,draftOnly:row.dialogueTask?.draftOnly,scope:row.dialogueTask?.scope,target:row.dialogueTask?.target,npc:row.dialogueTask?.npc||row.dialogueGift?.npc||row.work?.who,
-      actor:row.dialogueTask?.actor,gift:row.dialogueGift,topic:pendText(row),request:row.dialogueTask?.request,next:row.work?.next,due:row.work?.due,
+      actor:row.dialogueTask?.actor,gift:row.dialogueGift,topic:pendText(row),request:row.dialogueTask?.request,next:row.work?.next??row.next,due:row.work?.due,
       dueDate:turnDateLabel(row.work?.due,s),stage:row.dialogueTask?.stage,lastLine:ctx.taskLastLine?.[pendingKey(row)]!=null?'L'+(ctx.taskLastLine[pendingKey(row)]+1):undefined})),
     closed:(s.dialogueTaskClosed||[]).filter(x=>s.turn-x.turn<=1&&witnesses.has(x.npc)).slice(-12).map(row=>({
       id:dialogueTaskRef(ctx,row,false),npc:row.npc,target:row.target,topic:row.topic,stage:row.stage})),

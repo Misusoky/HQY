@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {fixture} from './rules-audit-fixture.mjs';
+
+function orders(){
+  const f=fixture();
+  f.run(`cleanStart();state.turn=10;state.time={era:'景平',year:2,month:6,xun:'上旬'};
+    state.pending=[];state.plots=[];state.schemes=[];state.chronicle=[];
+    state.npcs.素心={name:'素心',rank:'宫女',known:true};state.npcs.春岚={name:'春岚',rank:'宫女',known:true};
+    state.relationships.素心=state.relationships.春岚={type:'好感',value:32};
+    const reset=()=>state=normalizeState(JSON.parse(JSON.stringify(state)));
+    const all=()=>state.pending.filter(x=>!isHeirRiteRow(x));
+    const titles=()=>all().map(pendText);
+    const first='核对绣房领料簿上月彩线',second='核对绣房领料簿上月丝绢';
+    const text='你把两桩事分别记了下来。一桩核对彩线，另一桩核对丝绢。';
+    const input='我自己去看彩线和丝绢的用量。';
+    const player=(title,request)=>({title,status:'accepted',actor:'player',next:'去问绣房',request,evidence:text});
+    const a=player(first,'彩线'),b=player(second,'丝绢');
+    const post=(patch,narrative=text,extra={},meta={opts:{mode:{kind:'act',text:input}}})=>{
+      const p={narrative,statePatch:patch,...extra};const checked=settlementPatch(p,null,meta);
+      applyPatch(checked,castSetOf(p));return checked;
+    };
+    const start=()=>post({pending:{add:[a,a,b]},'pending.add':b});
+    const field=(x,status='done',evidence=text)=>({...pendingReference(x),status,evidence});
+    const enter=()=>{const late=stalePending();return dialogueTaskEntries(state,{who:'素心',errands:late})};
+    UI.flashDeltas=UI.updateStatusbar=()=>{};toast=()=>{};`);
+  return f;
+}
+
+test('相同长句、不同物件与地点均不并单，正文提到下一步不吞掉另一件，跨旬、读档保持原编号',()=>{
+  const {run,json}=orders();
+  run(`start();const pair=all().map(x=>x.id);const third='去问绣房';
+    addPending(third);addPending('到尚衣局查红绫领料簿');addPending('到内务府查红绫领料簿');
+    state.turn++;reset();reset()`);
+  assert.deepEqual(json('titles()'),json("[first,second,third,'到尚衣局查红绫领料簿','到内务府查红绫领料簿']"));
+  assert.equal(run('new Set(all().map(x=>x.id)).size'),5);
+  assert.deepEqual(json('all().slice(0,2).map(x=>x.id)'),json('pair'));
+  run("const r=all()[0];pendingRecord(r,{note:'取到白纸'});pendingRecord(r,{note:'送到白纸'})");
+  assert.match(run('r.note'),/取到白纸.*送到白纸/);
+  assert.equal(run("addPending(first)"),false);
+});
+
+test('非对白只收玩家确切吩咐与本次正文均有据的事项，禁止冒名原单、旧事重放和替玩家承领',()=>{
+  const {run,json}=orders();
+  for(const bad of ["{id:'S1'}","{evidence:'不在正文内'}","{request:'他人承诺'}","{status:'done'}","{status:'proposed'}",
+      "{status:'withdrawn'}","{actor:'npc'}","{next:''}","{wait:4}","{delivery:{title:'笼统物品'}}"]){
+    run("post({pending:{add:[{...a,..."+bad+"}]}})");
+    assert.equal(run("all().length"),0,bad);
+  }
+  for(const exclusion of ["{hasEvent:true}","{_exitBlocked:true}","{scene:{state:'ongoing'}}"]){
+    run("post({pending:{add:[a]}},text,"+exclusion+")");
+    assert.equal(run('all().length'),0,exclusion);
+  }
+  run(`post({'pending.add':['身世旧闻',a]},text,{}, {opts:{visitId:'素心',mode:{text:input}}});
+    state.dialogueTaskClosed=[{topic:first,npc:'素心',turn:state.turn}];start()`);
+  assert.deepEqual(json('titles()'),json('[second]'));
+});
+
+test('增删改混用点路径与整对象，必须核原编号、凭据及状态，已移除的同条不续期、不重建',()=>{
+  const {run,json}=orders();
+  run(`start();const [x,y]=all();
+    const wrong=[{...field(x),id:undefined},{...field(x),id:y.id},{...field(x),text:y.t},
+      field(x,'done','不存在'),field(x,'pending'),field(x,'withdrawn'),field(x,'plot')];
+    post({pending:{remove:wrong}});
+    post({pending:{add:[a,b],update:[{...field(x,'progress'),next:'无效步骤'}]},
+      'pending.remove':[field(x)],'pending.update':[{...field(y,'waiting'),wait:2,next:'听回话'}]});
+    reset();`);
+  assert.deepEqual(json('titles()'),json('[second]'));
+  assert.deepEqual(json('[all()[0].id,all()[0].work.due,all()[0].work.next]'),json("[y.id,12,'听回话']"));
+  run("post({'pending.remove':field(y)});state.turn=12;post({'pending.remove':field(y)})");
+  assert.equal(run('all().length'),1);
+  run("applyPatch({'pending.remove':[{id:y.id}],pending:{add:[b]}})");
+  assert.equal(run("all().length"),0);
+});
+
+test('旧档无号同题按承领人和目标分开，标题撞号时界面与程序均不串单，准确引用原编号仍能办',()=>{
+  const {run,json}=orders();
+  run(`const order=(npc,target)=>({t:first,dialogueTask:{actor:'npc',npc,scope:'inquiry',target},work:{due:14}});
+    state.pending=[order('素心','春岚'),order('春岚','素心'),order('春岚','皇帝'),
+      {t:'没有编号的旧纸条',work:{who:'素心'}},{t:'没有编号的旧纸条',work:{who:'春岚'}},
+      {id:'另一个标题',t:'有编号的旧约'},'另一个标题',
+      '抄医书',{t:'抄医书',work:{next:'已抄半卷',due:13}}];
+    reset();const copy=all().map(x=>[x.id,pendText(x)]);reset();`);
+  assert.equal(run('all().length'),8);
+  assert.deepEqual(json('all().map(x=>[x.id,pendText(x)])'),json('copy'));
+  assert.equal(run('pendingExact(first)'),null);
+  assert.equal(run("pendingExact('另一个标题')"),null);
+  assert.equal(run("pendingExact({id:'另一个标题'}).t"),'有编号的旧约');
+  assert.equal(run("pendingExact('抄医书').work.due"),13);
+  assert.equal(run('all().every(x=>pendingByKey(pendingKey(x))===x)'),true);
+  assert.deepEqual(json("all().filter(x=>x.work?.who).map(x=>x.work.who)"),['素心','春岚']);
+});
+
+test('发酵、会面和原单号衔接。普通串门不夹带未关联的琐事，实际经手人可只办其中一件',()=>{
+  const {run,json}=orders();
+  run(`start();state.turn+=STALE_PLOT_XUN;
+    const empty=dialogueTaskEntries(state,{who:'素心'});
+    const entries=enter(),chosen=entries.find(e=>pendText(e.row)===first);
+    const ctx={who:'素心',taskRefKeys:entries.map(x=>pendingKey(x.row))};
+    const afterOpen=dialogueTaskEntries(state,ctx);
+    const done={op:'done',stage:'done',result:'success',npc:'素心',id:chosen.ref,line:'L2'};
+    const speech='上月彩线的数目已核对清楚，全在这里。';
+    const reply=type=>{
+      const p={taskUpdates:[done]},rows=[{type:'player',listener:'素心',text:'那一桩可有回话？'},{type,who:'素心',text:speech}];
+      bindDialogueEvidence(p,rows);return settleDialogueTasks(state,p,afterOpen,rows,ctx,{fullReview:true});
+    };`);
+  assert.equal(run('empty.length'),0);
+  assert.equal(run('afterOpen.length'),2);
+  assert.equal(run('afterOpen.find(x=>x.ref===chosen.ref).row===chosen.row'),true);
+  assert.equal(run("reply('quote').length"),0);
+  assert.equal(run("reply('say').length"),1);
+  assert.equal(run("reply('say').length"),0);
+  assert.deepEqual(json('titles()'),json('[second]'));
+  run('reset()');
+  assert.deepEqual(json('titles()'),json('[second]'));
+});
+
+test('同题发酵不误清旁单，现代琐事不凭下一步字样强索交物，确需交物不靠一句已办验收',()=>{
+  const {run,json}=orders();
+  run(`start();const [x,y]=all();y.t=x.t;x.touch-=STALE_PLOT_XUN;
+    x.staleMiss=STALE_AUTO_EXPIRE-1;y.staleMiss=STALE_AUTO_EXPIRE-1;
+    y.next='向她递交「家书」是合规的么，打听她的说法';
+    const stale=plotUrgency();autoExpireStalePlots(stale);autoExpireStalePlots(stale);`);
+  assert.deepEqual(json('all().map(r=>r.id)'),json('[y.id]'));
+  assert.equal(run('pendingDeliveryOf(y)'),null);
+  run(`y.delivery={name:'家书'};post({pending:{remove:[field(y)]}});reset();`);
+  assert.equal(run('pendingDeliveryOf(all()[0]).name'),'家书');
+});

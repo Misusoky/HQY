@@ -1174,13 +1174,13 @@ const UI={
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
-    const pStale=(adj.pendStale||[]).map(x=>pendText(x));
+    const pStale=new Set((adj.pendStale||[]).map(pendingKey));
     const pending=state.pending||[];
     const activePending=pending.filter(x=>x.work);
     const pendingRow=(item,status)=>`<button class="itemrow" onclick="UI.goSheet('待办详情','${pendingKey(item)}')"><span>${esc(sceneNameNow(pendText(item),state))}</span><span class="cnt">${status}</span><span class="go">详情 ›</span></button>`;
     const pend=pending.filter(x=>!x.work).map(x=>hospitalCareRow(x)?
       '<button class="itemrow" onclick="UI.goSheet(\'太医院\')"><span>孕中保养</span><span class="cnt">太医请脉</span><span class="go">详情 ›</span></button>':
-      pendingRow(x,pStale.includes(pendText(x))?'久未办':'待立为在办')).join('');
+      pendingRow(x,pStale.has(pendingKey(x))?'久未办':'待立为在办')).join('');
     const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
     const giftReplies=incomingGifts.map(x=>pendingRow(x,x.dialogueGift.stage==='arrived'?'待收礼':pendingWaitLabel(x.work.due)||'等对方')).join('');
     const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(x=>pendingRow(x,isHeirRiteRow(x)?esc(turnDateLabel(x.work.due)||'按期行礼')+' · 礼仪':x.dialogueTask||x.dialogueGift?

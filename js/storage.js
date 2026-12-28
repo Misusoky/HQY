@@ -748,7 +748,7 @@ function normalizeState(s){
   s.dialogueTaskClosed=Array.isArray(s.dialogueTaskClosed)?s.dialogueTaskClosed.filter(row=>row&&typeof row==='object'&&Number.isSafeInteger(row.turn)&&row.turn<=s.turn):[];
   s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row)&&!dialogueOrderClosed(s,row));
   for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
-  try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
+  dedupePending(s);
   if(s.time.fastMonth===true){
     const old=xunSerial(s.time);
     s.time.xun='下旬';
