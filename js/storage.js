@@ -1147,7 +1147,7 @@ const Keepsakes=(()=>{
       }
       visible.push({物件:it.name,知情:known});
     }
-    if(visible.length)return {穿戴:visible,分寸:'只见此刻穿戴。知情仅限对应本人，其他人只见外观。不得推知行囊、交易、赠者或补旧事。是否认出、提及及情绪与关系变化由人设、交情和语境决定，可略过，沿用本场结算。'};
+    if(visible.length)return {穿戴:visible,分寸:'只见此刻穿戴。知情名单只有明确列出的人知道来历。名单没有该人物时，他此前从未被证实知道此件来历；若被问起，应坦言不知或仅就外观回应，不能假装眼熟、暗示旧日见过或构造旧人旧事。不得推知行囊、交易、赠者。是否认出、提及及情绪与关系变化由人设、交情和语境决定，可略过，沿用本场结算。'};
   }
   function returns(s,people){
     return s.keepsakeBook?.records.filter(r=>people.includes(r.owner)&&r.events.at(-1)?.kind==='交付')

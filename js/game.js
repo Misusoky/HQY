@@ -6338,6 +6338,7 @@ const Game={
       }
     }
     const out=[],flags=new Map(candidates.map(({item})=>[item.name,false]));
+    let knowledgeChanged=false;
     for(const v of p.sceneItemTransfers){
       if(['informed','lost','destroyed'].includes(v?.action)){
         const it=candidates.find(c=>c.id===v.id)?.item;
@@ -6346,7 +6347,7 @@ const Game={
         if(v.action==='informed'){
           const who=canonicalSceneWho(v.who);
           if(dialoguePlayerLine(rows,v.basis,who)&&rows[i]?.type==='say'&&canonicalSceneWho(rows[i].who)===who&&dialogueActorAvailable(state,who))
-            Keepsakes.learn(state,it,who,{giver:v.giver,said:rows[j].text,reply:rows[i].text});
+            knowledgeChanged=Keepsakes.learn(state,it,who,{giver:v.giver,said:rows[j].text,reply:rows[i].text})||knowledgeChanged;
         }else if(it.count===1&&rows[j]?.type==='player'&&rows[i]?.type==='narr'&&ctx.pendingWork?.delivery?.it!==it){
           if(!Keepsakes.move(state,it,v.action,v.action==='lost'?'遗失':'销毁',{action:j,result:i}))continue;
           consumeInventoryRef(it);
@@ -6403,7 +6404,7 @@ const Game={
         return x&&!flags.get(x.name)&&!(flags.has(x.name)&&Number(x.count)<0);
       })};
     }
-    if(out.length){syncActionState();UI.updateStatusbar()}
+    if(out.length||knowledgeChanged){syncActionState();UI.updateStatusbar()}
     return out;
   },
   dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null}={}){

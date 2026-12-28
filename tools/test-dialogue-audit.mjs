@@ -1953,3 +1953,13 @@ test('旁白递物补核必须选同轮赠主实际行，第三人见证不能�
   assert.equal(correction.narrationWitnesses[0].witnesses[0].line,'L1');
   assert.equal(correction.recheck[0].actorLine,'L2');
 });
+test('信物知情属于独立语义事实，实际告知只写给真实听者，不改变原件',async()=>{
+  const f=fixture('沈美人');
+  f.run(`const piece={name:'玉佩',count:1,kind:'首饰',pawnable:true,usable:false};Keepsakes.receive(state,piece,{npc:'方嫔'});state.inventory.push(piece)`);
+  const info={pieceId:'K1',giver:'方嫔',listener:'沈美人',basis:'L1',line:'L2'};
+  await f.audit([player('我这玉佩是方嫔所赠。','沈美人'),say('原来是她送的。','沈美人')],{keepsakeKnowledge:[info]},{end:true});
+  assert.deepEqual(list(f.s.keepsakeBook.records[0].known),['方嫔','沈美人']);
+  assert.equal(f.s.inventory[0].pieceId,'K1');
+  assert.equal(f.s.inventory[0].count,1);
+  assert.equal(f.s.keepsakeBook.records[0].reports.length,1);
+});
