@@ -93,3 +93,60 @@ test('新档只认首见的非妃嫔本人。名册外高位、同名冒充、�
     [true,37,'太医','','医','樊太医',false]);
   assert.equal(run('state.secrets.length'),run('was'));
 });
+
+test('人物旧事只从可靠的本人整行记入，宫人、同场旁人、离场者和转述不串号',()=>{
+  const {run,json}=archive();
+  run(`const report=(lines,patch,flags={})=>{
+      sceneCtx={who:a,lines,...flags};const p={scene:{state:'resolve'},statePatch:patch};
+      guardDialoguePatch(p,sceneCtx);applyPatch(settlementPatch(p,null,{choice:'剧情应对'}),castSetOf(p))};
+    const maids='这几本书我已替你收好了。';
+    const patch=()=>({npcMemory:{[a]:q,[b]:q},servantNote:{[sv]:maids,[a]:q}});
+    const count=id=>state.npcs[id].memories?.length||0;
+    const counts=()=>[count(a),count(b),count(sv)];
+    for(const lines of [[],[seen(a,q,{rumor:true})],[seen(a,'不敢说，'+q)],[seen(a,q,{unverified:true})],
+      [seen(a,q,{evidence:[{type:'say',text:q,to:b}]})]])report(lines,patch());
+    report([seen(a)],patch(),{proofEnd:0});`);
+  assert.deepEqual(json('counts()'),[0,0,0]);
+  run("report([seen(a),seen(sv,maids)],patch());report([seen(a),seen(sv,maids)],patch())");
+  assert.deepEqual(json('counts()'),[1,0,1]);
+  assert.equal(run('state.npcs[sv].memories.at(-1).text'),run('maids'));
+  assert.equal(run('state.npcs[a].memories.at(-1).text'),run('q'));
+});
+
+test('帝宠只对当下当事人按本月倍率核一次，禁止拿旧引文、风闻、空数值或另外的档案代签',()=>{
+  for(const fast of [true,false]){
+    const {run,json}=archive();
+    run(`state.time.fastMonth=${fast};state.npcs[a].known=true;state.npcs[a].favor=30;state.npcs[b].favor=20;
+      const event='皇帝见'+dispName(a)+'亲手收好了留给太后的药方，当场称许。';
+      const entry={value:33,quote:event,effective:true};
+      const record=(raw=entry,body={narrative:event})=>{
+        const packet={...body,statePatch:{emperorFavor:{[a]:raw,[b]:raw},npcArc:{[b]:'改写旁人经历'}}};
+        const patch=settlementPatch(packet,null,{opts:{mode:{kind:'act'}}});
+        applyPatch(patch,new Set);applyPatch(patch,new Set);
+      };
+      const values=()=>[state.npcs[a].favor,state.npcs[b].favor];
+      record(80);record({...entry,value:110});record({...entry,effective:false});record({...entry,quote:'当场称许。'});
+      record(entry,{haremNews:event});record(entry,{narrative:event,_exitBlocked:true});
+      record(entry,{narrative:event,hasEvent:true});`);
+    assert.deepEqual(json('values()'),[30,20]);
+    run("record()");
+    assert.deepEqual(json('values()'),[fast?36:33,20]);
+    run("load();state.turn++;record({...entry,value:39})");
+    assert.deepEqual(json('values()'),[fast?36:33,20]);
+    assert.equal(run("JSON.stringify(compactState(state,a,null,a)).includes('favorBasis')"),false);
+  }
+});
+
+test('普通回包不能挪用派系名册，已确证帝与妃嫔的事只能写给本人，离宫与缺席亦核验',()=>{
+  const {run,json}=archive();
+  run(`const event='皇帝问了'+dispName(a)+'的药方，又命人送还。';
+    const f={name:'兰台',leader:b,members:[],attitude:'观望'};state.factions=[f];state.npcs[b].fear=90;
+    state.npcs[a].emperorStory='正月赠衣';state.npcs[b].emperorStory='秋夜观灯';
+    const report=()=>{const p={narrative:event,statePatch:{emperorStory:{[a]:event,[b]:event},
+      factions:{兰台:{members:[a],attitude:'盟友'}}}};applyPatch(settlementPatch(p),new Set())};
+    state.emperor.absence={reason:'出巡'};report();delete state.emperor.absence;state.npcs[a].left=true;report();delete state.npcs[a].left`);
+  assert.equal(run('state.npcs[a].emperorStory'),'正月赠衣');
+  run('report()');
+  assert.deepEqual(json('[state.npcs[a].emperorStory,state.npcs[b].emperorStory,f.members,f.attitude]'),
+    [run('event'),'秋夜观灯',[],'观望']);
+});

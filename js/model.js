@@ -292,7 +292,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
         delete c.memories;delete c.inventory;delete c.silver;
       }else if(Array.isArray(n.memories))c.memories=retain(n.memories).slice(-4);
       if(kin)c.familyKin=kin;
-      delete c.lifeArc;delete c.activityByXun;delete c.activityV1;
+      delete c.lifeArc;delete c.favorBasis;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
       c.visibleActivity=sceneReplyArchive(s,id,recall);
       if(a?.rev)c.arc=a.privateAt!=null&&a.privateAt===a.observedTurn&&id!==speaker?'':a.observed||'';

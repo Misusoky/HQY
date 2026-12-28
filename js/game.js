@@ -573,8 +573,11 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         if(!n||seen.has(id)||npcStoryExit(state,id))continue;
         if(k==='emperorFavor'){
           if(!patchNumber(value)||!isConsortNpc(id,n))continue;
+          const basis=courtFavorBasis.get(source)?.get(id);
+          if(basis&&(n!==basis.n||Array.isArray(n.favorBasis)&&n.favorBasis.includes(basis.ref)))continue;
           const old=Number(n.favor)||0,change=Math.max(-8,Math.min(8,value-old));
           n.favor=clamp01_100(old+paceDelta(change));
+          if(basis)n.favorBasis=[...(Array.isArray(n.favorBasis)?n.favorBasis:[]),basis.ref];
           if(Math.abs(n.favor-old)>=8)majors.push('帝宠「'+id+'」');
         }else{
           if(typeof value!=='string'||!value.trim())continue;
@@ -941,7 +944,7 @@ const DIALOGUE_MANAGED_ROOTS=new Set(['pending','items','inviteTurn','socialVisi
   'dialogueTaskSeq','dialogueTaskClosed','servantIds','servants','secrets','secretSeq','schemeExpose','schemeDefuse',
   'schemes','spyLeverages',...DIALOGUE_PROPOSAL_FIELDS]);
 const DIALOGUE_FREE_FIELDS=new Set(['location','plots','inventory.add','relationships','servantMood','emperor',
-  'log','servantNote','npcSpyReports','mainBeat']);
+  'log','servantNote','npcMemory','npcSpyReports','mainBeat']);
 function dialoguePatchRequested(p){
   const patch=p?.statePatch;
   return !!patch&&Object.keys(patch).some(key=>{
@@ -1736,10 +1739,50 @@ function storyErrands(patch,payload,meta){
   }
   if(rows.remove.length||rows.update.length||rows.add.length)patch.pending=rows;
 }
+// 普通回包不能代替派系、暗账或御前记录。人物自己的话只给本人留痕，帝宠必须另有本次亲见的事由。
+const courtFavorBasis=new WeakMap();
+function reviewCourtRecords(patch,p,ctx,act){
+  delete patch.factions;
+  const fields=['npcMemory','servantNote','npcArc','emperorStory','emperorFavor'];
+  if(!fields.some(k=>patch[k]))return;
+  const lines=dossierRows(p,ctx),favor=new Map();
+  for(const key of fields){
+    const raw=patch[key];delete patch[key];
+    if(!patchRecord(raw)||act||p._exitBlocked||p.hasEvent&&!ctx||ctx?.heirFamily||ctx?.chamber||
+        ctx?.scheme||ctx?.intrigue||ctx?.supplyHearing||ctx?.investigation)continue;
+    const final={},seen=new Set();
+    for(const [name,entry] of Object.entries(raw)){
+      const id=canonicalSceneWho(name),n=state.npcs?.[id];
+      if(!n||seen.has(id)||npcStoryExit(state,id))continue;
+      const quote=typeof entry==='string'?entry:entry?.quote;
+      if(typeof quote!=='string'||!quote.trim()||quote.length>160)continue;
+      const line=quote.trim();
+      if(key==='emperorStory'||key==='emperorFavor'){
+        if(!activeEmperor(state)||state.emperor?.absence||!isConsortNpc(id,n)||ctx||!rosterMention(line,id)||
+            !lines.some(r=>r.type==='narr'&&!r.rumor&&witnessQuoteMatches(r,line)))continue;
+        if(key==='emperorFavor'){
+          if(entry?.effective!==true||!patchNumber(entry.value)||!Number.isInteger(entry.value)||
+            entry.value<0||entry.value>100||Array.isArray(n.favorBasis)&&n.favorBasis.includes(timelineTextKey(line)))continue;
+          final[id]=entry.value;
+          favor.set(id,{n,ref:timelineTextKey(line)});
+        }else final[id]=line;
+      }else{
+        if(!dialogueActorAvailable(state,id)||!lines.some(r=>dialogueWitnessFor(r)&&
+            canonicalSceneWho(r.who)===id&&r.text.trim()===line))continue;
+        if(key==='servantNote'&&!servingHere(id)||key==='npcArc'&&(!isConsortNpc(id,n)||n.lifeArc?.rev))continue;
+        final[id]=line;
+      }
+      seen.add(id);
+    }
+    if(seen.size)patch[key]=final;
+  }
+  if(favor.size)courtFavorBasis.set(patch,favor);
+}
 function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
   if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text,meta?.opts?.leadIds,meta?.plotPlan);
   for(const key of ['rankProg','rankProg.merit','rankPush','rankBlock','rankBreak','rankBreakNote'])delete patch[key];
+  reviewCourtRecords(patch,payload,sceneCtx,act);
   guardImperialSettlement(patch,payload,sceneCtx,meta);
   if(!act)reviewRankEvent(payload,sceneCtx,meta,patch);
   if(sceneCtx?.skillTests?.length)guardSkillPatch(patch,true);
@@ -7264,6 +7307,7 @@ const Game={
       for(const k of Object.keys(patch))if(k==='relationships'||k.startsWith('relationships.'))delete patch[k];
     }
     if(patch.plots)patch.plots=plotChangesFor({...p,statePatch:patch},ctx);
+    reviewCourtRecords(patch,p,ctx);
     applyPatch(patch,castSetOf(p));
     applyDossier(p.dossier,p,sceneCtx);
     flushAcquired();
