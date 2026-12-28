@@ -317,12 +317,7 @@ const UI={
       const about=target?target+npcLifeName(counsel.rival)+(counsel.kind==='请援'?'说情':''):'';
       return what+' · '+npcLifeName(counsel.who)+about+(move?.c?.item?' · '+move.c.item:'')+'，听不听要看交情和你的忌惮';
     }
-    if(move?.c.kind==='free'&&move.key==='exposed'){
-      const favor=mlFavor(state),fear=mlAttr(state,'忌惮');
-      const after=favor-COURT_SEAL_LOSS.favor,left=fear-COURT_SEAL_LOSS.fear;
-      return move.c.item+'已有封条，动手会露馅。宠爱 '+favor+' → '+after+'，忌惮 '+fear+' → '+left+
-        (left<0?'。本档会走到终章':after< -10?'。会被打入冷宫':'');
-    }
+    if(move?.c.kind==='free'&&move.key==='exposed')return courtSealWarning(move.c.item);
     if(move?.c.kind==='free')return courtActionTitle(move.key)+' · '+move.c.item;
     if(!lead||!courtSubjectMention(lead.c,text))return '';
     if(!listener)return '未认出干预，按普通行事办理';
@@ -1409,10 +1404,13 @@ const UI={
       <div class="sec"><div class="sec-cap">礼仪日程</div><div class="sheet-note">${esc(item.work?.note||'')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.work?.next||'')}</div></div>
       <div class="sheet-note">礼成后见于「本旬新鲜事」和大事记，不用催办。</div>`;
-    const work=item.work;
+    const work=item.work,qty=pendingDeliveryQuantity(item),proxy=item.proxyGift;
+    const inTransit=proxy&&(proxy.item?proxy.item.name+' ×'+dialogueQuantity(proxy.item):proxy.amount+' 两');
+    const role=proxy?'在途 · '+inTransit+'，由'+dispName(proxy.carrier)+'经手，交给'+(proxy.target==='player'?'你':dispName(proxy.target))+'。':
+      item.dialogueTask?.draftOnly?'只托拟稿，待你过目。发出、花钱或送礼须另行交代。':'';
     if(item.dialogueGift?.direction==='receive'&&item.dialogueGift.stage==='arrived'){
       const disabled=phase==='FOCUS_SELECT'?'':'disabled';
-      return back+`<div class="sec"><div class="nd-nm">来礼 · ${esc(item.dialogueGift.item)}</div>
+      return back+`<div class="sec"><div class="nd-nm">来礼 · ${esc(item.dialogueGift.item)} ×${qty}</div>
         <div class="sheet-note">${esc(work?.note||'')}</div></div>
         <div class="setbtns"><button class="btn btn-primary" ${disabled} onclick="Game.answerIncomingGift('${key}',true)">收下</button>
         <button class="btn btn-line" ${disabled} onclick="Game.answerIncomingGift('${key}',false)">谢绝</button></div>`;
@@ -1426,28 +1424,28 @@ const UI={
     const label=!work?'立为正在办理':(waiting||automatic)?'等回音':work.due!=null?'听回话':otherHandles?'主动问问':need?'选物提交':'前往办理';
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
-    return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${status}</div></div>
+    return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${status}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
       <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
       ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
-      ${need?`<div class="sheet-note">须从行囊提交：${esc(pendingDeliveryLabel(need))} ×1。</div>`:''}
-       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，听复命后结算，不用再递一次。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
+      ${need?`<div class="sheet-note"${qty>1?' data-dialogue-quantity':''}>须从行囊提交 ${esc(pendingDeliveryLabel(need))} ×${qty}。</div>`:''}
+       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，不用再递。确认收下才记送达，原款或原物实际退到手上才能收回。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     const item=pendingByKey(key),need=pendingDeliveryOf(item);
     if(!need)return back+'<div class="sheet-note">这一步不需要交物。</div>';
-    const eligible=pendingDeliveryChoices(need),picker=this.itemPickerCategory('提交待办物品',key,eligible);
+    const eligible=pendingDeliveryOptions(item,need),qty=pendingDeliveryQuantity(item),picker=this.itemPickerCategory('提交待办物品',key,eligible);
     const name=esc(pendingDeliveryLabel(need)),cost=focusEnergyCost('宫务');
-    return back+`<div class="sheet-note" style="margin-top:0">从行囊选一件${name}。对方收下才扣物品和 ${cost} 点精力。</div>
+    return back+`<div class="sheet-note" style="margin-top:0">从行囊选 ${name} ×${qty}。${qty>1?'要在同一格备齐。':''}对方收下才扣物品和 ${cost} 点精力。</div>
       <div class="sheet-split">${picker.nav}<div class="sheet-spane"><div class="sec">${picker.rows.length?`
       <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
       <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
         ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${it.quality?' · '+esc(it.quality):''}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
-      <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">提交这一件</button></div>`
+      <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">${qty>1?'提交这 '+qty+' 件':'提交这一件'}</button></div>`
         :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const silver=readFileSync(new URL('../js/rules.js',import.meta.url),'utf8').match(/^function roundSilver\([^\n]+/m)[0];
-const scope=readFileSync(new URL('../js/storage.js',import.meta.url),'utf8').split('const SV=')[1].split('// 提醒已读')[0];
+const scope=readFileSync(new URL('../js/storage.js',import.meta.url),'utf8');
 function fixture(){
  const b=new Map([['sgd_slot_1','hand save'],['sgd_slot_auto','old auto']]);
- const ctx=vm.createContext({phase:'FOCUS_SELECT',state:{turn:6,protagonist:{silver:10,attributes:{}}},history:[{turn:6,log:'操作结算'}],safePoint:{state:{turn:6,protagonist:{silver:20}},history:[]},
+ const ctx=vm.createContext({window:{addEventListener(){}},document:{documentElement:{dataset:{}},addEventListener(){}},phase:'FOCUS_SELECT',state:{turn:6,protagonist:{silver:10,attributes:{}}},history:[{turn:6,log:'操作结算'}],safePoint:{state:{turn:6,protagonist:{silver:20}},history:[]},
  removeCompletedPlotItems(){},syncPregRate(){},localStorage:{setItem:(k,v)=>b.set(k,v)},toast(){}});
- vm.runInContext(silver+'\nconst SV='+scope,ctx);
+ vm.runInContext(silver+'\n'+scope,ctx);
  return {b,run:code=>vm.runInContext(code,ctx)};
 }
 test('同一旬连续结算更新当前档与自动档，保留旬首回退点与手动档',async()=>{

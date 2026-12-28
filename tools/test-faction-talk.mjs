@@ -10,7 +10,7 @@ function fixture(){
     return els.get(id);
   };
   const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
-    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null,setItem(){}},setTimeout(){},clearTimeout(){},console});
   const run=code=>vm.runInContext(code,ctx);
   for(const name of ['content','rules','storage','model','ui','game']){
     const file='js/'+name+'.js';
@@ -31,19 +31,30 @@ function fixture(){
     Game.bubble=(who,_,text)=>{if(who==='sys')messages.push(text)};
     UI.markHtml=t=>t; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
     settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
-    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    storyInk=()=>null;
+    callModel=async(msg,opts)=>{
+      reqs.push({msg,opts});
+      if(opts.expect!=='dialogueReview')return JSON.stringify(globalThis.reply);
+      const data=JSON.parse(opts.messages.at(-1).content);
+      const {rows}=data;
+      const v=globalThis.fact;
+      const dialogueFacts=v?[{kind:'faction',npc:'沈美人',source:'say',line:rows.at(-1).line,
+        basis:rows.findLast(x=>x.type==='player')?.line,from:'披香殿一系',to:'含凉殿一系',
+        stage:'promised',action:'wait',wait:1,effective:true,id:state.pending?.find(x=>x.factionTalk)?.id,...v}]:[];
+      return JSON.stringify({dialogueFacts,dialogueGifts:[],itemTransfers:[],taskUpdates:globalThis.verifiedTasks||[]});
+    };
     const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
   `);
   async function waitForReply(){
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(ctx.modelError,undefined);
   }
-  return {run,async turn(text,reply){
-    ctx.player=text;ctx.reply={narrative:'',...reply};
+  return {run,async turn(text,reply,fact=null){
+    ctx.fact=fact;ctx.player=text;ctx.reply={narrative:'',dialogueCheck:'action',...reply};
     run('Game.sceneRound(player)');
     await waitForReply();
-  },async end(reply){
-    ctx.reply={narrative:'',scene:{state:'resolve'},...reply};
+  },async end(reply,verifiedTasks=[]){
+    ctx.fact=null;ctx.verifiedTasks=verifiedTasks;ctx.reply={narrative:'',scene:{state:'resolve'},...reply};
     run('Game.sceneEnd()');
     await waitForReply();
   }};
@@ -52,7 +63,7 @@ const invite='你可愿退出披香殿一系，改投我这边？';
 const payload=(text,who='沈美人',type='say')=>({scene:{who:'沈美人',state:'ongoing',parts:[{type,who,text}]}});
 test('从实际接话记下一条等对方，下一次见面答应则只改一次名册和实力',async()=>{
   const {run,turn}=fixture();
-  await turn(invite,payload('容我想一想，下旬给娘娘答复。'));
+  await turn(invite,payload('容我想一想，下旬给娘娘答复。'),{});
   assert.match(run('reqs[0].msg'),/退系／投靠.*当前|退系／投靠.*披香殿一系/s);
   assert.equal(run('state.pending.length'),1);
   assert.match(run('messages.at(-1)'),/待办已记下.*商议改投.*三月下旬/);
@@ -61,8 +72,8 @@ test('从实际接话记下一条等对方，下一次见面答应则只改一�
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
   assert.equal(run('npcLifeReadyNews().some(x=>x.kind==="派系/回音")'),false);
-  run('sceneCtx.lines=[];sceneCtx.round=0;');
-  await turn('前日说的事，你想得怎样了？',payload('我今日便退出披香殿一系，改投娘娘这一系。'));
+  run('sceneCtx={who:"沈美人",cast:["沈美人"],round:0,lines:[],standalone:true};');
+  await turn('前日说的事，你想得怎样了？',payload('我今日便退出披香殿一系，改投娘娘这一系。'),{stage:'done',action:'join'});
   assert.equal(run('state.pending.length'),0);
   assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
   assert.equal(run('state.factions[0].members.join()'),'沈美人');
@@ -72,7 +83,7 @@ test('从实际接话记下一条等对方，下一次见面答应则只改一�
 });
 test('明确未来执行到期自动退系但不自动入系，拒绝和条件不改名册',async()=>{
   const a=fixture();
-  await a.turn(invite,payload('我下旬就退出披香殿一系。'));
+  await a.turn(invite,payload('我下旬就退出披香殿一系。'),{action:'leave',to:''});
   assert.equal(a.run('state.pending[0].factionTalk.commit'),'leave');
   a.run('state=JSON.parse(JSON.stringify(state));next();talkFactionTick();');
   assert.equal(a.run('state.npcs.沈美人.faction'),'');
@@ -80,59 +91,60 @@ test('明确未来执行到期自动退系但不自动入系，拒绝和条件�
   assert.equal(a.run('state.pending.length'),0);
   const b=fixture();
   await b.turn(invite,payload('若娘娘先替我说情，我便退出披香殿一系，改投娘娘这一系。'));
-  await b.turn(invite,payload('容我想一想，下旬给你答复。','沈美人','quote'));
+  await b.turn(invite,payload('容我想一想，下旬给你答复。','沈美人','quote'),{});
   assert.equal(b.run('state.pending?.length||0'),0);
-  await b.turn(invite,payload('容我想想。'));
+  await b.turn(invite,payload('容我想想。'),{});
   assert.equal(b.run('state.pending.length'),1);
-  await b.turn(invite,payload('恕我不能退出披香殿一系。'));
+  await b.turn(invite,payload('恕我不能退出披香殿一系。'),{stage:'refused'});
   assert.equal(b.run('state.pending.length'),0);
   assert.equal(b.run('state.npcs.沈美人.faction'),'披香殿一系');
 });
 test('首领不进入普通挖角流程，第三者不能代替本人答应',async()=>{
   const a=fixture();
-  await a.turn(invite,payload('我今日便退出披香殿一系。','王贵妃'));
+  await a.turn(invite,payload('我今日便退出披香殿一系。','王贵妃'),{stage:'done',action:'leave',to:''});
   assert.equal(a.run('state.pending?.length||0'),0);
   assert.equal(a.run('state.npcs.沈美人.faction'),'披香殿一系');
   assert.equal(a.run('talkFactionSource(state,"王贵妃")'),null);
 });
 test('只等回音的卡片可以从另一场本人台词办结，且不凭传闻兑现',async()=>{
   const a=fixture();
-  await a.turn(invite,payload('容我想一想，下旬给娘娘答复。'));
+  await a.turn(invite,payload('容我想一想，下旬给娘娘答复。'),{});
   a.run(`Game.dialogueTaskResult({scene:{who:'沈美人',parts:[{type:'narr',text:'听说沈美人已经退系'}]}},[],'',null,{storyOnly:true});`);
   assert.equal(a.run('state.pending.length'),1);
-  a.run(`Game.dialogueTaskResult({scene:{who:'沈美人',parts:[{type:'say',who:'沈美人',text:'我已经退出披香殿一系。'}]}},[],'',null,{storyOnly:true});`);
+  a.run('sceneCtx={who:"沈美人",cast:["沈美人"],round:0,lines:[],standalone:true};');
+  await a.turn('前番商议可有定论？',payload('我已经退出披香殿一系。'),{stage:'done',action:'leave',to:''});
   assert.equal(a.run('state.pending.length'),0);
   assert.equal(a.run('state.npcs.沈美人.faction'),'');
 });
 test('实机两句省略／倒装回话都能入账，只留一条',async()=>{
   const {run,turn}=fixture();
-  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'),{});
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.pending[0].work.due'),5);
-  await turn('那便说定了。只求你下旬告诉我，你自己究竟想不想退出披香殿一系。',payload('娘娘放心。下旬这一句，嫔妾给娘娘。'));
+  await turn('那便说定了。只求你下旬告诉我，你自己究竟想不想退出披香殿一系。',payload('娘娘放心。下旬这一句，嫔妾给娘娘。'),{});
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
 });
 test('只问回话日期时接受省略句，把相对日期沿用到同一条待办',async()=>{
   const {run,turn}=fixture();
   await turn(invite+'若要考虑，下旬回我话。',payload('娘娘倒是替谁打算？'));
-  await turn('替你自己打算。给我个回话的日子便好。',payload('下旬初五。娘娘别嫌迟。'));
+  await turn('替你自己打算。给我个回话的日子便好。',payload('下旬初五。娘娘别嫌迟。'),{});
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.pending[0].work.due'),5);
-  await turn('下旬初五，本宫记下了；到时回来回话就好。',payload('初五我自己去披香殿回话，不劳娘娘再走这趟。'));
+  await turn('下旬初五，本宫记下了；到时回来回话就好。',payload('初五我自己去披香殿回话，不劳娘娘再走这趟。'),{});
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('state.pending[0].work.due'),5);
   assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
 });
 test('到期私信真实送达后自动结算；不需要再见一次或点办理',async()=>{
   const {run,turn}=fixture();
-  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'));
+  await turn(invite,payload('娘娘这话，嫔妾记下了。下旬给娘娘一句实话。'),{});
   assert.equal(run('dueTalkFactionLetter()'),null);
   run('state.pending=normalizePending(state.pending,state.turn);next();');
   assert.match(run('talkFactionLetterPrompt(state,dueTalkFactionLetter())'),/沈美人.*回信.*factionLetter/);
   run('npcLifeIssue("沈美人","派系/回音","沈美人到了约定回话的日子。她还没有表态。");');
 
-  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,text:'我已经退出披香殿一系，也已加入含凉殿一系。'}).result})()`),'success');
+  assert.equal(run(`(() => {const row=dueTalkFactionLetter();return applyTalkFactionLetter(state,row,{id:row.id,npc:'沈美人',decision:'join',text:'我已经退出披香殿一系，也已加入含凉殿一系。'}).result})()`),'success');
   assert.equal(run('state.pending.length'),0);
   assert.equal(run('state.npcs.沈美人.faction'),'含凉殿一系');
   assert.equal(run('state.factions[1].power'),65);
@@ -142,15 +154,15 @@ test('到期私信真实送达后自动结算；不需要再见一次或点办�
 });
 test('派系约定到期：再考虑或串了卡的回信按未成结案，不换派系、不顺延',async()=>{
   for(const answer of [
-    {id:'别人的卡',text:'我已经退出披香殿一系。'},
+    {id:'别人的卡',decision:'leave',text:'我已经退出披香殿一系。'},
     {text:'容我再想一想，下旬给你答复。'},
-    {text:'我不愿退出披香殿一系。'}
+    {decision:'refuse',text:'我不愿退出披香殿一系。'}
   ]){
     const {run,turn}=fixture();
-    await turn(invite,payload('容我想一想，下旬给你答复。'));
+    await turn(invite,payload('容我想一想，下旬给你答复。'),{});
     run('next();');
     const row=run('dueTalkFactionLetter()');
-    assert.equal(run(`applyTalkFactionLetter(state,dueTalkFactionLetter(),${JSON.stringify({id:row.id,...answer})}).result`),'failed');
+    assert.equal(run(`applyTalkFactionLetter(state,dueTalkFactionLetter(),${JSON.stringify({id:row.id,npc:'沈美人',...answer})}).result`),'failed');
     assert.equal(run('state.pending.length'),0);
     assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
     run('state.turn++;');
@@ -178,8 +190,9 @@ test('开局早早答应回话，聊了多轮再收场，只留一条主控亲�
     assert.equal(run('state.pending?.length||0'),0);
     await end({taskUpdates:[task,{...task,kind:'faction-invitation-reply',topic:'回覆加入披香殿的邀请'}],
       statePatch:{pending:{add:['等沈美人回话：加入披香殿一系的邀请']},
-        factions:{披香殿一系:{members:['沈美人','闻人令仪']}}}});
-    assert.match(run('reqs.at(-1).opts.messages.at(-1).content'),new RegExp('整场实况.*'+quote+'.*春茶'));
+        factions:{披香殿一系:{members:['沈美人','闻人令仪']}}}},
+      [{...task,actor:'player',op:'add',line:'L2',kind:'faction-invitation-reply',stage:'promised',effective:true}]);
+    assert.match(run('reqs.findLast(r=>r.opts.expect!=="dialogueReview").opts.messages.at(-1).content'),new RegExp('整场实况.*'+quote+'.*春茶'));
     assert.equal(run('state.pending.length'),1);
     assert.equal(run('state.pending[0].t'),'答复沈美人入系邀请');
     assert.equal(run('state.pending[0].work.note'),quote);

@@ -10,6 +10,7 @@ const preset=vm.runInNewContext(opening.match(/const HEQIN_FAMILY_PRESET=\[[\s\S
 function setup(s){
   const ctx=vm.createContext({state:s,esc:s=>String(s).replace(/</g,'&lt;'),
     heqinSecret:s=>s?.openingRoute?.id==='heqin',prepareHeqinFamily:s=>s.legacyRouteUntouched=true,
+    courtDetained:()=>false,cityTripActive:()=>false,
     prepareFamilyPeople:s=>s.checked=true,CR_ORIGINS:['被未婚夫退婚的女子'],
     CR_FAMILIES:[{k:'平民'}],FAMILY_STORIES:[{kin:['母亲','舅父','旧日婚家的媒人']}],FAMILY_OLD_STORY:{kin:['家中长辈']},
     FAMILY_FOLLOWUPS:[],familyMailBlockedFallback:null});

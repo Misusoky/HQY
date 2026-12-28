@@ -58,15 +58,15 @@ function fixture(){
 test('使者送茶，转述和提到御前不让本人入场、领援助或改私交，亲自进殿方可交接',()=>{
   const {run,val}=fixture();
   run(`sceneWhoHint=A;
-    const p={narrative:'沈常在派了贴身宫女送茶，问的是宴上的席位。',scene:{who:A,speakers:[A],parts:[
-      {type:'say',who:A,text:'奴婢奉命来问，这盏茶摆在哪个席位？'},
+    const p={narrative:'沈常在派了贴身宫女送茶，问的是宴上的席位。',scene:{envoy:{who:'传话宫女',from:A},who:'传话宫女',speakers:['传话宫女'],parts:[
+      {type:'say',who:'传话宫女',text:'奴婢奉命来问，这盏茶摆在哪个席位？'},
       {type:'quote',who:A,text:'御前问起时，切莫说错了席次。'}]}};
     guardScenePresence(p);
     const envoy=sceneEnvoy(p),speaker=sceneSpeaker(p,p.scene);
     sceneCtx={who:speaker,envoy,visitId:A,cast:[],lines:[]};Game.noteCast([A],p.narrative);
-    const cast=castSetOf(p),speech={scene:{who:A,parts:[{type:'say',who:A,text:'奴婢回去照实禀报。'}]}};
+    const cast=castSetOf(p),speech={scene:{who:speaker,parts:[{type:'say',who:speaker,text:'奴婢回去照实禀报。'}]}};
     const falseReply={scene:{who:A,parts:[{type:'say',who:A,text:'本宫自然是坐头一席。'}]}};
-    const direct={narrative:'沈常在这才掀帘进来。',scene:{who:A,parts:[{type:'say',who:A,text:'这盏茶是我的。'}]}};
+    const direct={narrative:'沈常在这才掀帘进来。',scene:{who:A,entered:A,entryQuote:'沈常在这才掀帘进来。',parts:[{type:'say',who:A,text:'这盏茶是我的。'}]}};
     const fresh={id:'fresh',who:W,method:'seat',stage:'布子',severity:1,clues:[]};
     state.schemes.push(fresh);openResponse(fresh);`);
   assert.equal(run('envoy.from'),run('A'));
@@ -84,7 +84,7 @@ test('使者送茶，转述和提到御前不让本人入场、领援助或改�
   assert.equal(run('guardScenePresence(direct,sceneCtx)'),'');
   assert.match(run("guardScenePresence({...direct,narrative:'她正等沈常在进来。'},sceneCtx)"),/本人不在场/);
   assert.equal(run("sceneEnvoy({scene:{who:B,parts:[{type:'say',who:B,text:'听说昨日沈常在派宫女送茶。'}]}})"),null);
-  assert.equal(run("sceneEnvoy({narrative:'沈常在身边的宫女捧茶而来。',scene:{who:'宫女',line:'奴婢奉命带话。'}}).from"),run('A'));
+  assert.equal(run("sceneEnvoy({narrative:'沈常在身边的宫女捧茶而来。',scene:{envoy:{who:'传话宫女',from:A},who:'宫女',line:'奴婢奉命带话。'}}).from"),run('A'));
 });
 
 test('只更正新场景的现称，历史原文、引语和人物索引都保留',()=>{
@@ -279,7 +279,7 @@ test('一次献曲之争查实只失去这次机会。缺凭据不罚，短期�
 test('直接引语留给主人，送话的宫女不会自称本宫。主人的现称不另记一人',()=>{
   const {run}=fixture();
   run(`state.npcs[A].rank=rankWithGrade('嫔');state.npcs[A].lifeArc.rankChanged=true;
-    const p={narrative:'沈常在遣宫女来送茶。',scene:{who:A,line:'本宫的席次为何空着？'}};
+    const p={narrative:'沈常在遣宫女来送茶。',scene:{envoy:{who:'传话宫女',from:A},who:A,line:'本宫的席次为何空着？'}};
     guardScenePresence(p);guardScenePresence(p);
     const e=sceneEnvoy(p);`);
   assert.equal(run('e.from'),run('A'));

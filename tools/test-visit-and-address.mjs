@@ -25,7 +25,7 @@ function fixture(){
 }
 test('本人已露面但模型漏标事件：拜访简报显示且点开进入谈话，不替对方编一句',()=>{
   const {run,get}=fixture();
-  run(`const v=recover(payload('你到关雎宫正殿，掌事宫女进去通报，片刻出来引你入内。皇贵妃正坐在案前翻球杖册子，抬眼看你。'));Game.showIncident(v)`);
+  run(`const v=recover(payload('你到关雎宫正殿，掌事宫女进去通报，片刻出来引你入内。皇贵妃正坐在案前翻球杖册子，抬眼看你。',{visitReception:'met',scene:{where:'关雎宫正殿'}}));Game.showIncident(v)`);
   assert.equal(run('v.hasEvent'),true);
   assert.equal(run('v.scene.who'),'皇贵妃');
   assert.equal(run('v.scene.where'),'关雎宫正殿');

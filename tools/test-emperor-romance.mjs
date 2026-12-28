@@ -102,7 +102,8 @@ test('应邀、主动来访均记得上次心情，宴席和办案仍先办事�
   assert.match(calls[0][0].content,/怕她以后不愿再等/);
   assert.doesNotMatch(calls[0].at(-1).content,/缺一个会决定下一步/);
   run('sceneWhoHint=null');
-  assert.match(run("buildSystem('帝主动与主控相见','event')"),/怕她以后不愿再等/);
+  assert.doesNotMatch(run("buildSystem('帝主动与主控相见','event')"),/怕她以后不愿再等/);
+  assert.match(run("JSON.stringify(buildMessages('甲',{kind:'event',openingWho:'皇帝'}))"),/怕她以后不愿再等/);
   for(const extra of ['banquet:{}','intrigue:{}','pendingWork:{}','plotId:"p1"','scheme:{}']){
     const prompt=run(`sceneCtx={who:'皇帝',lines:[],${extra}};buildSceneSystem('皇帝')`);
     assert.match(prompt,/每轮只做一件有用的事|有 brief 就办眼下那件事/);

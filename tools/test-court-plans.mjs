@@ -957,13 +957,15 @@ test('动已封存的原物先预览宠爱、忌惮与两种临界后果，改�
   }
 });
 
-test('当面追问、交代和转述的预览共用提交判断。打字、改字和只摆出道具都不会写档',()=>{
+test('对白预览只列当前人物能办的公开事项和代价。打字、改字和只摆出道具都不会写档',()=>{
   const r=game();
   r(`step(base);
     sceneCtx={courtVisit:true,who:W,lines:[]};
     const before=JSON.stringify(state);
     const draft=s=>{Game.previewCourtReply(s);return $('#courtReplyPreview').textContent}`);
-  assert.match(r('draft("赤缎保结被人撕掉了吗")'),/只接话.*打听/);
+  const possibilities=r('draft("赤缎保结被人撕掉了吗")');
+  assert.match(possibilities,/只打听不会动手/);
+  assert.equal(possibilities,r('draft("请你把赤缎保结封好")'));
   assert.match(r('draft("请你把赤缎保结封好")'),/封存凭据/);
   assert.match(r('draft("上次经手的赤缎保结，烦请你出面作证")'),/劝人作证/);
   assert.equal(r('draft("")'),'');
@@ -971,7 +973,7 @@ test('当面追问、交代和转述的预览共用提交判断。打字、改�
   assert.equal(r('sceneCtx.pendingAct={};draft("请替我烧掉赤缎保结")'),'');
   assert.equal(r('delete sceneCtx.pendingAct;sceneCtx.wantWho=B;draft("请你封存赤缎保结")'),'');
   assert.match(r('delete sceneCtx.wantWho;sceneCtx.who=B;draft("这份赤缎保结上有诈，小心")'),/递话示警/);
-  assert.equal(r('draft("天气真好")'),'');
+  assert.equal(r('draft("天气真好")'),r('draft("这份赤缎保结上有诈，小心")'));
   assert.equal(r('JSON.stringify(state)'),r('before'));
   assert.match(r('act("请你把赤缎保结封好",W)'),/签押/);
   assert.match(r('sceneCtx.who=W;draft("请把赤缎保结烧掉")'),/露馅。宠爱 10 → 2，忌惮 20 → 15/);

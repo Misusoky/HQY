@@ -65,6 +65,7 @@ test('长档只取相关旧物、在办凭证和近期内容；本地存档、�
     state.localExtra='只留本机'.repeat(2000);
     history=Array.from({length:80},(_,i)=>({turn:i,log:'旧记录第'+i+'条',narrative:'正文第'+i+'条'}));
     const before=JSON.stringify({state,history});`);
+  run("sceneWhoHint='冯嫔'");
   const text=run("JSON.stringify(buildMessages('拿出紫檀匣，弹奏旧曲',{kind:'event'}))");
   const close=run("JSON.stringify(buildSettleMessages('已拿出紫檀匣，弹奏旧曲'))");
   for(const prompt of [text,close]){
@@ -245,14 +246,18 @@ test('对话失败后重试，整场证词、交物复核和收尾请求仍各�
       {who:'me',text:'这方梅花帕你且看看。'},
       {who:'npc',name:'冯嫔',text:'颜色配得雅致。'}
     ]};phase='EVENT_CHOICE';`);
-  replies.push(new Response('限流',{status:429}),'{"narrative":"你起身告退。","scene":{"state":"resolve","who":"冯嫔"},"taskUpdates":[]}');
+  replies.push(new Response('限流',{status:429}),'{"narrative":"你起身告退。","scene":{"state":"resolve","who":"冯嫔"},"taskUpdates":[]}',
+    '{"dialogueFacts":[],"dialogueGifts":[],"taskUpdates":[],"itemTransfers":[],"payments":[]}');
   run("Game.requestScene('收场','（结束对话）',undefined,undefined,undefined,true)");
   await tick();
   assert.equal(run('failed'),true);
   run('for(let i=0;i<5;i++)Game.errRetry()');
   await tick();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
   assert.deepEqual(calls[0].messages,calls[1].messages);
+  const record=JSON.parse(calls[2].messages.at(-1).content);
+  assert.equal(record.rows.filter(r=>r.text==='这方梅花帕你且看看。').length,1);
+  assert.equal(record.items.filter(r=>r.name==='梅花帕').length,1);
   for(const word of ['全场物品复核','这方梅花帕你且看看。','整场待办审查']){
     assert.equal(calls[1].messages.at(-1).content.split(word).length,2,word);
   }
@@ -456,7 +461,8 @@ test('梁贤妃普通接话保留同场人物、相关暗流与旧约，不带�
   for(const key of ['destiny','investigation','plotId','lifeMeeting','courtMove','banquet']){
     const unscoped=run(`sceneCtx[${JSON.stringify(key)}]=true;{
       const result=buildSceneSystem('梁贤妃',false,'今日可想听琴？');delete sceneCtx[${JSON.stringify(key)}];result;}`);
-    assert.match(unscoped,/陆美人来取绣样/);
+    if(key==='destiny')assert.doesNotMatch(unscoped,/陆美人来取绣样/); // 旧志向不再是活动场景入口。
+    else assert.match(unscoped,/陆美人来取绣样/,key);
   }
   assert.equal(run('saved===JSON.stringify({state,history,sceneCtx})'),true);
 });
@@ -580,21 +586,25 @@ test('只展示半句或寒暄不能凭模型的标记把NPC暗账写成玩家�
     sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[],round:1,lifeCandidate:npcLifeMeeting('冯嫔'),lifeMeeting:null};syncActionState=()=>{};`);
   assert.match(run("buildSceneSystem('冯嫔')"),/玩家此前未收到.*交割名册/s);
   run(`sceneCtx.lines=[{who:'npc',name:'冯嫔',text:'前些日子衣料点数，湖色的纱少了两匹。'}];
-    Game.recordSceneActivity({npcActivity:{who:'冯嫔',text:'少了两匹纱，女史答应核对',quote:'湖色的纱少了两匹'}},0,sceneCtx.lifeCandidate);`);
-  assert.equal(run("state.npcs.冯嫔.lastActivityTell.text"),'「湖色的纱少了两匹」');
+    const report={speaker:'冯嫔',who:'冯嫔',scope:'ordinary',stage:'done',firsthand:true,
+      quote:sceneCtx.lines[0].text,text:'少了两匹纱，女史答应核对'};
+    Game.recordSceneActivity({npcActivity:report},0,sceneCtx.lifeCandidate);
+    if(state.npcs.冯嫔.lastActivityTell)throw Error('近况中混入后台事实');
+    Game.recordSceneActivity({npcActivity:{...report,text:'湖色的纱少了两匹'}},0,sceneCtx.lifeCandidate);`);
+  assert.equal(run("state.npcs.冯嫔.lastActivityTell.text"),'湖色的纱少了两匹');
   assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
  });
 
- test('本人谈到近况时，未回传活动字段也可从实说片段留痕',()=>{
+ test('本人谈到近况时，缺活动字段不能凭相同片段推断已交底',()=>{
   const {run}=fixture();
   run(`const fact='冯嫔验看尚衣局交割名册，发现少了两匹湖色纱，又请女史核对。';
     state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'清单已呈掌事',due:state.turn+2,rev:1,journalAt:state.turn};
     sceneCtx={who:'冯嫔',cast:['冯嫔'],lines:[{who:'npc',name:'冯嫔',text:'前些日子清点入夏衣料，竟发现少了两匹湖色纱。'}],round:1,lifeCandidate:npcLifeMeeting('冯嫔'),lifeMeeting:null};syncActionState=()=>{};
     Game.recordSceneActivity({},0,sceneCtx.lifeCandidate);`);
-  assert.match(run("state.npcs.冯嫔.lastActivityTell.text"),/少了两匹湖色纱/);
+  assert.equal(run("state.npcs.冯嫔.lastActivityTell"),undefined);
   assert.equal(run("playerKnowsNpcFact('冯嫔',fact)"),false);
  });
-test('普通相见只给可选话题，玩家问到近况才把当前私事带进对白，暗账仍保留',()=>{
+test('普通相见中本人经历作为可选谈资，问法不改变信息范围，未曾披露不作已知',()=>{
   const {run}=fixture();
   run(`const fact='冯嫔亲自清点绒线四箱，发觉有一箱混入旧线。';
     state.npcs.冯嫔.lifeArc={observed:fact,observedTurn:state.turn,meeting:'交割结果已呈女史',due:state.turn+2,rev:1};
@@ -603,9 +613,11 @@ test('普通相见只给可选话题，玩家问到近况才把当前私事带�
   const opening=run("buildSystem('访冯嫔【寻常相见】','appointment')");
   assert.doesNotMatch(opening,/混入旧线|交割结果已呈女史|请出母家旧账/);
   const small=run("buildSceneSystem('冯嫔',false,'今日花开得不错。')");
-  assert.doesNotMatch(small,/混入旧线|交割结果已呈女史|请出母家旧账/);
+  assert.match(small,/玩家此前未收到.*混入旧线.*备用谈资/s);
+  assert.doesNotMatch(small,/请出母家旧账/);
   const ask=run("buildSceneSystem('冯嫔',false,'姐姐近日忙什么？')");
   assert.match(ask,/玩家此前未收到.*混入旧线.*交割结果已呈女史/s);
+  assert.doesNotMatch(ask,/请出母家旧账/);
   assert.equal(run('state.npcs.冯嫔.lifeArc.observed'),run('fact'));
   assert.equal(run("Boolean(state.npcs.冯嫔.lastLifeDisclosure)"),false);
 });

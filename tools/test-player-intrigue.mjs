@@ -308,14 +308,19 @@ test('模型等在结算之后，只能润色剧情；反写胜负或状态不�
    courtDetained=()=>false;disguiseActive=()=>false;
    UI.closeSheet=()=>{};UI.openNativePopup=d=>{d.open=true};
    saveActionProgress=()=>{notes.push('saved');return true};
-   globalThis.callModel=(request,opts)=>{notes.push({request,lane:opts.modelLane});return new Promise(r=>globalThis.resolveScene=r)};
+   globalThis.callModel=(request,opts)=>{
+     notes.push({request,lane:opts.modelLane});
+     // 第一次非法改判后，游戏会要求同一案卷纠正一次。两次都返回同一拒收样本。
+     if(globalThis.resolveScene)return Promise.resolve(globalThis.invalidRuling);
+     return new Promise(r=>globalThis.resolveScene=r);
+   };
    var wait=Game.settleLeverageNow(pendingKey(item),{id:'custom',text:'让她撤回对晚晴的指控'});`);
  assert.equal(run('spyLeverageRows().length'),0);
  assert.equal(run('state.layoutResults.length'),1);
  assert.match(run('JSON.stringify(notes)'),/saved.*"lane":"story"/);
  const before=run('state.layoutResults[0].story');
  assert.equal(get('#layoutResultStory').textContent,'');
- run(`resolveScene(JSON.stringify({status:state.layoutResults[0].status==='success'?'failure':'success',reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}}))`);
+ run(`resolveScene(globalThis.invalidRuling=JSON.stringify({status:state.layoutResults[0].status==='success'?'failure':'success',reply:'模型试图替玩家改掉刚才的布局胜负。',changes:{silver:999}}))`);
  await run('wait');
  assert.equal(get('#layoutResultStory').textContent,before);
  assert.notEqual(run('state.silver'),999);

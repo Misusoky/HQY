@@ -25,21 +25,29 @@ function fixture(){
       inventory:[],npcLife:{turn:4,news:[]},factions:[{name:'含凉殿一系',player:true,leader:'闻人令仪',members:[]},{name:'披香殿一系',leader:'王贵妃',members:['沈美人']}]};
     sceneCtx={who:'赵更衣',round:1,lines:[],lastOptions:[],cast:['赵更衣'],standalone:true};
     phase='EVENT_CHOICE';
-    const reqs=[],messages=[];
+    const reqs=[],messages=[],reviews=[];
     Game.quoteBubble=()=>{};Game.chatBusy=()=>{};Game.sceneMeta=()=>{};Game.recordSceneActivity=()=>{};
     Game.recordNpcRumor=()=>false;Game.renderSceneOpts=()=>{};
     Game.bubble=(who,_,text)=>{messages.push({who,text})};
     UI.markHtml=t=>t; UI.renderTurnCard=()=>{}; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
     settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
-    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.sequence?.shift()||globalThis.reply));};
+    storyInk=()=>null;
+    callModel=(msg,opts)=>{
+      if(opts.expect==='dialogueReview'){
+        reviews.push(JSON.parse(opts.messages.at(-1).content));
+        return Promise.resolve(JSON.stringify({dialogueFacts:[],dialogueGifts:[],taskUpdates:[],itemTransfers:[],payments:[]}));
+      }
+      reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.sequence?.shift()||globalThis.reply));};
     const say=(text,name='赵更衣')=>sceneCtx.lines.push({who:'npc',name,text});
   `);
   async function waitForReply(){
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(ctx.modelError,undefined);
   }
-  return {run,async turn(text,reply){
+  return {run,async turn(text,reply,crossed=false){
     ctx.player=text;ctx.reply={narrative:'',...reply};
+    if(crossed)ctx.reply.scene={...reply.scene,transition:{kind:'threshold',stage:'done',alone:true,
+      companion:'赵更衣',basisQuote:text,quote:run("Game.sceneItemReviewRows(sceneCtx).findLast(x=>x.type==='say')?.text")}};
     run("document.querySelector('#chatInput').value=player; Game.sceneCustom()");
     await waitForReply();
   },async end(reply){
@@ -58,13 +66,13 @@ const prepare=b=>b.run(`
 `);
 test('原实录：玩家跨过门槛，走一次完整收尾，不再请求赵更衣续话',async()=>{
   const b=fixture();prepare(b);
-  await b.turn('（笑了一声，跨过门槛）那姐姐可数准了，别嫌我搅得久。',{scene:{state:'resolve'},narrative:'你跨进门去，赵更衣留在阶下。'});
+  await b.turn('（笑了一声，跨过门槛）那姐姐可数准了，别嫌我搅得久。',{scene:{state:'resolve'},narrative:'你跨进门去，赵更衣留在阶下。'},true);
   assert.equal(b.run('reqs.length'),1);
   assert.equal(b.run('phase'),'RESOLVING');
-  assert.match(b.run('reqs[0].msg'),/【主控已进门，同行者留在门外】/);
-  assert.match(b.run('reqs[0].msg'),/整场实况（按时序）/);
-  assert.match(b.run('reqs[0].msg'),/就依姐姐，我进去问/);
-  assert.match(b.run('reqs[0].msg'),/跨过门槛/);
+  assert.match(b.run('reqs[0].msg'),/scene\.transition/);
+  assert.equal(b.run('reviews.length'),1);
+  assert.equal(b.run('reviews[0].rows.map(x=>x.text).join("")'),b.run('Game.sceneItemReviewRows(sceneCtx).map(x=>x.text).join("")'));
+  assert.match(b.run('reviews[0].rows.map(x=>x.text).join("")'),/就依姐姐，我进去问.*跨过门槛/);
   assert.equal(b.run("messages.filter(m=>m.who==='me').length"),1);
   assert.equal(b.run("messages.filter(m=>m.who==='npc').length"),0);
   assert.match(b.run("document.querySelector('#chatOpts').innerHTML"),/继续/);
@@ -72,13 +80,13 @@ test('原实录：玩家跨过门槛，走一次完整收尾，不再请求赵�
 });
 test('明确说我进去了，也能走过已经说定的门口',async()=>{
   const b=fixture();prepare(b);
-  await b.turn('（重重点头）那我进去了，姐姐瞧着时辰。',{scene:{state:'resolve'}});
-  assert.match(b.run('reqs[0].msg'),/主控已进门/);
+  await b.turn('（重重点头）那我进去了，姐姐瞧着时辰。',{scene:{state:'resolve'}},true);
+  assert.ok(b.run('sceneCtx.endingAtThreshold'));
 });
 test('计划、否定、实问、有人阻拦或仍一起走，不能被词面误收尾',async()=>{
   for(const line of ['（扶着门框回头）姐姐等我，问完就出来。','（正要迈进门内）我先不进去了。','（我示意她走进门里）','等会儿我进去问。','（走进门里）姐姐，那两匹是谁领走的？']){
     const b=fixture();prepare(b);await b.turn(line,onward);
-    assert.doesNotMatch(b.run('reqs[0].msg'),/【主控已进门/);
+    assert.ok(!b.run('sceneCtx.endingAtThreshold'));
     assert.equal(b.run('phase'),'EVENT_CHOICE');
   }
   for(const last of ['门还锁着，先等一等。','我陪你进去。']){
@@ -91,13 +99,15 @@ test('没有外头见证、另有在场人或处在专门玩法时不抢占转�
     const b=fixture();if(flags){prepare(b);b.run(flags);}
     await b.turn('（跨进门里）',onward);
     assert.equal(b.run('phase'),'EVENT_CHOICE');
-    assert.doesNotMatch(b.run('reqs[0].msg'),/【主控已进门/);
+    assert.ok(!b.run('sceneCtx.endingAtThreshold'));
   }
 });
-test('接话提示要求动作给结果、两个选择有不同走向',()=>{
+test('接话请求要求依据动作给结果，门内外分开另核本人上一句和玩家本轮',async()=>{
   const b=fixture();
-  assert.match(b.run("buildSceneSystem('赵更衣',false)"),/一步只发生一次/);
-  assert.match(b.run("buildSceneSystem('赵更衣',false)"),/已经跨进门，就接新处看见的事实/);
+  await b.turn('（独自进门）',onward);
+  const message=b.run('reqs[0].msg');
+  assert.match(message,/新处的第一件实际发生的事/);
+  assert.match(message,/scene\.transition:.*threshold.*companion:.*quote:.*basisQuote:/);
 });
 
 test('正式站实录：这儿等承接玩家刚说的门外分工，不要求 NPC 复读地名',async()=>{
@@ -108,8 +118,8 @@ test('正式站实录：这儿等承接玩家刚说的门外分工，不要求 N
     const b=fixture();
     b.run(`sceneCtx.lines.push({who:'me',text:${JSON.stringify(previous)}});
       say('（她侧身让开半步，下巴朝门内一抬）进吧。我就在这儿等，可别让我等久了。');`);
-    await b.turn('（跨进门里）',expected?{scene:{state:'resolve'}}:onward);
-    assert.equal(b.run("reqs[0].msg.includes('【主控已进门')"),expected);
+    await b.turn('（跨进门里）',expected?{scene:{state:'resolve'}}:onward,expected);
+    assert.equal(b.run('!!sceneCtx.endingAtThreshold'),expected);
     assert.equal(b.run('phase'),expected?'RESOLVING':'EVENT_CHOICE');
   }
 });
@@ -117,8 +127,8 @@ test('正式站实录：这儿等承接玩家刚说的门外分工，不要求 N
 test('正式站实录：廊下候着是明确留在外头，不要求用等字',async()=>{
   const b=fixture();
   b.run("say('（她退开半步让出门）沈采女既这么说，我便在廊下候着。只是管事的方才还叮嘱，清点未完，别叫人夹带。');");
-  await b.turn('（向她点了下头，跨进门去）多谢姐姐通融，我取了便出来。',{scene:{state:'resolve'}});
-  assert.match(b.run('reqs[0].msg'),/主控已进门/);
+  await b.turn('（向她点了下头，跨进门去）多谢姐姐通融，我取了便出来。',{scene:{state:'resolve'}},true);
+  assert.ok(b.run('sceneCtx.endingAtThreshold'));
   assert.equal(b.run('phase'),'RESOLVING');
 });
 
@@ -129,7 +139,7 @@ test('门槛收尾不能把尚未演出的取物变成实收，不能让门外�
     changes:['得到旧绣样'],
     scene:{state:'resolve',parts:[{type:'say',who:'赵更衣',text:'给我过目。'}]},
     statePatch:{'inventory.add':[{name:'旧绣样',qty:1}]}
-  });
+  },true);
   assert.equal(b.run('phase'),'RESOLVING');
   assert.equal(b.run('state.inventory.length'),0);
   assert.equal(b.run("messages.some(m=>/取了绣样|给我过目|得到旧绣样/.test(m.text))"),false);
@@ -138,6 +148,8 @@ test('门槛收尾不能把尚未演出的取物变成实收，不能让门外�
 
 const speech=(text,who='赵更衣')=>({type:'say',who,text});
 const response=(...parts)=>({narrative:'',scene:{state:'ongoing',who:parts[0].who,parts}});
+const pace=(reply,priorQuote,basisQuote)=>({...reply,dialogueCheck:'none',scene:{...reply.scene,
+  pace:{kind:priorQuote?'repeat':'stall',who:'赵更衣',priorQuote,basisQuote,quote:reply.scene.parts.find(x=>x.type==='say').text}}});
 test('换词重问与只许诺不动作共用一次纠正，先前的草稿不演也不记账',async()=>{
   for(const [old,choice,echo,action] of [
     ['这封信要交给何人？','交给沈美人。','要把这封信交给谁呢？','把信当面递给沈美人。'],
@@ -145,7 +157,7 @@ test('换词重问与只许诺不动作共用一次纠正，先前的草稿不�
     ['你愿意替我作证吗？','不愿意。','你愿意替我作证吗？','收起状纸，退开一步。']
   ]){
     const b=fixture();
-    b.run(`say(${JSON.stringify(old)});globalThis.sequence=[${JSON.stringify(response(speech(echo)))}]`);
+    b.run(`say(${JSON.stringify(old)});globalThis.sequence=[${JSON.stringify(pace(response(speech(echo)),old))}]`);
     await b.turn(choice,response({who:'赵更衣',type:'act',text:action}));
     assert.equal(b.run('reqs.length'),2);
     assert.equal(b.run('reqs[1].opts.noRetry'),true);
@@ -159,7 +171,8 @@ test('再次重问或擅自收场不递归，误标 resolve 的有效回答不�
   for(const [text,count] of [['先放哪一封？',2],['家书已经放好了。',1]]){
     const b=fixture();
     b.run("say('先放哪一封？')");
-    await b.turn('先放家书。',{scene:{state:'resolve',parts:[speech(text)]}});
+    const reply={scene:{state:'resolve',parts:[speech(text)]}};
+    await b.turn('先放家书。',count===2?pace(reply,'先放哪一封？'):reply);
     assert.equal(b.run('reqs.length'),count);
     assert.equal(b.run('sceneCtx.lines.length'),count===2?2:3);
     if(count===2)assert.ok(b.run("messages.some(m=>m.who==='sys'&&m.text.includes('没有新答复'))"));
@@ -187,7 +200,9 @@ test('旁人单独补证不换对象，明确转向并获答才换，不呈现�
   assert.equal(b.run('sceneCtx.who'),'赵更衣');
   assert.equal(b.run('sceneCtx.lines.at(-1).name'),'沈美人');
   assert.doesNotMatch(b.run('JSON.stringify(sceneCtx.lines)'),/我同意/);
-  await b.turn('（转向沈美人）你从谁那里听说的？',response(speech('是我说的。'),speech('就是她。','沈美人')));
+  const answer=response(speech('是我说的。'),speech('就是她。','沈美人'));
+  answer.scene.listeners=['沈美人'];
+  await b.turn('（转向沈美人）你从谁那里听说的？',answer);
   assert.equal(b.run('sceneCtx.who'),'沈美人');
   assert.equal(b.run('reqs.length'),2);
 });
@@ -195,7 +210,7 @@ test('旁人单独补证不换对象，明确转向并获答才换，不呈现�
 test('新动作要紧，整理衣袖不算推进；相同询问只重答一次',async()=>{
   const b=fixture();
   b.run("say('这封信要交给何人？')");
-  b.run(`globalThis.sequence=[${JSON.stringify(response({type:'act',who:'赵更衣',text:'她把袖口拢住。'},speech('要把这封信交给谁呢？')))}]`);
+  b.run(`globalThis.sequence=[${JSON.stringify(pace(response({type:'act',who:'赵更衣',text:'她把袖口拢住。'},speech('要把这封信交给谁呢？')),'这封信要交给何人？'))}]`);
   await b.turn('收信的是方美人。',response(speech('我昨夜在西廊见她拿着那封信。')));
   assert.equal(b.run('reqs.length'),2);
   assert.match(b.run('sceneCtx.lines.at(-1).text'),/西廊/);
@@ -204,7 +219,7 @@ test('新动作要紧，整理衣袖不算推进；相同询问只重答一次',
 
 test('有明确当场请求时纠正连拖，但新阻碍、真结论与主动闲聊照常',async()=>{
   const b=fixture();
-  b.run(`globalThis.sequence=[${JSON.stringify(response(speech('日后再说。')))}]`);
+  b.run(`globalThis.sequence=[${JSON.stringify(pace(response(speech('日后再说。')),null,'请你现在把名簿拿来。'))}]`);
   await b.turn('请你现在把名簿拿来。',response(speech('内柜锁着，钥匙在值房，我打不开。')));
   assert.equal(b.run('reqs.length'),2);
   assert.match(b.run('sceneCtx.lines.at(-1).text'),/内柜锁着/);

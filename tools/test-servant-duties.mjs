@@ -8,7 +8,7 @@ function fixture(){
   const nodes={};
   const element=id=>nodes[id]??=(function(){
     const names=new Set();
-    return {textContent:'',innerHTML:'',style:{},querySelector(){return null},classList:{
+    return {textContent:'',innerHTML:'',style:{},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},toggleAttribute(k,on){if(on)names.add(k);else names.delete(k)},querySelector(){return null},classList:{
       add:k=>names.add(k),remove:k=>names.delete(k),contains:k=>names.has(k)
     }};
   })();

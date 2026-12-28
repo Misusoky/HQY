@@ -50,26 +50,65 @@ const SocialVisits=(()=>{
     const place=typeof n.palace==='object'?n.palace?.name:n.palace;
     return String(residenceOf(state,r.who)||n.location||place||name(r.who)+'住处');
   }
-  function invited(who,kind){
-    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
-    if(courtDetained()){toast('禁足期间不便相邀');return}
+  // 帖子和当面正式相邀共用名额、精力、应约判定和同一份赴约记录。
+  function invitationBlock(who,kind){
+    if(courtDetained()||disguiseActive(state))return '眼下不便相邀';
     if(!inviteCandidates().some(c=>c.id===who)||!Object.hasOwn(kinds,kind)||!available(state,who)||
-      pending(state).some(r=>r.who===who)){toast('此人眼下不便赴约');return}
-    if(state.inviteTurn===state.turn){toast('本旬的帖子已经递过了');return}
-    if((state.energy??0)<INVITE_ENERGY){toast('精力不足');return}
-    const probability=chance(who,kind);
+      pending(state).some(r=>r.who===who)||get(state,id(state,who,'player')))return '此人眼下不便赴约';
+    if(state.inviteTurn===state.turn)return '本旬的帖子已经递过了';
+    return (state.energy??0)<INVITE_ENERGY?'精力不足':'';
+  }
+  function sendInvitation(who,kind,refused=false){
+    if(invitationBlock(who,kind))return null;
+    const accepted=!refused&&Math.random()<chance(who,kind);
+    const r=add(state,who,'player',kind,accepted?'booked':'declined');
+    if(!r)return null;
     ensureXunBook();state.energy-=INVITE_ENERGY;state.inviteTurn=state.turn;
     logXunAction('相邀·'+name(who));
-    const accepted=Math.random()<probability;
-    const r=add(state,who,'player',kind,accepted?'booked':'declined');
-    if(accepted&&r){
-      chronicleAdd(name(who)+'应了'+kinds[kind].label+'之约。');
-      syncActionState();UI.updateStatusbar();UI.closeSheet();
-      UI.actResult('相邀 · '+name(who),'回帖已送来，'+name(who)+'愿与你'+kinds[kind].label+'。本旬可在「宫务 · 行事」赴约。',[]);
-    }else{
-      syncActionState();UI.updateStatusbar();UI.closeSheet();
-      UI.actResult('相邀 · '+name(who),inviteRefusalText(who,kind),[]);
+    return r;
+  }
+  function invited(who,kind){
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
+    const block=invitationBlock(who,kind);
+    if(block){toast(block);return}
+    const r=sendInvitation(who,kind);
+    if(!r)return;
+    const booked=r.status==='booked';
+    if(booked)chronicleAdd(name(who)+'应了'+kinds[kind].label+'之约。');
+    syncActionState();UI.updateStatusbar();UI.closeSheet();
+    UI.actResult('相邀 · '+name(who),booked?'回帖已送来，'+name(who)+'愿与你'+kinds[kind].label+'。本旬可在「宫务 · 行事」赴约。':inviteRefusalText(who,kind),[]);
+  }
+  function dialogueOptions(who){
+    if(!dialogueKnownActor(state,who)||courtDetained()||disguiseActive(state)||!available(state,who))return null;
+    if(isEmperorInSave(state,who))who=emperorKey();
+    if(!inviteCandidates().some(c=>c.id===who))return null;
+    const current=pending(state).find(r=>r.who===who);
+    return {who,maySend:!invitationBlock(who,'home'),cost:INVITE_ENERGY,
+      mayOffer:!UI.isEmperorId(who)&&!current&&!get(state,id(state,who,'npc')),
+      current:current&&{id:current.id,kind:current.kind,status:current.status,from:current.from}};
+  }
+  function dialogue(v,rows){
+    const opts=dialogueOptions(v.npc),kind=v.activity;
+    if(!opts||!Object.hasOwn(kinds,kind)||v.wait!==0||v.effective!==true||v.source!=='say')return '';
+    const {who,current}=opts;
+    let r,charge='';
+    if(v.from==='player'){
+      if(!opts.maySend||!['proposed','refused'].includes(v.stage)||!dialoguePlayerLine(rows,v.basis,v.npc))return '';
+      r=sendInvitation(who,kind,v.stage==='refused');
+      charge=' · 精力 −'+INVITE_ENERGY;
+    }else if(v.from==='npc'){
+      if(!opts.mayOffer&&(!current||current.from!=='npc'||current.status!=='offered'||current.kind!==kind||v.id!==current.id))return '';
+      if(!['proposed','done','refused','withdrawn'].includes(v.stage))return '';
+      if(['done','refused'].includes(v.stage)&&(!dialoguePlayerLine(rows,v.answerLine,v.npc)||
+        dialogueIndex(v.answerLine)<=dialogueIndex(v.line)))return '';
+      if(current&&v.stage==='proposed'||!current&&v.stage==='withdrawn')return '';
+      r=current?get(state,current.id):add(state,who,'npc',kind,'offered');
+      if(r)r.status=({proposed:'offered',done:'booked',refused:'declined',withdrawn:'cancelled'})[v.stage];
     }
+    if(!r)return '';
+    const note={booked:'已约定，本旬可在宫务赴约',declined:'未成约',cancelled:'已撤回邀帖',offered:'待你答复'}[r.status];
+    return dialogueReceipt(state,{kind:'visit',npc:v.npc,stage:r.status,visitId:r.id},
+      '与'+name(who)+'相约'+kinds[kind].label+' · '+note+charge);
   }
   function offer(v,next){
     if(!v||v.kind!=='consort'||!['friend','familiar','stake','errand'].includes(v.reasonKind)||!available(state,v.id)||
@@ -192,5 +231,5 @@ const SocialVisits=(()=>{
     return r?{id:r.who,kind:'consort',reasonKind:'social-rebuke',reason:'你上旬失了她的'+kinds[r.kind].label+'之约，她特意来问其缘故',socialRebuke:r.id}:null;
   }
   function markRebuke(v){const r=get(state,v?.socialRebuke);if(r){r.rebukeShown=true;persistCurrent()}}
-  return {kinds,normalize,pending,get,chance,invited,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,commit,expire,rebuke,markRebuke};
+  return {kinds,normalize,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,commit,expire,rebuke,markRebuke};
 })();

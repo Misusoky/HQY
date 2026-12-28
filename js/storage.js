@@ -610,7 +610,9 @@ function normalizeState(s){
   s.pending=normalizePending(s.pending,s.turn);
   pruneSettledResponseAidTasks(s);
   s.dialogueReceipts=recentDialogueReceipts(s.dialogueReceipts,s.turn);
-  for(const key of ['dialogueFacts','taskUpdates','dialogueGifts'])delete s[key]; // 旧回包中的提议不能在读档时执行
+  // 旧档可能在写入终态回执后仍留有待办。只有原单、双方与数量全同才清理，绝不从回话文字推断。
+  s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row));
+  for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
   if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
@@ -986,7 +988,7 @@ function isStudioInventoryEcho(it,s,fromModel=false){
   // 新回包也拦下自称来自墨妙斋的无细节条目，以及换了措辞的「方才写成」回声。
   return (it.src==='墨妙斋'&&!note)||/^(?:主控|你)?(?:于|在)?墨妙斋(?:新作|所作|自制|书成|画成|写成|作成|新近完成)(?:[，, ·：:（(]*(?:粗陋|寻常|精巧|珍品|绝品)[）)]?)?$/u.test(note);
 }
-function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
+function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false,announced=false,added=null}={}){ // 入库：按 名+备注+任务 合并件数，件数归零即除名
   if(!Array.isArray(list)||!state||!Array.isArray(state.inventory))return;
   for(const raw0 of list){
     const raw=typeof raw0==='string'?parseLegacyItem(raw0,'行囊'):raw0; // 兼容模型把物品写成字符串
@@ -1023,7 +1025,11 @@ function addToInventory(list,{blackMarket=false,palacePass=false,fromModel=false
     }else if(it.count>0){
       state.inventory.push(it);
     }
-    if(it.count>0&&!announced)acquiredThisTurn.push(key>=0?state.inventory[key]:it);
+    if(it.count>0){
+      const received=key>=0?state.inventory[key]:it;
+      if(added)added.push(received);
+      if(!announced)acquiredThisTurn.push(received);
+    }
   }
   if(acquiredThisTurn.length){ // 同一批入库合并成一条提示（模型一次给几件时不刷屏）
     if(_acqTimer)clearTimeout(_acqTimer);
@@ -1037,12 +1043,13 @@ function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/
   if(/^当票/.test(String(it.name)))return false;
   return true;
 }
-function consumeInventoryRef(ref){ // 按对象引用扣一件；用尽即除名
+function consumeInventoryRef(ref,count=1){ // 按对象引用整笔扣取；不足不动
   if(!state||!Array.isArray(state.inventory)||!ref)return false;
   const idx=state.inventory.indexOf(ref);
   if(idx<0)return false;
   const it=state.inventory[idx];
-  it.count=(Number(it.count)||0)-1;
+  if(!Number.isSafeInteger(count)||count<1||!Number.isSafeInteger(Number(it.count))||Number(it.count)<count)return false;
+  it.count=Number(it.count)-count;
   if(it.count<=0)state.inventory.splice(idx,1);
   return true;
 }

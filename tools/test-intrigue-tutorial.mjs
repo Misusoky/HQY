@@ -164,7 +164,7 @@ test('首次串门与私访引导只用公开称谓和已听回话，故人页�
   const env={state:{turn:12},sceneCtx:{courtVisit:true,who:'高才人'},courtCurrents:()=>[story],
     disguiseActive:()=>false,npcLifeName:id=>id,focusEnergyCost:()=>20,routedModelReady:()=>true};
   const {pages,tabs}=vm.runInNewContext(src+';PanelGuides',env);
-  const person=(id,name)=>({getAttribute:()=>"Game.visitNpc('"+id+"')",querySelector:s=>({textContent:s==='.nr-name'?name:'从五品'})});
+  const person=(id,name)=>({classList:{contains:()=>true},dataset:{visitCost:'20'},getAttribute:()=>"Game.visitNpc('"+id+"')",querySelector:s=>({textContent:s==='.nr-name'?name:'从五品'})});
   const unrelated=person('郑妃','郑灵'),witness=person('高才人','高繁枝');
   const root={querySelectorAll:()=>[unrelated,witness]};
   assert.equal(pages.六宫(root).filter(Boolean)[0].target,unrelated);
@@ -332,4 +332,32 @@ test('结局指引说明不同心愿可自主选择落幕',()=>{
  const guide=vm.runInNewContext(src+';PanelGuides.tabs.fanScrollDialog.绘卷');
  assert.equal(guide.target,'.scroll-endings');
  assert.match(guide.text,/继续游玩/);
+});
+
+test('交割、备齐、拟稿与转递各用独立说明，空态、专场和只读页面不消耗',()=>{
+  const ctx={sceneCtx:{who:'甲'},state:{},currentDialogueLesson:()=>true};
+  const {courtTopics,tabs}=vm.runInNewContext(src+';PanelGuides',ctx);
+  check(tabs.chatview,['交割','求师']);
+  check(tabs.待办详情,['在途','拟稿','备齐']);
+  const topics=(key,sub,...visible)=>Array.from(courtTopics({querySelector:s=>visible.includes(s)},key,sub).filter(Boolean));
+  const shown=['#chatInput:not(:disabled)','#chatInterTrigger'];
+  assert.deepEqual(topics('chatview'),[]);
+  assert.deepEqual(topics('chatview',null,...shown),['交割']);
+  ctx.sceneCtx.lesson={npc:'甲',skill:'琴'};
+  assert.deepEqual(topics('chatview',null,...shown),['求师','交割']);
+  ctx.currentDialogueLesson=()=>false;
+  assert.deepEqual(topics('chatview',null,...shown),['交割']);
+  for(const sub of ['子女聊天','对证','chatMiaoMenu','chatInter'])assert.deepEqual(topics('chatview',sub,...shown),[]);
+  for(const key of ['heirFamily','supplyHearing','investigation','promotion','banquet']){
+    ctx.sceneCtx={[key]:true};
+    assert.deepEqual(topics('chatview',null,...shown),[]);
+  }
+  assert.deepEqual(topics('待办详情'),[]);
+  for(const key of ['在途','拟稿','备齐']){
+    const t=tabs.待办详情[key];
+    assert.deepEqual(topics('待办详情',null,t.target),[key]);
+    assert.ok(ui.includes(t.target.slice(1,-1).split('=')[0]));
+  }
+  assert.match(tabs.待办详情.在途.text,/退到手上/);
+  assert.match(tabs.chatview.交割.text,/宫务.*行事/);
 });

@@ -206,10 +206,13 @@ test('同一句警告的分量取决于交情、忌惮和本人性情。拒绝�
   for(const [favor,fear,level,pattern] of [[5,1,0,/没听进去/],[9,20,1,/留了个心眼/],[81,20,2,/警告|警信/]]){
     const {run}=struggle();
     run(`state.relationships[B].value=${favor};state.protagonist.attributes.忌惮=${fear};
-      sceneCtx={who:B,lines:[{who:'me',text:'这份赤缎保结上有诈，小心！'}]};
-      const action=planCourtMove(sceneCtx.lines[0].text,B);
-      const d=Game.sceneCounsel(sceneCtx,action);
-      const report=d.level<2?commitCourtCounsel(d,[{who:'npc',name:B,text:'心里有数了。'}]):commitCourtMove(action);
+      sceneCtx={who:B,lines:[{who:'me',listener:B,text:'这份赤缎保结上有诈，小心！'},{who:'npc',name:B,text:'心里有数了。'}]};
+      const rows=Game.sceneItemReviewRows(sceneCtx),d=courtCounselHearing(B,true,c,'示警');
+      const fact={kind:'counsel',action:'示警',caseId:c.id,revision:c.trail.length,stage:d.level?'done':'refused',
+        effective:true,npc:B,basis:'L1',line:'L2',source:'say'};
+      const warn=dialogueCourtOptions(state,sceneCtx,B).find(x=>x.action==='warn');
+      if(d.level===2)Object.assign(fact,warn,{kind:'court',executed:true});
+      const report=settleDialogueCourt(state,sceneCtx,fact,rows);
     `);
     assert.equal(run('d.level'),level);
     assert.match(run('report'),pattern);
@@ -398,15 +401,26 @@ test('如果上旬劝住了人，合写不能让她当场又去栽赃。猜主�
 test('当面叫到另一个人时，用本人的交情核对。原先在说话的人不能替她表态，寒暄不算挑拨',()=>{
   const {run}=game();
   run(`state.relationships[A]={value:8};state.relationships[B]={value:87};
-    sceneCtx={who:A,cast:[A,B],banquet:true,lines:[{who:'me',text:'（转向葛贵人）你和祁妃各退一步吧。'}]};
-    const d=Game.sceneCounsel(sceneCtx);`);
+    sceneCtx={who:A,cast:[A,B],lines:[{who:'me',listener:A,text:'（转向葛贵人）你和祁妃各退一步吧。'}]};
+    const request={kind:'counsel',action:'劝和',rival:A,npc:B,source:'say',basis:'L1',line:'L2',stage:'done',effective:true};
+    const reply={who:'npc',name:A,text:'让我替她答应。'};
+    Game.dialogueAudience(sceneCtx,{listeners:[B]},[{type:'say',who:A}]);
+    sceneCtx.lines.push(reply);
+    const refused=settleDialogueCourt(state,sceneCtx,request,Game.sceneItemReviewRows(sceneCtx));`);
+  assert.equal(run('refused'),'');
+  assert.equal(run('courtTie(B,A)'),-11);
+  assert.equal(run('sceneCtx.wantWho'),undefined);
+  run(`sceneCtx.lines.pop();
+    Game.dialogueAudience(sceneCtx,{listeners:[B]},[{type:'say',who:A},{type:'say',who:B}]);
+    sceneCtx.lines.push({who:'npc',name:B,text:'我听到了。'});
+    settleDialogueCourt(state,sceneCtx,request,Game.sceneItemReviewRows(sceneCtx));
+    const d=state.npcLife.counsels.at(-1);`);
+  assert.equal(run('sceneCtx.wantWho'),'葛贵人');
   assert.equal(run('d.who'),'葛贵人');
   assert.equal(run('d.rival'),'祁妃');
   assert.equal(run('d.favor'),87);
   assert.equal(run('d.level'),2);
-  assert.match(run(`commitCourtCounsel(d,[{who:'npc',name:A,text:'让我替她答应。'}],null,{needReply:d.needReply})`),/没能递到/);
-  assert.equal(run('courtTie(B,A)'),-11);
-  assert.equal(run('Game.sceneAddressee("对葛贵人低声说，别再争了。").id'),'葛贵人');
+  assert.equal(run('courtTie(B,A)'),-3);
   for(const line of ['小心脚下！','我站在廊下。','让我来帮你梳妆。','（我站起身）姐姐安好。'])
     assert.equal(run('planCourtCounsel('+JSON.stringify(line)+',A)?.kind'),undefined,line);
 });

@@ -282,11 +282,13 @@ test('宫市按月轮换、跨年连续三个月覆盖全部。旧档已售旧�
 });
 test('目录首饰都能由人物依约送达。口头许诺不入囊，重复签收只送一次',()=>{
   const run=ornamentFixture();
-  run(`const promiseGift=(npc,text)=>dialogueGiftBackfill(state,{who:npc,lines:[{who:'npc',name:npc,text}]},[{type:'say',who:npc,text}]);`);
-  assert.equal(run("promiseGift('沈美人','明日送你桃枝绢花可好？').length"),0);
+  run(`const promiseGift=(npc,item,stage='promised')=>dialogueGiftPromises(state,{who:npc},
+    [{npc,item,stage,effective:true,direction:'receive',asset:'item',line:'L1',wait:1,count:1}],
+    [{type:'say',who:npc,text:'甲乙丙丁。'}]);`);
+  assert.equal(run("promiseGift('沈美人','桃枝绢花','proposed').length"),0);
   for(let i=0;i<run('catalog.length');i++){
     const name=run(`catalog[${i}].name`);
-    assert.equal(run(`promiseGift('沈美人','明日我送你'+catalog[${i}].name+'。').length`),1,name);
+    assert.equal(run(`promiseGift('沈美人',catalog[${i}].name).length`),1,name);
   }
   assert.equal(run('state.inventory.length'),0);
   run('state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);state.turn++;dialogueGiftArrivalTick();dialogueGiftArrivalTick()');
@@ -294,7 +296,7 @@ test('目录首饰都能由人物依约送达。口头许诺不入囊，重复�
   run('for(const row of state.pending.slice()){dialogueGiftAnswer(state,row,true);dialogueGiftAnswer(state,row,true)}');
   assert.ok(run(`state.inventory.length===catalog.length&&state.inventory.every(it=>it.count===1&&it.src==='沈美人赠'&&
     giftAllowed(it)&&dressingAllowed(it)&&['首饰','妆品'].includes(it.kind)&&Dressing.match(it))`));
-  assert.equal(run("promiseGift('皇帝','明日朕送你赤金双凤钗。').length"),1);
+  assert.equal(run("promiseGift('皇帝','赤金双凤钗').length"),1);
   assert.ok(run(`state.turn++;dialogueGiftArrivalTick();dialogueGiftAnswer(state,state.pending[0],true);const imperial=state.inventory.at(-1);
     imperial.src==='御赐'&&!giftAllowed(imperial)&&!imperial.pawnable&&dressingAllowed(imperial)`));
   assert.ok(run(`addToInventory([{name:'海棠绒花',src:'御赐',pawnable:true}],{fromModel:true});

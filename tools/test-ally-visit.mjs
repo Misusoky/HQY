@@ -10,7 +10,7 @@ function fixture({realContext=false}={}){
     return els.get(id);
   };
   const ctx=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get,querySelectorAll:()=>[]},
-    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
+    window:{addEventListener(){}},navigator:{},location:{search:''},localStorage:{getItem:()=>null,setItem(){}},setTimeout(){},clearTimeout(){},console});
   const run=code=>vm.runInContext(code,ctx);
   for(const name of ['content','rules','storage','model','ui','game']){
     const file='js/'+name+'.js';
@@ -32,7 +32,19 @@ function fixture({realContext=false}={}){
     Game.bubble=(who,_,text)=>{if(who==='sys')messages.push(text)};
     UI.markHtml=t=>t; UI.updateStatusbar=()=>{};syncActionState=()=>{};logXunAction=()=>{};
     settleAtXun=f=>f();Game.handleCallErr=e=>{globalThis.modelError=e.stack};
-    callModel=(msg,opts)=>{reqs.push({msg,opts});return Promise.resolve(JSON.stringify(globalThis.reply));};
+    storyInk=()=>null;
+    callModel=async(msg,opts)=>{
+      reqs.push({msg,opts});
+      if(opts.expect!=='dialogueReview')return JSON.stringify(globalThis.reply);
+      const {rows}=JSON.parse(opts.messages.at(-1).content);
+      const dialogueFacts=globalThis.verdict&&!globalThis.verdict.review?[{kind:'introduction',npc:'皇帝',effective:true,line:rows.at(-1).line,
+        basis:rows.findLast(r=>r.type==='player')?.line,...globalThis.verdict}]:[];
+      return JSON.stringify({dialogueFacts,taskUpdates:[],dialogueGifts:[],itemTransfers:[],...globalThis.verdict?.review});
+    };
+    const promise=(item,line='L1',direction='receive')=>({item,line,direction,npc:'沈美人',stage:'promised',wait:1,asset:'item',effective:true});
+    const promises=items=>dialogueGiftPromises(state,sceneCtx,items,Game.sceneItemReviewRows(sceneCtx));
+    const finish=(status,completionEvidence)=>({...dialogueWorkOrder(state.pending[0]),status,completionEvidence,
+      success:status==='done',accepted:status==='done'});
     const request='求陛下多去看看我的族妹。';
     const oath='朕答应你，三月下旬去看看她。';
     const offer={id:'闻采女',round:1};
@@ -44,13 +56,17 @@ function fixture({realContext=false}={}){
     };
     const next=()=>{state.turn++;state.time.xun='下旬';npcLifePrepare()};
   `);
-  return {run,async turn(text,reply){
-    ctx.player=text;ctx.reply={narrative:'',...reply};
+  return {run,async turn(text,reply,verdict=null){
+    ctx.verdict=verdict;ctx.player=text;ctx.reply={narrative:'',...(verdict?{dialogueCheck:'action'}:{}),...reply};
     run('Game.sceneRound(player)');
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(ctx.modelError,undefined);
   }};
 }
+const agreed=(item,line='L2',direction='receive',npc='沈美人')=>({item,line,direction,npc,stage:'promised',asset:'item',wait:1,nonSilver:true,effective:true});
+const covenant=(...dialogueGifts)=>({review:{dialogueGifts}});
+const approved=(...taskUpdates)=>({review:{taskUpdates}});
+const duty=(topic,line='L2',basis='L1')=>({op:'accept',scope:'ordinary',npc:'沈美人',effective:true,nonSilver:true,topic,line,basis,wait:1});
 const audience=(quote,report,who='皇帝',type='say')=>({
   scene:{who:'皇帝',state:'ongoing',parts:[{type,who,text:quote}]},
   ...(report?{allyVisit:report}:{})
@@ -60,7 +76,7 @@ test('御前自由对话按皇帝实际应允立即结算、保存后不重复�
   const quote='朕点这个头，闻采女这名字记下了。';
   const report={status:'accepted',target:'闻采女',quote};
   const reply={...audience(quote,report),statePatch:{emperorFavor:{闻采女:99}}};
-  await turn('论办事的仔细，我倒想到若宁。她值得陛下多留意一分。',reply);
+  await turn('论办事的仔细，我倒想到若宁。她值得陛下多留意一分。',reply,{stage:'done',target:'闻采女'});
   assert.match(run('reqs[0].msg'),/御前引荐.*闻采女/);
   assert.match(run('messages.at(-1)'),/闻采女.*宠爱 \+2.*忌惮 \+1/);
   assert.equal(run('state.npcs.闻采女.favor'),34);
@@ -70,9 +86,9 @@ test('御前自由对话按皇帝实际应允立即结算、保存后不重复�
   assert.equal(run('sceneCtx.allyIntroductionSettled'),'闻采女');
   run(`const closeReply={statePatch:{emperorFavor:{闻采女:99,沈美人:3},'emperorFavor.闻采女':99}}; guardDialoguePatch(closeReply,sceneCtx); applyPatch(closeReply.statePatch,new Set(['皇帝','闻采女','沈美人']));`);
   assert.equal(run('state.npcs.闻采女.favor'),34);
-  assert.equal(run('state.npcs.沈美人.favor'),3);
+  assert.equal(run('state.npcs.沈美人.favor'),undefined); // 未在场的人也不能凭引荐场的数值补丁得宠。
   run('state=JSON.parse(JSON.stringify(state));');
-  await turn('臣妾仍想荐若宁。',reply);
+  await turn('臣妾仍想荐若宁。',reply,{stage:'done',target:'闻采女'});
   assert.equal(run('state.npcs.闻采女.favor'),34);
   assert.equal(run('state.npcs.闻采女.fear'),17);
 });
@@ -107,17 +123,18 @@ test('一诺一单：NPC答应送布先排回音，到期收下只入一件；�
   const {run}=fixture();
   run(`
     sceneCtx.who='沈美人';
-    const give={direction:'give',npc:'沈美人',item:'《春山图》',quote:'这幅《春山图》，本宫改日送给你。'};
-    const receive={direction:'receive',npc:'沈美人',item:'好布',quote:'我明日遣人给您送一匹好布。'};
-    sceneCtx.lines=[{who:'me',text:give.quote},{who:'npc',name:'沈美人',text:receive.quote}];
-    const giftRows=dialogueGiftPromises(state,sceneCtx,[give,receive,receive]);
+    state.inventory.push({name:'《春山图》',count:1,crafted:true});
+    const give={...promise('《春山图》','L1','give'),quote:'这幅《春山图》，本宫改日送给你。'};
+    const receive={...promise('上等素绢','L2'),quote:'我明日遣人给您送一匹好布。'};
+    sceneCtx.lines=[{who:'me',listener:'沈美人',text:give.quote},{who:'npc',name:'沈美人',text:receive.quote}];
+    const giftRows=promises([give,receive,receive]);
   `);
   assert.equal(run('giftRows.length'),2);
-  assert.equal(run('state.inventory.length'),0);
+  assert.equal(run('state.inventory.length'),1);
   assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[1]))"),/三月下旬有回音.*届时在「本旬新鲜事」/s);
   assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[0]))"),/选物提交.*《春山图》/s);
   run('state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();');
-  assert.equal(run('state.inventory.length'),0);
+  assert.equal(run('state.inventory.length'),1);
   assert.match(run('collect()'),/已收下/);
   assert.equal(run('collect()'),'');
   assert.equal(run("state.inventory.filter(x=>x.name==='上等素绢').reduce((a,x)=>a+x.count,0)"),1);
@@ -125,28 +142,27 @@ test('一诺一单：NPC答应送布先排回音，到期收下只入一件；�
   assert.match(run("UI.showPalaceNews(npcLifeReadyNews());$('#palaceNewsBody').innerHTML"),/约定回音.*沈美人依约.*上等素绢/);
   run(`
     state.energy=50;
-    state.inventory.push({name:'《春山图》',count:1,crafted:true});
     const act={key:pendingKey(state.pending[0]),text:pendText(state.pending[0]),cost:10,
-      delivery:{need:{name:'《春山图》'},it:state.inventory.at(-1)}};
-    Game.applyPendingOutcome(act,{narrative:'沈美人没有收。',pendingOutcome:{status:'progress',success:false,accepted:false,note:'没有收。'}});
+      delivery:{need:{name:'《春山图》'},it:state.inventory[0]}};
+    Game.applyPendingOutcome(act,{narrative:'沈美人没有收。',pendingOutcome:finish('progress','沈美人没有收。')});
   `);
   assert.equal(run("state.inventory.at(-1).count===1&&state.energy===50&&state.pending.length===1"),true);
-  run("Game.applyPendingOutcome(act,{narrative:'沈美人把春山图收好了。',pendingOutcome:{status:'done',accepted:true,success:true,note:'亲手收下。'}})");
+  run("Game.applyPendingOutcome(act,{narrative:'沈美人把春山图收好了。',pendingOutcome:finish('done','沈美人把春山图收好了。')})");
   assert.equal(run("state.inventory.length===1&&state.energy===40&&state.pending.length===0"),true);
 });
 test('旁人代答、条件句和撤回的礼约不建待办；不从模型领取特殊道具',()=>{
   const {run}=fixture();
   run(`
     sceneCtx.who='沈美人';
-    const incoming=(item,quote)=>({direction:'receive',npc:'沈美人',item,quote});
+    const incoming=(item,quote)=>({...promise(item),quote});
     const yes='我改日给您送一匹好布。', no='若是得空，我改日给您送一匹好布。';
     sceneCtx.lines=[{who:'npc',name:'皇帝',text:yes},{who:'npc',name:'沈美人',text:no}];
   `);
-  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('好布',yes)]).length"),0);
+  assert.equal(run("promises([incoming('上等素绢',yes)]).length"),0);
   run("sceneCtx.lines=[{who:'npc',name:'沈美人',text:yes},{who:'npc',name:'沈美人',text:'那匹布不送了。'}]");
-  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('好布',yes)]).length"),0);
+  assert.equal(run("promises([{...incoming('上等素绢',yes),stage:'withdrawn'}]).length"),0);
   run("sceneCtx.lines=[{who:'npc',name:'沈美人',text:'我改日给您送出宫腰牌。'}]");
-  assert.equal(run("dialogueGiftPromises(state,sceneCtx,[incoming('出宫腰牌',sceneCtx.lines[0].text)]).length"),0);
+  assert.equal(run("promises([incoming('出宫腰牌',sceneCtx.lines[0].text)]).length"),0);
 });
 test('无引荐、无私账剧情的非盟友也按忌惮和宠爱季末晋位',()=>{
   const {run}=fixture();
@@ -176,7 +192,7 @@ const taskScene=(text,updates,who='沈美人')=>({
   scene:{who,state:'ongoing',parts:[{type:'say',who,text}]},
   taskUpdates:updates
 });
-test('同一次模型回复决定待办：委婉、直说以及分几轮的承诺不靠玩家关键词',async()=>{
+test('同一实录独立复核待办，委婉、直说以及分几轮的承诺不靠玩家关键词',async()=>{
   const cases=[
     ['我这几天顾不上西园，烦你替我留意。','留在我案上，下旬我给你个准信。'],
     ['那扇门后谁在值夜？','等我问过守门的，下旬答你。'],
@@ -185,32 +201,35 @@ test('同一次模型回复决定待办：委婉、直说以及分几轮的承�
   for(const [player,quote] of cases){
     const {run,turn}=fixture();
     run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
-    await turn(player,taskScene(quote,[{op:'add',topic:'西园值夜',npc:'沈美人',actor:'npc',next:'等她回话',wait:1,source:'say',speaker:'沈美人',quote}]));
-    assert.equal(run('reqs.length'),1);
+    await turn(player,taskScene(quote,[{op:'add',topic:'西园值夜',npc:'沈美人',actor:'npc',next:'等她回话',wait:1,source:'say',speaker:'沈美人',quote}]),approved(duty('西园值夜')));
+    assert.equal(run('reqs.length'),2);
     assert.match(run('reqs[0].msg'),/本轮待办.*taskUpdates/);
     assert.match(run('messages.at(-1)'),/待办已记下.*三月下旬有回音/);
     assert.equal(run('state.pending[0].dialogueTask.actor'), 'npc');
     assert.match(run("UI.sheetPendingDetail(pendingKey(state.pending[0]))"),/三月下旬有回音/);
   }
 });
-test('同一主题换负责人、跨场遇到结果原地结清，未经过“去办”',async()=>{
+test('同一主题后续改由另一方办理，核实上一步及新承领才分单，跨场本人回话关闭新单',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
-  const participant={npc:'沈美人',speaker:'沈美人',source:'say'};
-  const a='若你替我在请安上说句话，我便认真考虑你的提议。';
-  await turn('我想同你商量。',taskScene(a,[{...participant,op:'add',topic:'请安说情',actor:'player',next:'在请安时开口',quote:a}]));
+  const mine={op:'add',stage:'promised',effective:true,scope:'ordinary',nonSilver:true,actor:'player',topic:'请安说情',
+    next:'在请安时开口',npc:'沈美人',line:'L1'};
+  await turn('请安时我会替你开口。',taskScene('那便拜托你了。'),approved(mine));
   run('const oldId=state.pending[0].id;state.pending=normalizePending(state.pending,state.turn);');
   assert.match(run("UI.sheetPendingDetail(pendingKey(state.pending[0]))"),/我来办/);
-  const b='你方才已经替我开口，下旬我给你答复。';
-  await turn('我刚在众人面前说过了，你怎么看？',taskScene(b,[{...participant,op:'update',id:'T1',actor:'npc',next:'等她答复',wait:1,quote:b}]));
+  await turn('先等等。',taskScene('我也等等。'),approved({op:'update',stage:'working',actor:'npc',id:'T1',line:'L4'}));
+  assert.equal(run("state.pending[0].id===oldId&&state.pending[0].dialogueTask.actor==='player'"),true);
+  await turn('我刚替你开过口了，请你替我问问结果。',taskScene('我听到了。下旬我去问过再回你。'),approved(
+    {op:'done',stage:'done',result:'success',id:'T1',line:'L6'},duty('查问请安说情的结果','L6','L5')));
   assert.equal(run('state.pending.length'),1);
-  assert.equal(run("state.pending[0].id===oldId&&state.pending[0].dialogueTask.actor==='npc'"),true);
-  assert.match(run('reqs[1].msg'),/"id":"T1".*"topic":"请安说情"/);
+  assert.equal(run("state.pending[0].id!==oldId&&state.pending[0].dialogueTask.actor==='npc'"),true);
+  assert.equal(run('state.dialogueTaskClosed[0].id===oldId'),true);
+  assert.match(run("reqs.filter(x=>x.opts.expect!=='dialogueReview')[1].msg"),/"id":"T1".*"topic":"请安说情"/);
   run("sceneCtx={who:'沈美人',round:0,lines:[],cast:['沈美人'],standalone:true};");
-  const end='你相托请安的那件事，我已经回绝了。';
-  await turn('（在御花园偶遇）你怎么在这里？',taskScene(end,[{...participant,op:'done',id:'T1',result:'failed',quote:end}]));
+  await turn('可有回话？',taskScene('请安说情那件事被回绝了。'),approved(
+    {op:'done',stage:'failed',result:'failed',id:'T1',line:'L2'}));
   assert.equal(run('state.pending.length'),0);
-  assert.equal(run('reqs.length'),3);
+  assert.equal(run('state.dialogueTaskClosed.length'),2);
   assert.match(run('messages.at(-1)'),/待办未成.*请安说情/);
 });
 test('不把寒暄、传闻、假引文、自述或将来式当实据',async()=>{
@@ -222,7 +241,7 @@ test('不把寒暄、传闻、假引文、自述或将来式当实据',async()=>
   await turn('那之后呢？',taskScene('等我过了这关再找你。',[make('我已经办好了。')]));
   assert.equal(run('state.pending'),undefined);
   const q='我替你写一封荐书，下旬交给你。';
-  await turn('劳烦你了。',taskScene(q,[make(q)]));
+  await turn('劳烦你了。',taskScene(q,[make(q)]),approved(duty('荐人','L6','L5')));
   const done=(quote,source='say')=>({op:'done',id:'T1',result:'success',source,speaker:'沈美人',quote});
   for(const line of ['听说荐书已经交到了。','荐书备好，明日便交给你。','荐书还没送到，我再问一问。']){
     await turn('可有回话？',taskScene(line,[done(line)]));
@@ -234,9 +253,14 @@ test('不把寒暄、传闻、假引文、自述或将来式当实据',async()=>
 test('非对话剧情真的发生结果，已有待办可就地结清；不从背景平添待办',()=>{
   const {run}=fixture();
   run(`
-    state.pending=[{id:'dialogue-task-4-1',t:'荐书回话',work:{next:'等沈美人递信',due:5},dialogueTask:{actor:'npc',npc:'沈美人'}}];
+    state.pending=[{id:'dialogue-task-4-1',t:'荐书回话',work:{next:'等沈美人递信',due:5},dialogueTask:{actor:'npc',npc:'沈美人',scope:'ordinary'}}];
     const p={narrative:'沈美人把你等的荐书交到你手里。',changes:[],taskUpdates:[
-      {op:'done',id:'T1',result:'success',source:'narr',quote:'沈美人把你等的荐书交到你手里。'}]};
+      {op:'done',id:'T1',stage:'done',result:'success',source:'narr',quote:'沈美人把你等的荐书交到你手里。'}]};
+    Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});
+    if(state.pending.length!==1)throw Error('旁白替人确认');
+    p.scene={who:'沈美人',parts:[say('荐书已经交付，差事办妥。','沈美人')]};
+    p.taskUpdates=[{op:'done',id:'T1',stage:'done',result:'success',line:'L1'},
+      {op:'add',actor:'npc',stage:'promised',topic:'另一件事',effective:true,scope:'ordinary',line:'L1'}];
     Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});
   `);
   assert.equal(run('state.pending.length'),0);
@@ -248,11 +272,11 @@ test('旁白不能替主控签收，约赠物跨场从原条办结，只发一�
     sceneCtx.who='沈美人';
     const q='我改日给您送好布。';
     sceneCtx.lines=[{who:'npc',name:'沈美人',text:q}];
-    dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'好布',quote:q}]);
+    promises([{...promise('上等素绢'),quote:q}]);
     const line='沈美人差人把好布送到你手上了。';
     const p={narrative:line,changes:[],statePatch:{'inventory.add':[{name:'上等素绢',count:1}]},
       taskUpdates:[{op:'done',id:'T1',result:'success',source:'narr',quote:line}]};
-    Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});next();
+    Game.dialogueTaskResult(p,dialogueTaskEntries(state),'',null,{storyOnly:true});next();dialogueGiftArrivalTick();
   `);
   assert.equal(run('state.inventory.length'),0);
   assert.match(run('collect()'),/已收下/);
@@ -261,14 +285,14 @@ test('旁白不能替主控签收，约赠物跨场从原条办结，只发一�
   assert.equal(run("p.statePatch['inventory.add'].length"),0);
 });
 
-test('实机复现：先推辞素绢、改送碎绢；玩家接受后本轮立待办，换旬真的送到',async()=>{
+test('历史记录：先推辞素绢、改送碎绢；玩家接受后本轮立待办，换旬真的送到',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
   await turn('手边若有素绢，能下旬差人送来么？',taskScene('素绢没有。剩的碎绢倒有几块，娘娘若不嫌，下旬我理出来送去。'));
   assert.equal(run('state.pending?.length||0'),0);
   const repeat='娘娘言重了，几块碎绢罢了。下旬我理清爽，就送去。';
-  await turn('（颔首）碎绢也好，劳你费心。',taskScene(repeat));
-  assert.equal(run('reqs.length'),2);
+  await turn('（颔首）碎绢也好，劳你费心。',taskScene(repeat),covenant(agreed('碎绢','L4')));
+  assert.equal(run('reqs.length'),3);
   assert.equal(run("state.pending[0]?.dialogueGift?.item"),'碎绢');
   assert.equal(run('state.pending[0]?.work.due'),5);
   assert.match(run('messages.at(-1)'),/待办已记下.*碎绢.*三月下旬/);
@@ -283,17 +307,17 @@ test('实机复现：先推辞素绢、改送碎绢；玩家接受后本轮立�
   assert.match(run("npcLifeReadyNews().find(r=>r.kind.startsWith('约定/送到')).text"),/碎绢.*尚未收下/);
 });
 
-test('实机复现：玩家说以后送已有帕子，不等收场、不提前扣；真正交付才关单',async()=>{
+test('历史记录：玩家说以后送已有帕子，不等收场、不提前扣；真正交付才关单',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.energy=50;state.inventory=[{name:'素缎帕子',count:2}];");
-  await turn('柿饼我收下了，多谢妹妹。我这儿正有两方素缎帕子，回头挑一方送到你宫里，权作回礼。',taskScene('帕子嫔妾收着，下回还来讨娘娘一杯茶也好。'));
+  await turn('柿饼我收下了，多谢妹妹。我这儿正有两方素缎帕子，回头挑一方送到你宫里，权作回礼。',taskScene('帕子嫔妾收着，下回还来讨娘娘一杯茶也好。'),covenant(agreed('素缎帕子','L1','give')));
   assert.equal(run("state.pending[0]?.dialogueGift.direction"),'give');
   assert.equal(run("pendingDeliveryOf(state.pending[0]).name"),'素缎帕子');
   assert.equal(run("state.inventory[0].count"),2);
   assert.match(run('messages.at(-1)'),/待办已记下.*素缎帕子.*我来办/);
   run(`const deliver={key:pendingKey(state.pending[0]),text:pendText(state.pending[0]),cost:10,
     delivery:{need:{name:'素缎帕子'},it:state.inventory[0]}};
-    Game.applyPendingOutcome(deliver,{narrative:'沈美人收下帕子。',pendingOutcome:{status:'done',accepted:true,success:true,note:'已收。'}})`);
+    Game.applyPendingOutcome(deliver,{narrative:'沈美人收下帕子。',pendingOutcome:finish('done','沈美人收下帕子。')})`);
   assert.equal(run("state.inventory[0].count"),1);
   assert.equal(run("state.pending.length"),0);
 });
@@ -335,11 +359,11 @@ const incomingWithProp=(act,speech,actor='沈美人')=>({scene:{who:'沈美人',
   {type:'act',who:actor,text:act},
   {type:'say',who:'沈美人',text:speech}
 ]}});
-test('实机回放：碎绢只在动作里，十一月上旬只在台词里，也能登记冬月并兑现一次',async()=>{
+test('历史记录：碎绢只在动作里，十一月上旬只在台词里，也能登记冬月并兑现一次',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.time.month=10;state.time.xun='下旬';");
   const q='裁得不齐也无妨，那方碎绢我正用得着。今日先不取了，劳妹妹十一月上旬遣人送到含凉殿，我在宫里等便是。';
-  await turn(q,incomingWithProp('（她把袖中碎绢按了按）','是。娘娘既这样说，我十一月上旬便送去含凉殿。娘娘慢走。'));
+  await turn(q,incomingWithProp('（她把袖中碎绢按了按）','是。娘娘既这样说，我十一月上旬便送去含凉殿。娘娘慢走。'),covenant(agreed('碎绢','L3')));
   assert.deepEqual(run("JSON.stringify(state.pending.map(x=>[x.dialogueGift.item,x.work.due]))"),'[["碎绢",5]]');
   assert.match(run("messages.at(-1)"),/待办已记下.*碎绢.*冬月上旬有回音/);
   assert.equal(run("state.inventory.length"),0);
@@ -350,16 +374,16 @@ test('实机回放：碎绢只在动作里，十一月上旬只在台词里，�
   assert.equal(run("state.inventory.find(x=>x.name==='碎绢').count"),1);
   assert.match(run("npcLifeReadyNews().find(r=>r.kind.startsWith('约定/送到')).text"),/碎绢.*尚未收下/);
 });
-test('实机回放：同一句群里另有“不用着急给”，不影响前一件回礼；两个方向可同轮并存',async()=>{
+test('历史记录：同一句群里另有“不用着急给”，不影响前一件回礼；两个方向可同轮并存',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.inventory=[{name:'素缎帕子',count:2}];");
   await turn('如此便说定了。礼尚往来，我这儿正有两方素缎帕子，过几日挑一方送到你宫里。你的碎绢也不用着急今儿就给，三月下旬送来就好。',
-    taskScene('娘娘这么一说，我倒不好白收。帕子我收下，只是别挑太好的料子。'));
+    taskScene('娘娘这么一说，我倒不好白收。帕子我收下，只是别挑太好的料子。'),covenant(agreed('素缎帕子','L1','give')));
   assert.equal(run("state.pending.find(x=>x.dialogueGift.direction==='give')?.dialogueGift.item"),'素缎帕子');
   assert.equal(run("state.pending.length"),1);
   assert.equal(run("state.inventory[0].count"),2);
   const second=fixture();second.run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];state.inventory=[{name:'素缎帕子',count:2}];");
-  await second.turn('我回头送你一方素缎帕子。碎绢下旬劳你送来。',incomingWithProp('她把袖中碎绢按了按。','我下旬便送去含凉殿。'));
+  await second.turn('我回头送你一方素缎帕子。碎绢下旬劳你送来。',incomingWithProp('她把袖中碎绢按了按。','我下旬便送去含凉殿。'),covenant(agreed('素缎帕子','L1','give'),agreed('碎绢','L3')));
   assert.equal(second.run("JSON.stringify(state.pending.map(x=>x.dialogueGift.direction))"),'["give","receive"]');
 });
 test('借动作消解物件时，不借旁人的动作，不把歧义、条件、请求或转述挂成礼约',async()=>{
@@ -383,7 +407,7 @@ test('礼约日期支持十二月与腊月，并在腊月下旬正确排到明�
     run(`sceneCtx.who='沈美人';state.time.month=${month};state.time.xun='下旬';
       const text=${JSON.stringify('我'+raw+'送来碎绢。')};
       sceneCtx.lines=[{who:'npc',name:'沈美人',text}];
-      dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'碎绢',quote:text}]);`);
+      promises([{...promise('碎绢'),quote:text}]);`);
     assert.equal(run('turnDateLabel(state.pending[0].work.due)'),label);
     assert.equal(run('state.pending[0].work.due'),5);
   }
@@ -429,11 +453,11 @@ test('派系的拉拢和盟友更早成立，不改宫谱人物称呼，不跳�
   assert.equal(run("row.stepLine='敌对';row.lastMove=xunSerial(state.time);recalcFactionAttitude(row)"),'压制');
 });
 
-test('NPC 说下次送你普通礼物：不等模型填字段，记在听回话，下一旬才收且只收一次',async()=>{
+test('普通回礼按承诺登记在听回话，下一旬才收且只收一次',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
   for(const phrase of ['我下次送你一盒桂花糕。','我下回便送您一盒桂花糕。']){
-    await turn('说起东市，最近有什么好吃的？',taskScene(phrase));
+    await turn('说起东市，最近有什么好吃的？',taskScene(phrase),covenant(agreed('桂花糕')));
   }
   assert.deepEqual(run("JSON.stringify(state.pending.map(r=>[r.dialogueGift?.direction,r.dialogueGift?.item,r.work?.due]))"),'[["receive","桂花糕",5]]');
   assert.match(run('messages.at(-1)'),/待办已记下.*桂花糕/);
@@ -460,7 +484,7 @@ test('收尾不凭旁人动作办结礼约，也不凭问句去掉问号或一�
   run(`sceneCtx.who='沈美人';
     const q='我改日给您送好布。';
     sceneCtx.lines=[{who:'npc',name:'沈美人',text:q}];
-    dialogueGiftPromises(state,sceneCtx,[{direction:'receive',npc:'沈美人',item:'好布',quote:q}]);
+    promises([{...promise('上等素绢'),quote:q}]);
     const quote='将好布递给了你。';
     const forged={op:'done',result:'success',id:'T1',source:'act',speaker:'闻采女',quote};
     settleDialogueTasks(state,{taskUpdates:[forged]},dialogueTaskEntries(state),[{type:'act',who:'闻采女',text:quote}],sceneCtx,{fullReview:true});`);
@@ -483,10 +507,10 @@ test('多人同场，非当前对话对象亲口许礼也按本人登记；读�
     {type:'say',who:'沈美人',text:'今儿这茶正好。'},
     {type:'say',who:'闻采女',text:'我下次送你一盒桂花糕。'}
   ]}};
-  await turn('这茶闻着真香。',reply);
+  await turn('这茶闻着真香。',reply,covenant(agreed('桂花糕','L3','receive','闻采女')));
   assert.equal(run('JSON.stringify(state.pending?.map(r=>[r.dialogueGift?.npc,r.dialogueGift?.item,r.work?.due]))'),'[["闻采女","桂花糕",5]]');
   assert.match(run('messages.at(-1)'),/待办已记下.*闻采女.*桂花糕/);
-  await turn('好呀。',reply);
+  await turn('好呀。',reply,covenant(agreed('桂花糕','L6','receive','闻采女')));
   assert.equal(run('state.pending.length'),1);
   run("state.pending=normalizePending(JSON.parse(JSON.stringify(state.pending)),state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
   assert.equal(run('state.inventory.length'),0);

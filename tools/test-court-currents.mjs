@@ -356,7 +356,7 @@ test('主动布局确被当面揭穿，只结算一次；真实把柄也会被�
   assert.equal(r('state.relationships.王贵妃.value'),-1);
   assert.equal(r('spyLeverageRows().length'),0);
   assert.equal(r('state.layoutResults.length'),1);
-  assert.equal(r('state.layoutResults[0].effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+  assert.equal(r('state.layoutResults[0].effect'),'王贵妃忌惮 +2 · 你的忌惮 −2 · 对你的好感 −1');
   assert.match(r('notes.join(" ")'),/布局被反击.*忌惮 −2/);
   assert.doesNotMatch(r('courtCrisisAftermath()'),/近日主控失势/);
   r('go(3)');

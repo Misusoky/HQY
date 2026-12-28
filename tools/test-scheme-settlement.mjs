@@ -127,14 +127,21 @@ test('现场回应「嫔妾收回」可承接前一句指控，旁人和将来�
 });
 test('拒绝替彩线案作证不挂账；无诏命且来人退下可移除相符旧任务',()=>{
   const {run}=fixture();
-  run(`state.pending=[{id:'ribbon',t:'听雨轩彩线账亏空'},{id:'mail',t:'回家书'}];
-    const p={statePatch:{'pending.add':[{title:'听雨轩彩线账续查'},{title:'给母亲送信'}]}};
-    const lines=[{who:'me',text:'那两束彩线本宫没亲眼见过，不替听雨轩作证。今天不再查这一笔。'},
-      {who:'npc',text:'奴才没奉诏命，这就回去回明。'}];
-    limitUnacceptedCourtWork(p,lines);Object.assign(globalThis,{out:p.statePatch});`);
-  assert.equal(run("out['pending.add'][0].title"),'给母亲送信');
-  assert.equal(run("out.pending.remove[0].id"),'ribbon');
-  assert.equal(run("out.pending.remove.length"),1);
+  run(`state.npcs.管事={name:'管事',rank:'内侍',known:true};
+    state.pending=[{id:'ribbon',t:'听雨轩彩线账亏空',dialogueTask:{npc:'管事',actor:'npc',scope:'ordinary'},work:{who:'管事',due:16}},{id:'mail',t:'回家书'}];
+    const p={statePatch:{'pending.add':[{title:'听雨轩彩线账续查'},{title:'给母亲送信'}]},
+      taskUpdates:[{id:'T1',op:'done',result:'failed',stage:'withdrawn',line:'L1',source:'player'}]};
+    sceneCtx={who:'管事',lines:[{who:'me',listener:'管事',text:'那两束彩线本宫没亲眼见过，不替听雨轩作证。今天不再查这一笔。'},
+      {who:'npc',name:'管事',text:'奴才没奉诏命，这就回去回明。'}]};
+    const rows=Game.sceneItemReviewRows(sceneCtx);
+    guardDialoguePatch(p,sceneCtx);
+    bindDialogueEvidence(p,rows);
+    settleDialogueTasks(state,p,dialogueTaskEntries(state,sceneCtx),rows,sceneCtx);`);
+  assert.equal(run("p.statePatch['pending.add']"),undefined);
+  assert.equal(run("state.pending.map(x=>x.id).join()"),'mail');
+  assert.equal(run("state.dialogueTaskClosed.length"),1);
+  assert.equal(run("state.dialogueTaskClosed[0].id"),'ribbon');
+  assert.equal(run("state.dialogueTaskClosed[0].stage"),'withdrawn');
 });
 
 test('真实裁决已经在场演出，收尾丢失标签或误标未定也不会翻案',()=>{

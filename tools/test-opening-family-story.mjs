@@ -215,7 +215,7 @@ test('内置十份随机身世所述亲眷均可落谱，短称“父有”“�
   const {run}=fixture();
   assert.equal(run('FAMILY_ORIGIN_PRESETS.length'),10);
   assert.equal(run('FAMILY_ORIGIN_PRESETS.every(text=>customFamilyRoster(text,[]).length>0)'),true);
-  assert.equal(run(`customFamilyRoster(FAMILY_ORIGIN_PRESETS.find(x=>x.includes('父由科举入仕')),[]).find(x=>x.role==='父亲')?.status`),'在世');
+  assert.equal(run(`customFamilyRoster('家中：父由科举入仕，现任知县；母亲理家。',[]).find(x=>x.role==='父亲')?.status`),'在世');
 });
 
 test('原例：父母幼时死于战乱，开局与家谱都注明已故，不开放家书或打听',async()=>{

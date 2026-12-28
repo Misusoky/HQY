@@ -98,7 +98,8 @@ test('大事记提取更早的相关结果，不翻近期杂事；新话题没�
   assert.match(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/早前：.*已入系/);
   assert.doesNotMatch(run("chronicleContinuity(state,'来问沈贵人入系','沈贵人')"),/小厨房/);
   assert.equal(run("chronicleContinuity(state,'赏花')"),'');
-  assert.match(run("storyOutputChecklist('scene')"),/只一句.*是……还是…….*不是……而是……/);
+  assert.match(run("storyOutputChecklist('scene')"),/本人话语用 say.*引文用 quote.*旧事沿用已有进度/);
+  assert.match(run("storyOutputChecklist('settle')"),/整场原话和旧待办.*接手与送达分开记/);
 });
 
 test('宫务纪事：彩线旧账只记一次，按实据更新，未成不误记为办结',()=>{

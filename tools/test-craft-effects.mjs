@@ -51,11 +51,13 @@ test('待客香在实际会见才核销，仅一场；留到下一旬，换人�
 });
 test('代送须本人真实接受且用过，才加气血一次；未服、旁人用、将来服均不加',()=>{
   const run=fixture();
-  for(const use of ['', '王贵妃说打算明日服下「疏月丸」。','王贵妃的宫女亲自服下「疏月丸」。','王贵妃亲自服下「疏月丸」。']){
+  for(const [use,usedBy,expected] of [['','',45],['王贵妃说打算明日服下「疏月丸」。','',45],
+      ['王贵妃的宫女亲自服下「疏月丸」。','青禾',45],['王贵妃亲自服下「疏月丸」。','王贵妃',55]]){
     run("state.npcs.王贵妃.formulaVitality=45; var parcel={t:'托药',proxyGift:{carrier:'青禾',target:'王贵妃',item:{name:'疏月丸',count:1,category:'药',crafted:true,craftFx:'recovery'}}}; state.pending=[parcel];");
     const narr='王贵妃当场收下「疏月丸」。'+use;
-    assert.equal(run("Game.finishProxyGift(parcel,{status:'received',quote:'王贵妃当场收下「疏月丸」',narrative:"+JSON.stringify(narr)+"},{quiet:true})"),true);
-    assert.equal(run('state.npcs.王贵妃.formulaVitality'),use==='王贵妃亲自服下「疏月丸」。'?55:45);
+    const receipt={status:'received',quote:'王贵妃当场收下「疏月丸」',narrative:narr,usedBy,useQuote:usedBy?use:''};
+    assert.equal(run("Game.finishProxyGift(parcel,"+JSON.stringify(receipt)+",{quiet:true})"),true);
+    assert.equal(run('state.npcs.王贵妃.formulaVitality'),expected);
     assert.equal(run("Game.finishProxyGift(parcel,{narrative:"+JSON.stringify(narr)+"},{quiet:true})"),false);
   }
   assert.equal(run("craftRecoveryEligible('赵美人')"),false);

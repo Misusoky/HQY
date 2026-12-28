@@ -104,9 +104,15 @@ test('对手门下的熟手能照旧当差，宣功不泄露私交，不另弹�
 });
 test('口头提议不任命，本人当面辞差后撤下现有承诺，不能再硬派',()=>{
   const r=fixture();
-  r(`act('take');const say=text=>recordFeastRefusals([{who:'npc',name:'方嫔',text}]);say('要不我来引座？')`);
+  r(`act('take');const say=(text,stage)=>{
+    const rows=[{type:'say',who:'方嫔',text}],ctx={who:'方嫔'};
+    const p={dialogueFacts:stage?[{kind:'office',target:'player',stage,line:'L1',serial:feastJob().serial,action:'lead',effective:true}]:[]};
+    bindDialogueEvidence(p,rows);settleDialogueFacts(state,p,ctx,rows);
+  };say('要不我来引座？','proposed')`);
   assert.equal(r('feastJob().lead'),'');
-  r("act('lead','方嫔');say('妾身不能再替娘娘引座。')");
+  r("act('lead','方嫔');say('妾身不能再替娘娘引座。');");
+  assert.equal(r('feastJob().lead'),'方嫔');
+  r("say('妾身不能再替娘娘引座。','withdrawn')");
   assert.equal(r('feastJob().lead'),'');
   assert.equal(r("reload();act('lead','方嫔')"),false);
   assert.equal(r('state.pending.length'),0);

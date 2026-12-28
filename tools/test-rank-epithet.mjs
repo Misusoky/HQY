@@ -6,7 +6,7 @@ import vm from 'node:vm';
 function fixture(){
   const els=new Map();
   const get=id=>{
-    if(!els.has(id))els.set(id,{textContent:'',classList:{toggle(_cls,on){this.on=on}},style:{}});
+    if(!els.has(id))els.set(id,{textContent:'',setAttribute(name,x){this[name]=x},removeAttribute(name){delete this[name]},toggleAttribute(name,on){this[name]=on},classList:{toggle(_cls,on){this.on=on}},style:{},dataset:{}});
     return els.get(id);
   };
   get('#tbEpithetStat').parentElement=get('.gb-stats');
@@ -24,7 +24,7 @@ test('和亲旧档拆封号，已晋位存档恢复封号且不动当前位份',
   assert.equal(run(`state={openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'从二品贤妃'},npcs:{}};
     normalizeProtagonistRank(state);
     [state.protagonist.rankEpithet,state.protagonist.rank,sceneAddress('皇后').callMe].join('|')`),'宁|从二品贤妃|宁贤妃');
-  assert.match(run('addressBrief(state)'),/封号「宁」.*当前正式称谓「宁贤妃」/);
+  assert.match(run('addressBrief(state)'),/现称「宁贤妃」.*升降沿用封号「宁」/);
 });
 
 test('晋升及降位都不接受模型夹带的封号，合称不混入位份',()=>{
@@ -33,7 +33,7 @@ test('晋升及降位都不接受模型夹带的封号，合称不混入位份',
     state={openingRoute:{id:'heqin'},protagonist:{name:'闻人令仪',rank:'正三品宁妃'},turn:12,time:{},npcs:{},relationships:{}};
     normalizeProtagonistRank(state);
     statSnapshot=()=>({at:{}});relSnapshotNum=()=>({});disguiseActive=()=>null;
-    rankLadder=()=>({canPush:true,windowSerial:10});promotionResult=()=>'贤妃';
+    rankLadder=()=>({canPush:true,items:[],windowSerial:10});promotionResult=()=>'贤妃';
     noteFamilyPromotion=()=>{};chronicleAdd=()=>{};toast=()=>{};removeCompletedPlotItems=()=>{};
     servantQuotaSync=()=>{};syncAvatarsToRanks=()=>{};longBuffAfterGains=()=>{};
     applyPatch({protagonist:{rank:'宁贤妃',rankEpithet:'假'},'protagonist.rankEpithet':''});

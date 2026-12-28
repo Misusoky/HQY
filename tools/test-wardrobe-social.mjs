@@ -26,7 +26,7 @@ function fixture(){
     Game.bubbleNode=(side,name,text,segs)=>{bubbles.push({side,name,text});return {}};
     Game.setChatSpeaker=()=>{};UI.flashDeltas=()=>{};
     const open=mark=>{sceneCtx={who:'冯常在',lines:[],cast:[],wardrobeSocial:mark};};
-    const visit=()=>open({kind:'visit',who:'冯常在',turn:state.turn});
+    const visit=(met=true)=>open({kind:'visit',who:'冯常在',turn:state.turn,met});
     const speech=(name,text,evidence)=>Game.bubble('npc',name,text,undefined,evidence);
   `);
   return {run,flush:()=>new Promise(setImmediate)};
@@ -52,10 +52,10 @@ test('本人亲口招呼时主动提衣着：同一场两项都中也只加 1，
 });
 test('闭门、宫人代答、转述和不合喜好都没有效果',async()=>{
   const {run,flush}=fixture();
-  run("visit();speech('迎春','我家小主不便见客。');speech('冯常在','请回吧。');speech('冯常在','引文',[])");
+  run("visit(false);speech('迎春','我家小主不便见客。');speech('冯常在','请回吧。');speech('冯常在','引文',[])");
   await flush();
   assert.equal(run("relNumOf('冯常在')"),40);
-  run("state.dressLayers.full='wardrobe-003';speech('冯常在','进来坐。')");
+  run("visit();state.dressLayers.full='wardrobe-003';speech('冯常在','进来坐。')");
   await flush();
   assert.equal(run("relNumOf('冯常在')"),40);
   assert.equal(run('saves'),0);

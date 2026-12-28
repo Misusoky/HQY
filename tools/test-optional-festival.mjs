@@ -6,7 +6,7 @@ import vm from 'node:vm';
 function fixture(){
   const data=new Map();
   const ctx=vm.createContext({console,window:{addEventListener(){}},setTimeout(){},navigator:{},location:{search:''},
-    document:{documentElement:{dataset:{}},addEventListener(){}},
+    document:{documentElement:{dataset:{}},addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[]},
     localStorage:{getItem:key=>data.get(key)||null,setItem:(key,val)=>data.set(key,val)}});
   for(const p of ['js/content.js','js/rules.js','js/storage.js','js/ui.js','js/game.js'])
     vm.runInContext(readFileSync(p,'utf8'),ctx,{filename:p});
@@ -84,7 +84,7 @@ test('住处和对话的宴席标记由实际图标承载，回到旧宴席页�
   assert.match(css,/\.tab\[data-festival-unread\] \.festival-tab-dot\{display:block\}/);
   assert.doesNotMatch(css,/\.tab\[data-festival-unread\]::before/);
   const run=fixture();
-  run(`document.querySelectorAll=()=>[];document.querySelector=()=>({classList:{add(){},contains(){return false}}});
+  run(`document.querySelectorAll=()=>[];document.querySelector=()=>({toggleAttribute(){},setAttribute(){},classList:{add(){},contains(){return false}}});
     UI.renderSheet=()=>{};Game.openFestival();state.time.month=8;
     if(gongPane!=='宴席')throw Error('测试应从上次已读的宴席页签返回');
     UI.openSheet('宫务');`);

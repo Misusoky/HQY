@@ -83,10 +83,11 @@ test('赏罚和在场对话写入同一值，旧心气不和数值叠加，未�
   assert.equal(run("servantAffinity('小满')"),53);
   run("applyPatch({servantMood:{赵晚晴:'感激',晚晴:'感激'}},new Set(['晚晴']));");
   assert.equal(run("servantAffinity('晚晴')"),99);
-  run("Game.servantReprimand('晚晴');applyPatch({'relationships.小满.value':0,'relationships.赵晚晴.value':-4},new Set(['晚晴']));");
-  assert.equal(run("servantSceneBrief('赵晚晴').affinity"),0);
+  run("Game.servantReprimand('晚晴');const afterReprimand=servantAffinity('晚晴');applyPatch({'relationships.小满.value':0,'relationships.赵晚晴.value':-4},new Set(['晚晴']));");
+  // 关系补丁沿用全局的单次十点上限，未到场者不受影响。
+  assert.equal(run("servantSceneBrief('赵晚晴').affinity"),run('afterReprimand')-10);
   assert.equal(run("servantAffinity('小满')"),53);
-  assert.equal(run("activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length"),0);
+  assert.equal(run("activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length"),1);
 });
 
 test('旧合并档离心事故不复发，保留旧档已查实的事件',()=>{
@@ -131,10 +132,10 @@ test('普通宫人对话收到草稿授权范围和反例，不把草稿当执�
   const run=fixture();
   run(`sceneCtx={who:'晚晴',lines:[{who:'me',text:'先拟个单子给我过目'}]};`);
   const prompt=run("buildSceneSystem('晚晴')");
-  assert.match(prompt,/已答就用，能做先做/);
-  assert.match(prompt,/只请素日走动过的，冷清也无妨/);
-  assert.match(prompt,/不再问请到哪一品，更不先发请帖/);
-  assert.match(prompt,/先送哪封/);
+  assert.match(prompt,/逐件授权范围.*拟稿.*供主控过目/);
+  assert.match(prompt,/未获另行授权不得发帖、送出、花钱或代主控应下/);
+  assert.match(prompt,/暂停或收回就停止未办部分/);
+  assert.ok(run("DUTY_SCOPE_RULES.includes(DUTY_AUTHORIZATION_RULE)"));
   assert.match(prompt,/"draftContacts":/);
   assert.match(prompt,/好感同时反映交情与当差时的信任/);
   assert.doesNotMatch(prompt,/好感管交情，忠心管当差|两项独立/);

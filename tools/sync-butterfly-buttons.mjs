@@ -10,7 +10,8 @@ function fixedLabels(src){
   // 模板里的 > 可能在属性的 JS 表达式中；简单跳过成对引号、模板变量和标签开始。
   const tags=/<button\b(?:[^"'\x60\{>]|"[^"]*"|'[^']*'|\x60[^\x60]*\x60|\$?\{[^{}]*\})*>([\s\S]*?)<\/button>/g;
   for(const m of src.matchAll(tags)){
-    if(m[1].includes('<button'))continue;
+    // 旧式字符串拼接与模板插值一样是动态文字，不能把表达式抄进玩家手册。
+    if(m[1].includes('<button')||/['"]\s*\+|\+\s*['"]/.test(m[1]))continue;
     const label=clean(m[1]).replace(/^[◀›‹↻\s·]+|[◀›‹↻\s·]+$/g,'').trim();
     if(!label||!/[\p{Script=Han}]/u.test(label)||label.length>45||/[{}<>=$\x60]/.test(label))continue;
     rows.push(label);

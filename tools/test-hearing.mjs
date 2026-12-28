@@ -8,18 +8,33 @@ function fixture() {
   const get=id=>{if(!boxes.has(id))boxes.set(id,{classList:{add(){},remove(){}},innerHTML:''});return boxes.get(id)};
   const cx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},navigator:{},
     location:{protocol:'file:',search:''},localStorage:{getItem(){}},setTimeout(){},setInterval(){},clearTimeout(){},
-    MAX_OUTPUT_TOKENS:400, $:get, UI:{markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[], AbortController,
+    MAX_OUTPUT_TOKENS:400, $:get, configuredApi:s=>s, UI:{isEmperorId:id=>id==='皇帝',markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[], AbortController,
   });
   for(const path of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
   const run=s=>vm.runInContext(s,cx);
   const requestScene=run('Game.requestScene');
-  run(`state={turn:5,time:{},inventory:[],npcs:{},schemes:[{id:'case1',who:'管事',clueAt:4,fireAt:5,supply:{ledger:true,witness:true,order:true}}]};
+  run(`state={turn:5,time:{},inventory:[],npcs:{管事:{name:'管事'},王贵妃:{name:'王贵妃'},席间内侍:{name:'席间内侍'}},schemes:[{id:'case1',who:'管事',clueAt:4,fireAt:5,supply:{ledger:true,witness:true,order:true}}]};
     xunSerial=()=>state.turn; syncActionState=()=>{}; logXunAction=()=>{};
     Game.renderActChip=()=>{}; Game.bubble=(kind,name,text)=>calls.push(text);
     Game.requestScene=(...args)=>calls.push(args);
     finishSupplyCase=(sc,action)=>{calls.push(action);sc.done=true; if(action==='expose')state.palaceOffice={name:'份例核查'};return '结案';};
     updateSupplyPlot=()=>{};withDeltas=fn=>fn();toast=text=>calls.push(text);loadSettings=()=>({apiKey:'fixture'});
     sceneCtx={who:'管事',round:1,lines:[],supplyHearing:{id:'case1',action:'expose',goal:'查实授意',proof:'副册、签证、传令存根',standard:'逐一核对'}};`);
+  run(`
+    function checkedGift(p,gift){
+      giftAllowed=()=>true;
+      const {who,item,intentText}=gift;
+      sceneCtx.lines=[{who:'me',listener:who,text:intentText},{who:'npc',name:who,text:p.scene.parts[0].text}];
+      sceneCtx.itemSelections=[{...gift,basis:0}];
+      const rows=Game.sceneItemReviewRows(sceneCtx),items=Game.sceneItemCandidates(sceneCtx,rows);
+      p.sceneItemTransfers=['gifted','delivered'].includes(p.itemOutcome)?[{
+        id:'I1',item:item.name,stage:'done',action:'handover',sender:'player',recipient:who,gift:p.itemOutcome==='gifted',
+        basis:'L1',line:'L2',count:1
+      }]:[];
+      reviewedDialoguePayloads.add(p);
+      const posted=Game.settleSceneItemReview(p,sceneCtx,items,rows);
+      Game._giftResolve(p,gift,posted);
+    }`);
   return { run,get,requestScene };
 }
 
@@ -36,19 +51,26 @@ test('证据只开启对证，不能直接结案；办案入口检查证据、�
 
 test('未作答、空泛回答、伪造原话和拒绝判词都不会授予核查权；有效应答才落账',()=>{
   const {run,get}=fixture();
-  run("phase='EVENT_CHOICE';Game.sceneEnd()");
+  run(`phase='EVENT_CHOICE';
+    const proof=['ledger','witness','order'].map(kind=>({kind,line:'L1',applied:true}));
+    const judgment=(success,reason,evidence=[])=>Game.finishSupplyHearing({supplyVerdict:{
+      caseId:'case1',action:'expose',stage:success?'done':'failed',success,effective:true,reason,evidence}});
+    sceneCtx.lines=[{who:'me',text:'甲'}];judgment(true,'证据成立',proof);`);
+  assert.match(run('calls.at(-1)'),/回避/);
+  assert.equal(run('state.palaceOffice'),undefined);
+  run("state.schemes[0].who='王贵妃';sceneCtx.supplyHearing.host='管事';sceneCtx.lines=[];phase='EVENT_CHOICE';Game.sceneEnd()");
   assert.match(run('calls.at(-1)'),/没有当面陈说/);
   assert.equal(run('state.palaceOffice'),undefined);
-  run(`sceneCtx.lines=[{who:'me',text:'我没什么要说的'}];Game.finishSupplyHearing({supplyVerdict:{success:true,reason:'答得不错',quote:'我没什么要说的'}})`);
+  run(`sceneCtx.lines=[{who:'me',text:'我没什么要说的'}];judgment(false,'本轮未引用案卷材料')`);
   assert.equal(run('state.palaceOffice'),undefined);
   assert.equal(run('state.schemes[0].supply.hearingAttemptTurn'),5);
   assert.equal(run(`supplyHearingRoute(state.schemes[0],'expose',5,5)`),null);
   assert.ok(run(`supplyHearingRoute(state.schemes[0],'expose',6,6)`));
-  run(`state.turn++;sceneCtx.lines=[{who:'me',text:'请对验副册，再核经手人签证和传令存根'}];Game.finishSupplyHearing({supplyVerdict:{success:true,reason:'证据成立',quote:'这句并不是玩家说的'}})`);
+  run(`state.turn++;sceneCtx.lines=[{who:'me',text:'请对验副册，再核经手人签证和传令存根'}];judgment(true,'证据成立',proof.map(r=>({...r,quote:'这句并不是玩家说的'})))`);
   assert.equal(run('state.palaceOffice'),undefined);
-  run(`state.turn++;Game.finishSupplyHearing({supplyVerdict:{success:false,reason:'没讲清签押和授意者的联系'}})`);
+  run(`state.turn++;judgment(false,'没讲清签押和授意者的联系')`);
   assert.equal(run('state.palaceOffice'),undefined);
-  run(`state.turn++;Game.finishSupplyHearing({supplyVerdict:{success:true,reason:'把副册和签押均解释清楚',quote:'核经手人签证和传令存根'}})`);
+  run(`state.turn++;judgment(true,'把副册和签押均解释清楚',proof)`);
   assert.equal(run('state.palaceOffice.name'),'份例核查');
   assert.equal(run('state.schemes[0].done'),true);
   assert.match(get('#chatOpts').innerHTML,/继续/);
@@ -94,9 +116,11 @@ test('日常开场可以没有输赢，普通接话与互动启用各自的结�
   requestScene.call(run('Game'),'赠礼','赠礼',500,true,true,false,{item:{name:'食盒'}});
   requestScene.call(run('Game'),'问诊','问诊',500,true,true,false,null,{kind:'consult'});
   const opening=run("buildStaticSystem('event')");
-  assert.match(opening,/送小礼可以没有输赢/);
+  assert.ok(opening.includes(run('SCENE_DRAMATIC_FOCUS')));
+  assert.match(opening,/寻常寒暄可以只聊眼前/);
   assert.doesNotMatch(opening,/至少一项选择可能带来明确损失|【互动当场结算】/);
-  for(const prompt of [opening,...run('calls')])assert.match(prompt,/先判断对方此刻来做什么/);
+  for(const prompt of [opening,...run('calls')])assert.ok(prompt.includes(run('SCENE_KNOWLEDGE_RULE')));
+  for(const prompt of run('calls'))assert.ok(prompt.includes(run('SCENE_TURN_RULE')));
   assert.match(run('calls[0]'),/【普通接话】.*statePatch=\{\}/);
   assert.doesNotMatch(run('calls[0]'),/【互动当场结算】/);
   for(const prompt of run('calls.slice(1)')){
@@ -172,15 +196,15 @@ test('冯宝林怀疑别有用心：解释菱角或问她听出了什么，不�
 test('节宴对话把当前地点和玩家追问送给模型，不拿住处或轮数覆盖',()=>{
   const {run}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  run("UI.isEmperorId=()=>false;Game.homeLocation=()=> '含凉殿正殿';state.location='含凉殿正殿';state.protagonist={name:'闻人令仪',rank:'妃'};fmtTime=()=> '七月上旬';sceneCtx={who:'王贵妃',round:7,banquet:{name:'七夕乞巧宴'},meta:{when:'七月初七 酉时',where:'乞巧楼前庭'},lines:[{who:'npc',name:'席间内侍',text:'含凉殿那一笔没有签押。'},{who:'me',text:'把当值的人请来，当面对证。'}],ledger:['含凉殿领物簿签押空白']}");
+  run("UI.isEmperorId=()=>false;Game.homeLocation=()=> '含凉殿正殿';state.location='含凉殿正殿';state.protagonist={name:'闻人令仪',rank:'妃'};fmtTime=()=> '七月上旬';sceneCtx={who:'王贵妃',round:7,banquet:{name:'七夕乞巧宴'},meta:{when:'七月初七 酉时',where:'乞巧楼前庭'},lines:[{who:'npc',name:'席间内侍',text:'含凉殿那一笔没有签押。'},{who:'me',listener:'王贵妃',text:'把当值的人请来，当面对证。'}],ledger:['含凉殿领物簿签押空白']}");
   const prompt=run("buildSceneSystem('王贵妃')");
   assert.match(prompt,/"location":"乞巧楼前庭"/);
   assert.match(prompt,/"residence":"含凉殿正殿"/);
-  assert.match(prompt,/空押记只能说明没有留下签押/);
-  assert.match(prompt,/能当场做到就把过程一句带过/);
+  assert.match(prompt,/查验选一条足以改变判断的新证据，明说它能证明到哪一步/);
+  assert.match(prompt,/由经手人做出眼下可行的一步，或说明具体的障碍/);
   assert.match(run('Game.sceneContextBlock()'),/七月初七 酉时｜乞巧楼前庭[\s\S]*把当值的人请来，当面对证/);
   assert.doesNotMatch(run('Game.sceneRound.toString()'),/宴已过半|事已定局/);
-  assert.match(run('SCENE_MODULE'),/冲突要说明具体指控、依据和眼前得失/);
+  assert.match(run('SCENE_MODULE'),/冲突交代指控、依据与得失/);
   assert.match(run('buildSettleSystem()'),/不能宣布罪责成立、调查办成或无故授予权限/);
 });
 
@@ -303,11 +327,11 @@ test('眼线优先获得一个既有近况名额；没见闻或安插前的事�
 
 test('晚晴收下薄荷凉糕：赠礼好感和融洽偶遇分开，同场陈旧绝对值不覆盖赠礼',()=>{
   const {run}=fixture();
-  run("UI.isEmperorId=()=>false;UI.updateStatusbar=()=>{};state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};state.inventory=[{name:'薄荷凉糕',count:1}];consumeInventoryRef=it=>{state.inventory=[];return true};flushAcquired=()=>{};applyDossier=()=>{};applyPatch=patch=>{let v=patch['relationships.晚晴.value'];if(v!=null)relSetNum('晚晴',v)};const item=state.inventory[0];sceneCtx={who:'晚晴',round:2,brief:{kind:'encounter',opponent:'晚晴'},lines:[{who:'me',text:'辛苦了，吃点东西吧。'}]};Game._giftResolve({narrative:'',itemOutcome:'gifted',scene:{parts:[{who:'晚晴',type:'say',text:'娘娘费心。这凉糕奴婢收着。'}]}},{item,who:'晚晴',intentText:'辛苦了，吃点东西吧。',canTransfer:true});");
+  run("UI.isEmperorId=()=>false;UI.updateStatusbar=()=>{};state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};state.inventory=[{name:'薄荷凉糕',count:1}];consumeInventoryRef=it=>{state.inventory=[];return true};flushAcquired=()=>{};applyDossier=()=>{};applyPatch=patch=>{let v=patch['relationships.晚晴.value'];if(v!=null)relSetNum('晚晴',v)};const item=state.inventory[0];sceneCtx={who:'晚晴',round:2,brief:{kind:'encounter',opponent:'晚晴'},lines:[{who:'me',text:'辛苦了，吃点东西吧。'}]};checkedGift({narrative:'',itemOutcome:'gifted',scene:{parts:[{who:'晚晴',type:'say',text:'娘娘费心。这凉糕奴婢收着。'}]}},{item,who:'晚晴',intentText:'辛苦了，吃点东西吧。',canTransfer:true});");
   assert.equal(run("relNumOf('晚晴')"),11);
   assert.equal(run('sceneCtx.gifts[0].delta'),1);
-  assert.equal(run("calls.find(x=>typeof x==='string'&&x.includes('赠礼'))"),'赠礼 · 收下「薄荷凉糕」｜晚晴 好感 +1');
-  run("const ending={gardenRapport:'cordial',statePatch:{'relationships.晚晴.value':11}};settleGardenRapport(ending,sceneCtx);applyPatch(ending.statePatch)");
+  assert.equal(run("calls.find(x=>typeof x==='string'&&x.includes('赠礼'))"),'赠礼 · 晚晴收下「薄荷凉糕」×1｜好感 +1');
+  run("sceneCtx.lines.push({who:'me',listener:'晚晴',text:'趁凉快聊聊天吧。'},{who:'npc',name:'晚晴',text:'今日倒有些趣事。'});const ending={dialogueFacts:[{kind:'rapport',action:'garden',result:'cordial',independent:true,stage:'done',effective:true,basis:'L3',line:'L4'}],statePatch:{'relationships.晚晴.value':11}};bindDialogueEvidence(ending,Game.sceneItemReviewRows(sceneCtx));reviewedDialoguePayloads.add(ending);settleGardenRapport(ending,sceneCtx);applyPatch(ending.statePatch)");
   assert.equal(run("relNumOf('晚晴')"),12);
   run("const rude={gardenRapport:'strained',statePatch:{'relationships.晚晴.value':10}};settleGardenRapport(rude,sceneCtx);applyPatch(rude.statePatch)");
   assert.equal(run("relNumOf('晚晴')"),10);
@@ -342,7 +366,7 @@ test('行囊按模型的最终判定扣一件，展示、拒收与未提交成�
       state.npcs={晚晴:{name:'晚晴',rank:'宫女'}};state.relationships={晚晴:{type:'好感',value:10}};
       sceneCtx={who:'晚晴',lines:[]};UI.isEmperorId=()=>false;flushAcquired=()=>{};applyDossier=()=>{};
       consumeInventoryRef=it=>{it.count--;return true};applyPatch=patch=>{calls.push(patch)};
-      Game._giftResolve({giftReception:'warm',itemOutcome:${JSON.stringify(outcome)},
+      checkedGift({giftReception:'warm',itemOutcome:${JSON.stringify(outcome)},
         scene:{parts:[{type:'say',who:'晚晴',text:'奴婢知道了。'}]},
         statePatch:{'inventory.add':[{name:'薄荷凉糕',count:-1}],'inventory.0.count':0}},
         {item:state.inventory[0],who:'晚晴',intentText:${JSON.stringify(intentText)},canTransfer:true});`);
