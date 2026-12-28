@@ -33,6 +33,10 @@ function storyRecordKnown(s,row,who){
   }
   return true;
 }
+// 原文留给玩家。专门办理的实务只用已经核对的经手回执承接，不能再读出一笔未入账的交付。
+function storyRecordNarrative(row){
+  return String(row?.receiptOnly?row.log||'':row?.narrative||'');
+}
 function knownLastNode(s,who){
   if(!s?.lastNode||retiredHeqinRecord(s,s.lastNode))return;
   if(Array.isArray(s.lastNodeKnownTo))return storyAudienceAllows(s,s.lastNodeKnownTo,who)?s.lastNode:undefined;
@@ -63,7 +67,7 @@ function npcFocusIds(msg,s,exits=storyExitAliases(s),speaker=dialogueFocus()){ /
   mentions(String(msg||''));
   const last=typeof history!=='undefined'&&Array.isArray(history)?history.at(-1):null;
   mentions(knownLastNode(s,speaker)||'');
-  if(storyRecordKnown(s,last,speaker))mentions([last.narrative,last.log].join('\n'));
+  if(storyRecordKnown(s,last,speaker))mentions([storyRecordNarrative(last),last.log].join('\n'));
   return focus;
 }
 // 不截断玩家点名的旧物与在办凭证。近物只补足窗口，相关物件按原先顺序列出。
@@ -640,14 +644,14 @@ function buildMessages(userMsg,opts){
   const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall,speaker,opts?.plotIds)}];
   if(!noHistory){
     const window=history.filter(h=>storyRecordKnown(state,h,speaker)).slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
-    const past=recall?window.filter(h=>[h.log,h.narrative,h.focus,h.choice].every(recall.keep)):window;
+    const past=recall?window.filter(h=>[h.log,storyRecordNarrative(h),h.focus,h.choice].every(recall.keep)):window;
     const recent=past.slice(-HISTORY_FULL_TURNS),old=past.slice(0,-HISTORY_FULL_TURNS);
     if(old.length){ // 更早的旬合并成一段摘要，避免几十条 messages 反复携带
       msgs.push({role:'user',content:'既往旬摘要（供承接，不必复述）：\n'+old.map(h=>`第${xunNoOf(h.turn)}旬：${String(h.log||'(平静的一旬)').slice(0,100)}`).join('\n')});
     }
     for(const h of recent){
       msgs.push({role:'user',content:`第${xunNoOf(h.turn)}旬：玩家生活重心「${String(h.focus||'').slice(0,120)}」${h.choice?`；突发事件应对「${String(h.choice).slice(0,240)}」`:''}`});
-      msgs.push({role:'assistant',content:String(h.narrative||'').slice(0,NARRATIVE_LIMIT)});
+      msgs.push({role:'assistant',content:storyRecordNarrative(h).slice(0,NARRATIVE_LIMIT)});
     }
   }
   // 后台人选不参与当前场景的焦点判定，不因这一步扩大人物档案。

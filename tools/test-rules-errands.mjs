@@ -312,3 +312,72 @@ test('收场新写的签收行、空场与转述都不能让原单扣物。真�
   run('trySeal([yes,yes],1)');
   assert.deepEqual(json('stats()'),[0,70-run('fee'),1,3,2,0]);
 });
+
+test('交物回执核签完整原句和原经手人。否定、条件和提问不能截成结果，拒收记为未交成而非整单已了结',async()=>{
+  for(const statement of [
+    "finish({completionEvidence:'素心收到了'},'若素心收到了，便可与我说。')",
+    "finish({completionEvidence:'是今日送到'},'是今日送到？')",
+    "finish({completionEvidence:'收下了。'},'她并未收下了。')",
+    "finish({npc:'春岚'})","finish({confirmed:false})","finish({effective:false})","finish({confirmed:'是'})"
+  ]){
+    const {run,json}=dispatch();
+    await run("begin(()=>{const p="+statement+";p.statePatch.log='两件都收齐了';return p})");
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('stats()'),[1,70,3,3,2,0]);
+    assert.match(run('state.lastNode'),/未核实/);
+    assert.doesNotMatch(run('history.at(-1).log'),/两件都收齐了/);
+  }
+  const {run,json}=dispatch();
+  await run(`begin(()=>{
+    const refusal='素心推还了香囊。',p=finish({completionEvidence:refusal,note:'已收了',success:false,accepted:false},
+      refusal+'有人误传已领过实物。');
+    p.statePatch.log='香囊已收齐';return p
+  })`);
+  assert.deepEqual(json('stats()'),[1,70,3,3,2,0]);
+  assert.match(run('state.lastNode'),/未交成.*原单保留.*推还/);
+  assert.match(run('history.at(-1).narrative'),/有人误传/);
+  assert.deepEqual(json('history.at(-1).knownTo'),['素心']);
+  run('reset()');
+  const heard=run('JSON.stringify(buildMessages("相见",{kind:"event",openingWho:"素心"}))');
+  assert.match(heard,/未交成/);
+  assert.doesNotMatch(heard,/已领过实物|香囊已收齐/);
+  assert.doesNotMatch(run('JSON.stringify(buildMessages("相见",{kind:"event",openingWho:"春岚"}))'),/未交成|推还了香囊/);
+});
+
+test('个人原单到期只听实际完整回话。拒绝、来历不明和接口失败互不冒充，假结果不计拖延次数',async()=>{
+  const {run,json}=dispatch();
+  run(`row.work={who:'素心',due:state.turn,note:'已收实物',next:'听签收回报',delivery:false};
+    const arrival='素心回话：「收条已经交到。」';
+    const valid={id:row.id,status:'done',success:true,completionEvidence:'收条已经交到。',note:'另赏白银千两'};
+    const hear=props=>{
+      phase='FOCUS_SELECT';lastRequest=null;
+      responses.push(()=>({narrative:arrival,pendingOutcome:{...valid,...props}}));
+      return Game.pendingAction(key)
+    };
+    Game.backHome=()=>phase='FOCUS_SELECT';`);
+  for(const bad of ["{id:'another'}","{npc:'春岚'}","{confirmed:false}","{effective:false}","{success:'true'}",
+    "{goalReached:false}","{completionEvidence:'已经交到。'}","{accepted:true}","{status:'waiting',wait:-1}"]){
+    await run("hear("+bad+")");
+    assert.deepEqual(json('[state.pending.length,row.work.replyMisses||0,state.energy,good.count]'),[1,0,70,3],bad);
+  }
+  await run("hear({})");
+  assert.deepEqual(json('errors'),[]);
+  assert.deepEqual(json('stats()'),[0,70,3,3,2,0]);
+  assert.match(run('state.chronicle.at(-1).text'),/办结.*收条已经交到/);
+  assert.doesNotMatch(run('JSON.stringify(state.chronicle)'),/另赏白银/);
+});
+
+test('具名委办的主动问询与约期问询共享原话和布尔值核查，不能把问句的一截当作承办人已完成',()=>{
+  const {run}=dispatch();
+  run(`delete row.work.delivery;row.dialogueTask={actor:'npc',npc:'素心',scope:'ordinary'};
+    const act={text:row.t,key,order:dialogueWorkOrder(row)};
+    const check=(reply,story,extra={})=>{
+      const payload={narrative:story,pendingOutcome:{...act.order,status:'done',success:true,completionEvidence:reply,...extra}};
+      return [activePendingReply(act,row,payload),finalPendingReply(act,row,payload)]
+    };`);
+  for(const bad of ["'已经交了','已经交了？'","'已经交了。','我没说已经交了。'","'我交了。','我交了。',{confirmed:'true'}",
+      "'我交了。','我交了。',{accepted:'yes'}","'我交了。','我交了。',{npc:'春岚'}"]){
+    assert.ok(run("check("+bad+").every(r=>r.unresolved)"),bad);
+  }
+  assert.ok(run("check('我交了。','素心答道：「我交了。」').every(r=>r.success&&r.status==='done')"));
+});
