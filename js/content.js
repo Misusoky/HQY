@@ -1015,7 +1015,7 @@ const DRESSING_PROMPT=[
 
 const SCENE_PARTS_RULES = [
 '【喜好】开场若本人亲口肯定自己的明确喜好，scene.disclosures 逐件填 {kind:"taste",stage:"done",effective:true,disclosed:true,npc:发言者键,target:本人键,topic:"food 或 color 或 style",value:标准名,quote:本人原话}。无披露省略。主控接话后改用 dialogueFacts 和 dialogueCheck:action，引用本人行，传闻、推测、否定和转述不得认作亲口表态。',
-'【知情和换人】开场只有使者到场，scene.envoy 填 {from:未到场的主人键,who:实际使者称谓}，由使者说话。口信原文用 quote，主人不列入场。本人后来确已出现并直接开口时填 scene.entered 本人键、scene.entryQuote 引用本轮 narr 或 narrative 中写明入场的原文。实际交接后填 scene.focus 为新的当面对话人。离场写 scene.departures:[{who,quote:逐字引用完整退场 narr}]。主谈者若无人接替只写告辞，等玩家收场。每个 say 写明 who 和 to（当面听者键，对玩家填 player），按两人当前身份称呼和自称。scene.listeners 仅列本轮真正听到并回应的角色键。不得凭传话替主人签收、许诺或批示。',
+'【知情和换人】开场只有使者到场，scene.envoy 填 {from:未到场的主人键,who:实际使者称谓}，由使者说话。口信原文用 quote，主人不列入场。本人后来确已出现并直接开口时填 scene.entered 本人键、scene.entryQuote 引用本轮 narr 或 narrative 中写明入场的原文。实际交接后填 scene.focus 为新的当面对话人。离场写 scene.departures:[{who,quote:逐字引用完整退场 narr}]。主谈者若无人接替只写告辞，等玩家收场。每个 say 和有交接对象的 act 写明 who 和 to（听者或交接对象键，对玩家填 player），按两人当前身份称呼和自称。scene.listeners 仅列本轮真正听到并回应的角色键。不得凭传话替主人签收、许诺或批示。',
 '【scene.parts】先写实际开口的 speakers（按顺序，至多三人），再写 parts（总长最多 '+SCENE_TEXT_LIMIT+' 字）。每段交代一件事，有内容才写；act／say 先标本人 who，再写 text。',
 'say 直接写此人当面说的话，用中文标点收句，text 填台词本身。act 交代此人一笔可见的动作神态，同人的 act／say 挨着写。',
 'narr 交代客观经过、其他人动作、时地或物件变化，省略 who。quote 记转述、传闻和书信原话，who 标原话者，出处不明可省。也可在 narr 里用「」引用。括号留给动作。',

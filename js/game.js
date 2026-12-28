@@ -391,19 +391,20 @@ function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、
   };
   const sc=payload&&payload.scene;
   const envoy=sceneCtx?.envoy||sceneEnvoy(payload);
-  if(sceneCtx&&sc?.state==='resolve'&&dialogueActiveScene(sceneCtx)){
+  const settling=sceneCtx&&sc?.state==='resolve'&&dialogueActiveScene(sceneCtx);
+  if(settling){
     // 只采纳收场前本人已上屏的实录，不能让收场回包补进一个场外人领取关系收益。
     for(const line of sceneCtx.lines||[])if(line.who==='npc'&&!line.rumor&&!line.layoutHelp&&
-        (!Array.isArray(line.evidence)||line.evidence.length)&&!npcStoryExit(state,line.name))add(line.name);
+        (!Array.isArray(line.evidence)||line.evidence.some(e=>dialogueWitnessFor(e)))&&!npcStoryExit(state,line.name))add(line.name);
   }else if(sc&&typeof sc==='object'){
     add(sc.who);
     if(!dialogueActiveScene(sceneCtx)&&Array.isArray(sc.speakers))sc.speakers.forEach(add);
     if(Array.isArray(sc.parts))sc.parts.forEach(pt=>{if(pt&&!pt.unverified&&['act','say'].includes(pt.type||pt.t))add(pt.who)});
   }
-  if(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.who)add(sceneCtx.who);
-  if(!envoy&&typeof sceneWhoHint!=='undefined'&&sceneWhoHint)add(sceneWhoHint);
+  if(!settling&&sceneCtx?.who)add(sceneCtx.who);
+  if(!settling&&!envoy&&typeof sceneWhoHint!=='undefined'&&sceneWhoHint)add(sceneWhoHint);
   if(envoy){
-    add(envoy.who);
+    if(!settling)add(envoy.who);
     for(const w of out)if(canonicalSceneWho(w)===envoy.from)out.delete(w);
   }
   return out;
@@ -884,7 +885,7 @@ function guardDialoguePatch(p,ctx){
   if(!patch||typeof patch!=='object'||Array.isArray(patch)){p.statePatch={};return}
   // 先取真实言行动作，再让收场渲染补充旁白，场景名单与拟定的收尾台词均不能证明在场。
   const present=ctx?Game.sceneItemReviewRows(ctx):p.scene?Game.sceneParts(p.scene)||[]:null;
-  const speakers=present?new Set(present.filter(r=>!r.unverified&&['act','say'].includes(r.type))
+  const speakers=present?new Set(present.filter(r=>dialogueWitnessFor(r))
     .map(r=>canonicalSceneWho(r.who)).filter(id=>id&&dialogueActorAvailable(state,id))):null;
   // 开场尚可能承载本旬的独立行动。专账一律隔开，单纯接话和散场仅保留原有的叙事及交谈字段。
   for(const key of Object.keys(patch)){
@@ -1157,8 +1158,8 @@ function pendingClosureFromStory(act,item,payload,result,played=[]){
   const quote=typeof result.completionEvidence==='string'?result.completionEvidence.trim():'';
   if(!quote||quote.length>160)return '';
   const npc=item.dialogueTask?.npc;
-  if(played.length&&npc)return played.some(r=>r.who==='npc'&&!r.rumor&&!r.layoutHelp&&
-    canonicalSceneWho(r.name)===npc&&String(r.text||'').includes(quote))?quote:'';
+  if(played.length&&npc)return Game.sceneItemReviewRows({lines:played}).some(r=>dialogueWitnessFor(r)&&
+    canonicalSceneWho(r.who)===npc&&String(r.text||'').includes(quote))?quote:'';
   return String(payload?.narrative||'').includes(quote)?quote:'';
 }
 function pendingClosureGuide(){
@@ -1193,11 +1194,11 @@ function verifiedDialogueOutcome(item,out,story,rows){
      !dialogueActorAvailable(state,order.npc)||!['progress','waiting','done'].includes(out.status)||
      out.status==='done'&&typeof out.success!=='boolean'||out.status!=='done'&&(out.success===true||out.accepted===true)||
      out.accepted===true&&out.success!==true||out.effective===false||out.confirmed===false||
-     out.success&&out.goalReached===false&&out.status==='done')return null;
+     out.goalReached!=null&&out.goalReached!==(out.status==='done'&&out.success===true))return null;
   let quote='';
   if(rows){
     const row=rows[dialogueIndex(out.line)];
-    if(!row||!['say','act'].includes(row.type)||canonicalSceneWho(row.who)!==order.npc||
+    if(!dialogueWitnessFor(row)||canonicalSceneWho(row.who)!==order.npc||
        out.completionEvidence!=null&&out.completionEvidence!==row.text)return null;
     quote=row.text;
   }else{
@@ -1314,7 +1315,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
     if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||
       (ctx?ctx.plotId!==plot.id:!leadIds.includes(plot.id)))continue;
     const line=proof.find(r=>r.text.includes(quote)&&(x.source==='witness'?
-      r.type==='say'&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
+      r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
       ['narr','act'].includes(r.type)));
     if(!line)continue;
     const matching=(state.secrets||[]).filter(s=>s.who===who&&s.text===text);
@@ -5653,7 +5654,7 @@ const Game={
       const isQuote=['quote','quoted','cite','citation','refer','references','引用','转述','引述'].includes(raw);
       const isSay=sayTags.includes(raw);
       const isAct=actTags.includes(raw);
-      const addressed=isSay&&typeof p.to==='string'&&!!p.to.trim();
+      const addressed=(isSay||isAct)&&typeof p.to==='string'&&!!p.to.trim();
       if(isSay&&!addressed)text=fixEmperorMention(text); // 旧接口未标受话者。转述与结构化台词保留原文。
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
       const alias=(isSay||isAct)&&(p.speaker||p.name);
@@ -5764,7 +5765,7 @@ const Game={
       const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text)).map(p=>{
         if(p.type==='act'){
           const act=sceneActPronoun(speaker,p);
-          if(act&&!p.unverified&&!closing)evidence.push({type:'act',text:act});
+          if(act&&!p.unverified&&!closing)evidence.push({type:'act',text:act,...(p.to?{to:p.to}:{})});
           return {act};
         }
         // 结构化台词按原文取证；旧接口仅处理冒用帝王和宫主专称。
@@ -6641,9 +6642,7 @@ const Game={
     if(sceneCtx.pendingGift?.item===it)sceneCtx.pendingGift=null;
     const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(carrierId);
     state.pending=state.pending||[];
-    let seq=(Number(state.dialogueTaskSeq)||0)+1;
-    while(state.pending.some(x=>x.id==='proxy-gift-'+now+'-'+seq))seq++;
-    state.dialogueTaskSeq=seq;
+    const seq=nextDialogueSequence(state);
     const item={id:'proxy-gift-'+now+'-'+seq,t:'托'+carrier+'送「'+name+'」给'+person,touch:now,staleMiss:0,createdTurn:now,
       proxyGift:{carrier:carrierId,target,item:{...it,count},gift:v.gift},
       work:{status:'waiting',note:carrier+'已接手，尚未确认'+person+'收下。',next:'听'+carrier+'复命。',due:now+wait}};
@@ -6668,7 +6667,7 @@ const Game={
         p.proxyReports.filter(r=>r?.id===row.id).length!==1)continue;
       const line=dialogueIndex(v.line),proof=rows[line],who=canonicalSceneWho(proof?.who);
       const original=ctx.gifts?.find(g=>g.deliveryId===row.id);
-      if(!['act','say'].includes(proof?.type)||original&&line<=original.acceptance||line<=(ctx.handoffLines?.get(row.id)??-1)||
+      if(!dialogueWitnessFor(proof)||original&&line<=original.acceptance||line<=(ctx.handoffLines?.get(row.id)??-1)||
         !dialogueActorAvailable(state,who)||who!==offer.carrier&&(v.status!=='received'||who!==offer.target)||
         !dialogueQuoteMatches(rows,v.line,v.quote))continue;
       if(this.finishProxyGift(row,{...v,quote:proof.text,narrative:proof.text},{inScene:true})){

@@ -524,10 +524,12 @@ function pendingExact(target,s=state){
   const raw=typeof target==='object'&&target?String(target.id||''):'';
   const t=pendText(target).trim();
   const rows=s?.pending||[];
-  if(raw)return rows.find(x=>x.id===raw)||null;
-  if(!t)return null;
-  return rows.find(x=>x.id===t||pendText(x)===t)||
-    (heqinPendingMatches(t,s)?rows.find(x=>x.id===HEQIN_LETTER_ID):null)||null;
+  if(!raw&&!t)return null;
+  const byId=rows.filter(x=>x.id===(raw||t));
+  if(raw||byId.length)return byId.length===1?byId[0]:null;
+  const named=rows.filter(x=>pendText(x)===t);
+  if(named.length)return named.length===1?named[0]:null;
+  return heqinPendingMatches(t,s)?rows.find(x=>x.id===HEQIN_LETTER_ID)||null:null;
 }
 const PENDING_ITEM_KINDS={
   '绣件':/绣样|绣件|绣品|绣物|绣作|缂丝|绣帕|绣香囊/,
@@ -688,7 +690,7 @@ function dedupePending(s=state){ // 旧档里同一件事拆成几条的，读�
   const out=[];
   for(const item of s.pending){
     const t=pendText(item).trim();if(!t)continue;
-    let hit=out.find(x=>x.id&&item.id?x.id===item.id:!x.dialogueTask&&!item.dialogueTask&&!x.spyLeverage&&!item.spyLeverage&&!x.proxyGift&&!item.proxyGift&&!x.allyVisit&&!item.allyVisit&&pendingSimilar(pendText(x),t));
+    let hit=out.find(x=>x.id||item.id?x.id===item.id:!dialogueTaskManaged(x)&&!dialogueTaskManaged(item)&&!x.dialogueTask&&!item.dialogueTask&&!x.spyLeverage&&!item.spyLeverage&&!x.proxyGift&&!item.proxyGift&&!x.allyVisit&&!item.allyVisit&&pendingSimilar(pendText(x),t));
     if(!hit&&!item.id)hit=out.find(x=>!x.id&&pendingHintsOf(x).some(h=>pendingSimilar(h,t))); // 与另一条的「下一步／进展」同指一件事
     if(!hit){out.push(item);continue}
     const keep=(hit.work||!item.work)?hit:item;
@@ -4880,7 +4882,8 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
   for(const x of Array.isArray(arr)?arr:[]){
     const t=pendText(x).trim();
-    const rowKey=(x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.dialogueTask||isHeirRiteRow(x))&&x.id?x.id:t;
+    // 原单号优先，允许同一个题名下有多位承办人。标题不能与别人的单号碰撞。
+    const rowKey=typeof x?.id==='string'&&x.id?'id:'+x.id:'text:'+t;
     if(!t||rows.has(rowKey))continue;
     rows.set(rowKey,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
@@ -4954,7 +4957,10 @@ function applyPendingPatch(patch){
   if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
 }
 function pendingKey(item){return encodeURIComponent(item?.id||pendText(item)).replaceAll("'",'%27')}
-function pendingByKey(key){return (state.pending||[]).find(item=>pendingKey(item)===key)}
+function pendingByKey(key){
+  const rows=(state.pending||[]).filter(item=>pendingKey(item)===key);
+  return rows.length===1?rows[0]:undefined;
+}
 function matchPending(ctxList){ // 与给定语境相关的待续琐事（同 matchLeads 的命中规则）
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
   if(!cvs.length||!state)return[];
@@ -9655,17 +9661,34 @@ function dialogueKnownActor(s,npc){
   return dialogueActorAvailable(s,npc)&&(s.npcs[npc].known!==false||s.servantIds?.includes(npc)||
     isEmperorInSave(s,npc)||isDowagerOf(s,npc));
 }
-function dialogueSceneNumber(s,ctx){
-  if(!ctx.dialogueScene)ctx.dialogueScene=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
-  return ctx.dialogueScene;
+// 场次、银物交割、委办与在途单共用序号。旧档丢过计数或合档时从真实凭据找回占用号。
+function nextDialogueSequence(s){
+  const used=new Set();
+  const keep=v=>{if(Number.isSafeInteger(v)&&v>0)used.add(v)};
+  for(const row of [...(s.pending||[]),...(s.dialogueTaskClosed||[]),...(s.dialogueReceipts||[])]){
+    if(!row)continue;
+    for(const id of [row.id,row.deliveryId,row.transferId]){
+      const match=typeof id==='string'&&/^(?:dialogue-task|proxy-gift|proxy-silver|handover)-\d+-(\d+)$/.exec(id);
+      if(match)keep(Number(match[1]));
+    }
+    for(const v of [row.origin?.scene,row.dialogueTask?.origin?.scene,row.proxyGift?.paymentScene,
+        row.paymentScene,row.receivedScene,row.returnScene])keep(v);
+  }
+  let seq=Number(s.dialogueTaskSeq);
+  if(!Number.isSafeInteger(seq)||seq<0||seq>=Number.MAX_SAFE_INTEGER-used.size-1)seq=0;
+  while(used.has(++seq)){}
+  return s.dialogueTaskSeq=seq;
 }
-function dialogueReceiptId(s){
-  const prefix='handover-'+(s.turn||0)+'-';
-  const taken=new Set((s.dialogueReceipts||[]).map(x=>x?.transferId));
-  if(!Number.isSafeInteger(s.dialogueTaskSeq)||s.dialogueTaskSeq<0||s.dialogueTaskSeq>=Number.MAX_SAFE_INTEGER-taken.size-1)s.dialogueTaskSeq=0;
-  let id;
-  do{id=prefix+(++s.dialogueTaskSeq)}while(taken.has(id));
-  return id;
+function dialogueSceneNumber(s,ctx){
+  return ctx.dialogueScene??=nextDialogueSequence(s);
+}
+function dialogueReceiptId(s){return 'handover-'+(s.turn||0)+'-'+nextDialogueSequence(s)}
+function dialogueOrderClosed(s,row){
+  const npc=row?.dialogueTask?.npc||row?.dialogueGift?.npc;
+  if(!npc||!row.id)return false;
+  return (s.dialogueTaskClosed||[]).some(done=>done.id===row.id&&done.npc===npc&&
+    (!done.target||done.target===row.dialogueTask?.target)&&done.turn>=(row.createdTurn??0)&&
+    ['done','withdrawn','refused','failed','undecided','returned'].includes(done.stage));
 }
 function dialogueActiveScene(ctx){
   return !!ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.investigation&&!ctx.supplyHearing&&!ctx.promotion&&!ctx.heirFamily;
@@ -9718,6 +9741,21 @@ function dialogueIndex(ref){
   const n=typeof ref==='string'?ref.trim().replace(/^L/i,''):ref;
   return (typeof n==='number'||typeof n==='string'&&/^[1-9]\d*$/.test(n))&&Number.isSafeInteger(+n)&&+n>0?+n-1:-1;
 }
+// 第三人的答话仍保留在完整实录里，但不能用作对玩家的承领、交底、授意或签收。
+// 旧档没有 to 的记录沿用本人行核验。两名 NPC 的实物交接必须分别对上对方。
+function dialogueWitnessFor(row,recipient='player'){
+  if(!row||row.unverified||row.rumor||!['say','act'].includes(row.type))return false;
+  if(!row.to)return true;
+  if(recipient==='player')return row.to==='player';
+  const id=canonicalSceneWho(recipient);
+  return !!id&&id===canonicalSceneWho(row.to);
+}
+function dialogueDecisionWitness(row,v){
+  if(v.kind==='handoff')return dialogueWitnessFor(row,v.nextCarrier);
+  if(v.kind==='silver'&&v.payer&&v.payer!=='player'&&v.target!=='player'&&!v.deliveryId)
+    return dialogueWitnessFor(row,v.payer);
+  return dialogueWitnessFor(row);
+}
 function dialogueAddressedTo(row,npc){
   if(row?.type!=='player')return false;
   if(Array.isArray(row.listeners))return row.listeners.includes(npc);
@@ -9732,7 +9770,7 @@ function guardDraftAuthority(s,ctx,rows,p){
       !['promised','working'].includes(t.stage)||t.gift||t.asset||t.id||t.deliveryId)continue;
     const i=dialogueIndex(t.line),j=dialogueIndex(t.basis),npc=canonicalSceneWho(t.npc),part=t.part??1;
     if(i<=j||!dialoguePlayerLine(rows,t.basis,npc)||!dialogueActorAvailable(s,npc)||
-       !['act','say'].includes(rows[i]?.type)||canonicalSceneWho(rows[i].who)!==npc||
+       !dialogueWitnessFor(rows[i])||canonicalSceneWho(rows[i].who)!==npc||
        !dialogueQuoteMatches(rows,t.line,t.quote)||!Number.isSafeInteger(part)||part<1||part>16)continue;
     if(!limits.some(x=>x.npc===npc&&x.basis===j&&x.part===part))limits.push({npc,basis:j,part});
   }
@@ -9755,7 +9793,7 @@ function dialogueStop(ctx,rows,v,kind,npc,itemId){
     !['refused','withdrawn'].includes(v.stage)||!dialogueQuoteMatches(rows,v.line,v.quote))return false;
   const player=r.type==='player';
   if(player?v.stage!=='withdrawn'||!dialogueAddressedTo(r,npc):
-      !['say','act'].includes(r.type)||canonicalSceneWho(r.who)!==npc)return false;
+      !dialogueWitnessFor(r)||canonicalSceneWho(r.who)!==npc)return false;
   if(dialogueStopped(ctx,kind,npc,v.basis,part,itemId))return false;
   (ctx.stopped??=[]).push({kind,npc,part,basis:'L'+(j+1),line:'L'+(i+1),stage:v.stage,...(itemId?{itemId}:{})});
   return true;
@@ -9773,7 +9811,7 @@ function dialogueQuoteMatches(rows,ref,quote){
 function giftWitness(rows,actionLine,sender,actorLine){
   const i=dialogueIndex(actionLine),r=rows[i];
   if(!r)return null;
-  const who=k=>['say','act'].includes(rows[k]?.type)?canonicalSceneWho(rows[k].who):'';
+  const who=k=>dialogueWitnessFor(rows[k])?canonicalSceneWho(rows[k].who):'';
   if(r.type!=='narr')return who(i)?{npc:who(i),actor:i,action:i}:null;
   const npc=canonicalSceneWho(sender);
   if(!npc)return null;
@@ -9792,7 +9830,7 @@ function validOutgoingItem(ctx,rows,v,item,recipient,facts){
   const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
   if(v.sender!=='player'||v.action!=='handover'||v.item!==item.name||!recipient||
      canonicalSceneWho(v.recipient)!==recipient||v.npc!=null&&canonicalSceneWho(v.npc)!==recipient||
-     !dialoguePlayerLine(rows,v.basis,recipient)||j>=i||!['say','act'].includes(rows[i]?.type)||
+     !dialoguePlayerLine(rows,v.basis,recipient)||j>=i||!dialogueWitnessFor(rows[i])||
      canonicalSceneWho(rows[i].who)!==recipient)return false;
   const origin=receivedOfferId(ctx,item);
   if((v.fromOffer??undefined)!==origin)return false;
@@ -9956,8 +9994,8 @@ function settleDialogueHandoffs(s,p,ctx,rows){
     if(v.payer!=='player'||v.npc!==from||v.carrier!==from||v.target!==g.target||v.handed!==true||
        !dialogueActorAvailable(s,from)||!dialogueCarrierEligible(s,to,!!g.amount)||[from,g.target,...(g.handlers||[])].includes(to)||
        !dialoguePlayerLine(rows,v.basis,from)||dialogueIndex(v.basis)<=after||i<=dialogueIndex(v.basis)||
-       rows[i]?.type!=='act'||canonicalSceneWho(rows[i].who)!==from||
-       j<=i||rows[j]?.type!=='act'||canonicalSceneWho(rows[j].who)!==to)continue;
+       rows[i]?.type!=='act'||!dialogueWitnessFor(rows[i],to)||canonicalSceneWho(rows[i].who)!==from||
+       j<=i||rows[j]?.type!=='act'||!dialogueWitnessFor(rows[j],from)||canonicalSceneWho(rows[j].who)!==to)continue;
     if(g.amount?v.amount!==g.amount||v.item!=null:
        v.amount!=null||v.item!==g.item.name||v.count!==g.item.count||dialogueQuantity(v)!==g.item.count)continue;
     // 复命和交棒互斥。先后矛盾要重核，不能按数组顺序把原单任意结掉。
@@ -10056,11 +10094,11 @@ function settleModelSilver(s,ctx,rows,facts){
     }
     if(carrier&&!dialogueCarrierEligible(s,carrier,true)){dialogueTrace('payment-carrier');continue;}
     const i=dialogueIndex(f.line),j=dialogueIndex(f.basis);
-    if(!['act','say'].includes(rows[i]?.type)||canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('payment-acceptance');continue;}
+    if(!dialogueWitnessFor(rows[i])||canonicalSceneWho(rows[i].who)!==npc){dialogueTrace('payment-acceptance');continue;}
     const basis=rows[j];
     if(j<0||j>=i||!dialogueAddressedTo(basis,npc)){dialogueTrace('payment-authorization');continue;}
     if(f.amountLine!=null&&(!dialoguePlayerLine(rows,f.amountLine,npc)||dialogueIndex(f.amountLine)>i)||
-       f.confirmLine!=null&&(!dialoguePlayerLine(rows,f.confirmLine,npc)||dialogueIndex(f.confirmLine)<=j)){
+       f.confirmLine!=null&&(!dialoguePlayerLine(rows,f.confirmLine,npc)||dialogueIndex(f.confirmLine)<=j||dialogueIndex(f.confirmLine)>=i)){
       dialogueTrace('payment-reference');continue;
     }
     if(dialogueStopped(ctx,'silver',npc,f.basis,f.part))continue;
@@ -10082,7 +10120,7 @@ function settleModelSilver(s,ctx,rows,facts){
        x.proxyGift?.payer==='player'&&x.proxyGift.amount===amount&&x.proxyGift.target===target))){
       dialogueTrace('payment-repeat');continue;
     }
-    if(!ctx.paymentScene)ctx.paymentScene=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
+    if(!ctx.paymentScene)ctx.paymentScene=nextDialogueSequence(s);
     Object.assign(g,{paymentScene:ctx.paymentScene,authorization:j,acceptance:i});
 
     const note=carrier?bookSilverDelivery(s,g,f.wait??1):moveDialogueSilver(s,'player',target,amount)?silverReceived(s,g):'';
@@ -10100,7 +10138,7 @@ function settleModelSilver(s,ctx,rows,facts){
 function bookSilverDelivery(s,g,wait=1){
   if(!Number.isInteger(wait)||wait<1||wait>6){dialogueTrace('custody-wait');return ''}
   if(!moveDialogueSilver(s,g.payer,'',g.amount))return '';
-  const turn=s.turn||0,seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
+  const turn=s.turn||0,seq=nextDialogueSequence(s);
   const note=silverRouteText(s,g)+'，经手人已接，待复命。';
   g.deliveryId='proxy-silver-'+turn+'-'+seq;
   (s.pending??=[]).push({id:g.deliveryId,t:silverRouteText(s,g),touch:turn,createdTurn:turn,
@@ -10120,7 +10158,7 @@ function settleSilverRows(s,ctx,rows,facts){
       const entry=(s.pending||[]).find(x=>x.id===f.deliveryId),g=entry?.proxyGift;
       if(!g?.amount||g.amount!==f.amount||g.target!==target||g.payer!==f.payer||g.carrier!==canonicalSceneWho(f.carrier))continue;
       const index=dialogueIndex(f.line),witness=rows[index];
-      if(!witness||witness.type!==f.source||canonicalSceneWho(witness.who)!==npc||
+      if(!dialogueWitnessFor(witness)||witness.type!==f.source||canonicalSceneWho(witness.who)!==npc||
         index<=(ctx.handoffLines?.get(entry.id)??-1)||g.paymentScene&&g.paymentScene===ctx.paymentScene&&index<=g.acceptance)continue;
       const received=f.stage==='done'&&f.outcome==='received'&&[g.target,g.carrier].includes(npc);
       const returned=f.stage==='returned'&&f.outcome==='returned'&&npc===g.carrier;
@@ -10156,7 +10194,7 @@ function settleSilverRows(s,ctx,rows,facts){
     }
     if(f.target==='player'||!payer||!target||payer===target||payer===npc||f.source!=='act'||f.stage==='returned')continue;
     const hand=rows[dialogueIndex(f.payerLine)],carrier=npc===target?'':npc;
-    if(hand?.type!=='act'||canonicalSceneWho(hand.who)!==payer||dialogueIndex(f.payerLine)>=dialogueIndex(f.line)||
+    if(hand?.type!=='act'||!dialogueWitnessFor(hand,npc)||canonicalSceneWho(hand.who)!==payer||dialogueIndex(f.payerLine)>=dialogueIndex(f.line)||
        f.handed!==true||f.stage!==(carrier?'working':'done')||(f.carrier||'')!==carrier||
        carrier&&!dialogueCarrierEligible(s,carrier,true)||![payer,target,npc].every(id=>dialogueActorAvailable(s,id)&&dialogueFriendly(s,id)))continue;
     if((s.pending||[]).some(x=>x.proxyGift?.target===target&&x.proxyGift.amount===f.amount)||
@@ -10497,7 +10535,7 @@ function bindDialogueEvidence(p,rows){
       if(v.source&&r.type!==v.source)return false;
       if(r.type==='player')return v.source==='player'||v.direction==='give'||v.line!=null;
       const who=canonicalSceneWho(r.who);
-      return ['act','say'].includes(r.type)&&who&&(!v.speaker||canonicalSceneWho(v.speaker)===who)&&
+      return dialogueDecisionWitness(r,v)&&who&&(!v.speaker||canonicalSceneWho(v.speaker)===who)&&
         (!v.npc||canonicalSceneWho(v.npc)===who);
     });
     if(!line){if(task)dialogueTrace('task-binding-speaker');if(v.kind==='silver')dialogueTrace('binding-recipient');return null;}
@@ -10528,7 +10566,7 @@ function dialogueTaskProof(v,rows,minLength=1,declineGift=false){
   const quote=typeof v.quote==='string'?v.quote.trim():'';
   if(quote.length<minLength||quote.length>500)return null;
   const row=rows.find(r=>r.type===v.source&&r.text.trim()===quote&&
-    (r.type==='player'||['say','act'].includes(r.type)&&canonicalSceneWho(r.who)&&canonicalSceneWho(r.who)===canonicalSceneWho(v.speaker)));
+    (r.type==='player'||dialogueWitnessFor(r)&&canonicalSceneWho(r.who)&&canonicalSceneWho(r.who)===canonicalSceneWho(v.speaker)));
   if(!row||v.op==='done'&&row.type==='player'&&!((v.stage==='withdrawn'||declineGift&&v.stage==='refused')&&v.result==='failed'))return null;
   return {quote,who:canonicalSceneWho(row.who),type:row.type,listener:row.listener};
 }
@@ -10707,7 +10745,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       dialogueTrace('task-due');continue;
     }
     if(!row){
-      const seq=s.dialogueTaskSeq=(Number(s.dialogueTaskSeq)||0)+1;
+      const seq=nextDialogueSequence(s);
       if(origin)origin.scene=ctx.taskScene??=seq;
       row={id:'dialogue-task-'+turn+'-'+seq,t:topic,createdTurn:turn,touch:turn,work:{}};
       (s.pending??=[]).push(row);

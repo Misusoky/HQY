@@ -736,7 +736,8 @@ function normalizeState(s){
   pruneSettledResponseAidTasks(s);
   s.dialogueReceipts=recentDialogueReceipts(s.dialogueReceipts,s.turn);
   // 旧档可能在写入终态回执后仍留有待办。只有原单、双方与数量全同才清理，绝不从回话文字推断。
-  s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row));
+  s.dialogueTaskClosed=Array.isArray(s.dialogueTaskClosed)?s.dialogueTaskClosed.filter(row=>row&&typeof row==='object'&&Number.isSafeInteger(row.turn)&&row.turn<=s.turn):[];
+  s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row)&&!dialogueOrderClosed(s,row));
   for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制

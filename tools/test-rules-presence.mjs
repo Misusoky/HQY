@@ -119,3 +119,68 @@ test('移动凭本轮已显示的原文，委托他人前往不搬动玩家，�
   run('go()');
   assert.equal(run('sceneCtx.meta.where'),'东暖阁');
 });
+
+test('相同台词改换听者，签收与委办只凭实际对玩家的回应；反复复核不重扣',()=>{
+  for(const to of ['章美人','player']){
+    const {run,json}=meeting();
+    run(`state.pending=[];state.protagonist.silver=30;state.npcs.陆嫔.silver=5;
+      state.relationships.陆嫔.value=60;state.npcs.陆嫔.known=true;
+      syncActionState=()=>{};UI.updateStatusbar=UI.flashDeltas=()=>{};
+      sceneCtx.lines=[{who:'me',text:'请收下这份心意，回头把我的信带给她。',listener:'陆嫔'},
+        {who:'npc',name:'陆嫔',text:'好，我收下了，信也一并带去。',evidence:[{type:'say',to:'${to}',text:'好，我收下了，信也一并带去。'}]}];
+      const rows=Game.sceneItemReviewRows(sceneCtx),reply=JSON.stringify({
+        payments:[{status:'paid',target:'recipient',basis:'L1',line:'L2',amount:2.75,gift:true}],
+        taskUpdates:[{op:'accept',decision:'accepted',effective:true,nonSilver:true,scope:'ordinary',
+          basis:'L1',line:'L2',part:2,topic:'递信',wait:1}]});
+      const review=()=>{const p=parseDialogueReview(reply,['payments','taskUpdates'],rows);
+        reviewedDialoguePayloads.add(p);Game.dialogueTaskResult(p,dialogueTaskEntries(state,sceneCtx),'',sceneCtx,{review:rows})};
+      review();review();`);
+    assert.deepEqual(json('[state.protagonist.silver,state.npcs.陆嫔.silver,state.pending.length]'),
+      to==='player'?[27.25,7.75,1]:[30,5,0]);
+    assert.equal(run("castSetOf({scene:{state:'resolve',who:'陆嫔'}}).has('陆嫔')"),to==='player');
+  }
+});
+
+test('交接动作保留对象，第三人的答复不能充当赠受凭据，双向交棒按两位经手人核对',()=>{
+  const {run,json}=meeting();
+  run(`const parts=Game.sceneParts({who:'陆嫔',parts:[
+    {type:'act',who:'陆嫔',to:'章美人',text:'将封好的信递过去。'},
+    {type:'act',who:'章美人',to:'陆嫔',text:'接在手里。'}]});
+    Game.sayParts(parts);
+    const rows=Game.sceneItemReviewRows(sceneCtx)`);
+  assert.deepEqual(json('rows.map(x=>x.to)'),['章美人','陆嫔']);
+  assert.equal(run("giftWitness(rows,'L1','陆嫔')"),null);
+  assert.equal(run("dialogueDecisionWitness(rows[0],{kind:'handoff',nextCarrier:'章美人'})"),true);
+  assert.equal(run("dialogueDecisionWitness(rows[0],{kind:'handoff',nextCarrier:'李大夫'})"),false);
+  assert.equal(run("dialogueWitnessFor(rows[1],'陆嫔')"),true);
+});
+
+test('旧档同名不同单不混销，缺失计数不复用编号，终态单号只关闭原承办人',()=>{
+  const {run,json}=meeting();
+  run(`const order=(n,npc)=>({id:'dialogue-task-0-'+n,t:'捎一封信',createdTurn:0,work:{due:3},
+      dialogueTask:{scope:'ordinary',npc,actor:'npc',stage:'working'}});
+    state.dialogueTaskClosed=[{id:'dialogue-task-0-4',npc:'陆嫔',turn:0,stage:'withdrawn'},
+      {id:'dialogue-task-0-2',npc:'陆嫔',turn:0,stage:'done'}];
+    state.pending=[order(1,'陆嫔'),order(2,'章美人'),order(4,'陆嫔')];
+    delete state.dialogueTaskSeq;
+    state.dialogueReceipts=[{npc:'陆嫔',kind:'silver',text:'留存的原款',turn:0,transferId:'handover-0-3',paymentScene:5}];
+    state=normalizeState(JSON.parse(JSON.stringify(state)))`);
+  assert.deepEqual(json('state.pending.filter(x=>x.dialogueTask).map(x=>x.id)'),['dialogue-task-0-1','dialogue-task-0-2']);
+  assert.equal(run("pendingExact('捎一封信')"),null);
+  assert.equal(run("pendingExact({id:'dialogue-task-0-2'}).dialogueTask.npc"),'章美人');
+  assert.equal(run('dialogueReceiptId(state)'),'handover-0-6');
+  run("state.dialogueTaskSeq=Number.MAX_SAFE_INTEGER");
+  assert.equal(run('nextDialogueSequence(state)'),6);
+});
+
+test('同一结果照抄进另一张单、与成败相反或向旁人复命都不销单',()=>{
+  const {run}=meeting();
+  run(`const order={id:'dialogue-task-0-1',t:'捎一封信',work:{due:0},dialogueTask:{npc:'陆嫔',actor:'npc',scope:'ordinary'}};
+    const reply={...dialogueWorkOrder(order),line:'L1',status:'done',goalReached:true,success:true};
+    const prove=(to,patch={})=>verifiedDialogueOutcome(order,{...reply,...patch},'',
+      [{type:'say',text:'信已经送到。',who:'陆嫔',to}]);`);
+  assert.equal(run("prove('章美人')"),null);
+  assert.equal(run("prove('player',{success:false})"),null);
+  assert.equal(run("prove('player',{id:'dialogue-task-0-2'})"),null);
+  assert.equal(run("prove('player').completionEvidence"),'信已经送到。');
+});
