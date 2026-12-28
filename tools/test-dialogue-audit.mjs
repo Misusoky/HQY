@@ -2011,3 +2011,31 @@ test('银款已退后的两件独立委办，分流错引行号不吞掉原有�
   assert.deepEqual(list(f.s.pending.map(r=>r.t)),['查膳食份例明细']);
   assert.equal(f.s.protagonist.silver,20);
 });
+
+test('代银退回动作在旁白，模型绑定同轮经手人凭据后原银只退一次',async()=>{
+  const f=fixture('抱琴');
+  await f.audit(pair('抱琴'),{payments:[{...pay,status:'held',target:'方嫔',carrier:'抱琴',wait:2}]});
+  const deliveryId=f.s.pending[0].id;
+  const report={deliveryId,status:'returned',line:'L5'};
+  const lines=[player('把原银退回。','抱琴'),say('奴婢遵命。','抱琴'),{who:'narr',text:'她将原银双手奉还。'},player('本宫收回原银。','抱琴')];
+  await f.audit(lines,{deliveryResults:[report]},{more:[
+    {deliveryResults:[report],routes:[],payments:[]},
+    {deliveryResults:[{...report,line:'L4',actionLine:'L5'}]}]});
+  assert.equal(f.run('requests.at(-1).orders[0].narrationLines[0].witnesses[0].line'),'L4');
+  assert.equal(f.s.protagonist.silver,20);
+  assert.equal(f.s.pending.length,0);
+  assert.equal(f.s.dialogueReceipts.filter(r=>r.stage==='returned').length,1);
+  await f.audit([],{deliveryResults:[{...report,line:'L4',actionLine:'L5'}]},{end:true});
+  assert.equal(f.s.protagonist.silver,20);
+});
+
+test('代银旁白不得借跨轮或其他人身份冒认退款',()=>{
+  const f=fixture('抱琴');
+  const r=[{type:'player',text:'托她递钱'},{type:'say',who:'抱琴',text:'收了'},
+    {type:'player',text:'这笔作罢'},{type:'say',who:'沈美人',text:'我知道'},{type:'narr',text:'银子被交还'}];
+  const d={deliveryId:'test',carrier:'抱琴',target:'方嫔',payer:'player',amount:3,line:'L2'};
+  const v={deliveryId:'test',status:'returned',line:'L5',actorLine:'L2'};
+  f.run('globalThis.testRows='+JSON.stringify(r)+';globalThis.testOrder='+JSON.stringify(d)+';globalThis.testResult='+JSON.stringify(v));
+  assert.equal(f.run('deliveryDecision(testOrder,[testResult],testRows)'),null);
+  assert.equal(f.run("deliveryDecision(testOrder,[{...testResult,actorLine:'L4'}],testRows)"),null);
+});
