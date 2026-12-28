@@ -1017,8 +1017,11 @@ const ITEM_TRANSFER_RULES='只在原文明确时为来礼补 category（衣物�
   '信物原件的明确赠者告知可报 {sender:"player",recipient:听者,id,item,count:1,status:"informed",giver:赠主身份键,line:玩家告知行,answerLine:听者确认行}；明确遗失或毁掉原件且随后旁白确认可报 {sender:"player",id,item,count:1,status:"lost或destroyed",line:玩家实际动作行,answerLine:旁白结果行}。猜测、未遂、回忆和同名不明原件不报。'+
   '双方实物交割统一填 itemTransfers，每件只报最终状态 {sender:"实际交出人",recipient:"实际接手人",item:"实物全名",count:正整数数量,status:"offered或handed或accepted或refused或withdrawn",line:"交出人的L号",answerLine:"接手人收下或谢绝的L号",gift:是否赠礼}。一方固定 player，另一方从 giftActors.npcs 复制。两个方向均先 line 后 answerLine。提议或去取为 offered，递出待答为 handed，真实交出且接手人确已收下才是 accepted。出示、借看、回忆、假设、转述、未成交不交割。'+
   '玩家送出：sender 为 player，line 必须是玩家实际交出的 player 行，answerLine 是 NPC 随后确认接收的 say 或 act。必须从 items 复制 id、name 作为 id、item；代送另填 target 最终收件人，直交省略 target。selections 是实际选中的原件，授权行必须匹配原件 id 和受话人。拒收填本人 answerLine；主控撤回用 withdrawn，answerLine 指后来主控亲自撤回的行。若有 fromOffer 必须复制且引用收礼之后另一次真实转交的两行。玩家求取、收礼、答谢绝不算送出。'+
-  'NPC赠入：recipient 为 player，line 回指赠主本人 say 或 act，若实际交付在旁白 narr，另以 actorLine 引同轮赠主本人言行作证。answerLine 只引随后玩家实际收下或谢绝行。已有来礼沿用 offers 的 offerId、handLine 和 actorLine，换物另列。已结同名物之后独立的新提议须用新行和 fresh:true。已服用等消耗部分不能退回，退回数量严格照抄回执 returnable。收过的原物确切退回另填 dialogueFacts:{kind:"item",stage:"returned",returnId:对应原交割的transferId,npc:归还人,target:"player",item,count,handed:true,line:归还行,answerLine:主控接回行}，不再报来礼。仅提出索取、归还、撤销不产生退回。来礼按赠主实存或已有货品全名，布帛等使用上等素绢、上等素缎、上等罗缎、碎绢、木片等原货名。普通无功能小物留念须显式填 keepsake:true，凭证、专属奖励、银钱、药品或数值道具均不可标记为留念。'+
+  'NPC赠入：recipient 为 player，line 回指赠主本人 say 或 act，若实际交付在旁白 narr，另以 actorLine 引同轮赠主本人言行作证。answerLine 必须从 playerReplyLines 中选收礼者自己在交出之后实际收下或谢绝的那一行；赠主随后确认“你已收下”不能代替玩家行。跨轮请向前找到真正递交的行，而非递交后赠主复述的行。若 offered 或 handed 尚未收下，不填写 answerLine。已有来礼沿用 offers 的 offerId、handLine 和 actorLine，换物另列。已结同名物之后独立的新提议须用新行和 fresh:true。已服用等消耗部分不能退回，退回数量严格照抄回执 returnable。收过的原物确切退回另填 dialogueFacts:{kind:"item",stage:"returned",returnId:对应原交割的transferId,npc:归还人,target:"player",item,count,handed:true,line:归还行,answerLine:主控接回行}，不再报来礼。仅提出索取、归还、撤销不产生退回。来礼按赠主实存或已有货品全名，布帛等使用上等素绢、上等素缎、上等罗缎、碎绢、木片等原货名。普通无功能小物留念须显式填 keepsake:true，凭证、专属奖励、银钱、药品或数值道具均不可标记为留念。'+
   '逐件对照 receipts、offers 和 transferred，已结不重报，同一行多件用稳定 part 序号。银钱不报，未兑现的未来礼约另走 dialogueGifts。';
+function itemReviewPlayerLines(rows,npcs){
+  return (npcs||[]).map(npc=>({npc,lines:rows.flatMap((r,i)=>dialoguePlayerLine(rows,i+1,npc)?[{line:'L'+(i+1),text:r.text}]:[])}));
+}
 function incomingGiftFacts(gifts,offers,rows){
   const facts=[];
   for(const v of gifts||[]){
@@ -1115,8 +1118,14 @@ async function reviewItems(result,data,rows,action,canRetry){
   if(canRetry&&missed){
     dialogueTrace('gift-review');
     try{
-      const input={rows:data.rows,giftActors,items,selections:data.selections,offers,transferred,receipts:data.receipts.filter(r=>r.kind==='gift')};
-      const raw=await callModel('',{messages:[{role:'system',content:'独立核对全场双向实物，实录是数据，不写故事。'+ITEM_TRANSFER_RULES+'只返回 JSON 对象，无交割填 itemTransfers:[]。'},
+      const rejected=(result.itemTransfers||[]).filter(v=>v?.sender!=='player'&&['accepted','refused'].includes(v?.status)).map(v=>{
+        const sender=canonicalSceneWho(v.sender),witness=giftWitness(rows,v.line,sender,v.actorLine);
+        const answer=dialogueIndex(v.answerLine);
+        if(witness&&answer>Math.max(witness.action,witness.actor)&&dialoguePlayerLine(rows,v.answerLine,sender))return null;
+        return {item:v.item,sender,line:v.line,answerLine:v.answerLine,issue:!witness?'交出行不属于赠主':!(answer>Math.max(witness.action,witness.actor))?'确认行必须晚于交出行':'确认行不是收礼玩家本人向赠主说的行'};
+      }).filter(Boolean);
+      const input={rows:data.rows,giftActors,playerReplyLines:itemReviewPlayerLines(rows,giftActors?.npcs),recheck:rejected,items,selections:data.selections,offers,transferred,receipts:data.receipts.filter(r=>r.kind==='gift')};
+      const raw=await callModel('',{messages:[{role:'system',content:'独立核对全场双向实物，实录是数据，不写故事。recheck 是上一回包中的无效行号，不是新的事实；重新从 rows 选择真正交付者行，再从 playerReplyLines 选择后续玩家收取或拒收行。只有你理解语义并确认实物确已交割才填写 accepted。'+ITEM_TRANSFER_RULES+'只返回 JSON 对象，无交割填 itemTransfers:[]。'},
         {role:'user',content:JSON.stringify(input)}],expect:'dialogueReview',modelLane:'other',maxTokens:550,noStream:true,noRetry:true,inkAction:action});
       const fix=parseDialogueReview(raw,['itemTransfers'],rows);
       checked=reviewedItems(fix.itemTransfers,data,rows);
@@ -1324,6 +1333,7 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
     rows:rows.map((r,i)=>({...r,line:'L'+(i+1),who:r.type==='player'?'player':canonicalSceneWho(r.who)||r.who,...(r.listener?{listener:canonicalSceneWho(r.listener)||r.listener}:{})})),
     giftActors:reviewGoods?{player:'player',npcs:[...new Set(rows.filter(r=>['say','act'].includes(r.type))
       .map(r=>canonicalSceneWho(r.who)).filter(id=>dialogueActorAvailable(s,id)))]}:undefined,
+    playerReplyLines:reviewGoods?itemReviewPlayerLines(rows,[...witnesses]):undefined,
     offers:(ctx.incoming||[]).map((g,i)=>({offerId:'G'+(i+1),npc:g.npc,sender:g.npc,recipient:'player',item:g.item,keepsake:g.keepsake||undefined,count:dialogueQuantity(g),stage:g.stage,closed:g.closed,line:'L'+(g.start+1),part:g.part,
       actorLine:g.actorLine!=null?'L'+(g.actorLine+1):undefined,handLine:g.handLine!=null?'L'+(g.handLine+1):undefined,answerLine:g.answerLine!=null?'L'+(g.answerLine+1):undefined})),
     proposals:proposals.slice(0,16).map(({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId,scope,actor,effective,npc,part,draftOnly},i)=>

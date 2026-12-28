@@ -1930,3 +1930,15 @@ test('跨年切换到快进，原期限仍按可玩旬，直付、在途复命�
   assert.deepEqual(money(f.s),[17.25,11.75,2]);
   assert.equal(f.s.pending.length,0);
 });
+test('来礼复核错引赠主事后确认，补核按实际玩家行纠正而非程序猜测',async()=>{
+  const f=fixture();
+  f.s.npcs.方嫔.inventory=[{name:'桂花糕',count:2}];
+  await f.audit([say('把这包桂花糕给你。'),player('我收下了。'),say('你既已收下便好。')],
+    {itemTransfers:[{...incoming,answerLine:'L3'}]},
+    {more:[{itemTransfers:[incoming]}]});
+  assert.equal(f.s.inventory[0].count,1);
+  assert.equal(f.s.npcs.方嫔.inventory[0].count,1);
+  const correction=f.run('requests.at(-1)');
+  assert.equal(correction.recheck[0].answerLine,'L3');
+  assert.equal(correction.playerReplyLines.find(x=>x.npc==='方嫔').lines[0].line,'L2');
+});
