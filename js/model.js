@@ -691,7 +691,9 @@ SCENE_PUBLIC_CAST_RULE,
 social?EMPEROR_SOCIAL_RULES:SCENE_PROGRESS_RULES
 ].filter(Boolean).join('\n');
 }
-const SCENE_SKILL_TEST_RULE='【考较】NPC 当众以才艺发难（要主控当场绣几针、做一首诗、抚一曲、写一幅字这类），且主控这一轮真的动手献技时，必须在 scene 里加 "skillTest":{"skill":"技艺名目（与 protagonist.skills 的键一致，如 女红、书、琴艺）","dc":30—70 的整数（按题目难度与她有意为难的程度定）,"what":"考较内容，≤12字"}。成败由前端按主控修为掷定并当场公示：本轮只演到动手与满场注目，不得自行写她做成或做砸；判定结果会在下一轮消息里给你，届时必须照判定演满场反应与实际后果（刁难者的得意或没趣、旁人的议论、主控的体面增减），不得翻盘、不得轻描淡写成无事发生。主控没动手、或以言辞岔开、借故推拒，就不要发 skillTest——躲开的得失由你按局势写，但不走数值判定。';
+function sceneSkillTestRule(){
+  return `【考较】当众受考或办理委托当场验技，且本轮玩家确实亲自动手，才填 scene.skillTest:{performed:true,quote:"本轮玩家输入全文",skill:"实际才艺名",dc:${SKILL_TEST_MIN}—${SKILL_TEST_MAX}的整数,what:"考题"}。依题目难度与考官要求定门槛，只写到动手，不预判成败。传话、赠物、推辞、提议、复述旧事均不掷。同场同艺只判一次，之后按已给判定写反应和后果。`;
+}
 // 只用于普通妃嫔接话；筛的是发给模型的副本，不改宫中账册或本场实录。
 function visitContextScope(s,scene,who,choice,interaction){
   if(choice===undefined||interaction||!scene||scene.who!==who||
@@ -839,7 +841,7 @@ function buildSceneSystem(who,interaction=false,choice){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   const social=emperorSocialScene(who);
-  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+SCENE_SKILL_TEST_RULE)+heqinRouteBrief(state)+chronicleContinuity(state,'',who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
+  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+sceneSkillTestRule())+heqinRouteBrief(state)+chronicleContinuity(state,'',who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
     +layoutWitnessBrief(state,who,recall)+scenePlayerWordBrief(state,who)+bondContext
     +(payload.consortIdentities?.length?'\n'+SCENE_IDENTITY_RULE:'')
     +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')

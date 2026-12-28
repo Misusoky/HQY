@@ -9188,6 +9188,10 @@ function statDeltaList(b){
     const a=Number(b.at[k])||0,c=Number(at[k])||0;
     if(c!==a)out.push(`${k==='才华'?'慧心':k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
+  for(const [k,before] of Object.entries(b.skills||{})){
+    const gain=Number(p.skills?.[k])-Number(before);
+    if(Number.isFinite(gain)&&gain)out.push(k+' '+(gain>0?'+':'−')+Math.abs(gain));
+  }
   const rels=(state&&state.relationships)||{};
   for(const who of Object.keys(rels)){
     const v=rels[who],n=relNumOf(who),old=b.rels[who]??0;
@@ -14867,6 +14871,22 @@ function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物
 /* 才艺池：十艺可日常修习；骑射只在马球场，烹饪只在小厨房。 */
 const ART_SKILLS=['琴','棋','书','画','歌','舞','女红','医术','莳花','香道']; // 可在才艺修习／节宴献艺里用的十艺
 const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪']; // 骑射只在马球场练；烹饪只在小厨房下厨
+const SKILL_TEST_MIN=30,SKILL_TEST_MAX=70;
+function testedSkillKey(name){
+  return typeof name==='string'?SKILL_POOL.find(k=>name===k||name===CR_SKILLNAME[k])||'':'';
+}
+function skillTestProposal(s,ctx,st,choice){
+  if(!ctx||ctx.supplyHearing||ctx.heirFamily||ctx.outside||ctx.romance||ctx.night||
+     !st||st.performed!==true||typeof choice!=='string'||!choice.trim()||
+     typeof st.quote!=='string'||st.quote.trim()!==choice.trim()||
+     !Number.isInteger(st.dc)||st.dc<SKILL_TEST_MIN||st.dc>SKILL_TEST_MAX)return null;
+  const art=testedSkillKey(st.skill);
+  if(!art||ctx.skillTests?.some(t=>t.art===art||testedSkillKey(t.skill)===art))return null;
+  const skills=s.protagonist?.skills||{},key=skillKeyIn(skills,art);
+  const value=key?Number(skills[key]):0;
+  if(!Number.isFinite(value)||value<0)return null;
+  return {art,skill:key||CR_SKILLNAME[art],known:!!key,dc:st.dc,val:Math.round(value)};
+}
 const HORSE_WATCH_COST=10, HORSE_TRAIN_COST=20;
 const SKILL_INTEL_BOND=BOND_GATE.skills;  // 好感达到此数，自然知晓对方才艺
 const SKILL_TEACH_BOND=BOND_GATE.skills;  // 好感达到此数，对方便肯教（与打听、陪练同一道门槛）

@@ -27,7 +27,7 @@ export function fixture(seed=247){
     addEventListener(){},documentElement:node('html'),body:node('body')};
   const store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)};
   const ctx=vm.createContext({console,document:doc,localStorage:store,window:{addEventListener(){}},
-    location:{search:''},navigator:{},URL,AbortController,TextDecoder,TextEncoder,
+    location:{search:''},navigator:{},URL,queueMicrotask,AbortController,TextDecoder,TextEncoder,
     setTimeout(fn,delay){timers.push({fn,delay});return timers.length},clearTimeout(i){if(timers[i-1])timers[i-1].cancelled=true},
     fetch(){throw Error('离线回归禁止联网')},confirm:()=>true,crypto:{randomUUID:()=>String(seed)},
     random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2**32}});

@@ -169,7 +169,8 @@ const PanelGuides=(()=>{
     return steps;
   }
   function chatHelp(){
-    const input=tip('#chatInput','这一场由你接话','括号里是动作。你可以写一句话，也可以写一个动作。想请人帮忙，就说清要帮谁、怎么办。');
+    const input=tip('#chatInput','这一场由你接话',sceneCtx?.plotId?
+      '可以开口、推辞，也可写下动作。需要验技时，亲自动手才会考较。同一场同一门才艺只判一次。':'括号里是动作。你可以写一句话，也可以写一个动作。想请人帮忙，就说清要帮谁、怎么办。');
     if(sceneCtx?.supplyHearing||sceneCtx?.investigation)return input;
     const court=sceneCtx?.intrigue||sceneCtx?.scheme||courtVisitCase();
     return [input,
