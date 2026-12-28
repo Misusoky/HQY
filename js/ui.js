@@ -2185,6 +2185,7 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     Game.cancelMindRead?.();
+    Game._targetPick=null;
     Game._workshopDraft?.abort();
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
@@ -2197,6 +2198,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    if(typeof Game!=='undefined'&&Game._targetPick?.page!==name)Game._targetPick=null;
     if(typeof Game!=='undefined'&&Game._mindRequest&&(name!=='NPC详情'||param!==Game._mindRequest.id))Game.cancelMindRead();
     if((name==='命途'||name==='结局'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
       if($('#sheet').classList.contains('on'))this.closeSheet();
@@ -3056,20 +3058,7 @@ const UI={
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${buy}${useNow}</div>`;
   },
   sheetMeetTargets(){ // 邂逅笺：择定下一次园中必遇之人
-    const npcs=state.npcs||{};
-    const rels=state.relationships||{};
-    const empId=Object.keys(npcs).find(id=>this.isEmperorId(id))||Object.keys(rels).find(id=>this.isEmperorId(id))||'皇帝';
-    const dg=disguiseActive(state);
-    const dowagerAbsent=dowagerUnavailable(state);
-    const ids=[empId];
-    for(const id of Object.keys(npcs)){
-      if(id===empId)continue;
-      if(dg&&(id===dg.who||id===dg.name))continue;
-      const n=npcs[id];if(!n)continue;
-      const dowager=isDowagerOf(state,id);
-      if((dowager&&dowagerAbsent)||(!n.known&&!dowager))continue;
-      ids.push(id);
-    }
+    const ids=courtItemTargets(state,'择人');
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role; // 帝的档案可能不在 npcs 里，别在名字下写“只知名讳”
@@ -3082,17 +3071,7 @@ const UI={
   },
   sheetIncenseTargets(){ // 迷魂香：择定要迷的人；位份越高越难成，也越容易败露
     const npcs=state.npcs||{};
-    const rels=state.relationships||{};
-    const empId=Object.keys(npcs).find(id=>this.isEmperorId(id))||Object.keys(rels).find(id=>this.isEmperorId(id))||'皇帝';
-    const dg=disguiseActive(state);
-    const ids=[empId];
-    for(const id of Object.keys(npcs)){
-      if(id===empId)continue;
-      if(dg&&(id===dg.who||id===dg.name))continue;
-      const n=npcs[id];if(!n)continue;
-      if(!n.known&&!/太后/.test(id+(n.rank||'')))continue;
-      ids.push(id);
-    }
+    const ids=courtItemTargets(state,'迷香');
     ids.sort((a,b)=>rankScoreOf((npcs[b]||{}).rank)-rankScoreOf((npcs[a]||{}).rank)); // 高位在前：迷谁也在这里看分量
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
@@ -3105,24 +3084,13 @@ const UI={
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetKnotTargets(){ // 同心结：择一人相赠
-    const npcs=state.npcs||{},rels=state.relationships||{};
-    const empId=Object.keys(npcs).find(id=>this.isEmperorId(id))||Object.keys(rels).find(id=>this.isEmperorId(id))||'皇帝';
-    const dg=disguiseActive(state);
-    const ids=[empId],seen=new Set(ids);
-    const add=id=>{if(!id||seen.has(id))return;if(dg&&(id===dg.who||id===dg.name))return;seen.add(id);ids.push(id)};
-    for(const id of Object.keys(npcs)){
-      if(id===empId)continue;
-      const n=npcs[id];if(!n)continue;
-      if(!n.known&&!/太后/.test(id+(n.rank||'')))continue;
-      add(id);
-    }
-    for(const id of Object.keys(rels))if(!this.isEmperorId(id))add(id); // 只有关系簿、没有档案的旧识也可赠
+    const ids=courtItemTargets(state,'赠结');
     const rows=ids.map(id=>{
       const c=this.npcCard(id);
       const role=c.role==='只知名讳'?'':c.role;
       return `<button class="npcrow" data-id="${escAttr(id)}" onclick="Game.giveKnot(this.dataset.id)"><span class="nr-main"><span class="nr-name">${esc(c.name)}</span>${role?`<span class="nr-role">${esc(role)}</span>`:''}</span><span class="nr-rel">${this.relBadge(id)}</span></button>`;
     }).join('');
-    return `<div class="sheet-note" style="margin-top:0">择一人相赠：好感 +2；赠帝为宠爱 +1。即刻生效，不占本旬、不耗精力。</div>
+    return `<div class="sheet-note" style="margin-top:0">择一人相赠，通常好感 +${paceDelta(2)}，赠帝宠爱 +${paceDelta(1)}。与本旬其他即效之物共用一次，不耗精力。</div>
       <div class="sec"><div class="sec-cap">可赠之人</div>${rows||'<div class="sheet-note">宫中尚无相识之人。</div>'}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },

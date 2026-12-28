@@ -49,7 +49,7 @@ function abortedError(){const e=new Error('已中止本次生成');e.name='Abort
 function cancelInFlight(){
   runEpoch++;
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
-  Game.cancelMindRead();
+  Game.cancelMindRead();Game._targetPick=null;
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
   if(typeof RomanceTalk!=='undefined')RomanceTalk.reset();
@@ -1366,8 +1366,8 @@ function guardActionCosts(p,opts){
       });
     }
   }
-  if(!opts?.foodFx)return;
-  // 吃食的体质、容貌与精力都来自成品和实际掷点，收场不再改同一项。
+  if(!opts?.foodFx&&!opts?.gardenWalk)return;
+  // 吃食、散步的恢复用实际结果，不能从主回包再加一次。
   for(const k of ['体质','外貌']){
     delete patch['protagonist.attributes.'+k];
     for(const attrs of [patch.protagonist?.attributes,patch['protagonist.attributes']])if(patchRecord(attrs))delete attrs[k];
@@ -2982,31 +2982,18 @@ const Game={
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
   mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.syncGlobalBar()})},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
-    const dg=disguiseActive(state); // 易容中：撞见被冒名者本人会当场穿帮，先从名册里摘掉
-    const dowagerAbsent=dowagerUnavailable(state);
-    if(state&&state.gardenMeetWhom){
-      if((dowagerAbsent&&isDowagerOf(state,state.gardenMeetWhom))||
-        (dg&&(state.gardenMeetWhom===dg.who||state.gardenMeetWhom===dg.name)))state.gardenMeetWhom=null;
-      else return state.gardenMeetWhom; // 邂逅笺：下一次必遇所选之人，不再掷骰
-    }
-    const npcs=(state&&state.npcs)||{};
-    const rels=(state&&state.relationships)||{};
-    const empRelKey=Object.keys(rels).find(k=>UI.isEmperorId(k)); // 帝的存档键可能是「皇帝」，也可能是本名
-    const empId=Object.keys(npcs).find(k=>UI.isEmperorId(k))||empRelKey||'皇帝'; // 档案缺帝时仍可撞见，按「皇帝」兜底
-    const rel=rels[empRelKey]||rels['皇帝'];
-    const favor=typeof rel==='number'?rel:(Number(rel&&rel.value)||0);
-    const absence=String((state&&state.emperor&&state.emperor.absence)||'').trim(); // 避嫌/病中/前朝缠身：园中不该撞见他
+    const ids=courtItemTargets(state,'择人'),npcs=state.npcs||{};
+    const forced=state.gardenMeetWhom;
+    if(forced&&ids.includes(forced))return forced;
+    const empId=ids.find(id=>isEmperorInSave(state,id)),favor=mlFavor(state);
     let empChance=favor>=75?0.42:favor>=60?0.33:0.30; // 遇人后再分给帝的占比；乘 60% 偶遇率＝每次散步：低两档约18%、60档约20%、75档约25%
     const lastGarden=Number(state&&state.emperor&&state.emperor.lastGardenTurn); // 上次园中撞见帝的旬号
     if(lastGarden===state.turn)empChance=0; // 同旬已见过：再逛也不重复
     else if(lastGarden===state.turn-1)empChance*=0.5; // 上旬刚见过：减半
-    if(absence)empChance=0;
+    if(state.emperor?.absence)empChance=0;
     if(empId&&empChance>0&&Math.random()<empChance)return empId;
-    const pool=Object.keys(npcs).filter(id=>{const n=npcs[id];if(!n||UI.isEmperorId(id))return false;
-      if(dg&&(id===dg.who||id===dg.name))return false;
-      if(isDowagerOf(state,id))return !dowagerAbsent;
-      return !!n.known});
-    if(!pool.length)return absence?null:(empId||null);
+    const pool=ids.filter(id=>id!==empId);
+    if(!pool.length)return empChance>0?empId||null:null;
     const deck=[];
     for(const id of pool){const n=npcs[id]||{};
       const w=npcLifeMeeting(id)?5:/皇嗣/.test(n.rank||'')?1:(/太后/.test(id+(n.rank||''))?1:2); // 皇嗣、太后各一份，其余熟人两份：别让公主/太后把偶遇占满
@@ -3203,12 +3190,11 @@ const Game={
     const phits=matchPending(['御花园','花园','散步']);
     const leadHint=hits.length?`\n【呼应引线】园中散步与在途引线相关（按要紧程度排序）：${hits.map(p=>`「${p.title}」（${p.line}）`).join('；')}。可同场一并带出：挑与本旬情境真相关的演（撞见、听闻、想起要办的事），能兑现的当旬兑现并回写台账；不必每条都塞进对话，无新进展的不提也罢。每条引线散步/拜访最多被提示 ${ECHO_LEAD_TOTAL} 次，到顶后交回旬首处置，勿为凑交集硬编。`:'';
     const pendHint=phits.length?`\n【呼应待续】园中散步与待续琐事相关：${phits.map(x=>pendText(x)).join('；')}。请顺势办理或想起此事，办妥的将原文写入 statePatch.pending.remove；有进展就用 statePatch.pending.update 按原主题写 note、next；等待时写 wait（还要等几旬），不另起一条。`:'';
-    const walkNo=(Number(state.walkCount)||0)+1;state.walkCount=walkNo; // 康健收益每旬至多结算一次
-    const ti=Number(state.protagonist&&state.protagonist.attributes&&state.protagonist.attributes['体质'])||0;
-    const tb=Number(state.protagonist&&state.protagonist.constitutionBase)||0;
-    const gainNote=(walkNo>1)?'本旬康健收益已结算过，此次只演见闻、体质不再提升。'
-      :(tb>0&&ti>=tb)?'气血已达根基，散步只作维持、不再提升。'
-      :'体质正常且无疾病时，本次散步体质+1（恢复气血）——请写入 changes 与 statePatch。';
+    const walkNo=(Number(state.walkCount)||0)+1;
+    const gainNote='气血和精力由游戏按实际散步次数、健康与根基核算，不写数值补丁。';
+    const done=state.xunBook?.turn===state.turn?state.xunBook.actions?.map(a=>a.focus):[];
+    if(state.gardenMeetWhom&&!courtItemTargets(state,'择人').includes(state.gardenMeetWhom))
+      toast('笺上的人此刻无法相见，保留约定。');
     const meetWho=this._gardenMeetPick();
     const forcedMeet=!!(meetWho&&state.gardenMeetWhom===meetWho); // 邂逅笺指认的人：不走概率，必遇
     const meetHit=!!meetWho&&(forcedMeet||Math.random()<GARDEN_MEET_CHANCE); // 偶遇由前端代码掷骰硬约束，不交给提示词"随缘"
@@ -3216,8 +3202,8 @@ const Game={
     const meetNote=meetHit
       ?`本轮偶遇骰已命中（概率 ${Math.round(GARDEN_MEET_CHANCE*100)}%）：玩家须在园中偶遇「${meetWho}」，用剧情对话 scene 结构呈现（scene.who 填「${meetWho}」，地点写园中所在）；顶层 narrative 先交代园中何处、如何照面、在场还有什么人（这段是开场旁白，不得留空，也不得塞进 parts 的 act），随后 parts 才进对方的第一句动作与台词；偶遇内容须与在途引线、双方关系或主控当前处境自然相关，就此停止，不结算应对后果；本轮 hasEvent 必须为 true。若主控与此人尚未照面（如帝、太后），按初见演绎：问安避让、自报家门、留下第一印象，事后经 dossier 建档。${forcedNote}`
       :`本轮偶遇骰未命中（概率 ${Math.round(GARDEN_MEET_CHANCE*100)}%）：只演物候风景、宫人闲话等轻量见闻，不安排与具体人物的撞见剧情。`;
-    const msg=`第${xunNo()}旬第一轮：玩家往御花园散步闲逛（本旬第 ${walkNo} 次，耗精力 ${focusEnergyCost('散步')}）。演绎一路物候风景与园中见闻。${meetNote}${gainNote}（同一旬高强度活动与康健收益不兼得。）${leadHint}${pendHint}散步只是本旬中的一段外出：scene.where 可写园中所在，但 statePatch.location 仍写本宫住处，不要把 location 改成御花园。`;
-    this.round1(msg,'外出·御花园散步',focusEnergyCost('散步'),{skipDice:meetHit,meetWho:meetHit?meetWho:null,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),gardenWalk:true,whoHint:meetHit?meetWho:undefined,mode:{kind:'act',text:'御花园散步',who:meetHit?meetWho:null,ctx:['御花园','花园'],ids:hits.map(p=>p.id)}}); // 偶遇命中即本轮剧情额度；场景页不关：加载与结果都叠在景上，避免背景弹回房间
+    const msg=`第${xunNo()}旬第一轮：玩家往御花园散步闲逛（本旬第 ${walkNo} 次，耗精力 ${focusEnergyCost('散步')}）。演绎一路物候风景与园中见闻。${meetNote}${gainNote}${done?.length&&gardenWalkRecovery(state)?'若同旬已有高强度活动，才另填顶层 walkRecovery:{strain:true,action:"本旬行动原名"}。只核对已发生的行动：'+JSON.stringify(done):''}${leadHint}${pendHint}散步只是本旬中的一段外出：scene.where 可写园中所在，但 statePatch.location 仍写本宫住处，不要把 location 改成御花园。`;
+    return this.round1(msg,'外出·御花园散步',focusEnergyCost('散步'),{skipDice:meetHit,meetWho:meetHit?meetWho:null,leadIds:hits.map(p=>p.id),pendTexts:phits.map(pendText),gardenWalk:true,whoHint:meetHit?meetWho:undefined,mode:{kind:'act',text:'御花园散步',who:meetHit?meetWho:null,ctx:['御花园','花园'],ids:hits.map(p=>p.id)}}); // 偶遇命中即本轮剧情额度；场景页不关：加载与结果都叠在景上，避免背景弹回房间
   },
   horseWatch(){ // 马球场观赛：走模型演场面与场边闲话，不本地加数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -5016,7 +5002,7 @@ const Game={
     if(d.attr==='体质'){ // 贵阶滋补加的是根基而非气血：气血照旧可被散步养回，根基才值钱
       p.constitutionBase=(Number(p.constitutionBase)||Number(p.attributes&&p.attributes['体质'])||0)+paceDelta(1);
       p.attributes=p.attributes||{};
-      p.attributes['体质']=Math.min(p.constitutionBase,(Number(p.attributes['体质'])||0)+paceDelta(1)); // 气血随根基同增 1
+      p.attributes['体质']=Math.min(vitalityCap(p),(Number(p.attributes['体质'])||0)+paceDelta(1)); // 气血随根基同增 1
     }else if(d.attr){p.attributes=p.attributes||{};p.attributes[d.attr]=clamp01_100((Number(p.attributes[d.attr])||0)+paceDelta(1))}
     logXunAction(`传膳·${d.name}`);
     syncActionState();UI.updateStatusbar();UI.renderSheet('传膳');
@@ -5276,14 +5262,13 @@ const Game={
         const fx=opts.foodFx,p0=state.protagonist,at0=p0&&p0.attributes;
         const deltas=[];
         if(at0){
-          const base=Math.max(0,Number(p0.constitutionBase)||0);
-          let qi=Number(at0['体质'])||0;
+          const qi=Number(at0['体质'])||0;
           let gainE=Math.max(0,Math.round(Number(fx.energy)||0));
           if(fx.dark){
             if(Math.random()<0.55){ // 奇效
               const roll=Math.floor(Math.random()*3);
               if(roll===0){gainE+=15;deltas.push('黑暗料理·奇效：精力 +15')}
-              else if(roll===1){const cap=base>0?base:100;const nv=Math.min(cap,qi+3);if(nv>qi){at0['体质']=nv;deltas.push(`黑暗料理·奇效：体质 +${Math.round(nv-qi)}`)}else{gainE+=10;deltas.push('黑暗料理·奇效：精力 +10')}}
+              else if(roll===1){const cap=vitalityCap(p0);const nv=Math.min(cap,qi+3);if(nv>qi){at0['体质']=nv;deltas.push(`黑暗料理·奇效：体质 +${Math.round(nv-qi)}`)}else{gainE+=10;deltas.push('黑暗料理·奇效：精力 +10')}}
               else{const b=clamp01_100(Number(at0['外貌'])||0);const nv=clamp01_100(b+1);if(nv>b){at0['外貌']=nv;deltas.push('黑暗料理·奇效：外貌 +1')}else{gainE+=10}}
             }else{ // 生病
               const nv=Math.max(1,Math.round(qi-5));
@@ -5291,7 +5276,7 @@ const Game={
               deltas.push(`黑暗料理：体质 -${Math.round(qi-nv)}（肠胃不适）`);
             }
           }else{
-            if(fx.qi&&qi<base){at0['体质']=qi+1;deltas.push('体质 +1')}
+            if(fx.qi&&qi<vitalityCap(p0)){at0['体质']=qi+1;deltas.push('体质 +1')}
             if(fx.glow&&Number(state.cookGlowTurn)!==Number(state.turn)){
               const b=clamp01_100(Number(at0['外貌'])||0);
               if(b<100){at0['外貌']=b+1;state.cookGlowTurn=state.turn;deltas.push('外貌 +1')}
@@ -5302,6 +5287,15 @@ const Game={
           if(state.energy>beforeE)deltas.push(`精力 +${state.energy-beforeE}`);
           opts.foodDeltas=deltas;
           if(deltas.length)toast(deltas.join(' · '),3200);
+        }
+      }
+      if(opts?.gardenWalk){
+        const recovered=gardenWalkRecovery(state,p.walkRecovery);
+        state.walkCount=(Number(state.walkCount)||0)+1;
+        if(recovered){
+          state.protagonist.attributes.体质=Number(state.protagonist.attributes.体质)+recovered;
+          opts.walkDeltas=['气血 +'+recovered];
+          UI.flashDeltas(opts.walkDeltas);
         }
       }
       const gardenFind=opts?.gardenWalk&&!p.hasEvent&&!opts.leadIds?.length&&!opts.pendTexts?.length&&!bigEvent&&state.energy>=0
@@ -5330,7 +5324,7 @@ const Game={
         if(p._courtMove){
           const story=filterText(p.narrative);
           UI.actResult(orders.length>1?focus:courtActionTitle(official.key),story,[],timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);
-        }else UI.actResult(focus,filterText(p.narrative),gardenFind?['获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||[]),p._counsel,!!p._counsel); // 待续归局面页，不在结果弹窗重复
+        }else UI.actResult(focus,filterText(p.narrative),gardenFind?[...(opts?.walkDeltas||[]),'获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||opts?.walkDeltas||[]),p._counsel,!!p._counsel); // 待续归局面页，不在结果弹窗重复
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
@@ -5353,6 +5347,15 @@ const Game={
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。
     const owner=state,epoch=runEpoch,atTurn=state.turn,used=opts?.useRef;
     const live=()=>state===owner&&runEpoch===epoch&&state.turn===atTurn;
+    const target=opts?.visitId||opts?.meetWho||opts?.incense?.who;
+    const id=target&&(canonicalSceneWho(target)||target);
+    const actor=id&&owner.npcs?.[id],room=opts?.visitId&&residenceOf(owner,id);
+    const targetLive=()=>!id||(
+      (actor?owner.npcs?.[id]===actor:isEmperorInSave(owner,id))&&!npcStoryExit(owner,id)&&!courtInPeril(id,owner)&&
+      (!opts?.visitId||!courtDetained(owner)&&!npcVisitedThisXun(target)&&room===residenceOf(owner,id)&&
+        (!opts.visitKind||opts.visitKind==='visit'||samePalaceActions(owner,id).includes(opts.visitKind)))&&
+      (!opts?.gardenWalk||courtItemTargets(owner,'择人').includes(id))&&
+      (!opts?.incense||courtItemTargets(owner,'迷香').includes(id)));
     const canUse=()=>state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
       !used.displayed&&!used.durable&&(!opts.foodFx||Number(state.energy)<ENERGY_MAX);
     const openingForm=adj.fest?'banquet':
@@ -5360,6 +5363,7 @@ const Game={
     const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId||opts?.socialAppointment?'visit':'';
     const request={type:'r1',run:()=>{
       if(!live()||request.accepted||request.busy)return;
+      if(!targetLive()){this.errBackHome();toast('原会面已经不适用，请重新选择');return}
       if(plotPlan.direct&&activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
         this.errBackHome();toast('这条已不在账上');return;
       }
@@ -5373,6 +5377,7 @@ const Game={
       const reviewError=adj.schemeFire?.length?'这次暗流铺排未能和实际剧情状态一致，请重试。':'这次相见的人物或来意未能铺排正确，请重试。';
       return callModel(msg,{...job,inkAction,storyAction,strictReview,reviewError}).then(raw=>{
         if(!live()||lastRequest!==request)return;
+        if(!targetLive()){UI.hideBusy();this.errBackHome();toast('会面对象或地点有变，未消耗物件和精力');return}
         const p=parsePayload(raw,inkAction&&storyAction);
         if(plotPlan.direct){
           if(activeScenePlot(owner,plotPlan.direct.id)!==plotPlan.direct){
@@ -8782,11 +8787,11 @@ const Game={
     UI.errCard('生成失败：'+e.message,[e.detail,e.raw].filter(Boolean).join('\n'));
   },
   retry(){
-    if(!lastRequest||abortCtrl)return;
+    if(!lastRequest||abortCtrl||lastRequest.busy||lastRequest.accepted)return;
     const r=lastRequest;
     lastRequest=null;
-    if(r.run)r.run();
-    else if(r.type==='r1')this.round1(r.msg,r.focus,r.cost,r.opts);
+    if(r.run)return r.run();
+    else if(r.type==='r1')return this.round1(r.msg,r.focus,r.cost,r.opts);
     else if(r.type==='sc')this.requestScene(r.msg,r.choice,r.maxTokens,r.noHistory,r.compact,r.endReq,r.gift,r.perf,r.inkAction);
     else if(r.type==='intel'&&sceneCtx===r.ctx)this.requestCourtIntel(r.choice);
     else if(r.type==='craft')this.craftRun(r.input);
@@ -10045,8 +10050,8 @@ const Game={
     if(!state||!state.protagonist)return;
     const inv=state.inventory||[];
     const it=inv[i];
-    if(!it||(Number(it.count)||0)<=0){toast('此物已不在囊中');return}
-    if(Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
+    if(!it||!SHOP_INSTANT.has(it.name)||it.displayed||it.usable===false||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0){toast('此物已不在囊中或无法使用');return}
+    if(state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     if(it.name==='同心结'){this.openKnotPick(i);return}
     if(it.name==='承恩香'){ // 只定相见，不能替双方同意
       if(!chamberAdults(state)){toast('仅在双方明确成年时可用承恩香');return}
@@ -10078,7 +10083,7 @@ const Game={
         :'晨起妆前，你挑一点驻颜膏匀在眼角唇边。膏体凉而不腻，气色比昨日通透。';
       deltas=[`外貌 +${after-before}（${before} → ${after}）`];
     }else if(it.name==='益气丸'){
-      if(qi>=base){toast('气血已足根基，此时进补无益，留着体虚时再用');return}
+      if(qi>=vitalityCap(p)){toast('气血已足根基，此时进补无益，留着体虚时再用');return}
       const after=Math.min(100,base,qi+paceDelta(5)); // 气血仍以 100 为顶；根基可以超过 100，那是余量
       apply=()=>{at['体质']=after};
       flavor='温水送下一丸，药力缓缓化开，胸口的乏意退去几分。';
@@ -10098,42 +10103,41 @@ const Game={
     syncActionState();UI.updateStatusbar();UI.closeSheet();
     UI.actResult('用物 · '+it.name,flavor,deltas);
   },
-  openKnotPick(i){ // 同心结：先择人，择定才耗结
-    if(phase!=='FOCUS_SELECT'){toast('请先结束本旬应对');return}
-    if(!state||!state.protagonist)return;
-    const it=(state.inventory||[])[i];
-    if(!it||it.name!=='同心结'||(Number(it.count)||0)<=0){toast('囊中没有同心结');return}
-    if(Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
-    Game._knotItemIdx=i;
-    UI.goSheet('赠结');
+  openTargetPick(i,name,page){
+    if(phase!=='FOCUS_SELECT'||!state?.protagonist)return;
+    const item=state.inventory?.[i];
+    if(item?.name!==name||!(Number(item.count)>0)||item.displayed||item.usable===false){toast('此物当前不能使用');return}
+    if(name==='同心结'&&state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
+    this._targetPick={owner:state,turn:state.turn,item,page,name};
+    UI.goSheet(page);
   },
-  giveKnot(who){
-    if(phase!=='FOCUS_SELECT'){toast('请先结束本旬应对');return}
-    if(Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
-    const idx=Game._knotItemIdx;
-    const inv=state.inventory||[];
-    const it=inv[idx];
-    if(!it||it.name!=='同心结'||(Number(it.count)||0)<=0){Game._knotItemIdx=null;toast('此物已不在囊中');return}
-    const emp=UI.isEmperorId(who);
-    const rels=state.relationships=state.relationships||{};
-    let rel=rels[who],before=0,after=0;
-    if(emp){
-      if(!rel||typeof rel!=='object')rel=rels[who]={type:'宠爱',value:0};
-      before=Number.isFinite(Number(rel.value))?Number(rel.value):0;
-      after=Math.min(heqinFavorCap(state),before+paceDelta(1));
-      rel.value=after;rel.type=rel.type||'宠爱';
-    }else{
-      if(rel==null)rel=rels[who]={type:'好感',value:0};
-      if(!rel||typeof rel!=='object'||typeof rel.value!=='number'||!Number.isFinite(rel.value)){
-        toast('此人与你之间不是一枚结能说清的——换个人罢');return;
-      }
-      before=rel.value;after=Math.min(100,before+paceDelta(2));
+  selectedTargetItem(page,id){
+    const pick=this._targetPick;
+    if(!pick||pick.page!==page||phase!=='FOCUS_SELECT')return;
+    const {owner,turn,item,name}=pick;
+    if(state!==owner||turn!==state.turn||!owner.inventory?.includes(item)||item.name!==name||
+      !(Number(item.count)>0)||item.displayed||item.usable===false){
+      this._targetPick=null;toast('原物已不在囊中或不能使用');return;
     }
+    if(!courtItemTargets(owner,page).includes(id)){toast('这时无法与此人相见');return}
+    return item;
+  },
+  openKnotPick(i){this.openTargetPick(i,'同心结','赠结')},
+  giveKnot(who){
+    const item=this.selectedTargetItem('赠结',who);
+    if(!item)return;
+    if(state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
+    const {emp,key,before,after}=courtKnotGain(state,who);
+    if(!(after>before)){toast('这枚同心结已不能再增进交情');return}
     ensureXunBook();
-    it.count=(Number(it.count)||0)-1;
-    if(it.count<=0)inv.splice(idx,1);
+    if(!consumeInventoryRef(item))return;
+    this._targetPick=null;
+    if(emp){
+      const rs=state.relationships??={},old=rs[key];
+      rs[key]={...(patchRecord(old)?old:{}),type:'宠爱',value:after};
+    }else if(servantOf(key))setServantAffinity(key,after);
+    else relSetNum(key,after);
     state.itemUseTurn=state.turn;
-    Game._knotItemIdx=null;
     const nm=emp?'帝':dispName(who),ta=npcSexOf(state,who)==='m'?'他':'她';
     logXunAction('赠结·'+nm);
     syncActionState();UI.updateStatusbar();UI.closeSheet();
@@ -10142,49 +10146,31 @@ const Game={
          :`你把并蒂锦结递到${nm}手里，只说了一句寻常话。${ta}捏着结心看了看，收下了。`,
       [emp?`宠爱 +${after-before}（${before} → ${after}）`:`好感 +${after-before}（${before} → ${after}）`]);
   },
-  openMeetPick(i){ // 邂逅笺：先择人，择定才耗笺
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const it=(state.inventory||[])[i];
-    if(!it||it.name!=='邂逅笺'||(Number(it.count)||0)<=0){toast('囊中没有邂逅笺');return}
-    Game._meetItemIdx=i;
-    UI.goSheet('择人');
-  },
+  openMeetPick(i){this.openTargetPick(i,'邂逅笺','择人')},
   pickMeetTarget(who){
-    if(isDowagerOf(state,who)&&dowagerUnavailable(state)){toast('太后已故，无法相见');return}
-    const idx=Game._meetItemIdx;
-    const inv=state.inventory||[];
-    const it=inv[idx];
-    if(!it||it.name!=='邂逅笺'||(Number(it.count)||0)<=0){Game._meetItemIdx=null;toast('此物已不在囊中');return}
+    const it=this.selectedTargetItem('择人',who);
+    if(!it)return;
+    if(state.gardenMeetWhom===who){toast('已经记下这次邂逅');return}
     if(state.gardenMeetWhom&&state.gardenMeetWhom!==who&&!confirm(`尚有一次未用的邂逅（${dispName(state.gardenMeetWhom)}），改用「${dispName(who)}」会作废前一次。继续？`))return;
-    it.count=(Number(it.count)||0)-1;
-    if(it.count<=0)inv.splice(idx,1);
+    ensureXunBook();
+    if(!consumeInventoryRef(it))return;
     state.gardenMeetWhom=who;
-    Game._meetItemIdx=null;
+    this._targetPick=null;
     logXunAction(`使用·邂逅笺（${dispName(who)}）`);
     syncActionState();UI.updateStatusbar();UI.closeSheet();
     toast(`邂逅笺已化：下次往御花园，必遇「${dispName(who)}」`,3600);
   },
-  openIncensePick(i){ // 迷魂香：先择人，择定才耗香
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const it=(state.inventory||[])[i];
-    if(!it||it.name!=='迷魂香'||(Number(it.count)||0)<=0){toast('囊中没有迷魂香');return}
-    Game._incenseItemIdx=i;
-    UI.goSheet('迷香');
-  },
+  openIncensePick(i){this.openTargetPick(i,'迷魂香','迷香')},
   pickIncenseTarget(who){
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const idx=Game._incenseItemIdx;
-    const inv=state.inventory||[];
-    const it=inv[idx];
-    if(!it||it.name!=='迷魂香'||(Number(it.count)||0)<=0){Game._incenseItemIdx=null;toast('此物已不在囊中');return}
-    if(!who){toast('未择人');return}
+    const it=this.selectedTargetItem('迷香',who);
+    if(!it)return;
     const cost=focusEnergyCost('使用道具');
     if((state.energy??0)<cost){toast(`精力不足（需 ${cost}）`);return}
     const incense=this.rollIncense(who);
-    Game._incenseItemIdx=null;
+    this._targetPick=null;
     const name=dispName(who);
     UI.closeSheet();
-    this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,useRef:it,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
+    return this.round1(this.incenseMsg(incense,false),'迷魂香·'+name,cost,{incense,useRef:it,skipDice:true,mode:{kind:'act',text:'迷魂香·'+name,who},forceScene:true});
   },
   spendIncense(){
     const inv=state.inventory||[];

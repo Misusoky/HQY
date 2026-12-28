@@ -14625,7 +14625,7 @@ function xunVitalityEnergyPenalty(s){
   const p=s?.protagonist,base=Number(p?.constitutionBase),hp=Number(p?.attributes?.体质);
   if(!Number.isFinite(base)||base<=0||p?.attributes?.体质==null||!Number.isFinite(hp))return 0;
   // 气血实际以 100 为顶；高于根基的临时气血不额外加精力。
-  const missing=Math.max(0,Math.min(100,Math.round(base))-Math.max(0,Math.round(hp)));
+  const missing=Math.max(0,vitalityCap(p)-Math.max(0,Math.round(hp)));
   return Math.min(ENERGY_MAX,missing*5);
 }
 const FOOD_ENERGY_GAIN=5;    // 行囊吃食：吃用不耗精力，演一场后精力略复（传膳另算，见 MEAL_MENUS）
@@ -14697,6 +14697,49 @@ const STALE_AUTO_EXPIRE=3;   // 发酵后连续 N 旬被裁决列出仍无回写
 const RUMOR_EXPIRE_XUN=8;    // 传闻搁置 N 旬无人追查：自然错过，不催办、不占位置
 const ECHO_MISS_MAX=2;       // 同一引线连续被散步/拜访呼应 N 次却无台账回写：此后不再借行动硬凑交集，留待旬首发酵处置
 const ECHO_LEAD_TOTAL=3;     // 同一引线被呼应的总次数硬上限（无论有无回写）：到顶不再主动提示——防"每次改个说法"无限续命、散步永远撞同一件事
+// 择人页、确认、园中偶遇都使用同一份活跃名册。旧档只有关系簿的旧识仍可赠结。
+function courtItemTargets(s,kind){
+  if(!s?.protagonist)return [];
+  const npcs=s.npcs||{},rels=s.relationships||{},dg=disguiseActive(s);
+  const emp=Object.keys(npcs).find(id=>isEmperorInSave(s,id))||emperorRelKeyIn(s);
+  const ids=new Set([emp,...Object.keys(npcs),...(kind==='赠结'?Object.keys(rels):[])]);
+  return [...ids].filter(id=>{
+    if(!id||['player','__proto__','constructor','prototype',s.protagonist.name].includes(id))return false;
+    const n=npcs[id],emperor=isEmperorInSave(s,id);
+    if(dg&&(id===dg.who||id===dg.name)||npcStoryExit(s,id,n)||courtInPeril(id,s))return false;
+    if(typeof Romance!=='undefined'&&Romance.reserved(s,id))return false;
+    // 邂逅笺可在暂不召见期间短暂照面；真正离宫、已故和病危仍由上面的在场校验排除。
+    if(emperor)return id===emp&&(kind==='择人'||!s.emperor?.absence);
+    if(isDowagerOf(s,id))return !dowagerUnavailable(s);
+    if(kind==='择人'&&(n?.lifeArc?.penaltyUntil||0)>(s.turn||0))return false;
+    if((s.heirs||[]).some(h=>h&&(h.id===id||h.name===id)&&(h.dead||h.alive===false)))return false;
+    if(kind==='赠结'&&Object.hasOwn(rels,id)){
+      if(rels[id]?.type==='仇恨')return false;
+      if(n?.known===false)return false;
+      return !n||!!n.known||relValueOf(id,s)!=null;
+    }
+    return !!n?.known;
+  });
+}
+function gardenWalkRecovery(s,report){
+  const p=s?.protagonist,at=p?.attributes,hp=Number(at?.体质);
+  if(!p||!Number.isFinite(hp)||hp<=0||s.walkCount>0||s.playerIllness?.active||
+    (p.health&&!['康健','安康','安好','无恙','健康','安稳','平稳'].includes(p.health)))return 0;
+  const book=s.xunBook;
+  if(report?.strain===true&&typeof report.action==='string'&&report.action&&book?.turn===s.turn&&
+    book.actions?.some(a=>a.focus===report.action))return 0;
+  return Math.min(Math.max(0,vitalityCap(p)-hp),paceDelta(1,s));
+}
+function vitalityCap(p){
+  const base=Number(p?.constitutionBase);
+  return base>0&&Number.isFinite(base)?Math.min(100,Math.round(base)):100;
+}
+function courtKnotGain(s,id){
+  const emp=isEmperorInSave(s,id),key=emp?emperorRelKeyIn(s):id;
+  const before=emp?mlFavor(s):servantOf(id,s)?servantAffinity(id,s):relValueOf(id,s)??0;
+  const after=Math.min(emp?heqinFavorCap(s):100,before+paceDelta(emp?1:2,s));
+  return {key,emp,before,after};
+}
 const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池
 const EMPEROR_VISIT_OVERDUE=0.65; // 恩宠账逾期（距上次相处超过每N旬上限）：他主动来/召的概率大增——宠爱须兑现成动静，不兑现则无感
 const INVITE_ENERGY=5;                   // 递帖相邀的精力开销：成与不成都要耗
