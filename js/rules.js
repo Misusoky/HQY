@@ -4528,6 +4528,8 @@ function layoutNamedConsorts(s,text,except){
   return Object.keys(s.npcs||{}).filter(id=>id!==except&&s.npcs[id]&&isConsortNpc(id,s.npcs[id])&&
     allyVisitNames(s,id).some(name=>text.includes(name)));
 }
+// 未记录效果的旧档与旧式调用才从旧目标还原。当前界面预览和落账始终读同一个明确选择。
+const CUSTOM_LAYOUT_EFFECTS=Object.freeze(['story','fear','favor','silver','health']);
 function layoutTextPurpose(text,s=state,target){
   // 请托、否定句和含多个要求的话不猜处罚。明确要减哪一项才按该项执行。
   text=String(text||'').trim().replace(/[。！!]+$/,'');
@@ -7924,7 +7926,12 @@ function leverageGoalSpec(item,selected,s=state){
     if(LEVERAGE_NEW_GOALS.has(id)){
       const text=String(selected.text||'').trim().slice(0,48);
       if((id==='help'||id==='custom')&&text.length<4)return null;
-      const purpose=id==='help'?'story':id==='custom'?layoutTextPurpose(text,s,item.spyLeverage.npc):id;
+      let purpose=id==='help'?'story':id;
+      if(id==='custom'){
+        if(!Object.hasOwn(selected,'effect'))purpose=layoutTextPurpose(text,s,item.spyLeverage.npc);
+        else if(CUSTOM_LAYOUT_EFFECTS.includes(selected.effect))purpose=selected.effect;
+        else return null;
+      }
       if(purpose==='bond'){
         const ally=selected.ally;
         if(!layoutAllies(s,item.spyLeverage.npc,'player').includes(ally))return null;
@@ -8088,6 +8095,7 @@ function verifiedCourtRuling(mark,played){
 function dialogueLayoutGoal(mark){
   if(mark.judge&&(mark.courtRuling||mark.forgery)&&mark.level>=2)return {purpose:mark.level===3?'exile':'office'};
   if(mark.goalKind==='help')return {purpose:'story'};
+  if(mark.goalKind==='custom'&&CUSTOM_LAYOUT_EFFECTS.includes(mark.effect))return {purpose:mark.effect};
   if(mark.goalKind==='fear'||mark.goalKind==='favor')return {purpose:mark.goalKind};
   return {purpose:layoutTextPurpose(mark.goal,state,mark.npc)};
 }

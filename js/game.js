@@ -8166,7 +8166,7 @@ const Game={
     const forged=lever.forgery&&forgedLeverageIdentity(lever);
     if(lever.forgery&&(!forged||forged.level!==level))return;
     const evidence=leverageEvidenceRows(item);
-    const mark={key,npc,goal,goalKind,goalText,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
+    const mark={key,npc,goal,goalKind,goalText,effect:spec.purpose,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     this._lastAdj=null;this._lastPlot=null;this._plotCraft=null;this._lastFocus='布局·'+name;
     UI.closeSheet();

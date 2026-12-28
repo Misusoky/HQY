@@ -1315,7 +1315,8 @@ const UI={
   pendingIntrigueGoal(){
     const id=$('#intrigueGoalChoice')?.value;
     if(id==='bond')return {id,ally:$('#layoutAlly')?.value||''};
-    return {id,text:id==='custom'||id==='help'?$('#intrigueGoal')?.value||'':''};
+    const text=id==='custom'||id==='help'?$('#intrigueGoal')?.value||'':'';
+    return id==='custom'?{id,text,effect:$('#layoutCustomEffect')?.value||'story'}:{id,text};
   },
   updateLeverageGoal(key,focus=false){
     const selected=this.pendingIntrigueGoal();
@@ -1324,10 +1325,14 @@ const UI={
     const needsText=selected.id==='custom'||selected.id==='help';
     wrap.hidden=!needsText;
     if(focus&&needsText){input.placeholder=selected.id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控';input.focus()}
-    const picker=$('#layoutAllyLabel'),preview=$('#layoutPreview');
+    const picker=$('#layoutAllyLabel'),preview=$('#layoutPreview'),effect=$('#layoutEffectLabel');
+    if(effect){
+      effect.hidden=selected.id!=='custom';
+      if(effect.hidden&&$('#layoutCustomEffect'))$('#layoutCustomEffect').value='story';
+    }
     if(picker)picker.hidden=selected.id!=='bond';
     if(preview)preview.textContent=this.layoutGoalPreview(item,selected);
-    this._leverageDraft={owner:state,key,id:selected.id,text:input.value,ally:selected.ally};
+    this._leverageDraft={owner:state,key,id:selected.id,text:input.value,ally:selected.ally,effect:selected.effect};
     hint.textContent=layoutOdds(item)+'%';
   },
   leverageGoalHtml(item,key){
@@ -1335,6 +1340,7 @@ const UI={
     const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
     const id=draft?.id||'';
     const text=draft?.text||'';
+    const effect=draft?.effect||'story';
     const allies=layoutAllies(state,item.spyLeverage.npc,'player'),tier=layoutTier(item.spyLeverage.level);
     const choices=Object.entries(LEVERAGE_GOAL_PRESETS).filter(([k])=>k!=='bond'||allies.length);
     const needsText=id==='help'||id==='custom';
@@ -1353,9 +1359,15 @@ const UI={
       </label>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
        value="${escAttr(text)}" placeholder="${id==='help'?'例如：替我取回留在值房的花帖':'例如：让她撤回对晚晴的指控'}" data-key="${escAttr(key)}" oninput="UI.updateLeverageGoal(this.dataset.key)"></div>
+      <label class="sheet-note" id="layoutEffectLabel" ${id==='custom'?'':'hidden'}>得手效果
+        <span class="leverage-goal-select"><select id="layoutCustomEffect" class="leverage-goal-choice" aria-label="自定义得手效果"
+          data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key)">
+          ${CUSTOM_LAYOUT_EFFECTS.map(k=>`<option value="${k}" ${effect===k?'selected':''}>${k==='story'?'只记所求之事':esc(LEVERAGE_GOAL_PRESETS[k])}</option>`).join('')}
+        </select></span>
+      </label>
       <div class="itemrow"><span>施压成算</span><span class="cnt" id="intrigueChance" aria-live="polite">${layoutOdds(item)}%</span></div>
       ${partner?`<p class="sheet-note" data-bond-partner>${esc(npcLifeName(partner.npc))}应过此事。成算暂按她出力估计，她若改口，结案时会少至多 ${LAYOUT_RULES.aid[0]} 个百分点。</p>`:''}
-      <div class="case-risk" id="layoutPreview" role="status">${esc(this.layoutGoalPreview(item,{id,text,ally:draft?.ally}))}</div>
+      <div class="case-risk" id="layoutPreview" role="status">${esc(this.layoutGoalPreview(item,{id,text,effect,ally:draft?.ally}))}</div>
       <p class="sheet-note">对方的才华、位份与忌惮会影响成算。每条不同的旁证 +${LAYOUT_RULES.proof} 个百分点，最高 ${100-LAYOUT_RULES.min}%。</p>
       ${goal?`<p class="sheet-note">上次目的：${esc(goal)}</p>`:''}
       <p class="sheet-note">被反制时，对方忌惮 +${tier.gain}，你的忌惮 −${tier.gain}。点「布局」即结算，成败都消耗把柄，对方对你的好感 −${LAYOUT_RULES.goodwill}。</p></div>`;

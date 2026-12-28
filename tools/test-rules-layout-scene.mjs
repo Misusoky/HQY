@@ -55,3 +55,22 @@ test('主动布局可由当下对手回应，不能冒用上一案的援助和�
   assert.match(run('good.scene[1].speaker=accuser;parse(good)'),/卫妃：「照这/);
   assert.throws(()=>run("good.scene[0].refs.push('援1');parse(good)"),/卷内编号/);
 });
+
+test('自定义布局只执行确认过的效果，不从反问和引文推断损失，也不接收额外处分',()=>{
+  const {run,json}=fixture();
+  run(`cleanStart();toast=()=>{};UI.flashDeltas=()=>{};layoutRoll=()=>({won:true,roll:0});
+    const target='柳贵人';state.npcs[target]={name:target,rank:'贵人',known:true,fear:40,favor:40,silver:60};
+    const use=(id,effect)=>{
+      const item={id,createdTurn:state.turn,spyLeverage:{npc:target,level:1,fact:'她私带一件御膳房的器皿。'}};
+      state.spyLeverages=[item];
+      const spec={id:'custom',text:'她说要追缴份银，我只想请她收回这句话',effect,damage:1000,target:'皇帝'};
+      const preview=leverageGoalSpec(item,spec);
+      const result=resolveLeverageLayout(state,item,spec);
+      return [preview?.purpose,result?.purpose,state.npcs[target].silver,state.npcs[target].fear];
+    };`);
+  assert.deepEqual(json("use('甲','story')"),['story','story',60,40]);
+  assert.deepEqual(json("use('乙','fear')"),['fear','fear',60,38]);
+  assert.deepEqual(json("use('丙','exile')"),[null,null,60,38]);
+  assert.deepEqual(json("use('丁','silver')"),['silver','silver',56,38]);
+  assert.equal(run("state.layoutResults.length"),3);
+});

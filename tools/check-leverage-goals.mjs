@@ -49,7 +49,19 @@ try{
       assert.match(await preview.innerText(),loss);
       assert.equal((await preview.innerText()).match(/−/g)?.length,1);
     }
+    await select.selectOption('custom');
+    const custom=page.getByLabel('自定义得手效果');
+    await page.getByRole('textbox',{name:'写明布局目的'}).fill('听说有人要追缴她的份银，请她澄清');
+    assert.equal(await custom.inputValue(),'story');
+    assert.match(await preview.innerText(),/不扣对方属性/);
+    await custom.selectOption('fear');
+    assert.match(await preview.innerText(),/忌惮 −2/);
+    assert.equal(await chance.innerText(),odds);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await select.selectOption('help');
+    assert.equal(await custom.isVisible(),false);
+    assert.equal(await custom.inputValue(),'story');
+    await page.getByRole('textbox',{name:'写明布局目的'}).fill('');
     const input=page.getByRole('textbox',{name:'写明布局目的'});
     assert.ok(await input.isVisible());
     assert.match(await preview.innerText(),/写下想办成的事/);
