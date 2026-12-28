@@ -211,7 +211,10 @@ test('宫人赏银 → 当前档 → 房间绘卷 → 成就，重读旧档不�
  assert.match(body.innerHTML,/已领取/);assert.doesNotMatch(body.innerHTML,/领取 2 积分/);
  run('state=JSON.parse(original);Game.servantReward(maid,50);saveActionProgress()');
  assert.equal(run('state.protagonist.points'),0);
- run(`state.socialVisits=[{turn:4,who:maid,kind:'home',from:'npc',status:'offered'}];
+ // 交游的失约必须由能收帖的在册妃嫔触发。赏银仍给原来的贴身宫女。
+ run(`const guest=Object.keys(state.npcs).find(id=>npcLifeEligible(id)&&rankTitleOf(state.npcs[id].rank)!=='皇后');
+   unlockNpc(guest,'初识');
+   state.socialVisits=[{turn:4,who:guest,kind:'home',from:'npc',status:'offered'}];
    SocialVisits.expire(state);saveActionProgress();`);
  assert.equal(run('state.protagonist.points'),0);
  run(`state.socialVisits[0].status='booked';SocialVisits.expire(state);saveActionProgress();LifeEndingUI.tab(true)`);
@@ -282,4 +285,16 @@ test('半透明成就提醒持续七秒，点查看直接进入成就页并停�
  awards.view();assert.equal(el('achievementNotice').classList.contains('on'),false);
  assert.equal(el('fanScrollDialog').open,true);assert.equal(timers.size,0);
  assert.match(el('fanScrollBody').innerHTML,/成就.*[\s\S]+领取 2 积分/);
+});
+
+test('宫女不收普通交游帖，旧档误列的约定不能产生失约奖或扣宫人好感',()=>{
+ const {run,body}=roomFixture();
+ run(`const oldBond=servantAffinity(maid);
+   state.socialVisits=[{turn:4,who:maid,kind:'home',from:'player',status:'booked',food:[]}];
+   SocialVisits.normalize(state);SocialVisits.expire(state);saveActionProgress();
+   LifeEndingUI.open();LifeEndingUI.tab(true)`);
+ assert.equal(run('inviteCandidates().some(x=>x.id===maid)'),false);
+ assert.equal(run('state.socialVisits[0].status'),'cancelled');
+ assert.equal(run('servantAffinity(maid)'),run('oldBond'));
+ assert.doesNotMatch(body.innerHTML,/主人去哪了/);
 });

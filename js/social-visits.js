@@ -159,9 +159,12 @@ const SocialVisits=(()=>{
     persistCurrent();
     const owner=state;
     let answered=false;
-    const shown=Game.offerGateVisit(v.id,yes=>{
+    const shown=Game.offerGateVisit(v.id,(yes,stale)=>{
       if(answered||owner!==state||turn(owner)!==r.turn||get(owner,r.id)!==r)return;
-      answered=true;answer(r.id,yes,true);next();
+      answered=true;
+      if(stale){r.status='cancelled';persistCurrent()}
+      else answer(r.id,yes,true);
+      next();
     }, {invite:true,text:name(v.id)+'遣人送来帖子，邀你到'+location(r)+' '+kinds[kind].label+'。应约后可在本旬赴约。'});
     if(!shown){toast(name(v.id)+'递来邀帖，可在宫务答复');next()}
     return true;

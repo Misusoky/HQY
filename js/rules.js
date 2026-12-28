@@ -9289,12 +9289,14 @@ function openingWooActive(){
   return !!(w&&!w.done&&xunSerial(state.time)<=Number(w.until));
 }
 function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先——高位者看不上低位新人是常理；不挑结怨与中宫
-  const pool=consortVisitIds().filter(id=>relTier(id).key!=='feud'&&Math.abs(rankGapToMe(id))<4);
+  // 初赐本就是认门的由头。普通邀帖只列相识者，不能让新人因尚未认全邻居而收不到这一回拜访。
+  const pool=Object.keys(state.npcs||{}).filter(id=>!isEmperorInSave(state,id)&&ordinaryVisitorAvailable(state,id,true)&&
+    relTier(id).key!=='feud'&&Math.abs(rankGapToMe(id))<4);
   if(!pool.length)return null;
   const leads=new Set((state.factions||[]).filter(f=>f&&!f.defunct&&f.leader).map(f=>String(f.leader)));
   const gapOf=id=>Math.abs(rankGapToMe(id));
   pool.sort((a,b)=>(leads.has(String(b))-leads.has(String(a)))||gapOf(a)-gapOf(b)||rankScoreOf(((state.npcs||{})[b]||{}).rank||rankTitleOf(b))-rankScoreOf(((state.npcs||{})[a]||{}).rank||rankTitleOf(a)));
-  return {id:pool[0],kind:'consort',reason:'你新入宫，她来看你，话里带着拉拢之意'};
+  return {id:pool[0],kind:'consort',reasonKind:'woo',reason:'你新入宫，她来认门，有意与你结好'};
 }
 // 关系账保留旧档原键。帝可用本名或称谓入账，同一笔只写一处。
 // 仇恨旧档有正负两种记法，展示看深浅，计算亲疏按负值，回写沿用该档的符号。
@@ -13334,7 +13336,7 @@ function migrateEmperor(s){ // 支持只有部分御前旧账、或以本名作�
   s.emperorV1=true;
 }
 function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注意力经济软约束；与剧情账并行，剧情额度紧张时降格"并账"
-  const e=state.emperor;if(!e||courtInExile())return{lines:[],due:false};
+  const e=state.emperor;if(!e||courtInExile()||!activeEmperor(state))return{lines:[],due:false};
   const openVows=(e.memories||[]).filter(m=>m.type==='约定'&&m.open&&m.xun&&m.xun!==fmtTime()); // 许在往旬、至今未了的约定（如"定戌时来"）：不许无声放过
   const favor=mlFavor(state);
   if(favor<40&&!openVows.length)return{lines:[],due:false}; // 恩宠未至：相处随缘，不查岗（但未了约定仍要交代）
@@ -15014,11 +15016,11 @@ function emperorVisitChance(favor){ // 帝主动相见的成算：恩宠越高�
   return Math.max(0.05,Math.min(0.45,0.06+(Number(favor)||0)*0.0035));
 }
 // 按本档的现职和实际名册认人。旧关系只为缺 known 标志的旧档补相识，不能凭旧称造出一位来客。
-function ordinaryVisitorAvailable(s,id){
+function ordinaryVisitorAvailable(s,id,firstCall=false){
   if(!id||!s?.protagonist)return false;
   if(isEmperorInSave(s,id))return activeEmperor(s)&&!s.emperor?.absence;
   const n=s.npcs?.[id],dg=disguiseActive(s);
-  if(!n||!(n.known===true||n.known==null&&s.relationships?.[id]!=null)||!isConsortNpc(id,n)||
+  if(!n||!firstCall&&!(n.known===true||n.known==null&&s.relationships?.[id]!=null)||!isConsortNpc(id,n)||
      rankTitleOf(n.rank)==='皇后'||n.topGrant?.office==='中宫'||npcStoryExit(s,id,n)||
      npcLifeRestricted(n,s)||courtInPeril(id,s)||dg&&(id===dg.who||id===dg.name))return false;
   const blocked=/^(?:现已|奉旨|正|已)?(?:幽禁|圈禁|冷宫|禁足|病重|卧床|待罪|失势)/;
@@ -15062,8 +15064,21 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
   if(tier.key==='familiar')return {kind:'familiar',text:'相熟了，顺路来坐坐',weight:0.85};
   if(consult)return {kind:'business',text:'她有事要与你商量',weight:0.9};
-  if(tier.key==='new')return {kind:'errand',text:'新近照过面，提了些时令东西来认认门',weight:0.55}; // 初识只送东西、闲话，不托事
+  if(tier.key==='new')return {kind:'errand',text:tier.meets===0?'初次来认认门，向你问好':'提了些时令东西来认认门',weight:0.55}; // 初识只送东西、闲话，不托事
   return null;
+}
+function visitorBrief(v){
+  const courtesy='她主动到你的住处，按实际交情、位份见礼。来意就是这趟登门的由头。';
+  if(v.reasonKind==='woo'){
+    const party=supplyFaction(state,v.id);
+    return courtesy+'初见先自报身份，再自然说清想与你结好、彼此能有什么照应。'+
+      (party?'只谈她自己所在的'+party.name+'和她能做的事。':'她不能代未加入的派系许诺。')+
+      '能婉拒、追问或另议。来意不算结盟，不替你答应或站队。';
+  }
+  if(v.reasonKind==='errand')return courtesy+'只来认门问候。若提了时令物，须看你收不收，不先托事或打听底细。';
+  if(['friend','familiar'].includes(v.reasonKind))
+    return courtesy+'想与你坐坐本身就是来意。可以安静闲聊，不硬添请托、试探或近况汇报。';
+  return courtesy+'就这件事开口，依自己所知与立场说到合适的分寸，停在你能回应之处。';
 }
 function pickConsortVisitor(){ // 在可来的妃嫔里按交情、由头与位份差择一人：高位不登低位者的门，低位更爱来试探结交
   const pool=[];

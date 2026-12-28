@@ -4873,7 +4873,7 @@ const Game={
     const gap=now-(typeof(e&&e.lastContact)==='number'?e.lastContact:now);
     const graceOk=(meta.graceTurn||0)<=(state.turn||0);
     const noOther=!adj.stale.length&&!adj.pendStale.length&&!schemeHit&&!dueNow.length; // 发酵、暗流和到期引线优先
-    const baseOk=graceOk&&!courtDetained(state)&&favor>=40&&!!e&&!e.absence&&gap>=1&&meta.visitThisTurn!==state.turn;
+    const baseOk=graceOk&&!courtDetained(state)&&favor>=40&&!!e&&!e.absence&&activeEmperor(state)&&gap>=1&&meta.visitThisTurn!==state.turn;
     const clearOk=baseOk&&noOther;
     if(meta.visitRollTurn!==state.turn){meta.visitRollTurn=state.turn;meta.visitHit=clearOk&&Math.random()<emperorVisitChance(favor)}
     if(baseOk&&gap>=win){if(clearOk)meta.visitHit=true;else meta.visitPending=true} // 一旬一骰，同旬重复调用不重复掷；恩宠越高越常来
@@ -4881,15 +4881,18 @@ const Game={
     if(clearOk&&(meta.visitHit||meta.visitPending)){visitHit=true;meta.visitHit=false;meta.visitPending=false}
     else if(!clearOk&&meta.visitHit){meta.visitPending=true;meta.visitHit=false}
     // 妃嫔来访：与帝至共用旬首这一回来客名额；不熟的人须有共同的事或共同的敌人才会登门
-    const woo=!courtDetained(state)&&openingWooActive()?pickWooVisitor():null; // 长乐岁安的开局之赐：头一个月必有人来拉拢
+    const woo=noOther&&!courtDetained(state)&&meta.visitThisTurn!==state.turn&&openingWooActive()?pickWooVisitor():null; // 长乐岁安的开局之赐：头一个月必有人来拉拢
     let npcVisit=null;
-    if(woo)npcVisit=woo;
-    else if(!courtDetained(state)&&!visitHit&&graceOk&&noOther){
+    if(woo){
+      // 一旬只接一回来客。保留御前尚未兑现的来访，不把两人拼进同一开场。
+      if(visitHit){meta.visitPending=true;visitHit=false}
+      npcVisit=woo;
+    }
+    else if(!courtDetained(state)&&meta.visitThisTurn!==state.turn&&!visitHit&&graceOk&&noOther){
       if(meta.npcVisitRollTurn!==state.turn){meta.npcVisitRollTurn=state.turn;meta.npcVisitHit=(typeof SocialVisits!=='undefined'&&SocialVisits.rebuke(state))||(Math.random()<0.34?pickConsortVisitor():null)} // 一旬只掷一次
       npcVisit=meta.npcVisitHit||null;
-      if(npcVisit&&(npcStoryExit(state,npcVisit.id)||storyExitAliases(state).has(npcVisit.id)||typeof SocialVisits!=='undefined'&&SocialVisits.pending(state).some(r=>r.who===npcVisit.id)))npcVisit=null;
+      if(npcVisit&&(!ordinaryVisitorAvailable(state,npcVisit.id)||storyExitAliases(state).has(npcVisit.id)||typeof SocialVisits!=='undefined'&&SocialVisits.pending(state).some(r=>r.who===npcVisit.id)))npcVisit=null;
     }
-    if(woo&&state.openingWoo)state.openingWoo.done=true;
     if(visitHit||npcVisit)meta.visitThisTurn=state.turn; // 本旬来访额度用掉，旬中不再来客
     // 旬首空出的时机才承接排期。拒见来客后不改派另一个人敲门。
     const factionTurn=!!(adj.factionNow&&noOther&&!visitHit&&!npcVisit&&!adj.empDue&&!courtDetained(state)&&
@@ -4907,22 +4910,25 @@ const Game={
       if(schemeHit)msg+=`暗流发难，就在本旬：${adj.schemeFire.map(s=>`${s.who}（${s.aim}，冲你的${SCHEME_TARGET_TEXT[s.target]||s.target}）`).join('；')}。这是当旬主戏，hasEvent=true，用 scene 开场；写清她怎么动的手、你被逼到哪一步；等玩家应对，结果由你根据玩家选择、局势与她的人设推断，收尾写 schemeOutcome。${schemeSceneOutcomeGuide()}`;
       if(visitHit&&emperorAtGate)msg+='帝已在本宫门外通传，主控准见。只写他进门相见，不改成传召或他处偶遇。';
       if(visitHit&&!emperorAtGate)msg+=`${items?'——同场带出帝线：':''}本旬旬首，帝主动与主控相见（恩宠所致，不必另寻由头）——${favor>=60?'夜访住处、遣'+imperialMessengerName()+'接入阁、游园时遣开随从说话皆可；宠爱 '+favor+'，肯花心思，怎么见她看帝设和近来相处':'经'+imperialMessengerName()+'传召往养心殿、晨起问安遇驾、园中偶逢皆可；宠爱 '+favor+'，按"每 '+win+' 旬至少一次有内容相处"的账，这旬轮到他主动'}。`;
-      if(npcVisit)msg+=`${items||visitHit?'——同场再添一层：':''}本旬旬首，${dispName(npcVisit.id)}主动登门（由头：${npcVisit.reason}）。${npcVisit.reasonKind==='errand'?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细。':'她是自己来的，不是恰好路过：须写清她为何此刻来、带了什么话或要求什么，一开口就有实际来意，且态度按其性情、位份与交情写，不得有求必应。'}${woo?'这一趟是来拉拢你的：须把结盟或入她一系的价码说到明处，也给你留出回旋与拒绝的余地。':''}`;
-      msg+='请用剧情对话 scene 结构开场（state="ongoing"，对方的话或动作开场，嵌入主控当前处境自然发生：来人传话、突发事件、旧事被翻上门等皆可），就此停止，不结算应对后果；';
+      if(npcVisit)msg+='本旬旬首，'+dispName(npcVisit.id)+'主动登门（由头：'+npcVisit.reason+'）。'+visitorBrief(npcVisit)+
+        '本人在主控住处开口，scene.who 填「'+npcVisit.id+'」，scene.where 填「'+(this.homeLocation()||'本宫住处')+'」。';
+      msg+='请用剧情对话 scene 结构开场（state="ongoing"），在本场地点由本人先开口，留给玩家回应，不提前结算。';
       if(visitHit)msg+='帝此番有自己的来意，可只是想同她分享一件趣事或接回上次没说完的话。由他先开口，停在她能回应的地方，等收场再记相处；';
       if(items)msg+='玩家点「结束对话」后统一结算并回写台账/待续（兑现者 stage 改"已兑现"；琐事办妥后将原文写入 statePatch.pending.remove）；';
       else msg+='玩家点「结束对话」后统一结算本旬；';
       const focusLabel=schemeHit?'旬首·暗流 '+adj.schemeFire[0].who:dueNow.length?'旬首·引线到期 '+dueNow[0].title:
         visitHit?'旬首·帝至':npcVisit?'旬首·来访 '+dispName(npcVisit.id):factionTurn?'旬首·派系动向':'旬首·发酵处置';
-      return this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_factionTurn:factionTurn,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
+      return this.round1(msg,focusLabel,0,{skipDice:true,_xunPop:true,_lifeOpening:true,_factionTurn:factionTurn,_schemePop:schemeHit,_npcLifeVisitor:npcVisit?.id,arrival:npcVisit||null,displayGuest:!visitHit&&npcVisit?.id,hostGuest:emperorAtGate&&visitHit?emperorKey():!visitHit?npcVisit?.id:undefined,whoHint:visitHit?'皇帝':(npcVisit?npcVisit.id:undefined)}); // 强制处置与来客不占精力
     };
     const consortGate=()=>{
       if(npcVisit&&!woo&&typeof SocialVisits!=='undefined'&&SocialVisits.offer(npcVisit,()=>{npcVisit=null;proceed()}))return;
-      if(npcVisit&&typeof SocialVisits!=='undefined')SocialVisits.markRebuke(npcVisit);
-      if(npcVisit&&this.offerGateVisit(npcVisit.id,yes=>{
-        if(!yes)npcVisit=null;
+      if(npcVisit&&this.offerGateVisit(npcVisit.id,(yes,stale)=>{
+        if(!yes){
+          if(!stale)this.resolveArrival(npcVisit,false);
+          npcVisit=null;
+        }
         proceed();
-      }))return;
+      },{firstCall:!!woo}))return;
       return proceed();
     };
     // 真实登门才过门房；帝低恩宠时的旬首召见/偶逢不改成自家来客。
@@ -5105,7 +5111,7 @@ const Game={
     const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
     if(gear.length)msg+='\n随身物：'+gear.map(x=>x.name).join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
     const ordinaryVisitRequested=!!(opts?.visitId||opts?.socialAppointment||opts?.meetWho||opts?.displayGuest)&&
-      !opts?._npcLifeVisitor&&!opts?._pendingWork&&!opts?._schemePop;
+      (!opts?._npcLifeVisitor||!!opts.arrival)&&!opts?._pendingWork&&!opts?._schemePop;
     const mode=opts?.mode;
     const adj=adjudicatePlots(opts&&opts.skipDice,mode&&ordinaryVisitRequested?{...mode,casualVisit:true}:mode||null); // 旬首剧情裁决：到期/超期剧情与冷却状态（主动触发时骰子让位；玩家自定的事与节宴不背引线额度）
     if(opts?.rivalry){
@@ -5144,9 +5150,9 @@ const Game={
     const lifeCandidate=meetingWho&&!adj.fest&&!adj.rivalry?npcLifeMeeting(canonicalSceneWho(meetingWho),recall):null;
     const ordinaryVisit=ordinaryVisitRequested&&!adj.fest&&
       !adj.due.length&&!adj.overdue.length&&!adj.schemeFire.length;
-    const shareNews=!ordinaryVisit||ordinaryVisitNews(state,canonicalSceneWho(meetingWho));
+    const shareNews=opts?.arrival?.reasonKind!=='woo'&&(!ordinaryVisit||ordinaryVisitNews(state,canonicalSceneWho(meetingWho)));
     if(ordinaryVisit)msg+='\n【寻常相见】这是普通交游，本场与'+dispName(canonicalSceneWho(meetingWho)||meetingWho)+'相见，只有本人及必要的在场引见宫人开口。每段明确 who，再按其身份落笔。先从眼前环境、礼数与对方此刻的兴致接话。'+
-      (shareNews?'对方若真有想分享的事，可以自然谈起一件；先给主控回应的空间。':'开场只作自然寒暄，等主控开口；近况与旧事留到话题实际涉及的时候。')+
+      (opts?.arrival?'先按本次登门的实情开口，闲谈不必有事相求。':shareNews?'对方若真有想分享的事，可以自然谈起一件；先给主控回应的空间。':'开场只作自然寒暄，等主控开口；近况与旧事留到话题实际涉及的时候。')+
       '来意以本次安排为准，等主控接话，不替她见礼或认领。若开口托私事、声称有旧交或奉召，另填 scene.openingClaim:{kind:"personalRequest|priorMeeting|summons",who:"本人",quote:"当场原话"}，转述或仅问候不填。';
     const lifeMeeting=shareNews&&!adj.due.length&&!adj.overdue.length&&!adj.stale.length&&!adj.schemeFire.length?lifeCandidate:null;
     const priorityCue=shareNews&&npcJournalEnabled()&&opts?.visitId&&!bigEvent&&lifeMeeting?.journal?courtPrivateCue(canonicalSceneWho(opts.visitId),'',true):null;
@@ -5179,7 +5185,7 @@ const Game={
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId})+layoutWitnessBrief(state,opts.visitId,recall);
     const settle=p=>settleAtXun(()=>{
       p=guardExitedStory(p,state);
-      if(p._exitBlocked&&!opts?._xunPop&&!adj.fest){
+      if(p._exitBlocked&&(opts?.arrival||!opts?._xunPop)&&!adj.fest){
         phase='FOCUS_SELECT';UI.hideBusy();
         UI.errCard('这次相遇涉及已离场的人，未消耗物件或精力，可重试。');
         return false;
@@ -5267,6 +5273,7 @@ const Game={
         }
         if(p.statePatch)for(const k of Object.keys(p.statePatch))if(k==='inventory'||k.startsWith('inventory.'))delete p.statePatch[k];
       }
+      if(opts?.arrival)this.resolveArrival(opts.arrival,true);
       if(taught)(p.changes??=[]).push(taught);
       finalize(p,{focus,adj,opts});
       if(adj.fest)this.recordFestivalAttendance(adj.fest);
@@ -5381,6 +5388,10 @@ const Game={
         return '【两派争执】请让选定交谈的本人开口，scene.state="ongoing"。先听当事人怎么说，不代玩家帮忙。';
       if(opts?.incense&&!this.incenseWitness(p0,opts.incense.who,true))
         return '【用香】请按已判定的成败，写目标本人在场的说话或动作。hasEvent=true，scene.state="ongoing"，who 为目标。不能用旁人代答或转述。';
+      if(opts?.arrival){
+        const issue=this.arrivalIssue(p0,opts.arrival);
+        if(issue)return issue;
+      }
       if(visitCastWho){const issue=this.visitOpeningCastIssue(p0,visitCastWho);if(issue)return issue}
       if(plotPlan.direct&&(p0.scene?.state!=='ongoing'||!this.sceneParts(p0.scene)?.length&&!p0.scene?.line))
         return '【去办】需与实际经手人见面，scene.state="ongoing"，等玩家开口，不能以独白或收场代办。';
@@ -5401,10 +5412,14 @@ const Game={
     // 手动重试复用已准备好的指令与裁决，不把上次的规则又拼一次。道具失败时已退回，重试须重新占用。
     const owner=state,epoch=runEpoch,atTurn=state.turn,used=opts?.useRef;
     const live=()=>state===owner&&runEpoch===epoch&&state.turn===atTurn;
-    const target=opts?.visitId||opts?.meetWho||opts?.incense?.who;
+    const target=opts?.visitId||opts?.meetWho||opts?.incense?.who||opts?.arrival?.id;
     const id=target&&(canonicalSceneWho(target)||target);
     const actor=id&&owner.npcs?.[id],room=opts?.visitId&&residenceOf(owner,id);
-    const targetLive=()=>(!opts?.socialAppointment||SocialVisits.canCommit(opts.socialAppointment))&&
+    const arrivalRoom=opts?.arrival&&this.homeLocation(),arrivalName=opts?.arrival&&actor?.realName;
+    const targetLive=()=>(!opts?.arrival||(
+      !courtDetained(owner)&&arrivalRoom===this.homeLocation()&&actor?.realName===arrivalName&&
+      ordinaryVisitorAvailable(owner,id,opts.arrival.reasonKind==='woo')&&
+      (opts.arrival.reasonKind!=='woo'||openingWooActive())))&&(!opts?.socialAppointment||SocialVisits.canCommit(opts.socialAppointment))&&
       (!adj.rivalry||rivalryLive(owner,adj.rivalry)&&owner.energy>=INTERVENE_ENERGY)&&
       (!adj.factionMove||sameFactionMove(owner,adj.factionMove))&&(!id||(
       (actor?owner.npcs?.[id]===actor:isEmperorInSave(owner,id))&&!npcStoryExit(owner,id)&&!courtInPeril(id,owner)&&
@@ -5444,6 +5459,8 @@ const Game={
           if(!p.hasEvent||p.scene?.state!=='ongoing'||!this.sceneParts(p.scene)?.length&&!p.scene.line)
             throw new Error('这次未能与经手人见面，尚未扣精力。');
         }
+        if(opts?.arrival&&this.arrivalIssue(p,opts.arrival))
+          throw new Error('来客或地点与通传不符，请重试。');
         if(opts?.socialAppointment&&this.appointmentSceneIssue(p,opts.socialAppointment))
           throw new Error('相约的人或地点与原帖不符，未消耗备食，请重试。');
         if(adj.gardenMeet&&this._gardenMeetMissed(p,adj.gardenMeet))throw new Error('未能在园中见到约定的人，尚未扣精力。');
@@ -8787,13 +8804,31 @@ const Game={
   },
   inviteNpc(who,kind='home'){SocialVisits.invited(who,kind)},
   chooseSocialKind(kind){if(Object.hasOwn(SocialVisits.kinds,kind)){this._socialKind=kind;UI.renderSheet('宫务',null,true)}},
+  arrivalIssue(p,v){
+    if(p?.scene?.state!=='ongoing'||this._gardenMeetMissed(p,v.id))
+      return '【来客】须由通传的来客本人到场、开口，scene.state="ongoing"，不换人或改为传召。';
+    const home=this.homeLocation()||'本宫住处';
+    if(p.scene.where!==home)return '【登门】须在你的住处「'+home+'」相见，scene.where 用原地点。';
+    return '';
+  },
+  resolveArrival(v,met){
+    if(!v)return;
+    if(v.reasonKind==='woo'&&openingWooActive()){
+      state.openingWoo.done=true;
+      if(state.npcs?.[v.id]?.known===false)unlockNpc(v.id,met?'初识':'听说');
+      if(!met)syncActionState();
+    }
+    if(v.socialRebuke&&typeof SocialVisits!=='undefined')SocialVisits.markRebuke(v);
+  },
   offerGateVisit(who,next,opts={}){
     const guard=servantGateReporter(state);
     if(!guard||!who||phase!=='FOCUS_SELECT'||this._visitGate)return false;
     const el=$('#visitGateModal'),body=$('#visitGateBody');
     if(!el||!body)return false;
     const name=UI.isEmperorId(who)?'皇上':dispName(who);
-    this._visitGate={who,name,next,save:state,turn:state.turn,invite:!!opts.invite};
+    const actor=state.npcs?.[canonicalSceneWho(who)];
+    this._visitGate={who,name,next,save:state,turn:state.turn,invite:!!opts.invite,
+      actor,realName:actor?.realName,firstCall:!!opts.firstCall};
     phase='VISIT_GATE';
     body.textContent=opts.text||guard+'来报：'+name+'来访。';
     const title=$('#visitGateTitle');if(title)title.textContent=opts.invite?'有帖相邀':'有客来访';
@@ -8809,6 +8844,10 @@ const Game={
     $('#visitGateModal').classList.remove('on');
     phase='FOCUS_SELECT';
     if(state!==visit.save||state.turn!==visit.turn)return;
+    if(Object.hasOwn(visit,'actor')&&(visit.actor!==state.npcs?.[canonicalSceneWho(visit.who)]||
+      visit.realName!==visit.actor?.realName||!ordinaryVisitorAvailable(state,visit.who,visit.firstCall))){
+      visit.next(false,true);return;
+    }
     if(visit.invite){visit.next(!!accept);return;}
     if(accept){visit.next(true);return}
     const who=UI.isEmperorId(visit.who)?emperorKey():giftRelationKey(visit.who);
@@ -8838,16 +8877,15 @@ const Game={
     const v=(typeof SocialVisits!=='undefined'&&SocialVisits.rebuke(state))||pickIncomingVisitor('mid');
     if(!v||typeof SocialVisits!=='undefined'&&SocialVisits.pending(state).some(r=>r.who===v.id))return false;
     meta.midVisitDone=state.turn;meta.visitThisTurn=state.turn;
-    if(typeof SocialVisits!=='undefined'){if(SocialVisits.offer(v,()=>{}))return true;SocialVisits.markRebuke(v)}
+    if(typeof SocialVisits!=='undefined'&&SocialVisits.offer(v,()=>{}))return true;
     const isEmp=v.kind==='emperor';
     const who=isEmp?'帝':dispName(v.id);
     const where=this.homeLocation()||'本宫住处';
-    const errand=v.reasonKind==='errand';
-    const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：让他先开口，承接真实旧事、自己的兴致或心绪，不必有差事，收场经 statePatch["emperor.contact"] 记一句相处注记。':(errand?'她只是来送点东西、认认门，说几句场面话；不托事、不打听底细，也不必留出什么大用。':'她是主动登门，须有实际来意（消息、请托、试探、赔礼或结盟），不得写成恰好路过；肯不肯说、说到几分，按交情与性情来。')}来客不占精力，也不要写成主控另行出门。`;
-    const play=yes=>{
-      if(!yes)return;
+    const msg=`第${xunNo()}旬旬中：主控本旬行事至此，精力剩下 ${energy}，人回到${where}。${who}忽然登门（由头：${v.reason}）。用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填「${isEmp?'皇帝':v.id}」，scene.where 写「${where}」，narrative 只交代你在何处、此人如何进来或被引进，scene.parts 写对方第一句话与动作），就此停下，不结算应对后果，等玩家点「结束对话」再统一结算。${isEmp?'这是帝主动来：让他先开口，承接真实旧事、自己的兴致或心绪，不必有差事，收场经 statePatch["emperor.contact"] 记一句相处注记。':visitorBrief(v)}来客不占精力，也不要写成主控另行出门。`;
+    const play=(yes,stale)=>{
+      if(!yes){if(!stale)this.resolveArrival(v,false);return}
       this.leavePlace(); // 人在住处被登门：场景页收起，别让来客的戏压在外出的景上
-      this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,displayGuest:!isEmp&&v.id,hostGuest:v.id,whoHint:isEmp?'皇帝':v.id});
+      this.round1(msg,isEmp?'来访·帝':`来访·${who}`,0,{skipDice:true,_xunPop:true,arrival:v,displayGuest:!isEmp&&v.id,hostGuest:v.id,whoHint:isEmp?'皇帝':v.id});
     };
     if(!this.offerGateVisit(v.id,play))play(true);
     return true;
