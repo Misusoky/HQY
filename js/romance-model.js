@@ -69,13 +69,18 @@ const RomanceModel=(()=>{
     let r=await request(base,lane,signal,receipts);
     if(!R.validate(c,r)){
       const format=data(c).format;
-      console.warn('[私下往来] 回包校验未过', {
+      console.warn('[私下往来] 回包校验未过 '+JSON.stringify({
         missing:Object.keys(format).filter(k=>typeof r?.[k]!=='string'),
         extra:Object.keys(r||{}).filter(k=>!Object.hasOwn(format,k)),
         id:r?.id===format.id,who:r?.who===format.who,
         step:c.allowed.includes(r?.step),visit:c.visits.includes(r?.visit),gift:c.gifts.includes(r?.gift),
-        evidence:typeof r?.basis==='string'&&c.words.includes(r.basis)
-      });
+        evidence:typeof r?.basis==='string'&&c.words.includes(r.basis),
+        reply:typeof r?.reply==='string'&&[r?.say,r?.act].some(v=>typeof v==='string'&&v.includes(r.reply)),
+        lengths:[r?.say,r?.act,r?.basis,r?.reply].map(v=>typeof v==='string'?v.length:null),
+        stepValue:c.allowed.includes(r?.step)?r.step:'invalid',
+        consent:[r?.you,r?.he].map(v=>['yes','no','unclear'].includes(v)?v:'invalid'),
+        material:R.material(r||{})
+      }));
       const prior=receipts.pop()?.inkAction;
       const correction='上次回包未通过格式或本轮行为校验。请依据原场景完整重新生成 JSON，逐项照抄 format 键名、id 和 who；所有值均为字符串，不加键。普通闲谈填 step=talk，you/he=unclear，visit/gift/mail=none，basis/reply/reveal/witness 为空串，不凭空推进。若确有实际行动，须满足 allowed 等约束并提供当轮原话依据。';
       r=await request([base[0],{role:'system',content:correction},base[1]],lane,signal,receipts,false,prior);
