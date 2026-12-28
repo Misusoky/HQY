@@ -57,7 +57,9 @@ function cancelInFlight(){
   Game.cancelOpeningWork();
   resetWorkshopDrafts();
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
-  Game.cancelMindRead();Game._targetPick=null;
+  Game.cancelMindRead();Game._targetPick=null;Game._hiddenFormulaItem=null;
+  if(Game._shiftItem)Game.closeShiftCharm();
+  if(typeof UI!=='undefined')UI._stockView=UI._itemPicker=null;
   Game._familyRequest?.cancel();
   Game.cancelMarket();
   Game._practiceJob?.cancel();
@@ -9558,6 +9560,7 @@ const Game={
     const obj={name:it.name,count:1,src:'商城购入'};
     if(it.name==='读心笺')obj.note='系统道具：窥一人此刻对你的真实心意';
     if(!purchaseStock(obj,it.cost,'points')){toast('未能收妥，未扣积分');return}
+    UI._stockView=null; // 商城不减陈列库存。同一份旧详情不能再成交。
     const mode=shopModeOf(it.name);
     toast(mode==='instant'?`已购「${it.name}」· 点「现在就用」即刻生效`:(mode==='guard'?`已购「${it.name}」，即刻随身生效`:`已购「${it.name}」，即刻入囊`));
     logXunAction(`商城·${it.name}`);
@@ -9629,7 +9632,8 @@ const Game={
     toast(`已购「${it.name}」，${it.price} 两，即刻入囊`);
   },
   toggleEquip(i){ // 长期之物：启用（随身佩戴）／收存（停用效用）；不耗件数、不占回合
-    const it=(state.inventory||[])[i];if(!it||!it.durable)return;
+    const it=state.inventory?.[i];
+    if(!it?.durable||!heldItemVisible(state,it)||it.plotId||it.hiddenFormula||it.heqinRelic)return;
     it.equipped=!(it.equipped!==false);
     syncActionState();
     toast(it.equipped?`「${it.name}」已随身启用`:`「${it.name}」已收存，效用暂停`);
@@ -10597,7 +10601,8 @@ const Game={
   /* 行囊 */
   useItem(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const it0=(state.inventory||[])[i];if(!it0||it0.displayed||it0.count<=0)return;
+    const it0=state.inventory?.[i];
+    if(!heldItemVisible(state,it0)||it0.plotId||it0.keepsake||it0.pieceId||it0.heqinRelic||it0.rankGift)return;
     if(it0.craftFx==='quiet'||it0.craftFx==='guest'){
       const result=lightCraftScent(it0);
       if(!result)return;
@@ -10662,7 +10667,7 @@ const Game={
     if(!state||!state.protagonist)return;
     const inv=state.inventory||[];
     const it=inv[i];
-    if(!it||!SHOP_INSTANT.has(it.name)||it.displayed||it.usable===false||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0){toast('此物已不在囊中或无法使用');return}
+    if(!it||!SHOP_INSTANT.has(it.name)||!courtConsumable(it,it.name)){toast('此物已不在囊中或无法使用');return}
     if(state.itemUseTurn!=null&&Number(state.itemUseTurn)===Number(state.turn)){toast('本旬已用过一件即效之物，余下的留到下旬');return}
     if(it.name==='同心结'){this.openKnotPick(i);return}
     if(it.name==='承恩香'){ // 只定相见，不能替双方同意
@@ -10682,7 +10687,7 @@ const Game={
     }
     const p=state.protagonist,at=p.attributes=p.attributes||{};
     const qi=clamp01_100(Number(at['体质'])||0);
-    const base=Math.max(0,Number(p.constitutionBase)||qi); // 根基已不设上限：别再用 0—100 截回去
+    const base=Number.isFinite(Number(p.constitutionBase))&&Number(p.constitutionBase)>0?Math.round(p.constitutionBase):vitalityCap(p);
     let flavor='',deltas=[],apply=null;
     if(it.name==='玉容散'||it.name==='驻颜膏'){
       const step=it.name==='玉容散'?1:2;
@@ -10696,7 +10701,7 @@ const Game={
       deltas=[`外貌 +${after-before}（${before} → ${after}）`];
     }else if(it.name==='益气丸'){
       if(qi>=vitalityCap(p)){toast('气血已足根基，此时进补无益，留着体虚时再用');return}
-      const after=Math.min(100,base,qi+paceDelta(5)); // 气血仍以 100 为顶；根基可以超过 100，那是余量
+      const after=Math.min(vitalityCap(p),qi+paceDelta(5)); // 气血仍以 100 为顶；根基可以超过 100，那是余量
       apply=()=>{at['体质']=after};
       flavor='温水送下一丸，药力缓缓化开，胸口的乏意退去几分。';
       deltas=[`气血 +${after-qi}（${qi} → ${after}，根基 ${base}）`];
@@ -10811,8 +10816,10 @@ const Game={
       this.sceneContextBlock();
   },
   openShiftCharm(i){ // 移性符：本地改写帝设（每件限改一次；不占回合、不耗精力、不走模型）
-    const it=(state.inventory||[])[i];if(!it||it.count<=0)return;
-    Game._shiftItem=it;
+    const it=state.inventory?.[i],emperor=state.world?.emperor;
+    if(phase!=='FOCUS_SELECT'||!courtConsumable(it,'移性符')||!activeEmperor(state))return;
+    Game._shiftItem={owner:state,epoch:runEpoch,turn:state.turn,it,original:JSON.stringify(it),
+      emperor,name:emperor?.name,persona:emperor?.persona};
     const ta=$('#shiftEmpPersona');
     $('#shiftPresets').innerHTML=empPresetChips('shiftEmpPersona');
     ta.value=(state.world&&state.world.emperor&&state.world.emperor.persona)||'';
@@ -10822,18 +10829,21 @@ const Game={
   },
   closeShiftCharm(){$('#shiftModal').classList.remove('on');Game._shiftItem=null},
   confirmShiftCharm(){
-    const it=Game._shiftItem;
-    if(!it||it.count<=0){this.closeShiftCharm();return}
+    const choice=Game._shiftItem,it=choice?.it,emperor=state?.world?.emperor;
+    if(!choice||choice.owner!==state||choice.epoch!==runEpoch||choice.turn!==state.turn||phase!=='FOCUS_SELECT'||
+       !state.inventory?.includes(it)||!courtConsumable(it,'移性符')||JSON.stringify(it)!==choice.original||
+       emperor!==choice.emperor||emperor?.name!==choice.name||emperor?.persona!==choice.persona||!activeEmperor(state)){
+      this.closeShiftCharm();return;
+    }
     const v=$('#shiftEmpPersona').value.trim().slice(0,1000);
     if(!v){toast('帝设不可留白：写点什么，或收符作罢');return} // 符仍握在手中：补写后再落笔
     Game._shiftItem=null;
+    ensureXunBook();
+    if(!consumeInventoryRef(it)){this.closeShiftCharm();return}
     const w=state.world=state.world||{};
     const e=w.emperor=w.emperor||{};
     e.persona=v; // 新设当旬生效；下次模型请求自动带上（buildSystem 拼入存档并替换 <player>）
-    it.count-=1;
-    if(it.count<=0){const idx=(state.inventory||[]).indexOf(it);if(idx>=0)state.inventory.splice(idx,1)}
     $('#shiftModal').classList.remove('on');
-    ensureXunBook();
     logXunAction('使用·移性符');
     syncActionState();
     toast('符纸无火自燃：帝设已改写，自本旬生效');
@@ -10841,7 +10851,7 @@ const Game={
   },
   pawnItem(i){
     const it=state?.inventory?.[i];
-    if(phase!=='FOCUS_SELECT'||!pawnAllowed(it))return;
+    if(phase!=='FOCUS_SELECT'||!heldItemVisible(state,it)||!pawnAllowed(it))return;
     const price=pawnPrice(it),balance=Number(state.protagonist.silver??0);
     if(!silverAmountValid(price)||!silverAmountValid(roundSilver(balance+price))||balance<0)return;
     ensureXunBook();

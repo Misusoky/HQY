@@ -71,13 +71,14 @@ const UI={
     const ab=$('#hsAllowance');if(ab)ab.style.display=(typeof allowanceDue==='function'&&allowanceDue())?'flex':'none';
   },
   sheetRoomDisplay(kind){
+    const guard=this.stockButtons();
     const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it));
     if(!Object.hasOwn(DISPLAY_SKILLS,kind))return '<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回装潢</button>'+Object.keys(DISPLAY_SKILLS).map(k=>{
       const current=list.find(({it})=>it.displayed&&displayKind(it)===k)?.it;
       return `<button class="itemrow" onclick="UI.renderSheet('陈设住处','${k}')"><span>${k}</span><span class="cnt">${esc(current?.name||'未陈设')}</span><span class="go">›</span></button>`;
     }).join('')+'<div class="sheet-note">来客品评陈设时，接话可额外获得好感，每旬最多一次。</div>';
     const rows=list.filter(({it})=>displayKind(it)===kind).map(({it,i})=>
-      `<button class="itemrow" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.displayed?' · 收起':' · 陈设'}</span></button>`).join('');
+      `<button class="itemrow" onclick="${guard(i)}Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}><span>${esc(it.name)}</span><span class="cnt">${esc(it.quality||'')}${it.displayed?' · 收起':' · 陈设'}</span></button>`).join('');
     return `<button class="backbtn" onclick="UI.renderSheet('陈设住处')">◀ 返回陈设</button>
       <div class="sec"><div class="sec-cap">${kind}</div>${rows||'<div class="sheet-note">尚无可陈设的作品。</div>'}</div>`;
   },
@@ -2166,6 +2167,9 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     Game.cancelMindRead?.();
+    this._stockView=null;
+    if(Game._shiftItem)Game.closeShiftCharm();
+    Game._hiddenFormulaItem=null;
     Game._targetPick=null;
     Game._workshopDraft?.abort();
     if($('#sheetTitle')?.textContent==='墨妙斋')studioResult=null;
@@ -2180,6 +2184,8 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    this._stockView=null;
+    if(typeof Game!=='undefined'&&name!=='密用')Game._hiddenFormulaItem=null;
     if(typeof Game!=='undefined'&&Game._targetPick?.page!==name)Game._targetPick=null;
     if(typeof Game!=='undefined'&&Game._mindRequest&&(name!=='NPC详情'||param!==Game._mindRequest.id))Game.cancelMindRead();
     if((name==='命途'||name==='结局'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
@@ -2732,6 +2738,28 @@ const UI={
     }
     return html;
   },
+  // 货架、陈设和行囊的数组位置会被复用。按这一次实际展示的对象及原价、数量检查点击。
+  stockButtons(){
+    const id=this._stockSerial=(this._stockSerial||0)+1;
+    const view=this._stockView={id,owner:state,turn:state.turn,phase,rows:[]};
+    return (i,list='bag')=>{
+      const it=this.stockAt(list,i);
+      const slot=view.rows.push({list,i,it,signature:JSON.stringify(it)})-1;
+      return 'if(UI.stockCurrent('+id+','+slot+'))';
+    };
+  },
+  stockAt(list,i){
+    if(list==='market')return state.market?.ym===marketKey()?state.market.items?.[i]:null;
+    if(list==='shop')return state.system?.shop?.[i];
+    return state.inventory?.[i];
+  },
+  stockCurrent(id,slot){
+    const view=this._stockView,row=view?.rows[slot];
+    if(row?.it&&view.id===id&&view.owner===state&&state.turn===view.turn&&phase===view.phase&&
+      row.it===this.stockAt(row.list,row.i)&&JSON.stringify(row.it)===row.signature)return true;
+    toast('物品或货单已变，请重新选择');
+    return false;
+  },
   itemPickerCategory(name,key,entries){
     const counts=Object.fromEntries(ITEM_TABS.map(([k])=>[k,0]));
     const rows=entries.map(row=>{const k=itemDisplayCategory(itemFlags({...row.it}));counts[k]=(counts[k]||0)+1;return {...row,k}});
@@ -2758,6 +2786,7 @@ const UI={
   },
   setBagPane(p){bagPane=ITEM_TABS.some(([k])=>k===p)?p:'work';bagPaneTouched=true;UI.renderSheet('行囊')},
   sheetItems(){
+    const guard=this.stockButtons();
     let h='';
     { // 手头书册：压成一行，点进藏书阁
       const L=libState();
@@ -2822,7 +2851,7 @@ const UI={
       const stamp=String(it.name).match(/[一-鿿]/)?.[0]||'物';
       const dressTag=ftag.includes('可梳妆')?ftag:'';
       const labels=qtag+ctag+(dressTag?'':ftag)+srcTag+durableTag+useTag;
-      return `<button class="npcrow" onclick="UI.goSheet('物品详情',${i})">
+      return `<button class="npcrow" onclick="${guard(i)}UI.goSheet('物品详情',${i})">
         <span class="item-stamp" aria-hidden="true" data-glyph="${escAttr(stamp)}">${it.matKind==='食'?this.ingredientIcon(it.name):''}</span>
         <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}
           ${labels?`<span class="item-labels">${labels}</span>`:''}</span>
@@ -2910,6 +2939,7 @@ const UI={
     Fitting.open(it);
   },
   sheetItemDetail(i){
+    const guard=this.stockButtons();
     const it=(state.inventory||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在囊中。</div>';
     itemFlags(it);
@@ -2924,7 +2954,7 @@ const UI={
     const gift=rankGiftOf(it);
     const origin=Keepsakes.line(state,it);
     const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
-    const dressBtn=canDress?`<button class="btn btn-paper" onclick="UI.dressFromBag(${i})">梳妆</button>`:'';
+    const dressBtn=canDress?`<button class="btn btn-paper" onclick="${guard(i)}UI.dressFromBag(${i})">梳妆</button>`:'';
     if(gift)return `<div class="sec rank-gift"${canDress?' data-guide-page="御赐试梳"':''}>
       <div class="sec-cap">${esc(gift.name)}</div><p>${esc(gift.desc)}</p>
       <div class="itemrow"><span>御赐</span><span class="cnt">${esc(origin||it.note)}</span></div>
@@ -2933,9 +2963,10 @@ const UI={
     const display=displayKind(it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
-    const pawn=it.displayed&&pawnAllowed({...it,displayed:false})?'<button class="btn" disabled>收起后可典卖</button>':pawnAllowed(it)?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
+    const sellable=pawnAllowed(it.displayed?{...it,displayed:false}:it)&&Keepsakes.canMove(state,it);
+    const pawn=it.displayed&&sellable?'<button class="btn" disabled>收起后可典卖</button>':sellable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
-    const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
+    const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
     const useLabel=(it.craftFx==='quiet'||it.craftFx==='guest')?'使用 · 点在本宫（不耗精力）':it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
       :it.name==='移性符'?'使用 · 重撰帝设'
       :it.name==='邂逅笺'?'使用 · 择一人'
@@ -2944,9 +2975,9 @@ const UI={
       :isFood?(it.dark?'吃用 · 演一场（看运气）':`吃用 · 演一场（精力 +${foodRestoreOf(it)}）`)
       :'使用 · 演一场（耗精力 5）';
     const act=it.displayed?'':it.durable
-      ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
+      ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
       :it.craftFx==='recovery'?'<button class="btn" disabled>请托宫人代送</button>'
-      :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
+      :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
     const bagLabel=ITEM_TABS.find(([key])=>key===itemDisplayCategory(it))?.[1]||'剧情';
@@ -2992,11 +3023,12 @@ const UI={
       ${cat.fx?wide('效用',cat.fx):''}
       ${canDress&&!crafted&&it.description?wide('形貌',it.description):''}
       <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
-      <div class="itemrow"><span>可否典卖</span><span class="cnt">${it.pawnable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
+      <div class="itemrow"><span>可否典卖</span><span class="cnt">${sellable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
       <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetShop(){
+    const guard=this.stockButtons();
     const p=state.protagonist||{};const shop=(state.system&&state.system.shop)||[];
     const left=SHOP_CYCLE-(((Number(state.turn)||1)-1)%SHOP_CYCLE); // 本轮珍品还剩几旬
     const ownOf=nm=>(state.inventory||[]).filter(x=>x.name===nm).reduce((a,x)=>a+(Number(x.count)||0),0);
@@ -3008,7 +3040,7 @@ const UI={
       const tag=`<span class="itag${mode==='instant'?' on':''}">${SHOP_MODE_LABEL[mode]||'消耗'}</span>`;
       const right=owned?'<span class="nr-rel" style="color:var(--ink-soft)">已拥有</span>'
         :`<span class="nr-rel num">积分 ${esc(it.cost)}${!durable&&ownOf(it.name)>0?` · 持有 ×${ownOf(it.name)}`:''}</span>`;
-      return `<button class="npcrow" onclick="UI.goSheet('商品详情',${i})"><span class="nr-name">${esc(it.name)}</span>${tag}${right}</button>`;
+      return `<button class="npcrow" onclick="${guard(i,'shop')}UI.goSheet('商品详情',${i})"><span class="nr-name">${esc(it.name)}</span>${tag}${right}</button>`;
     };
     const take=names=>names.map(n=>{const i=shop.findIndex(x=>x.name===n);return i>=0?[shop[i],i]:null}).filter(Boolean);
     const staples=take(SHOP_STAPLES), guards=take(SHOP_GUARDS);
@@ -3021,6 +3053,7 @@ const UI={
       +sec('本轮珍品',`三旬一换，本轮还剩 ${left} 旬。`,rot);
   },
   sheetShopDetail(i){
+    const guard=this.stockButtons();
     const it=((state.system&&state.system.shop)||[])[i];
     if(!it)return '<div class="sheet-note">此物已不在本轮货色中。</div>';
     const cat=SHOP_CATALOG[it.name]||{};
@@ -3028,7 +3061,7 @@ const UI={
     const mode=shopModeOf(it.name);
     const own=(state.inventory||[]).filter(x=>x.name===it.name).reduce((a,x)=>a+(Number(x.count)||0),0);
     const owned=durable&&own>0;
-    const invIdx=(state.inventory||[]).findIndex(x=>x.name===it.name&&(Number(x.count)||0)>0);
+    const invIdx=(state.inventory||[]).findIndex(x=>courtConsumable(x,it.name));
     const modeText=mode==='instant'?'即时 · 点用即结：不占本旬、不耗精力（每旬限用一件即效之物）'
       :mode==='scene'?'剧情 · 需演一场：占本旬一轮、耗 5 精力'
       :mode==='guard'?'护身 · 随身生效：自动触发，无需使用'
@@ -3036,9 +3069,9 @@ const UI={
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const buy=owned
       ?`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">已拥有 · 随身启用中</button>`
-      :`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.buyItem(${i})">购买 · 积分 ${esc(it.cost)}</button>`;
+      :`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i,'shop')}Game.buyItem(${i})">购买 · 积分 ${esc(it.cost)}</button>`;
     const useNow=(mode==='instant'&&invIdx>=0)
-      ?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.useItem(${invIdx})">现在就用 · 不占本旬</button>`:'';
+      ?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(invIdx)}Game.useItem(${invIdx})">现在就用 · 不占本旬</button>`:'';
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回商城</button>
       <div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       <div class="itemrow"><span>类别</span><span class="cnt">${durable?'长期之物 · 随身为用':'消耗品 · 用毕即无'}</span></div>
@@ -3157,13 +3190,14 @@ const UI={
       }).join('')+'</section></div>';
   },
   sheetMarket(){
+    const guard=this.stockButtons();
     const p=state.protagonist||{},m=state.market||{};
     const rows=(m.items||[]).map((it,i)=>({it,i}));
     const row=({it,i})=>{
       const stock=Number(it.stock)||0,bias=it.mat?this.materialEffectHint(it.name):'';
       const label=stock<=0?'售罄':String(it.price)+' 两'+(stock>1?' · 存 '+stock:'');
       const ornament=it.origin==='ornament';
-      return '<button type="button" class="npcrow market-row'+(ornament?' market-ornament':'')+'" onclick="UI.goSheet(\'采买详情\','+i+')">'+
+      return '<button type="button" class="npcrow market-row'+(ornament?' market-ornament':'')+'" onclick="'+guard(i,'market')+'UI.goSheet(\'采买详情\','+i+')">'+
         '<span class="nr-main"><span class="nr-name">'+esc(it.name)+'</span>'+
         '<span class="nr-role">'+esc(ornament&&it.desc||[it.kind,it.tier,bias,...foodTasteTags({...it,src:'市集'})].filter(Boolean).join(' · '))+'</span></span>'+
         '<span class="nr-rel num">'+esc(label)+'</span></button>';
@@ -3188,6 +3222,7 @@ const UI={
       this.splitPanes('采买',panes);
   },
   sheetMarketDetail(i){
+    const guard=this.stockButtons();
     const m=state.market;
     if(!m||!Array.isArray(m.items))return '<div class="sheet-note">本月货单未开，点顶栏「银两」遣人采买。</div>';
     const it=m.items[i];
@@ -3200,7 +3235,7 @@ const UI={
       ?`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">已售罄 · 待下月换新</button>`
       :lack
         ?`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">银两不足（需 ${esc(it.price)} 两）</button>`
-        :`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="Game.buyMarketItem(${i})">购入 · ${esc(it.price)} 两</button>`;
+        :`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i,'market')}Game.buyMarketItem(${i})">购入 · ${esc(it.price)} 两</button>`;
     return `<button class="backbtn" onclick="UI.sheetBack()">◀ 返回宫市</button>
       <div class="sec"><div class="sec-cap">${esc(it.name)}</div>
       <div class="itemrow"><span>品类</span><span class="cnt">${esc(it.kind)}${it.mat?' · 净材料':''}</span></div>

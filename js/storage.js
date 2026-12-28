@@ -1046,7 +1046,7 @@ function isOrnament(it){
 }
 function dressingAllowed(it,part,s=typeof state==='undefined'?null:state){
   if(it?.pieceId&&(!s?.inventory?.includes(it)||!Keepsakes.canMove(s,it)))return false;
-  if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||
+  if(!it?.name||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1||it.displayed||it.pawned||it.equipped||it.keepsake||
     it.plotId||it.hiddenFormula||it.heqinRelic||it.durable||it.mat||it.cook||CRAFT_MATERIALS[it.name]||isPointShopProp(it))return false;
   const gift=rankGiftOf(it);
   const target=typeof Dressing!=='undefined'?Dressing.partOf(it):null;
@@ -1300,7 +1300,7 @@ function pawnAllowed(it){
 }
 function giftAllowed(it){ // 可赠与：囊中尚存、非御赐/禁物/信物/毒物，当票不算
   if(!it||!it.name||it.name==='出宫腰牌'||!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0||it.displayed||
-    it.pawned||it.plotId||it.heqinRelic||it.hiddenFormula||it.rankGift||it.durable||it.equipped||SHOP_SYSTEM.has(it.name))return false;
+    it.pawned||it.plotId||it.heqinRelic||it.hiddenFormula||it.rankGift||it.keepsake||it.durable||it.equipped||SHOP_SYSTEM.has(it.name))return false;
   const blob=String(it.name)+' '+String(it.note||'')+' '+String(it.src||'')+' '+((Array.isArray(it.traits)?it.traits:[]).join(''));
   if(/御赐|禁物|剧毒|信物/.test(blob))return false;
   if(/^当票/.test(String(it.name)))return false;

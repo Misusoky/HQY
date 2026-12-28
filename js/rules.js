@@ -15992,7 +15992,8 @@ const WORK_TRAITS=['清雅','端丽','古拙','温润','疏朗','绵密','灵动
 const WORK_QUALITIES=['粗陋','寻常','精巧','珍品','绝品'];
 const DISPLAY_SKILLS={绣作:'女红',书法:'书',画作:'画'};
 function displayKind(it){
-  if(!it?.crafted||it.cook||it.mat||!(Number(it.count)>0))return '';
+  if(!it?.crafted||it.cook||it.mat||it.pawned||it.plotId||it.hiddenFormula||it.heqinRelic||it.keepsake||
+    it.equipped||it.durable||!Number.isSafeInteger(Number(it.count))||Number(it.count)<1)return '';
   if(it.src==='墨妙斋')return it.workType==='字'?'书法':it.workType==='画'?'画作':'';
   const kind={绣:'绣作',绣样:'绣作',绣作:'绣作',字幅:'书法',书法:'书法',画稿:'画作',画作:'画作'}[it.category];
   return typeof kind==='string'?kind:'';
@@ -20990,7 +20991,7 @@ function feastOrnament(s,tier){
 function ornamentGiftGuide(){
   const names=marketOrnaments(marketKey()).map(it=>it.name);
   if(!names.length)return '';
-  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。对白来礼按 dialogueFacts 报实际交付，品类与来历由游戏核定。\n';
+  return '\n若本来合乎身份、交情和情境，赏赐或回礼可从'+names.join('、')+'中选一件，只写饰品原名，不附发型或妆容名。无需特意送礼。只许诺日后送的，在话里说清品名和时日，未送到不入囊。对白来礼按 itemTransfers 报实际交接，未来许礼只填 dialogueGifts，品类与来历由游戏核定。\n';
 }
 const MARKET_MAT_COUNT=15,MARKET_NOVEL_COUNT=5;
 const MARKET_TIER_PRICE={'寻常':[2,6],'精巧':[8,18],'珍罕':[25,60]};
@@ -21052,6 +21053,8 @@ function marketNovelties(raw,ym){
   const generated=[],seen=new Set(),counts={食物:0,玩意儿:0};let rare=false;
   const blocked=new Set(['易容膏','出宫腰牌','迷魂香',...HIDDEN_FORMULAS.flatMap(f=>[f.material,...f.products.map(p=>p.name)])]);
   for(const o of dressingOrnaments())blocked.add(o.name);
+  for(const g of Object.values(RANK_GIFTS))blocked.add(g.name);
+  blocked.add(HEQIN_SECRET_ITEM);
   const sortList=Array.isArray(raw)?raw:[];
   for(const row of sortList){
     if(!row||!MARKET_NOVEL_KINDS.includes(row.kind)||counts[row.kind]>=3)continue;
