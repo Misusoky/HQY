@@ -290,6 +290,7 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
     dueText:String(p.dueText||'').slice(0,40),goal:String(p.goal||'').slice(0,180),note:String(p.note||'').slice(0,300),
     win:String(p.win||'').slice(0,120),fail:String(p.fail||'').slice(0,120), // win=办成条件（玩家照它认账）；fail=逾期后果（没有就不显示）
     next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24), // next=下一步（一次见面内能办完的动作）；tie=所系（挂在哪条长期线上）
+    ...(Number.isInteger(p.staleCheckedTurn)?{staleCheckedTurn:p.staleCheckedTurn}:{}),
     touch:numOrNull(p.touch),staleMiss:numOrNull(p.staleMiss)||0, // touch=最近推进旬号（xunSerial 单位，与裁决一致）；staleMiss=发酵后连续被无视次数
     echo:numOrNull(p.echo),echoMiss:numOrNull(p.echoMiss)||0, // echo=最近被呼应的旬号；echoMiss=连续被呼应却无台账回写的次数
     echoTotal:numOrNull(p.echoTotal)||0,// echoTotal=被呼应的总次数（到 ECHO_LEAD_TOTAL 后不再主动提示）
@@ -5133,7 +5134,7 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
     if(!cur||cur.stage!=='进行中')continue;
     const snap=adj.before&&adj.before[old.id];
     const tooLate=old.latest!=null&&now-old.latest>STALE_PLOT_XUN; // 超期过久：反复顺延也不认了
-    if(!tooLate&&snap!=null&&cur.dueText&&cur.dueText!==snap)continue; // 当旬已改写期限并在 note 说明理由
+    if(!tooLate&&snap!=null&&cur.dueText&&cur.dueText!==snap&&cur.latest!=null&&cur.latest>now)continue; // 当旬已改写期限并在 note 说明理由
     if(tooLate){ // 拖得太久：这条线不再兑现，按错过处理
       cur.stage='已作废';
       const f=cur.factionId?(state.factions||[]).find(x=>x.name===cur.factionId):null;
@@ -5176,7 +5177,8 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
     if(!p||p.stage!=='进行中')continue;
     if(p.touch===now){p.staleMiss=0;continue} // 本旬已回写（兑现/改写/作废）：重置计数（touch 与 now 同为 xunSerial 旬号）
     if(p.latest!=null)continue; // 已改为有期限：转到期/超期流程
-    if(now-(p.touch??now)<STALE_PLOT_XUN)continue;
+    if(now-(p.touch??now)<STALE_PLOT_XUN||p.staleCheckedTurn===state.turn)continue;
+    p.staleCheckedTurn=state.turn;
     p.staleMiss=(p.staleMiss||0)+1;
     if(p.staleMiss>=STALE_AUTO_EXPIRE){
       p.stage='已作废';p.staleMiss=0;

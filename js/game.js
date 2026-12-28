@@ -1261,7 +1261,7 @@ const checkedPlotResults=new WeakSet();
 function plotWitnesses(payload,ctx){
   const rows=ctx?Game.sceneItemReviewRows(ctx):Game.sceneParts(payload.scene||{})||[];
   const seen=rows.filter(r=>!r.unverified&&!r.rumor&&['say','act','narr'].includes(r.type)&&typeof r.text==='string');
-  if(!payload._exitBlocked&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
+  if(!ctx&&!payload._exitBlocked&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
   return seen;
 }
 function plotChangesFor(payload,ctx,action){
@@ -1352,7 +1352,7 @@ function settleSkillTrials(payload,ctx){
     if(!row||row.done!==true||![1,2].includes(row.gain)||typeof row.quote!=='string'||!row.quote.trim())continue;
     const test=ctx.skillTests.find(t=>t.art===testedSkillKey(row.skill));
     if(!test?.known||!test.win||test.awarded||!Object.hasOwn(skills,test.skill))continue;
-    const proof=Game.sceneItemReviewRows({lines:ctx.lines.slice(test.from)});
+    const proof=Game.sceneItemReviewRows({lines:ctx.lines.slice(test.from,ctx.proofEnd)});
     if(!proof.some(r=>(dialogueWitnessFor(r)||r.type==='narr'&&!r.unverified)&&r.text?.includes(row.quote.trim())))continue;
     const before=Number(skills[test.skill]);
     if(!Number.isFinite(before)||before<0)continue;
@@ -1420,6 +1420,12 @@ function finalize(payload,meta){
     const tiBefore=state&&state.protagonist&&state.protagonist.attributes?Number(state.protagonist.attributes['体质']):null;
     const mainBefore=(state.plots||[]).filter(p=>p.line==='主线').map(p=>({id:p.id,stage:p.stage,note:String(p.note||''),title:p.title})); // 主线进度：本步有没有推进
 
+    // 一次会面有两次 finalize。场景开场只登记发生，不提前兑现、作废或累计无人理会。
+    const awaitsChoice=!!(payload.hasEvent&&(payload.scene||payload.options?.length)&&meta?.choice!=='剧情应对');
+    if(awaitsChoice&&payload.statePatch){
+      delete payload.statePatch.plots;
+      delete payload.statePatch.secrets;
+    }
     const draft=payload.statePatch?.plots;
     if(draft&&(state?.openingRoute?.letterRulesSubmitted||heqinSecret(state))){
       const existing=new Set((state.plots||[]).map(plot=>String(plot.id)));
@@ -1496,10 +1502,10 @@ function finalize(payload,meta){
       const tiAfter=Number(state.protagonist.attributes['体质']);
       if(!(tiAfter>tiBefore))payload.changes=payload.changes.filter(c=>!/^体质\s*[+＋]/.test(String(c)));
     }
-    autoSettleDuePlots(meta&&meta.adj);
-    const adj=meta?.adj;
-    const awaitsChoice=payload.hasEvent&&(payload.scene||payload.options?.length);
-    autoExpireStalePlots(adj&&awaitsChoice?{...adj,pendStale:[]}:adj);
+    if(!awaitsChoice&&!payload._exitBlocked){
+      autoSettleDuePlots(meta?.adj);
+      autoExpireStalePlots(meta?.adj);
+    }
     try{applyDossier(payload.dossier)}catch(e){console.warn('[dossier] 人物档案回写失败',e)} // 单条人物档案出错不拖垮整旬结算
     const intelChanged=syncSkillIntel(state); // 交好到相熟：补记已知才艺
     const summary=String((payload.statePatch&&payload.statePatch.log)||'').trim();
@@ -6934,7 +6940,9 @@ const Game={
   },
   sceneItemReviewRows(ctx){
     // 全场复核只看已经展示的动作、台词和旁白，不采用转述或收场新写的证词。
-    return this.dialogueReviewRows({lines:(ctx?.lines||[]).filter(row=>!row.rumor&&!row.layoutHelp)});
+    const rows=ctx?.lines||[];
+    const played=ctx?.proofEnd==null?rows:rows.slice(0,ctx.proofEnd);
+    return this.dialogueReviewRows({lines:played.filter(row=>!row.rumor&&!row.layoutHelp)});
   },
   sceneItemCandidates(ctx,rows){
     if(!rows?.some(r=>r.type==='player'))return [];
@@ -7709,6 +7717,7 @@ const Game={
     if(sceneCtx&&sceneCtx.standalone)p=stripStandaloneGrowth(p); // 旬中问话不结算本旬养成，兜底剔除模型硬塞的才艺/属性成长
     if(sceneCtx&&(sceneCtx.scheme||sceneCtx.intrigue||sceneCtx.promotion||sceneCtx.investigation))guardSceneSilver(p);
     const firstNewLine=sceneCtx?.lines.length||0;
+    if(sceneCtx)sceneCtx.proofEnd=firstNewLine;
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
       if(parts)this.sayParts(parts,undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句

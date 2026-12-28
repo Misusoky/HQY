@@ -87,3 +87,58 @@ test('收场从已展示的本人证词取证，转述、拟写的收场台词�
   assert.equal(run('state.secrets[0].source.witness===friend'),true);
   assert.equal(run('close().length'),0);
 });
+
+function deadline(){
+  const f=sample();
+  f.run(`state.turn=40;state.time={era:'景安',year:3,month:4,xun:'上旬'};
+    const now=xunSerial(state.time),due={...make('A','库门启闭'),latest:now,dueText:'本旬',touch:now-2};
+    const late={...make('B','晨昏点卯'),touch:now-9};
+    const miss={t:'白瓷砚',touch:state.turn-9};
+    state.pending=[miss];state.plots=[due,late];
+    const adj={due:[due],overdue:[],before:{A:'本旬'},stale:[late],pendStale:[miss]};
+    UI.renderTurnCard=()=>{};UI.updateStatusbar=()=>{};
+    const open=()=>finalize({hasEvent:true,scene:{state:'ongoing',who:friend},narrative:q,changes:[],
+      statePatch:{plots:[finish('A'),finish('B')]}},{focus:'旬首',adj,opts:{_lifeOpening:true}});
+    const respond=()=>sceneCtx={who:friend,plotId:'A',cast:[friend],round:1,ledger:[],lines:[
+      {who:'me',text:'请把簿子给我看看。'},{who:'npc',name:friend,text:q}]};
+    const close=(plots=[],again='')=>{const p={hasEvent:false,scene:{state:'resolve'},narrative:again,changes:[],
+      statePatch:{plots}};guardDialoguePatch(p,sceneCtx);finalize(p,{focus:'旬首',choice:'剧情应对',adj})};
+    const status=()=>[...state.plots.map(p=>p.stage),state.protagonist.points];`);
+  return f;
+}
+
+test('到期事项等玩家接话后结算。开场不能抢兑或销账，收场同一原单只发一次',()=>{
+  const {run,json}=deadline();
+  run('open()');
+  assert.deepEqual(json('status()'),['进行中','进行中',0]);
+  assert.deepEqual(json('[late.staleMiss||0,miss.staleMiss||0]'),[0,0]);
+  run("respond();close([finish('A')]);close([finish('A')])");
+  assert.deepEqual(json('status()'),['已兑现','进行中',10]);
+  assert.deepEqual(json('[late.staleMiss,miss.staleMiss]'),[1,1]);
+});
+
+test('拖延改期必须有可换算的未来期限，未处理的到期条目按原规则错过，旧话不能改判',()=>{
+  for(const [dueText,stage] of [['下旬','进行中'],['换个日子','已作废'],['本旬','已作废']]){
+    const {run}=deadline();
+    run("open();respond();close([{id:'A',note:'管事请延后核验。',evidence:q,dueText:'"+dueText+"'}])");
+    assert.equal(run('due.stage'),stage,dueText);
+    assert.equal(run('state.protagonist.points'),0);
+  }
+  const {run}=deadline();
+  run("open();respond();sceneCtx.proofEnd=1;close([finish('A')],q)");
+  assert.equal(run('due.stage'),'已作废');
+});
+
+test('未应对的旧派系步骤只在收场落地一次，陈年事项每旬只累积一次未理会，读档不重计',()=>{
+  const {run,json}=deadline();
+  run(`due.factionId='兰台';
+    state.factions=[{name:'兰台',leader:friend,members:[],step:'按下报呈',stepPlotId:'A',attitude:'压制',esc:0}];
+    open()`);
+  assert.equal(run('state.factions[0].esc'),0);
+  run('respond();close();close()');
+  assert.deepEqual(json('[state.factions[0].esc,state.factions[0].stepPlotId,due.stage,state.protagonist.points]'),[1,'','已兑现',0]);
+  run('load();autoExpireStalePlots(adj)');
+  assert.equal(run("state.plots.find(p=>p.id==='B').staleMiss"),1);
+  run('for(let i=0;i<2;i++){state.turn++;autoExpireStalePlots(adj);autoExpireStalePlots(adj)}');
+  assert.equal(run("state.plots.find(p=>p.id==='B').stage"),'已作废');
+});
