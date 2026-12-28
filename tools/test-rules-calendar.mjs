@@ -94,3 +94,18 @@ test('孩子改名不转嫁旧御令，同名无确据不冒认，开局心愿�
   run('state.mainLine={id:"fan",stage:6};reset()');
   assert.deepEqual(json('state.heirs.map(h=>heirVisitRestricted(state,h))'),[false,false]);
 });
+
+test('整月旧档校准旬号时保留赴宴、献艺、同席差事和心愿次数，不跨月搬动',()=>{
+  const {run,json}=calendar();
+  run(`state.time.fastMonth=true;state.time.xun='上旬';const prev=xunSerial(state.time);
+    state.lastFestPerfSerial=state.lastFestSerial=prev;
+    state.wardrobeFeastAttire={serial:prev,fest:'chuxi'};
+    state.feastOffice={job:{serial:prev,host:'甲'}};
+    state.pending=[{id:'feast-duty-'+prev+'-lead',t:'主持宴仪',touch:state.turn}];
+    state.longBuff={xun:prev,tong:4,an:0};
+    const reload=()=>state=normalizeState(JSON.parse(JSON.stringify(state)));reload();reload()`);
+  const n=run('prev')+1;
+  assert.deepEqual(json('[xunSerial(state.time),state.lastFestPerfSerial,state.lastFestSerial,state.wardrobeFeastAttire.serial,feastJob().serial,state.longBuff.xun,state.longBuff.tong,state.pending[0].id]'),[n,n,n,n,n,n,4,'feast-duty-'+n+'-lead']);
+  run("state.time.year++;state.time.xun='上旬';reload()");
+  assert.deepEqual(json('[state.lastFestPerfSerial,state.lastFestSerial,state.longBuff.xun]'),[n,n,n]);
+});

@@ -147,12 +147,7 @@ function sameNpcName(a,b){ // 同一人的称谓／本名互认：好感落账�
   const cx=canonicalSceneWho(x),cy=canonicalSceneWho(y);
   return !!cx&&cx===cy;
 }
-function isEmperorRelKey(who){
-  if(typeof UI!=='undefined'&&UI.isEmperorId(who))return true;
-  try{if(who===emperorKey())return true}catch(e){}
-  const r=state&&state.relationships&&state.relationships[who];
-  return !!(r&&typeof r==='object'&&r.type==='宠爱'); // 帝的存档键可能是本名：type 认得就行
-}
+function isEmperorRelKey(who){return isEmperorInSave(state,who)}
 function deliverNpcSpyReport(id,text){
   const spy=state.npcs?.[id]?.spy;
   const key=timelineTextKey(text);
@@ -245,16 +240,15 @@ function tickNpcSpies(){
     if(Math.random()*100>=spy.risk)continue;
     spy.active=false;spy.exposed=true;
     if(typeof Achievements!=='undefined')Achievements.record(state,'exposure',id);
-    const who=giftRelationKey(id),before=relNumOf(who)??0;
-    const after=Math.max(-100,before-8);
-    relSetNum(who,after);
-    const label=relIsHatred(who)?'关系':'好感';
-    const impact=before>after?'，'+label+' −'+(before-after):'，关系已到下限';
+    const who=giftRelationKey(id);
+    const {label,delta}=relAdjust(who,-8);
+    const impact=delta?'，'+label+(delta>0?' +':' −')+Math.abs(delta):'，关系已到界限';
     npcLifeIssue(id,'眼线/败露','眼线败露 · '+dispName(id)+'已发现眼线，此人不再回报'+impact+'。');
   }
 }
 function giftRelationKey(who){
   const canonical=canonicalSceneWho(who)||who;
+  if(isEmperorInSave(state,canonical))return emperorRelKeyIn(state);
   return (relNumOf(canonical)!=null?canonical:Object.keys(state.relationships||{}).find(id=>sameNpcName(id,canonical)))||canonical;
 }
 function giftRelationshipPatch(patch,who){
@@ -292,7 +286,7 @@ function settledPaceChanges(changes,before){
       const name=rel?rel[1].trim():'皇帝',id=canonicalSceneWho(name);
       const who=isEmperorInSave(state,id||name)?emperorRelKeyIn(state):id||name;
       if(!Object.hasOwn(after.rels,who)&&!Object.hasOwn(before.rels,who))return [];
-      delta=(after.rels[who]??0)-(before.rels[who]??0);key='rel:'+who;
+      delta=relDelta(state,who,before.rels[who]??0,after.rels[who]??0);key='rel:'+who;
       if(rel)display=dispName(who)+' '+(isEmperorInSave(state,who)?'宠爱':relIsHatred(who)?'仇恨':'好感');
     }
     else if(label==='功绩')delta=after.merit-before.merit;
@@ -309,8 +303,9 @@ function settledPaceChanges(changes,before){
 }
 function grantGiftGoodwill(who,base=1){ // 每件真正确认的赠礼各结一次；口味单独加成
   if(typeof Achievements!=='undefined'&&isConsortNpc(who,state.npcs?.[who])&&relTier(who).key==='feud')Achievements.record(state,'rival',who);
+  who=relKeyIn(state,who);
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
-  const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
+  const cap=relLimit(state,who);
   if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
   withDeltas(()=>{
     if(isEmperorRelKey(who)&&!state.relationships?.[who])state.relationships={...state.relationships,[who]:{type:'宠爱',value:before}};
@@ -323,8 +318,9 @@ function grantGiftGoodwill(who,base=1){ // 每件真正确认的赠礼各结一�
   return delta;
 }
 function grantNpcTasteGift(who,item){ // 仅由已确立的收礼分支调用，偏好本身不在这里解锁
+  who=relKeyIn(state,who);
   const key=npcTasteKey(state,who),before=relNumOf(who)??0;
-  const cap=isEmperorRelKey(who)?heqinFavorCap(state):100;
+  const cap=relLimit(state,who);
   if(!key||npcStoryExit(state,key==='@emperor'?canonicalSceneWho(who)||who:key)||relIsHatred(who)||before>=cap)return 0;
   const taste=npcTasteOf(state,who);
   if(!npcTasteFoodMatches(item,taste?.values.food))return 0;
@@ -491,14 +487,16 @@ function normalizeCourtPatch(raw){
 function settleRelationshipProposals(rows,castSet,before,servants){
   for(const [who,value] of rows){
     const old=before[who]??0,emperor=isEmperorInSave(state,who);
+    const hate=relIsHatred(who),change=hate?Math.abs(old)-Math.abs(value):value-old;
     if(!emperor&&!relInCast(who,castSet)){
-      if(value>old)_relBlockedGains.push(who);
-      if(value>old||servants.has(who))continue;
+      if(change>0)_relBlockedGains.push(who);
+      if(change>0||servants.has(who))continue;
     }
-    const upper=emperor?heqinFavorCap(state):100;
-    const lower=emperor?Math.min(0,old):servants.has(who)||relIsHatred(who)?0:-100;
-    const delta=emperor?value-old:Math.max(-10,Math.min(10,value-old));
-    const next=Math.max(lower,Math.min(upper,Math.round(old+paceDelta(delta))));
+    const upper=relLimit(state,who);
+    const lower=emperor?Math.min(0,old):servants.has(who)?0:-100;
+    const delta=emperor?change:Math.max(-10,Math.min(10,change));
+    const next=hate?(old<0?-1:1)*clamp01_100(Math.abs(old)-paceDelta(delta)):
+      Math.max(lower,Math.min(upper,Math.round(old+paceDelta(delta))));
     if(old===next)continue;
     relSetNum(who,next);
     if(emperor)state.relationships[who].type='宠爱';
@@ -5667,7 +5665,7 @@ const Game={
       if(results.includes(token))return;
       results.push(token);
       const before=relNumOf(key)??0;
-      const cap=isEmperor?heqinFavorCap(s):100;
+      const cap=relLimit(s,key);
       const gain=Math.max(0,Math.min(1,cap-before));
       if(gain){
         if(isEmperor&&!s.relationships?.[key]){s.relationships??={};s.relationships[key]={type:'宠爱',value:before};}
@@ -8744,10 +8742,8 @@ const Game={
     if(visit.invite){visit.next(!!accept);return;}
     if(accept){visit.next(true);return}
     const who=UI.isEmperorId(visit.who)?emperorKey():giftRelationKey(visit.who);
-    const hate=relIsHatred(who),before=relNumOf(who)??0;
-    const after=hate?Math.min(100,before+1):Math.max(UI.isEmperorId(who)?0:-100,before-1);
-    relSetNum(who,after);
-    const change=after===before?'关系已到界限':hate?'仇恨 +1':UI.isEmperorId(who)?'宠爱 −1':'好感 −1';
+    const {label,delta}=relAdjust(who,-1);
+    const change=delta?label+(delta>0?' +':' −')+Math.abs(delta):'关系已到界限';
     chronicleAdd('婉拒'+visit.name+'来访：'+change+'。');
     syncActionState();UI.updateStatusbar();
     toast(visit.name+' · '+change,2400);
@@ -9504,17 +9500,15 @@ const Game={
     const tier=score>=85?'great':score>=60?'good':score>=38?'plain':'fail';
     const deltas=[];
     const at=p.attributes=p.attributes||{};
-    const dW=paceDelta(tier==='great'?2:tier==='good'?1:tier==='fail'?-1:0);
-    if(dW){at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+dW);deltas.push(`忌惮 ${dW>0?'+':''}${dW}`)}
-    const fk=emperorKey();state.relationships=state.relationships||{};
-    const buffBefore=relSnapshotNum();
-    const rel=state.relationships[fk];
-    const curFavor=typeof rel==='object'?Number(rel.value)||0:Number(rel)||0;
+    const fear=Number(at['忌惮'])||0,favor=mlFavor(state),fk=emperorKey();
+    const actual=(name,change)=>{if(change)deltas.push(name+(change>0?' +':' ')+change)};
+    at['忌惮']=clamp01_100(fear+paceDelta(tier==='great'?2:tier==='good'?1:tier==='fail'?-1:0));
+    actual('忌惮',at['忌惮']-fear);
     const dF=paceDelta(tier==='great'?3:tier==='good'?1:tier==='fail'?-1:0);
     if(dF){
-      state.relationships[fk]=Object.assign({},rel&&typeof rel==='object'?rel:{},{type:'宠爱',value:Math.max(Math.min(0,curFavor),curFavor+dF)});
-      deltas.push(`宠爱 ${dF>0?'+':''}${dF}`);
-      longBuffAfterGains(buffBefore);
+      relAdjust(fk,dF);
+      longBuffAfterGains({[fk]:favor});
+      actual('宠爱',mlFavor(state)-favor);
     }
     const silver=paceDelta(tier==='great'?(fest.scale==='大宴'?20:12):tier==='good'?(fest.scale==='大宴'?10:6):0);
     if(silver){p.silver=(Number(p.silver)||0)+silver;deltas.push(`银两 +${silver}`)}
@@ -9570,7 +9564,8 @@ const Game={
     ensureXunBook();
     const p=state.protagonist,sk=p.skills||{};
     const key=skillKeyIn(sk,pc.skill);
-    const before=key?Number(sk[key])||0:0;
+    if(!key){toast('此艺尚未入门');return}
+    const before=Number(sk[key])||0;
     const skillName=CR_SKILLNAME[pc.skill]||pc.skill;
     UI.closeSheet();
     const gain=Math.min(SKILL_MAX-before,paceDelta(before<100?(1+Math.floor(Math.random()*2)):(Math.random()<0.55?1:0)));

@@ -251,10 +251,8 @@ const SocialVisits=(()=>{
       const who=UI.isEmperorId(r.who)?emperorKey():r.who;
       const n=s.npcs?.[who]||{},a=n.profile?.traits||n.hidden?.真实性情||n.personality||'';
       const proud=/骄矜|傲慢|暴躁|记仇|好胜|多疑|刻薄/.test(String(a));
-      const before=relNumOf(who)??0,loss=proud?4:2;
-      const after=relIsHatred(who)?Math.min(100,before+loss):Math.max(UI.isEmperorId(who)?0:-100,before-loss);
-      relSetNum(who,after);
-      const note='失了与'+name(r.who)+'的'+kinds[r.kind].label+'之约：'+(relIsHatred(who)?'仇恨 +':UI.isEmperorId(who)?'宠爱 −':'好感 −')+Math.abs(after-before)+'。';
+      const {label,delta}=relAdjust(who,proud?-4:-2);
+      const note='失了与'+name(r.who)+'的'+kinds[r.kind].label+'之约：'+(delta?label+(delta>0?' +':' −')+Math.abs(delta):'关系已到界限')+'。';
       chronicleAdd(note);npcLifeIssue('本宫','约定/失约/'+r.id,note);
       if(!UI.isEmperorId(who)&&Math.random()<(proud?.7:rankGapToMe(who)>=2?.45:.22))r.rebuke=true;
       missed.push(name(r.who));

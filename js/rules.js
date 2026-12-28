@@ -6206,7 +6206,7 @@ function schemeHostReluctant(s,who){
   const gap=rankScoreOf(me.rank)-rankScoreOf(rank),fear=Number(me.attributes?.['忌惮'])||0;
   const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
     (f.leader===who||(f.members||[]).some(v=>v===who||v===n.name||v===n.realName))&&Number(f.power)>=50);
-  const desperate=rel?.type==='仇恨'&&(Number(rel.value)||0)<=-65;
+  const desperate=rel?.type==='仇恨'&&Math.abs(Number(rel.value)||0)>=65;
   return gap>=4&&fear>=65&&!backing&&!desperate; // 有靠山或死仇可以冒险，但演绎仍须守当面的礼数
 
 }
@@ -7834,9 +7834,9 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
 function _schemeRel(who,delta){
   const rs=state.relationships=state.relationships||{};
   const r=rs[who];
-  if(r&&typeof r==='object'&&typeof r.value==='number'){
-    const before=r.value;r.value=Math.max(-100,Math.min(100,Math.round(before+delta)));
-    return `${who} ${r.value-before>0?'+':''}${Math.round((r.value-before)*10)/10}`;
+  if(typeof r==='number'||r&&typeof r==='object'&&typeof r.value==='number'){
+    const change=relAdjust(who,Math.round(delta));
+    return change.delta?who+' '+change.label+(change.delta>0?' +':' ')+change.delta:'';
   }
   if(r&&typeof r==='object'&&delta<0){ // 旧档把“长期死敌”写在 value 里：保留原形容，转为可结算的数值
     const old=String(r.value||'');
@@ -9160,26 +9160,37 @@ function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先—�
   pool.sort((a,b)=>(leads.has(String(b))-leads.has(String(a)))||gapOf(a)-gapOf(b)||rankScoreOf(((state.npcs||{})[b]||{}).rank||rankTitleOf(b))-rankScoreOf(((state.npcs||{})[a]||{}).rank||rankTitleOf(a)));
   return {id:pool[0],kind:'consort',reason:'你新入宫，她来看你，话里带着拉拢之意'};
 }
-/* 命途长赐：入梦定线后一直生效，按旬封顶 */
-function relNumOf(who){
-  const r=((state&&state.relationships)||{})[who];
-  if(r==null)return null;
-  if(typeof r==='object'){const v=Number(r.value);return Number.isFinite(v)?v:null}
-  const v=Number(r);return Number.isFinite(v)?v:null;
-}
-function relIsHatred(who){
-  const r=((state&&state.relationships)||{})[who];
-  return !!(r&&typeof r==='object'&&r.type==='仇恨');
-}
+// 关系账保留旧档原键。帝可用本名或称谓入账，同一笔只写一处。
+// 仇恨旧档有正负两种记法，展示看深浅，计算亲疏按负值，回写沿用该档的符号。
+function relKeyIn(s,who){return isEmperorInSave(s,who)?emperorRelKeyIn(s):who}
+function relNumOf(who){return relValueOf(relKeyIn(state,who),state)}
+function relIsHatred(who){return state?.relationships?.[relKeyIn(state,who)]?.type==='仇恨'}
+function relLimit(s,who){return isEmperorInSave(s,who)?heqinFavorCap(s):100}
 function relSetNum(who,val){
-  const rs=state.relationships=state.relationships||{};
-  const r=rs[who];
-  if(r&&typeof r==='object')r.value=val;
-  else rs[who]={type:'好感',value:val};
+  if(!who||!Number.isFinite(val)||['__proto__','constructor','prototype'].includes(who))return;
+  const rs=state.relationships=state.relationships||{},id=relKeyIn(state,who),r=rs[id];
+  const emperor=isEmperorInSave(state,id);
+  // 御前问责可把宠爱扣成负值。普通来往和交谈各在本入口守住原来的下限。
+  const min=servantOf(id,state)?0:-100;
+  const value=Math.max(min,Math.min(relLimit(state,id),val));
+  if(r&&typeof r==='object'){r.value=value;if(emperor)r.type='宠爱'}
+  else rs[id]={type:emperor?'宠爱':'好感',value};
+  return value;
+}
+function relAdjust(who,delta){
+  const before=relNumOf(who)??0,hate=relIsHatred(who);
+  const min=isEmperorInSave(state,who)?Math.min(0,before):-100;
+  const value=hate?(before<0?-1:1)*Math.max(0,Math.abs(before)-delta):Math.max(min,before+delta);
+  const after=relSetNum(who,value)??before;
+  return {before,after,delta:hate?Math.abs(after)-Math.abs(before):after-before,
+    label:hate?'仇恨':isEmperorInSave(state,who)?'宠爱':'好感'};
+}
+function relDelta(s,who,before,after){
+  return s?.relationships?.[who]?.type==='仇恨'?Math.abs(after)-Math.abs(before):after-before;
 }
 function relSnapshotNum(){
   const m={},rels=(state&&state.relationships)||{};
-  for(const who in rels){const v=relNumOf(who);if(v!=null)m[who]=v}
+  for(const who in rels){const v=relValueOf(who,state);if(v!=null)m[who]=v}
   return m;
 }
 /* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
@@ -9199,10 +9210,11 @@ function statDeltaList(b){
   }
   const rels=(state&&state.relationships)||{};
   for(const who of Object.keys(rels)){
-    const v=rels[who],n=relNumOf(who),old=b.rels[who]??0;
-    if(n==null||n===old)continue;
+    const v=rels[who],n=relValueOf(who,state),old=b.rels[who]??0;
+    const d=relDelta(state,who,old,n);
+    if(n==null||!d)continue;
     const type=(v&&typeof v==='object'&&v.type)||'好感';
-    out.push(`${dispName(who)} ${type} ${n>old?'+':'−'}${Math.abs(n-old)}`);
+    out.push(`${dispName(who)} ${type} ${d>0?'+':'−'}${Math.abs(d)}`);
   }
   for(const [label,old,now] of [['知心',b.intimacy,mlIntimacy(state)],['功绩',b.merit,Number(state?.rankProg?.merit)||0]]){
     if(Number.isFinite(old)&&now!==old)out.push(label+' '+(now>old?'+':'−')+Math.abs(now-old));
@@ -9224,26 +9236,26 @@ function longBuffState(){
   if(!state.longBuff||Number(state.longBuff.xun)!==now)state.longBuff={xun:now,tong:0,an:0};
   return state.longBuff;
 }
-function longBuffOneGain(who){ // 刚涨过一次好感：按命途补 1 点，返回实加数
-  const ml=state&&state.mainLine;if(!ml||relIsHatred(who))return 0;
-  const b=longBuffState();
-  if(ml.id==='tong'){
-    if(!UI.isEmperorId(who)||b.tong>=5)return 0;
-    relSetNum(who,(relNumOf(who)||0)+1);b.tong++;return 1;
-  }
-  if(ml.id==='an'){
-    if(b.an>=3)return 0;
-    relSetNum(who,(relNumOf(who)||0)+1);b.an++;return 1;
-  }
-  return 0;
+function longBuffOneGain(who){
+  const id=state?.mainLine?.id;
+  if(!['an','tong'].includes(id)||relIsHatred(who)||id==='tong'&&!isEmperorInSave(state,who))return 0;
+  const value=relNumOf(who)??0;
+  if(value>=relLimit(state,who))return 0;
+  const book=longBuffState(),used=Number(book[id])||0,limit=id==='tong'?5:3;
+  if(used>=limit)return 0;
+  const added=relAdjust(who,Math.min(1,limit-used)).delta;
+  if(added>0)book[id]=used+added;
+  return added;
 }
 function longBuffAfterGains(before){ // before＝涨之前的数值快照；给每一处上涨补 1 点
   const ml=state&&state.mainLine;if(!ml||!before)return [];
   const out=[];
   for(const who in before){
+    if(who!==relKeyIn(state,who))continue;
     const now=relNumOf(who);
     if(now==null||!(now>before[who]))continue;
-    if(longBuffOneGain(who))out.push(who+' 好感 +1');
+    const gain=longBuffOneGain(who);
+    if(gain)out.push(dispName(who)+(isEmperorInSave(state,who)?' 宠爱 +':' 好感 +')+gain);
   }
   if(out.length)toast('命途长赐：'+out.join('、'),2600);
   return out;
@@ -14775,7 +14787,7 @@ function vitalityCap(p){
 function courtKnotGain(s,id){
   const emp=isEmperorInSave(s,id),key=emp?emperorRelKeyIn(s):id;
   const before=emp?mlFavor(s):servantOf(id,s)?servantAffinity(id,s):relValueOf(id,s)??0;
-  const after=Math.min(emp?heqinFavorCap(s):100,before+paceDelta(emp?1:2,s));
+  const after=Math.min(relLimit(s,id),before+paceDelta(emp?1:2,s));
   return {key,emp,before,after};
 }
 const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池
@@ -14872,7 +14884,7 @@ function pickIncomingVisitor(stage){ // 旬中来客：帝按恩宠、妃嫔按�
   if(Math.random()<(stage==='mid'?0.6:0.34))return pickConsortVisitor();
   return null;
 }
-function emperorKey(){return Object.keys((state&&state.relationships)||{}).find(k=>UI.isEmperorId(k))||'皇帝'}
+function emperorKey(){return emperorRelKeyIn(state)}
 function inviteChance(who){
   const msg=Math.min(0.06,activePersonalMaids().filter(({id})=>servantEffectiveLoyalty(id)>=SERVANT_BOND.capable).length*0.03);
   if(UI.isEmperorId(who))return Math.max(0.08,Math.min(0.95,0.16+mlFavor(state)*0.0075+msg));

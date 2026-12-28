@@ -3230,8 +3230,9 @@ const UI={
     const val=isObj?r.value:r;
     const num=(typeof val==='number')?val:null;
     if(isObj&&r.type==='仇恨'){ // 仇恨值是敌意深浅，不能拿好感档位读成"往来密切"
-      const tag=num==null?'宿怨':(num>=50?'积怨已深':(num>=20?'有嫌隙':(num>0?'不睦':'有隙')));
-      return {tag,cls:'p-bad',num,label:'仇恨'};
+      const depth=num==null?null:Math.abs(num);
+      const tag=depth==null?'宿怨':(depth>=50?'积怨已深':(depth>=20?'有嫌隙':(depth>0?'不睦':'有隙')));
+      return {tag,cls:'p-bad',num:depth,label:'仇恨'};
     }
     const cls=num==null?'p-mid':(num>=50?'p-good':(num>0?'p-mid':'p-bad'));
     const tag=num==null?'—':(num>=50?'往来密切':(num>=20?'相熟':(num>0?'相识':(num===0?'初识':'有隙')))); // 只按数值客观描述熟悉程度：不用友善/敌意等感情词，也不采信模型自填的 type/note 标签

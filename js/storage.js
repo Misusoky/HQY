@@ -746,7 +746,18 @@ function normalizeState(s){
   for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
   if(s.time.fastMonth===true){
+    const old=xunSerial(s.time);
     s.time.xun='下旬';
+    const now=xunSerial(s.time);
+    if(old!==now){
+      // 老档按上旬标整月。改日期时保留同一次节宴、当旬次数和已领的增益。
+      if(s.longBuff?.xun===old)s.longBuff.xun=now;
+      for(const key of ['lastFestSerial','lastFestPerfSerial'])if(s[key]===old)s[key]=now;
+      for(const row of [s.wardrobeFeastAttire,s.feastOffice?.job])if(row?.serial===old)row.serial=now;
+      for(const item of s.pending)for(const role of ['lead','second']){
+        if(item?.id==='feast-duty-'+old+'-'+role)item.id='feast-duty-'+now+'-'+role;
+      }
+    }
     if(s.fastPace==null)s.fastPace=true;
   }
   if(!Array.isArray(s.paceTrail))delete s.paceTrail;

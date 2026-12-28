@@ -79,3 +79,56 @@ test('旧档本名宠爱、缺知心、零知心与知心封顶互不覆盖',()=
   run("state.emperor.intimacy=97;applyPatch({'emperor.intimacy':100},here)");
   assert.equal(run('mlIntimacy(state)'),100);
 });
+
+test('仇恨两种旧键值同读。加深、缓解、场外、读档都不改符号或清零',()=>{
+  for(const sign of [1,-1]){
+    const {run,json}=fresh();
+    run('const sign='+sign+';state.relationships[a]={type:"仇恨",value:sign*60};state.mainLine={id:"an"};const snap=statSnapshot()');
+    assert.deepEqual(json('UI.relInfo(a)'),{tag:'积怨已深',cls:'p-bad',num:60,label:'仇恨'});
+    run('applyPatch({relationships:{[a]:{value:sign*62}}},here)');
+    assert.equal(run("relNumOf(a)"),sign*62);
+    assert.match(run("statDeltaList(snap).join('')"),/仇恨 \+2/);
+    run("state=normalizeState(JSON.parse(JSON.stringify(state)));const next=statSnapshot();applyPatch({relationships:{[a]:{value:sign*58}}},new Set())");
+    assert.equal(run("relNumOf(a)"),sign*62);
+    run('applyPatch({relationships:{[a]:{value:sign*58}}},here)');
+    assert.match(run("statDeltaList(next).join('')"),/仇恨 −4/);
+    assert.equal(run('relNumOf(a)'),sign*58);
+    run("UI.updateStatusbar=()=>{};phase='VISIT_GATE';Game._visitGate={save:state,turn:state.turn,who:a,name:a,next(){}};Game.answerGateVisit(false)");
+    assert.equal(run("relNumOf(a)"),sign*59);
+    assert.equal(run("state.longBuff?.an??0"),0);
+    assert.equal(run("bondValue(state,a)"),null);
+  }
+});
+test('同心长赐只进帝的原键。封顶不虚耗；本名、称谓、旧数值读法一致',()=>{
+  for(const cap of [100,120]){
+    const {run,json}=fresh();
+    run(`const k=state.world.emperor.name,cap=${cap};state.mainLine={id:'tong'};
+      if(cap===120)state.openingRoute={id:'heqin',secretVersion:HEQIN_SECRET_VERSION};
+      state.relationships[k]=cap-1;delete state.relationships.皇帝;const snap=statSnapshot();
+      relAdjust('皇帝',1);longBuffAfterGains(snap.rels)`);
+    assert.deepEqual(json("[mlFavor(state),relNumOf('皇帝'),relNumOf(k),state.longBuff?.tong??0]"),[cap,cap,cap,0]);
+    assert.equal(run('giftRelationKey("皇帝")'),run('k'));
+    run('relAdjust(k,-20);for(let i=0;i<7;i++){const b=relSnapshotNum();relAdjust("皇帝",1);longBuffAfterGains(b)}');
+    assert.deepEqual(json('[state.longBuff.tong,mlFavor(state),Object.hasOwn(state.relationships,"皇帝")]'),[5,cap-8,false]);
+    run("state.time.month++;const next=relSnapshotNum();relAdjust(k,1);longBuffAfterGains(next)");
+    assert.deepEqual(json('[state.longBuff.tong,mlFavor(state)]'),[1,cap-6]);
+  }
+});
+test('节宴已封顶和临界值按实际回执。连点、读档、点错曲目不重复献艺',()=>{
+  for(const fast of [true,false]){
+    const {run,json}=fresh(fast);
+    run(`state.time.month=12;state.time.xun=fastPace()?'上旬':'下旬';
+      phase='EVENT_CHOICE';sceneCtx={who:'皇帝',lines:[],banquet:true};
+      state.protagonist.attributes.忌惮=100;state.protagonist.skills.琴=130;
+      state.mainLine={id:'tong'};state.energy=55;state.relationships.皇帝.value=99;
+      state.repertoire=[{id:'bad',skill:'舞',name:'红袖'}];
+      const alerts=[];Object.assign(Game,{sayNarrative(){},renderSceneOpts(){},renderActChip(){},bubble(k,n,x){if(k==='sys')alerts.push(x)}});
+      UI.updateStatusbar=()=>{};Game.festPerform('琴','bad','')`);
+    assert.equal(run('state.energy'),55);
+    run("Game.festPerform('琴',null,'');Game.festPerform('琴',null,'');state=normalizeState(JSON.parse(JSON.stringify(state)));Game.festPerform('琴',null,'')");
+    assert.deepEqual(json('[state.energy,mlFavor(state),state.longBuff?.tong??0,alerts.length]'),[40,100,0,1]);
+    assert.match(run('alerts[0]'),/宠爱 \+1/);
+    assert.doesNotMatch(run('alerts[0]'),/忌惮/);
+    assert.ok(run('alerts[0]').includes('银两 +'+(fast?40:20)));
+  }
+});
