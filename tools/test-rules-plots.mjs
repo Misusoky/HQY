@@ -375,3 +375,77 @@ test('同地点仅作候选，散步未办原事不会耗掉提示或挡住闲�
     assert.equal(run('state.protagonist.points'),0);
   }
 });
+
+test('汉字、数字月份和同月下旬统一换历，跨年与切换快进按实际下个可玩旬推算',()=>{
+  const {run,json}=deadline();
+  run(`state.time.month=12;state.time.xun='下旬';state.time.year=3;state.fastPace=false;
+    const when=t=>dueRangeFromText(t)?.latest??null;
+    const list=xs=>xs.map(when);
+    const next=()=>list(['本旬','下一旬','两旬内','二旬后','三旬内'])`);
+  assert.deepEqual(json("list(['本月内','十二月内','腊月下旬','12月','下月上旬','景安三年腊月下旬','景安4年二月上旬','明年十二月','十一月内','13月','无期','0旬内','999999999999999999旬'])"),
+    [71,71,71,71,72,71,74,95,93,null,null,null,null]);
+  assert.deepEqual(json('next()'),[71,72,72,73,73]);
+  run('state.fastPace=true');
+  assert.deepEqual(json('next()'),[71,73,73,75,75]);
+  run("state.time.xun='上旬'");
+  assert.deepEqual(json('next()'),[70,71,71,73,73]);
+  run('state.time.month=4;state.time.year=2');
+  assert.equal(run("when('明年七月下旬')"),61);
+  assert.equal(run("when('本月下旬')"),31);
+});
+
+test('详情只读，月日矛盾在旧档校准。相对期限不因翻看、读档、推进和重复回包滚动顺延',()=>{
+  const {run,json}=deadline();
+  run(`due.earliest=now;due.latest=now+5;due.dueText='四月下旬';
+    late.latest=now+3;late.dueText='四旬内';
+    const dates=()=>state.plots.map(p=>p.latest);
+    const inspect=()=>{UI.sheetPlotDetail('A');UI.sheetPlotDetail('B');plotUrgency()};
+    inspect();inspect()`);
+  assert.deepEqual(json('dates()'),[59,57]);
+  run('load();load();inspect()');
+  assert.deepEqual(json('dates()'),[55,57]);
+  run("advanceCourtClock(state);load();adjudicatePlots(true,{kind:'act'});inspect()");
+  assert.deepEqual(json('dates()'),[55,57]);
+  run("post({id:'B',evidence:q,dueText:'下旬'});post({id:'B',note:'理由不明',evidence:q,dueText:'过些时候'})");
+  assert.deepEqual(json('dates()'),[55,57]);
+});
+
+test('超过四旬的原单不能借改期、颁奖、追查或旧回包翻案，同名派系的下一步仍在',()=>{
+  for(const fast of [true,false]){
+    const {run,json}=deadline();
+    run(`state.time.fastMonth=${fast};state.time.xun='下旬';
+      const first=xunSerial(state.time)-(fastPace(state)?1:0);
+      due.latest=first-5;late.latest=first-4;due.factionId='兰台';
+      const f={name:'兰台',leader:friend,stepPlotId:'new',members:[],attitude:'敌对',esc:0};
+      state.factions=[f];state.schemes=[];state.pending=[];
+      const delay=id=>({id,dueText:'下旬',note:'当事人请求延期。',evidence:q});
+      const before=JSON.stringify(state.plots);
+      const detail=UI.sheetPlotDetail('A');
+      const same=before===JSON.stringify(state.plots);
+      post([delay('A'),finish('A'),delay('B')]);
+      const expired=adjudicatePlots(true);`);
+    assert.equal(run('same'),true);
+    assert.doesNotMatch(run('detail'),/Game\.(?:plotAct|plotChase|plotDefer)/);
+    assert.deepEqual(json('[due.stage,late.stage,late.latest>now,f.stepPlotId,f.esc,state.protagonist.points]'),['已作废','进行中',true,'new',0,0]);
+    assert.equal(run("expired.overdue.length"),0);
+    run(`const newrow=state.plots[0]={...due,stage:'进行中',latest:now+2,title:'不同记录'};
+      autoSettleDuePlots({overdue:[due]})`);
+    assert.equal(run('newrow.stage'),'进行中');
+  }
+});
+
+test('旧派系排期只走原裁决。已失联的排期读档清除，不凭标题绑定到别单或重判得失',()=>{
+  const {run,json}=incident();
+  run(`due.factionId='兰台';due.rumor=true;late.title=due.title;
+    state.npcs[friend].fear=80;
+    state.factions=[{name:'兰台',leader:friend,members:[],attitude:'敌对',stepPlotId:'A',step:'旧棋',esc:0}];
+    let calls=0;Game.round1=()=>calls++;Game.plotChase('A');Game.plotAct('A');UI.dropPlot('A');
+    const detail=UI.sheetPlotDetail('A');
+    const current=()=>state.factions.find(f=>f.name==='兰台');`);
+  assert.deepEqual(json('[calls,due.factionId,due.stage,current().stepPlotId]'),[0,'兰台','进行中','A']);
+  assert.doesNotMatch(run('detail'),/Game\.(?:plotAct|plotChase|plotDefer)|UI\.dropPlot/);
+  run('load()');
+  assert.equal(run('current().stepPlotId'),'A');
+  run("state.plots=state.plots.filter(p=>p.id!=='A');load();load()");
+  assert.deepEqual(json('[current().stepPlotId,current().esc,state.protagonist.points]'),['',0,0]);
+});

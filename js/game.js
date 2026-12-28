@@ -643,13 +643,13 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       for(const f of (state.factions||[])){ // 派系那一步已结：清掉当前一步，免得模型照着旧棋继续演；得手则升级、被挫败则降温
         if(!f.stepPlotId)continue;
         const p=(state.plots||[]).find(x=>x.id===f.stepPlotId);
-        if(!p||p.stage!=='进行中'){
-          if(p&&p.stage==='已兑现'&&(f.attitude==='压制'||f.attitude==='敌对')){
+        if(wasActive.has(p)&&p.stage!=='进行中'&&(!p.factionId||p.factionId===f.name)){
+          if(p.stage==='已兑现'&&(f.attitude==='压制'||f.attitude==='敌对')){
             const outcome=edits.find(r=>r.id===p.id&&r.stage==='已兑现')?.outcome;
             if(outcome==='foiled')f.esc=0;
             else if(outcome==='landed')f.esc=Math.min(2,(Number(f.esc)||0)+1);
           }
-          if(p&&p.stage==='已兑现')npcMemoryAdd(f.leader,`「${p.title}」这一步落了地：${String(p.note||'').slice(0,40)}`);
+          if(p.stage==='已兑现')npcMemoryAdd(f.leader,`「${p.title}」这一步落了地：${String(p.note||'').slice(0,40)}`);
           factionClearStep(f);
         }
       }
@@ -1435,7 +1435,7 @@ function plotChangesFor(payload,ctx,action,leadIds=[],plan=null){
   for(const x of edits){
     if(!patchRecord(x)||!plotEditValid(x)||x.schemeId||(state.schemes||[]).some(sc=>sc?.id===x.id))continue;
     const old=open.find(p=>p.id===x.id);
-    if(known.has(x.id)&&(!old||old.paid||old.schemeId||old.rivalry))continue;
+    if(known.has(x.id)&&(!old||old.paid||old.schemeId||old.rivalry||plotPastGrace(state,old)))continue;
     const terminal=x.stage==='已兑现'||x.stage==='已作废';
     const quote=typeof x.evidence==='string'?x.evidence.trim():'';
     const current=old&&(ctx?scenePlotIncludes(ctx,x.id):plan?plan.refs.includes(old):leadIds.includes(x.id));
@@ -1443,6 +1443,10 @@ function plotChangesFor(payload,ctx,action,leadIds=[],plan=null){
     const offAgenda=old&&!current&&(ctx||plan);
     if(offAgenda&&(raised<0||old.factionId||Game._sceneBookings.get(ctx)?.plots.some(p=>p.id===old.id)))continue;
     if((ctx||old)&&!proof.some((r,i)=>(!offAgenda||i>raised)&&plotResultQuoted(r,quote)))continue;
+    if(old&&!terminal&&x.dueText!==undefined&&x.dueText!==old.dueText){
+      const date=dueRangeFromText(x.dueText);
+      if(!date||date.latest<=xunSerial(state.time)||typeof x.note!=='string'||!x.note.trim()||x.note===old.note)continue;
+    }
     if(old&&!terminal&&!['title','line','goal','win','next','tie','note','fail','dueText'].some(k=>
         typeof x[k]==='string'&&x[k].trim()&&x[k]!==old[k]&&(!['title','line','goal','win','tie'].includes(k)||!old[k])))continue;
     if(!old){
@@ -1479,7 +1483,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
         !['把柄','隐私','旧事'].includes(x.kind)||typeof x.quote!=='string'||typeof x.text!=='string')continue;
     const who=canonicalSceneWho(x.who),text=x.text.trim(),quote=x.quote.trim();
     const plot=activePlots().find(p=>p.id===x.plotId);
-    if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||
+    if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||plotPastGrace(state,plot)||
       (ctx?!scenePlotIncludes(ctx,plot.id):!leadIds.includes(plot.id)))continue;
     const line=proof.find(r=>plotResultQuoted(r,quote)&&(x.source==='witness'?
       r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
@@ -8351,7 +8355,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.collapse();return}
     const p=activeScenePlot(state,id);
-    if(!p||p.rivalry)return;
+    if(!p||p.rivalry||p.factionId)return;
     if(p.rumor){toast('先把这条追查起来');return}
     const cost=focusEnergyCost('宫务');
     const t=`${p.title}${p.next?`：${p.next}`:''}`;
@@ -8365,10 +8369,9 @@ const Game={
   },
   plotChase(id){ // 传闻 → 正在办理：玩家主动追查
     const p=activeScenePlot(state,id);
-    if(phase!=='FOCUS_SELECT'||!p||p.rivalry||!p.rumor&&!p.factionId)return;
+    if(phase!=='FOCUS_SELECT'||!p||p.rivalry||p.factionId||!p.rumor)return;
     const now=xunSerial(state.time);
     p.rumor=false;
-    if(p.factionId)delete p.factionId; // 玩家主动追这条，就不再只是别人的酝酿
     p.touch=now;
     syncActionState();UI.renderSheet('剧情详情',id);
     toast('已立为在办',2400);

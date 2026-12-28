@@ -920,7 +920,10 @@ function normalizeState(s){
   normalizeChamberNight(s);
   healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];
-  dedupePlots(s); // 同一件事被反复立账留下的重复条目：读档时并为一条
+  dedupePlots(s); // 同号记录只保留一个终态。
+  repairPlotTimes(s);
+  for(const f of s.factions||[])if(f?.stepPlotId&&!s.plots.some(p=>p.id===f.stepPlotId&&
+    p.stage==='进行中'&&(!p.factionId||p.factionId===f.name)))factionClearStep(f); // 旧档失联的派系动向只清排期，不补判输赢。
   if(!s.plotItemLinksV1){linkLegacyPlotItems(s);s.plotItemLinksV1=true}
   removeCompletedPlotItems(s);
   // 既存志向（包括已改道的旧档）不补发开局奖励，不按当前目录重算章节或功绩。

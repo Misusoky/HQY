@@ -124,34 +124,43 @@ function cnNum(v){
   const t=String(v||'').trim();
   if(/^\d+$/.test(t))return +t;
   const m={一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
-  if(/^十[一二]$/.test(t))return 10+m[t[1]];
+  if(t==='两')return 2;
+  const tens=t.match(/^([一二三四五六七八九]|\d)?十([一二三四五六七八九])?$/);
+  if(tens)return (m[tens[1]]||Number(tens[1])||1)*10+(m[tens[2]]||0);
   return m[t]||null;
 }
 const DUE_FEST_MONTH=[['中秋',8],['上元',1],['元宵',1],['端午',5],['七夕',7],['重阳',9],['冬至',11],['岁末',12],['年关',12]]; // 节令落到对应月份
-function dueRangeFromText(txt){ // {earliest,latest}；认不出返回 null（宁可无期限，也不瞎编）
-  if(!state||!state.time)return null;
-  const s=String(txt||'').trim();if(!s)return null;
-  const now=xunSerial(state.time),curYear=Number(state.time.year)||1,curMonth=Number(state.time.month)||1;
-  if(/本旬/.test(s))return {earliest:now,latest:now};
-  if(/^(?:至)?下(?:一)?旬(?:内|前)?$/.test(s)){const date=paceSerialAtTurn(state,(state.turn||0)+1);return {earliest:date,latest:date};}
-  const rel=s.match(/(\d+|[一二三四五六七八九十]+)\s*旬\s*(?:之?内|以内)?/);
-  if(rel&&!/(上旬|中旬|下旬)/.test(s)){ // 「三旬内」「两旬之内」：本旬起算
-    const n=cnNum(rel[1]);
-    if(n)return {earliest:now,latest:paceSerialAtTurn(state,(state.turn||0)+Math.max(0,n-1))};
+function dueRangeFromText(txt,owner=state){ // 只解析日期格式，期限依据和改期意愿由实录核对。
+  if(!owner?.time||typeof txt!=='string')return null;
+  const s=txt.replace(/\s/g,'');
+  const now=xunSerial(owner.time),turn=Number(owner.turn)||0;
+  if(/^(?:至)?本旬(?:内|前|为止)?$/.test(s))return {earliest:now,latest:now};
+  if(/^(?:至)?下(?:一)?旬(?:内|前|为止)?$/.test(s)){
+    const date=paceSerialAtTurn(owner,turn+1);
+    return {earliest:date,latest:date};
   }
-  const ym=s.match(/(\d+)\s*年/);
-  let m=null;
-  for(let i=1;i<=12;i++)if(s.includes(MONTHS[i])){m=i;break}
-  if(!m)for(const w of DUE_FEST_MONTH)if(s.includes(w[0])){m=w[1];break}
-  if(!m)return null;
-  let y=ym?+ym[1]:curYear;
-  if(!ym&&(m<curMonth||(m===curMonth&&state.time.xun==='下旬')))y+=1;
-  let first=(y-1)*24+(m-1)*2;
-  let latest=/上旬/.test(s)?first:first+1; // 中旬/下旬/「月内」都按月末那一旬算
-  if(!ym&&latest<now){ // 话术里的日子今年已经过去：按本旬到期处理，别让它悬在明年
-    first=now;latest=now;
+  const rel=s.match(/^(?:限|自本旬起|从本旬起)?(\d+|[一二两三四五六七八九十]+)旬(之内|以内|内|后|之后)?$/);
+  if(rel){
+    const n=cnNum(rel[1]),count=/后$/.test(s)?n:n-1;
+    if(!n||!Number.isSafeInteger(n)||!Number.isSafeInteger(turn+count))return null;
+    const latest=paceSerialAtTurn(owner,turn+count);
+    return Number.isSafeInteger(latest)?{earliest:now,latest}:null;
   }
-  return {earliest:Math.min(first,now),latest};
+  const curYear=Number(owner.time.year)||1,curMonth=Number(owner.time.month)||1;
+  const ym=s.match(/(明|来|今|元|[一二三四五六七八九十\d]+)年/);
+  const explicit=ym?.[1];
+  let y=!explicit||explicit==='今'?curYear:explicit==='明'||explicit==='来'?curYear+1:explicit==='元'?1:cnNum(explicit);
+  const month=s.match(/(本|下|正|冬|腊|[一二三四五六七八九十\d]+)月/);
+  const label=month?.[1];
+  let m=label==='本'?curMonth:label==='下'?curMonth+1:label?
+    (MONTHS.indexOf(label+'月')>0?MONTHS.indexOf(label+'月'):cnNum(label)):
+    DUE_FEST_MONTH.find(([name])=>s.includes(name))?.[1];
+  if(label==='下'&&m===13){m=1;y++}
+  if(!Number.isSafeInteger(y)||y<=0||!Number.isInteger(m)||m<1||m>12)return null;
+  if(!ym&&m<curMonth&&label!=='下')y++;
+  const first=(y-1)*24+(m-1)*2;
+  const latest=first+(/上旬/.test(s)?0:1);
+  return Number.isSafeInteger(latest)?{earliest:Math.min(first,now),latest}:null;
 }
 
 /* ============================================================ 岁岁节宴（写死的固定日历）
@@ -380,7 +389,7 @@ function dedupePlots(s){ // 原单号是旧档唯一可靠的关联键，同题�
   return dropped;
 }
 function activeScenePlot(s,id){
-  return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&p.id!==DESTINY_PLOT_ID);
+  return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&p.id!==DESTINY_PLOT_ID&&!plotPastGrace(s,p));
 }
 function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
 // 快进月上下旬同场到期。面板只读，与旬首判定共用同一个期限窗口。
@@ -388,6 +397,9 @@ function plotTimeLeft(s,p){
   if(p.latest==null)return null;
   const now=xunSerial(s.time),first=now-(fastPace(s)?1:0);
   return p.latest>now?p.latest-now:p.latest<first?p.latest-first:0;
+}
+function plotPastGrace(s,p){
+  return p?.latest!=null&&plotTimeLeft(s,p)<-STALE_PLOT_XUN;
 }
 function plotSchedule(s,eligible){
   const now=xunSerial(s.time),due=[],overdue=[],stale=[];
@@ -410,18 +422,22 @@ function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类
   if(p.rumor||p.rivalry||p.factionId)return 'rumor';
   return 'doing';
 }
-function repairPlotTimes(){ // 旧档纠偏：起于不得晚于本旬；写明年月的期限以 dueText 为准（模型给的旬号常自相矛盾）
-  if(!state||!Array.isArray(state.plots))return;
-  const now=xunSerial(state.time);
-  for(const p of state.plots){
-    if(!p||p.stage!=='进行中'||p.schemeId)continue;
+function repairPlotTimes(s=state){
+  if(!s?.time||!Array.isArray(s.plots))return;
+  const now=xunSerial(s.time);
+  for(const p of s.plots){
+    if(!p||p.stage!=='进行中'||p.schemeId||p.id===DESTINY_PLOT_ID)continue;
     if(p.earliest!=null&&p.earliest>now)p.earliest=now;
     const t=String(p.dueText||'');
-    if(/(正月|二月|三月|四月|五月|六月|七月|八月|九月|十月|冬月|腊月)|\d+\s*年/.test(t)){
-      const r=dueRangeFromText(t);
-      // 只纠「写得明明白白、又和限期对不上」的：不翻早已埋掉的旧账，也不把期限推到一年外
-      if(r&&r.latest!=null&&r.latest!==p.latest&&r.latest>=now-2&&r.latest<=now+6)p.latest=r.latest;
-    }
+    // 旧档仅校准明确写了日历日期的矛盾。相对期限不能从每次读档或查看详情重新起算。
+    if(!/(正|冬|腊|[一二三四五六七八九十\d]+)月/.test(t))continue;
+    const base=p.earliest;
+    const time=Number.isInteger(base)&&base>=0?
+      {year:Math.floor(base/24)+1,month:Math.floor(base%24/2)+1,xun:base%2?'下旬':'上旬'}:s.time;
+    const r=dueRangeFromText(t,{time});
+    if(!r||r.latest===p.latest)continue;
+    if(p.latest!=null&&(!t.includes('年')&&p.latest%24===r.latest%24||plotPastGrace(s,p)))continue;
+    if(r.latest>=now-2&&r.latest<=now+6)p.latest=Math.max(base??0,r.latest);
   }
 }
 function describePlot(p){
@@ -5042,6 +5058,10 @@ function plotEvidenceItems(inventory,plot,hay){
 }
 function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗流发难。玩家自己安排的事和宴席不接管到期引线。
   repairPlotTimes();
+  if(!mode){
+    const past=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&plotPastGrace(state,p));
+    if(past.length)autoSettleDuePlots({overdue:past});
+  }
   recallCourtScenes(state);
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
@@ -5132,7 +5152,7 @@ function matchLeads(ctxList){ // 只为主持人检索候选，不代表本次�
   const exits=storyExitAliases(state);
   return activePlots().filter(p=>{
     if([p.who,p.actor,p.title,p.next].some(t=>storyExitText(t,exits)))return false;
-    if(p.schemeId||p.paid||p.rivalry||p.id===DESTINY_PLOT_ID)return false; // 各专案只在自己的入口核验。
+    if(p.schemeId||p.paid||p.rivalry||p.id===DESTINY_PLOT_ID||plotPastGrace(state,p))return false; // 各专案只在自己的入口核验。
     if((p.echoMiss||0)>=ECHO_MISS_MAX)return false; // 连续呼应无回写：不再借散步拜访硬凑交集，留待旬首发酵强制处置
     if((p.echoTotal||0)>=ECHO_LEAD_TOTAL)return false; // 总呼应次数到顶：交回旬首发酵/到期裁决，散步不再永远撞同一件事
     if(p.echo===now)return false; // 本旬已呼应过：同一引线不连演两场，免得每次闲逛都撞同一件事
@@ -5152,13 +5172,13 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
   for(const old of [...(adj.overdue||[]),...(adj.due||[])]){
     if(String(old.id)===DESTINY_PLOT_ID)continue; // 旧命途只供回看，不再结账
     const cur=(state.plots||[]).find(p=>p.id===old.id);
-    if(!cur||cur.stage!=='进行中')continue;
+    if(!cur||cur.stage!=='进行中'||cur!==old||cur.schemeId||cur.paid)continue;
     const snap=adj.before&&adj.before[old.id];
-    const tooLate=old.latest!=null&&now-old.latest>STALE_PLOT_XUN; // 超期过久：反复顺延也不认了
+    const tooLate=plotPastGrace(state,old); // 超期过久：反复顺延也不认了
     if(!tooLate&&snap!=null&&cur.dueText&&cur.dueText!==snap&&cur.latest!=null&&cur.latest>now)continue; // 当旬已改写期限并在 note 说明理由
     if(tooLate){ // 拖得太久：这条线不再兑现，按错过处理
       cur.stage='已作废';
-      const f=cur.factionId?(state.factions||[]).find(x=>x.name===cur.factionId):null;
+      const f=cur.factionId?(state.factions||[]).find(x=>x.name===cur.factionId&&x.stepPlotId===cur.id):null;
       if(f)factionClearStep(f);
       cur.note=(cur.note?cur.note+'；':'')+'拖得太久，时机已过（前端自动作废）';
       expired.push(cur.title||cur.id);
@@ -5166,7 +5186,7 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
     }
     if(cur.factionId){ // 派系排的账：到期无人应对，这一步就真落了地，不能无声揭过
       cur.stage='已兑现';
-      const f=(state.factions||[]).find(x=>x.name===cur.factionId);
+      const f=(state.factions||[]).find(x=>x.name===cur.factionId&&x.stepPlotId===cur.id);
       const ch=factionLandUnopposed(f);
       factionClearStep(f);
       cur.note=(cur.note?cur.note+'；':'')+'无人应对，这一步落了地'+(ch?`（${ch}）`:'');

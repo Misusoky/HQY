@@ -1045,7 +1045,6 @@ const UI={
   },
   sheetPlotDetail(id){ // 任务卡：任务名／类别·状态·截止／当前进展／下一步建议；份例案的本地动作也挂在这里
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
-    repairPlotTimes(); // 旧档里模型瞎写的「起于/限期」按 dueText 纠正后再显示
     const p=(state.plots||[]).find(x=>String(x.id)===String(id));
     if(!p)return back+'<div class="sec"><div class="sheet-note">这条已不在账上。</div></div>';
     const now=xunSerial(state.time);
@@ -1059,7 +1058,7 @@ const UI={
     const bucket=plotBucketOf(p,now);
     if(supply)return back+`<div class="sec" data-guide-page="${supply.done?'已结案':'份例案'}"><div class="nd-nm">${esc(p.title)}</div>
       <div class="nd-rk">${supply.done?'已结案':esc(when)}</div></div>`+this.supplyActionRows(supply,p);
-    const active=activeScenePlot(state,p.id)===p;
+    const active=!p.factionId&&activeScenePlot(state,p.id)===p;
     const cost=focusEnergyCost('宫务');
     let actions='';
     if(!active)actions='';
@@ -1138,7 +1137,7 @@ const UI={
   },
   dropPlot(id){ // 玩家自行作废一条剧情账：模型硬编出来的主线、与标题不符的旧条目，不必留着膈应自己
     const p=activeScenePlot(state,id);
-    if(!p||phase!=='FOCUS_SELECT')return;
+    if(!p||p.factionId||phase!=='FOCUS_SELECT')return;
     if(!confirm(`作废「${p.title}」？作废后不再出现在「要紧事」与到期裁决里。`))return;
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」
