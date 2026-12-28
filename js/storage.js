@@ -1282,7 +1282,11 @@ function pawnPrice(it){ // 典卖估价：手作与小厨房菜式按「料钱�
 
 // 单件跟随原物进出行囊、梳妆栏和代送待办。账本只在交割成功后写入，不从旧备注反推。
 const Keepsakes=(()=>{
-  const lookup=(s,it)=>s?.keepsakeBook?.records?.find(r=>r.id===it?.pieceId&&r.item.name===it.name);
+  function lookup(s,it){
+    if(!it?.pieceId||!Array.isArray(s?.keepsakeBook?.records))return;
+    const found=s.keepsakeBook.records.filter(r=>r?.id===it.pieceId);
+    if(found.length===1&&found[0].item?.name===it.name)return found[0];
+  }
   const date=s=>s.time?fmtTime(s.time):'第'+(s.turn||0)+'旬';
   function eligible(it,receipt){
     return !!receipt?.npc&&!it.pieceId&&!it.mat&&!it.cook&&!it.usable&&!it.plotId&&it.kind!=='妆品'&&it.kind!=='食物'&&it.bag!=='fabric'&&Number.isSafeInteger(it.count)&&it.count>0&&
@@ -1297,11 +1301,31 @@ const Keepsakes=(()=>{
     const origin={npc,name:npcLifeName(npc,s),turn:s.turn,date:date(s),reason,proof};
     book.records.push({id,item:{...it},origin,known:[...new Set([npc,...witnesses])],owner:'player',events:[]});
   }
-  function canMove(s,it,from='player'){return !it?.pieceId||lookup(s,it)?.owner===from;}
+  function canMove(s,it,from='player'){
+    if(!it?.pieceId)return true;
+    const record=lookup(s,it);
+    if(record?.owner!==from||!Array.isArray(record.events))return false;
+    const held=(s.inventory||[]).filter(x=>x.pieceId===it.pieceId);
+    if(Object.entries(s.npcs||{}).some(([id,n])=>id!==from&&Array.isArray(n?.inventory)&&
+      n.inventory.some(x=>x?.pieceId===it.pieceId)))return false;
+    return from==='player'?held.length<=1&&(!held.length||held[0].count===1):!held.length;
+  }
+  // 重回行囊沿用原件、原赠者和已知范围。没有原账或出现两个持有人时，任何一方都不动。
+  function takeBack(s,it,from,kind,proof){
+    if(!it?.pieceId||it.count!==1||!canMove(s,it,from))return;
+    const record=lookup(s,it),bag=s.npcs?.[from]?.inventory;
+    const held=Array.isArray(bag)?bag.filter(x=>x.pieceId===it.pieceId):[];
+    if(held.length>1||held.length&&(held[0].name!==it.name||held[0].count!==1))return;
+    const original=itemFlags({...record.item,pieceId:record.id,count:1,displayed:false});
+    if(!move(s,original,'player',kind,proof,from))return;
+    if(held.length)bag.splice(bag.indexOf(held[0]),1);
+    s.inventory.push(original);
+    return original;
+  }
   function move(s,it,to,kind,proof,from='player'){
     const r=lookup(s,it);
     if(!r)return !it?.pieceId;
-    if(!to||r.owner!==from||from===to)return false;
+    if(!to||from===to||!canMove(s,it,from))return false;
     r.events.push({from,to,kind,turn:s.turn,date:date(s),proof});
     if(s.dressLayers?.hairPiece===r.id)delete s.dressLayers.hairPiece;
     r.owner=to;
@@ -1364,5 +1388,5 @@ const Keepsakes=(()=>{
     return s.keepsakeBook?.records.filter(r=>people.includes(r.owner)&&r.events.at(-1)?.kind==='交付')
       .map(r=>({id:r.id,item:r.item.name,holder:r.owner}));
   }
-  return {eligible,receive,canMove,move,line,context,returns,lookup,bindHair,learn};
+  return {eligible,receive,canMove,move,takeBack,line,context,returns,lookup,bindHair,learn};
 })();

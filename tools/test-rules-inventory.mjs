@@ -85,3 +85,59 @@ test('四处售货都要实际收货才扣款扣库存，坏价格、禁售货�
   assert.deepEqual(json('summary()'),[119.15,100,1]);
   assert.equal(run('state.cityMarket.sold.eastMarket.桂花糕'),1);
 });
+
+function piece(){
+  const f=room();
+  f.run(`const a='苏嫔',b='刘嫔';
+    for(const id of [a,b]){
+      state.npcs[id]={name:id,rank:'嫔',known:true,lifeArc:{},inventory:[]};
+      state.relationships[id]={value:20};
+    }
+    const original={name:'玉佩',kind:'首饰',count:1,src:'刘嫔赠',note:'灯会',usable:false,pawnable:true};
+    Keepsakes.receive(state,original,{npc:b,reason:'见面',proof:'当面赠与'});
+    Keepsakes.move(state,original,a,'交付','转交');
+    state.npcs[a].inventory.push({...original,note:'新备注'});
+    const gift=()=>dialogueGiftFinish(state,{npc:a,item:'玉佩',count:1},'done');
+    const status=()=>[state.inventory.length,state.npcs[a].inventory.length,state.keepsakeBook.records.length,
+      state.keepsakeBook.records[0].owner];
+    const first=()=>state.keepsakeBook.records[0];`);
+  return f;
+}
+
+test('原信物再次转手只移动原编号，来源、原赠者与知情范围不变',()=>{
+  const {run,json}=piece();
+  run('state=JSON.parse(JSON.stringify(state));state.turn++');
+  assert.ok(run('gift()'));
+  assert.deepEqual(json('status()'),[1,0,1,'player']);
+  assert.deepEqual(json('[first().origin.npc,first().known,first().events.length]'),['刘嫔',['刘嫔'],2]);
+  assert.deepEqual(json('[state.inventory[0].note,state.inventory[0].pieceId]'),['灯会','K1']);
+  assert.equal(run('gift()'),'');
+  assert.deepEqual(json('status()'),[1,0,1,'player']);
+});
+
+test('冲突持有、重复档案、冒用其他人所持原件或未销退还凭据均不作为新赠礼',()=>{
+  for(const change of [
+    'state.npcs[b].inventory.push({...original})','first().owner=b',
+    'state.keepsakeBook.records.push({...first()})','state.inventory.push({...original})',
+    "dialogueItemReceipt(state,{},a,original,1,true)"]){
+    const {run,json}=piece();
+    run(change);
+    const before=json('status()');
+    assert.equal(run('gift()'),'',change);
+    assert.deepEqual(json('status()'),before,change);
+  }
+});
+
+test('当面退还按真实听者、原回执与接回动作核验，重读后不再有第二件',()=>{
+  const {run,json}=piece();
+  run(`const ctx={},id=dialogueItemReceipt(state,{},a,original,1,true);
+    const back=(to,rumor)=>dialogueItemReturn(state,ctx,
+      [{who:a,type:'act',to,rumor,text:'交还旧佩。'},{type:'player',listener:a,text:'我接回了。'}],
+      {kind:'item',stage:'returned',npc:a,returnId:id,target:'player',handed:true,line:'L1',answerLine:'L2',item:'玉佩',count:1})`);
+  assert.equal(run('back(b,false)'),'');
+  assert.equal(run("back('player',true)"),'');
+  assert.deepEqual(json('status()'),[0,1,1,'苏嫔']);
+  assert.ok(run("back('player',false)"));
+  assert.equal(run("state=JSON.parse(JSON.stringify(state));state.turn++;back('player',false)"),'');
+  assert.deepEqual(json('status()'),[1,0,1,'player']);
+});

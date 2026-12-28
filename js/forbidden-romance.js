@@ -369,8 +369,7 @@ const Romance=(()=>{
       return {name:gift.name,piece:gift.pieceId};
     }
     if(r.gift==='return'){
-      if(!Keepsakes.move(s,back.item,'player','退回',proof,id))return null;
-      s.inventory.push({...back.item,count:1,displayed:false});
+      if(!Keepsakes.takeBack(s,back.item,id,'退回',proof))return null;
       return {name:back.item.name,piece:back.id};
     }
     return {};

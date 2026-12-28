@@ -6766,11 +6766,14 @@ const Game={
     const usedCount=craftRecoveryUsed(offer,v)?v.usedCount??1:0;
     // 收件与用药是两个结果。收到多件时，服用数量有歧义须先补清复命，避免把已服下的也记成可退。
     if(!returned&&item.craftFx==='recovery'&&v.usedBy===target&&v.useQuote&&!usedCount)return false;
-    if(!Keepsakes.canMove(state,item,entry.id)||!Keepsakes.move(state,item,returned?'player':target,returned?'退回':'交付',v.quote,entry.id))return false;
+    if(item.pieceId){
+      if(returned?!Keepsakes.takeBack(state,item,entry.id,'退回',v.quote):
+        !Keepsakes.move(state,item,target,'交付',v.quote,entry.id))return false;
+    }
     state.pending=state.pending.filter(x=>x!==entry);
     const deltas=[];
     if(returned){
-      state.inventory.push(itemFlags({...item,count}));
+      if(!item.pieceId)state.inventory.push(itemFlags({...item,count}));
       deltas.push('「'+item.name+'」×'+count+' 原物回到行囊');
     }else{
       const id=giftRelationKey(target),before=relNumOf(id);

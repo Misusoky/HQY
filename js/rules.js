@@ -4856,7 +4856,7 @@ function dialogueQuantity(v){
   return Number.isSafeInteger(count)&&count>0?count:0;
 }
 function dialogueTransferable(it,count=1){
-  return !!it&&!it.plotId&&!it.equipped&&!it.pawned&&!it.durable&&!it.rankGift&&!it.heqinRelic&&!it.hiddenFormula&&
+  return !!it&&(!it.pieceId||it.count===1)&&!it.plotId&&!it.equipped&&!it.pawned&&!it.durable&&!it.rankGift&&!it.heqinRelic&&!it.hiddenFormula&&
     !['出宫腰牌','易容膏',HEQIN_SECRET_ITEM].includes(it.name)&&!Object.values(RANK_GIFTS).some(g=>g.name===it.name)&&
     Number.isSafeInteger(count)&&count>0&&Number.isSafeInteger(Number(it.count))&&it.count>=count&&giftAllowed(it);
 }
@@ -9853,7 +9853,11 @@ function dialogueGiftHolding(s,npc,item,stock,count){
   // 没有实物账的旧角色沿用原单件回礼。多件必须有可扣的实存。
   if(!Array.isArray(inventory))return count===1?{inventory:null}:null;
   const matches=inventory.filter(it=>[item,stock.name].includes(it?.name));
-  return matches.length===1&&dialogueTransferable(matches[0],count)?{inventory,held:matches[0]}:null;
+  if(matches.length!==1||!dialogueTransferable(matches[0],count))return null;
+  const held=matches[0];
+  if(held.pieceId&&(!Keepsakes.canMove(s,held,npc)||(s.dialogueReceipts||[]).some(r=>
+    r.original?.pieceId===held.pieceId&&dialogueReturnable(r))))return null;
+  return {inventory,held};
 }
 function dialogueGiftFinish(s,g,stage,row=null,offer=null){
   const {npc,item}=g,stock=dialogueIncomingStock(s,npc,item,g.keepsake),count=dialogueQuantity(g);
@@ -9865,10 +9869,12 @@ function dialogueGiftFinish(s,g,stage,row=null,offer=null){
     const source=dialogueGiftHolding(s,npc,item,stock,count);
     if(!source||!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))return '';
     const evidence=offer?.keepsakeProof||g.keepsakeProof||{};
-    const received=deliverDialogueGift(s,npc,stock,!!row,count,evidence);
+    const received=source.held?.pieceId
+      ?Keepsakes.takeBack(s,source.held,npc,'转赠',evidence.proof)
+      :deliverDialogueGift(s,npc,stock,!!row,count,evidence);
     if(!received)return '';
     if(offer)offer.received=received;
-    if(source.held&&(source.held.count-=count)===0)source.inventory.splice(source.inventory.indexOf(source.held),1);
+    if(source.held&&!source.held.pieceId&&(source.held.count-=count)===0)source.inventory.splice(source.inventory.indexOf(source.held),1);
     s.npcs[npc].lastDialogueGift=turn;
   }
   if(row){
@@ -9956,7 +9962,7 @@ function dialogueQuoteMatches(rows,ref,quote){
 }
 function giftWitness(rows,actionLine,sender,actorLine){
   const i=dialogueIndex(actionLine),r=rows[i];
-  if(!r)return null;
+  if(!r||r.rumor||r.unverified)return null;
   const who=k=>dialogueWitnessFor(rows[k])?canonicalSceneWho(rows[k].who):'';
   if(r.type!=='narr')return who(i)?{npc:who(i),actor:i,action:i}:null;
   const npc=canonicalSceneWho(sender);
@@ -10016,12 +10022,12 @@ function dialogueItemReturn(s,ctx,rows,v){
   const npc=canonicalSceneWho(v.npc),i=dialogueIndex(v.line);
   if(!prior||!dialogueReturnable(prior)||prior.item!==v.item||prior.original.count!==dialogueQuantity(v)||
     prior.payer!=='player'||prior.target!==npc||!dialogueActorAvailable(s,npc)||canonicalSceneWho(rows[i]?.who)!==npc||
-    !['act','say'].includes(rows[i]?.type)||prior.scene===ctx.dialogueScene&&i<=prior.acceptance||
+    !dialogueWitnessFor(rows[i])||prior.scene===ctx.dialogueScene&&i<=prior.acceptance||
     !dialoguePlayerLine(rows,v.answerLine,npc)||dialogueIndex(v.answerLine)<=i)return '';
   const count=prior.original.count;
-  if(!Keepsakes.canMove(s,prior.original,npc)||prior.original.pieceId&&s.inventory.some(it=>it.pieceId===prior.original.pieceId))return '';
-  if(!Keepsakes.move(s,prior.original,'player','退回',{line:i,answer:dialogueIndex(v.answerLine)},npc))return '';
-  s.inventory.push(itemFlags({...prior.original}));
+  if(prior.original.pieceId){
+    if(!Keepsakes.takeBack(s,prior.original,npc,'退回',{line:i,answer:dialogueIndex(v.answerLine)}))return '';
+  }else s.inventory.push(itemFlags({...prior.original}));
   prior.returned=true;
   delete prior.original;
   return dialogueReceipt(s,{kind:'item',npc,transferId:v.returnId,target:'player',item:v.item,count,stage:'returned',
@@ -11101,8 +11107,8 @@ function dialogueGiftPromises(s,scene,raw,rows){
     const item=typeof v.item==='string'?v.item.trim():'';
     if(v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6))continue;
     if(!r||!dialogueActorAvailable(s,id)||!dialoguePromiseItem(s,item,v.direction,id))continue;
-    if(giving?!dialoguePlayerLine(rows,v.line,id)||!rows.some(x=>['act','say'].includes(x.type)&&canonicalSceneWho(x.who)===id)
-      :r.type!=='say'||canonicalSceneWho(r.who)!==id)continue;
+    if(giving?!dialoguePlayerLine(rows,v.line,id)||!rows.some(x=>dialogueWitnessFor(x)&&canonicalSceneWho(x.who)===id)
+      :r.type!=='say'||!dialogueWitnessFor(r)||canonicalSceneWho(r.who)!==id)continue;
     const q=r.text;
     if(v.quote!=null&&(typeof v.quote!=='string'||q.trim()!==v.quote.trim()))continue;
     if((scene.gifts||[]).some(g=>g.removed&&g.who===id&&g.name===item))continue;
