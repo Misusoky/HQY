@@ -43,7 +43,7 @@ const CourtyardPlanting=(()=>{
   const turn=s=>Number.isSafeInteger(s?.turn)&&s.turn>=0?s.turn:0;
   const valid=i=>Number.isInteger(i)&&i>=0&&i<beds.length;
   const count=(g,id)=>Object.hasOwn(g.seeds,id)&&Number.isSafeInteger(g.seeds[id])?Math.max(0,g.seeds[id]):0;
-  let selected=-1,requestOpen=false;
+  let selected=-1,requestOpen=false,purchase=null;
   function garden(s,now=turn(s)){
     const old=s.courtyardPlanting||{};
     const plots=beds.map((_,i)=>{
@@ -56,9 +56,12 @@ const CourtyardPlanting=(()=>{
       // 留下旧版已长成的作物，更新后下一旬才开始按新规衰退。
       return {crop:p.crop,progress:Math.min(c.turns,now-p.sown),lastCare:now};
     });
-    return {v:2,plots,seeds:{...old.seeds},request:old.request||null,
-      lastRequest:Number.isSafeInteger(old.lastRequest)?old.lastRequest:-1,market:old.market||null,
-      checked:Number.isSafeInteger(old.checked)?old.checked:-1};
+    const checked=Number.isSafeInteger(old.checked)&&old.checked<=turn(s)?old.checked:-1;
+    const req=old.request,c=good(req?.id);
+    const request=c&&!c.shop&&Number.isSafeInteger(req.arrival)&&req.arrival>0&&req.arrival>checked&&
+      req.arrival<=turn(s)+1?{id:req.id,arrival:req.arrival}:null;
+    return {v:2,plots,seeds:{...old.seeds},request,market:old.market||null,checked,
+      lastRequest:Number.isSafeInteger(old.lastRequest)&&old.lastRequest<=turn(s)?old.lastRequest:request?request.arrival-1:-1};
   }
   const fail=message=>({ok:false,message});
   const done=(s,g,message)=>{s.courtyardPlanting=g;return {ok:true,message}};
@@ -66,21 +69,27 @@ const CourtyardPlanting=(()=>{
     const c=good(id),g=garden(s),now=turn(s);
     if(!c||c.shop)return fail('内务府没有这个品种。');
     if(g.request||g.lastRequest===now)return fail('这一旬已传过话了。');
+    if(!Number.isSafeInteger(count(g,id)+1))return fail('请先整理种子。');
     g.request={id,arrival:now+1};g.lastRequest=now;
     return done(s,g,'已托人传话，下旬送来'+c.name+'种子。');
   }
   const shopRows=key=>varieties.filter(([,c])=>c.shop&&c.shop===key);
-  function marketLeft(g,id,ym){return Math.max(0,2-(g.market?.ym===ym?Number(g.market.sold?.[id])||0:0));}
+  function marketLeft(g,id,ym){
+    const sold=g.market?.ym===ym?Number(g.market.sold?.[id]??0):0;
+    return Number.isSafeInteger(sold)&&sold>=0?Math.max(0,2-sold):0;
+  }
   function buy(s,key,id,ym){
     const c=good(id),g=garden(s);
     if(!c?.shop||c.shop!==key)return fail('这间铺子没卖这种种子。');
+    if(ym!==marketKey(s))return fail('已经换月，请重看货架。');
     if(!marketLeft(g,id,ym))return fail('本月的种子已卖完。');
-    const silver=Number(s.protagonist?.silver)||0;
-    if(silver<c.price)return fail('银两不够。');
+    const silver=Number(s.protagonist?.silver);
+    if(!silverAmountValid(silver)||silver<c.price)return fail('银两不够。');
+    if(!Number.isSafeInteger(count(g,id)+1))return fail('请先整理种子。');
     const sold=g.market?.ym===ym?{...g.market.sold}:{};
     sold[id]=(Number(sold[id])||0)+1;g.market={ym,sold};
     g.seeds[id]=count(g,id)+1;
-    s.protagonist.silver=silver-c.price;
+    s.protagonist.silver=roundSilver(silver-c.price);
     return done(s,g,'已买下'+c.name+'种子，支银 '+c.price+' 两。');
   }
   function change(s,action,i,id){
@@ -97,7 +106,7 @@ const CourtyardPlanting=(()=>{
     const c=good(p.crop),ripe=p.progress>=c.turns;
     if(action==='tend'){
       if(ripe||p.lastCare===now)return fail('这畦本旬无需再照料。');
-      if((Number(s.energy)||0)<cost)return fail('精力不够。');
+      if(!Number.isFinite(Number(s.energy))||Number(s.energy)<cost)return fail('精力不够。');
       s.energy=Number(s.energy)-cost;
       p.progress++;p.lastCare=now;
       return done(s,g,p.progress===c.turns?c.name+'已经长成，可以采收了。':c.name+'的长势进了一格。');
@@ -116,7 +125,7 @@ const CourtyardPlanting=(()=>{
     if(now<=previousTurn||g.checked>=now)return news;
     g.checked=now;
     const order=g.request;
-    if(order&&order.arrival<=now&&good(order.id)&&!good(order.id).shop){
+    if(order&&order.arrival<=now&&Number.isSafeInteger(count(g,order.id)+1)){
       g.seeds[order.id]=count(g,order.id)+1;g.request=null;
       news.push({id:'seed',text:'内务府送来'+good(order.id).name+'种子一份，可到庭院播种。'});
     }
@@ -131,14 +140,24 @@ const CourtyardPlanting=(()=>{
     return news;
   }
   function commit(s,fn,redraw){
-    const prev=s.courtyardPlanting,energy=s.energy,silver=s.protagonist.silver,
-      inventory=s.inventory.map(it=>({...it}));
-    const result=fn();
-    if(!result.ok){toast(result.message);return;}
-    if(!persistCurrent()){
-      if(prev===undefined)delete s.courtyardPlanting;else s.courtyardPlanting=prev;
-      s.energy=energy;s.protagonist.silver=silver;s.inventory=inventory;
-      return;
+    // 采收只会叠加原件的数量或在尾部入库。撤回时不能替换行囊引用或改掉别的原物。
+    const prev=s.courtyardPlanting,energy=s.energy,silver=s.protagonist.silver,items=s.inventory;
+    const counts=Array.isArray(items)?items.map(it=>it?.count):null;
+    let result,saved=false;
+    try{
+      result=fn();
+      if(!result.ok){toast(result.message);return}
+      saved=persistCurrent();
+      if(!saved)return;
+    }finally{
+      if(!saved){
+        if(prev===undefined)delete s.courtyardPlanting;else s.courtyardPlanting=prev;
+        s.energy=energy;s.protagonist.silver=silver;
+        if(counts){
+          items.length=counts.length;
+          counts.forEach((n,i)=>{if(items[i]&&items[i].count!==n)items[i].count=n});
+        }
+      }
     }
     syncActionState();UI.updateStatusbar();redraw();toast(result.message);
   }
@@ -157,9 +176,16 @@ const CourtyardPlanting=(()=>{
   async function buySeed(key,id){
     const c=good(id);
     if(!c?.shop||c.shop!==key||phase!=='FOCUS_SELECT'||Game._place!==key||!Game.canEnterCityPlace())return;
-    const ym=marketKey();
-    if(!await Game.confirmCityPurchase(key,c.name+'种子',c.price,ym))return;
-    commit(state,()=>buy(state,key,id,ym),()=>UI.refreshCityStall(key,-1));
+    if(purchase?.owner===state&&purchase.epoch===runEpoch)return;
+    const ym=marketKey(),owner=state,player=state.protagonist,now=turn(state);
+    if(!marketLeft(garden(state),id,ym)){toast('本月的种子已卖完。');return}
+    const job=purchase={owner,epoch:runEpoch};
+    try{
+      if(!await Game.confirmCityPurchase(key,c.name+'种子',c.price,ym))return;
+      if(purchase!==job||owner!==state||job.epoch!==runEpoch||state.protagonist!==player||now!==turn(state)||
+        phase!=='FOCUS_SELECT'||Game._place!==key||!Game.canEnterCityPlace())return;
+      commit(state,()=>buy(state,key,id,ym),()=>UI.refreshCityStall(key,-1));
+    }finally{if(purchase===job)purchase=null}
   }
   function marketView(key){
     const rows=shopRows(key),g=garden(state),ym=marketKey();

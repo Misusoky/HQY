@@ -4311,7 +4311,7 @@ const Game={
     UI.openSheet(CITY_MARKET_GOODS[key].label);
   },
   async confirmCityPurchase(key,item,price,ym){
-    const saved=state,epoch=runEpoch;
+    const saved=state,epoch=runEpoch,turn=state.turn,player=state.protagonist;
     const dialog=$('#cityPurchaseConfirm');
     if(dialog.open)return;
     dialog.returnValue='';
@@ -4320,7 +4320,7 @@ const Game={
       dialog.addEventListener('close',()=>resolve(dialog.returnValue==='buy'),{once:true});
       UI.openNativePopup(dialog);
     });
-    return confirmed&&state===saved&&runEpoch===epoch&&phase==='FOCUS_SELECT'
+    return confirmed&&state===saved&&runEpoch===epoch&&state.turn===turn&&state.protagonist===player&&phase==='FOCUS_SELECT'
       &&this._place===key&&marketKey()===ym&&this.canEnterCityPlace();
   },
   async buyCityMarket(key,name){

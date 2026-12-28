@@ -20929,7 +20929,7 @@ const MARKET_SYSTEM=[
 '若是食物，tasteTags 从「甜口、咸鲜、清淡、酸甜、茶香、酥脆」选与实际食物相符的一至两项，无合适项或小玩意儿用空数组。',
 '场景为古风市井。只回 JSON：{"items":[{"name":"名称","kind":"食物","tier":"寻常","desc":"一句形貌","usable":true,"tasteTags":["甜口"]}]}'
 ].join('\n');
-function marketKey(){const t=state.time||{};return (Number(t.year)||1)+'-'+(Number(t.month)||1)}
+function marketKey(s=state){const t=s.time||{};return (Number(t.year)||1)+'-'+(Number(t.month)||1)}
 function marketSeason(m){m=Number(m)||1;return m>=3&&m<=5?'春':(m>=6&&m<=8?'夏':(m>=9&&m<=11?'秋':'冬'))}
 function marketHash(str){let h=0;const s=String(str);for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
 function marketShuffle(rows,seed){

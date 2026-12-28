@@ -2,7 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
+// 纯种植用例也使用游戏的月份与银两精度规则。
+const common=vm.createContext({});
+for(const file of ['content','rules'])vm.runInContext(fs.readFileSync(new URL('../js/'+file+'.js',import.meta.url),'utf8'),common);
 const ctx=vm.createContext({
+  ...vm.runInContext('({marketKey,silverAmountValid,roundSilver})',common),
   kitchenMetaOf:()=>({tier:1,tags:['食']}),CRAFT_MATERIALS:{'黄芪':{tier:1,tags:['药']}},
   craftPushItemTo(s,item){s.inventory.push(item);return item}
 });
