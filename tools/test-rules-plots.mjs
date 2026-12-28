@@ -289,3 +289,89 @@ test('新立、补缺与改期不得篡改原单，换号重报不占容量，�
     ['书信交接','敌对','问安','回禀原委','当面看过落款']);
   assert.equal(run('state.protagonist.points'),10);
 });
+
+test('闲聊中临时再办旧事，须玩家亲口提出后有确切的本人回应，错序、转述、截短、冒名及旁人私语均不销单',()=>{
+  const {run}=incident();
+  run(`const ask='把前日簿上的两个时辰拿来，当面核实罢。';
+    const me={who:'me',text:ask,listener:friend},reply={who:'npc',name:friend,text:q};
+    const test=(lines,extra={},ctx={})=>{
+      sceneCtx={who:friend,lines,dialogueAction:true,...ctx};
+      const p={statePatch:{plots:[finish('A',{request:ask,...extra})]}};
+      guardDialoguePatch(p,sceneCtx);
+      return settlementPatch(p).plots?.length||0;
+    };`);
+  for(const invalid of ["[reply]","[reply,me]","[me,{...reply,closing:true}]","[me,{...reply,rumor:true}]",
+    "[me,{...reply,name:'虚构的人'}]","[me,{...reply,evidence:[{type:'say',to:'旁人',text:q}]}]",
+    "[me,{...reply,text:'并不是说'+q}]","[me,reply],{evidence:'时辰'}","[me,reply],{request:'当面'}",
+    "[me,reply],{},{banquet:{}}","[me,reply],{},{scheme:{}}","[me,reply],{},{proofEnd:1}","[me,reply,me]"]){
+    assert.equal(run('test('+invalid+')'),0,invalid);
+  }
+  assert.equal(run("test([me,reply])"),1);
+  assert.equal(run("test([me,{who:'narr',text:'你摊开了簿子。'+q+'你把它合上。'}])"),1);
+});
+
+test('原案与证物在结算前更换，或传闻冒充证词，都不能凭相同案号结案',()=>{
+  const {run,json}=incident();
+  run(`arrive({_xunPop:true},adj,['A']);
+    sceneCtx.lines.push({who:'npc',name:friend,text:q});
+    const packet2=()=>({statePatch:{plots:[finish('A')]}});
+    const before=settlementPatch(packet2());
+    const book=Game._sceneBookings.get(sceneCtx);
+    state.plots[0]={...due};
+    const after=settlementPatch(packet2());applyPatch(before);applyPatch(after);`);
+  assert.equal(run('before.plots.length'),1);
+  assert.equal(run('after.plots.length'),0);
+  assert.deepEqual(json('status()'),['进行中','进行中',0]);
+  run(`const who=friend;
+    const data={who,source:'document',text:'时辰',kind:'旧事',plotId:'A',verified:true,quote:'时辰'};
+    const discover=changes=>settlePlotDiscoveries({narrative:'她否认'+q,statePatch:{secrets:{add:[{...data,...changes}]}}},null,['A']);`);
+  assert.equal(run('discover({}).length'),0);
+  assert.equal(run('discover({quote:q}).length'),0);
+});
+
+test('开场与逐轮对白只带可见原单。专业暗流、旧线和别处要办的事不能靠地名进场',()=>{
+  const {run}=incident();
+  run(`state.plots=[{...make('A','御花园紫檀牌'),note:'铜牌只准本人见到。'},
+    {...make('B','御花园黄绢'),note:'别处暗号只准另一位见到。'},
+    {...make('C','御花园夜访'),schemeId:'C'},{...make('D','御花园唱酬'),rivalry:{}},
+    {...make('E','御花园对句'),paid:true},make(DESTINY_PLOT_ID,'御花园旧关')];
+    const hits=matchLeads(['御花园']);
+    const act=adjudicatePlots(true,{kind:'act',ids:['A']});
+    const sys=buildMessages('请去一趟御花园。',{kind:'event',openingWho:friend,plotIds:['A']})[0].content;
+    arrive({leadIds:['A','B']},{},['A']);
+    const talk=buildSceneSystem(friend);`);
+  assert.equal(run('hits.map(p=>p.id).join()'),'A,B');
+  assert.doesNotMatch(run('act.text'),/自查·在途账目|本轮必须兑现|补一句一次见面/);
+  for(const key of ['sys','talk']){
+    assert.match(run(key),/御花园紫檀牌/);
+    assert.doesNotMatch(run(key),/御花园黄绢|别处暗号|御花园夜访|御花园唱酬|御花园旧关/);
+  }
+  assert.equal(run('state.plots[0].echoTotal'),1);
+  assert.equal(run('state.plots[1].echoTotal'),undefined);
+  run(`bookSceneAgenda(packet(['A']),openingPlotPlan(state,{leadIds:['A']},{}),{},'再谈')`);
+  assert.equal(run('state.plots[0].echoTotal'),1);
+  assert.equal(run('state.plots[0].echoMiss'),1);
+});
+
+test('同地点仅作候选，散步未办原事不会耗掉提示或挡住闲逛所得。背景捎带、假注和无证改期不入账',async()=>{
+  for(const kind of ['quiet','wrong','ignored','unproved','written']){
+    const {run,json}=incident();
+    run(`state.turn=5;state.energy=100;state.pending=[{id:'pt',t:'御花园的茶会',touch:5}];
+      state.plots=[{...make('A','御花园旧印'),touch:now},{...make('B','花笺'),touch:now}];
+      state.schemes=[];state.gardenMeetWhom=null;
+      let attempts=0,err,job,request;
+      Game._gardenMeetPick=()=>'';Game.backHome=()=>{};Game.handleCallErr=e=>err=e.message;
+      gardenLeverage=()=>{attempts++;return null};
+      const kind='${kind}';
+      const edits={wrong:[finish('B')],ignored:[{id:'A',evidence:q}],unproved:[{id:'A',dueText:'下旬'}],written:[{id:'A',next:'去院中辨印',evidence:q}]};
+      callModel=async(msg,o)=>{request=msg;job=o;return JSON.stringify({narrative:q,hasEvent:false,changes:[],statePatch:{plots:edits[kind]||[]}})};
+      const go=Game.gardenWalk()`);
+    await run('go');
+    assert.equal(run('err'),undefined,kind);
+    assert.deepEqual(json('job.plotIds'),['A']);
+    assert.doesNotMatch(run('request'),/必须兑现|呼应引线/);
+    assert.deepEqual(json('[attempts,state.plots[0].echoTotal||0,state.plots[0].echoMiss||0]'),kind==='written'?[0,1,0]:[1,0,0],kind);
+    assert.equal(run("state.plots[1].stage"),'进行中');
+    assert.equal(run('state.protagonist.points'),0);
+  }
+});

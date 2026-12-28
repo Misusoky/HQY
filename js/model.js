@@ -447,8 +447,9 @@ function familyBackstoryContext(messages,save,expect='payload'){
   else out[i]={...out[i],content:String(out[i].content)+'\n'+FAMILY_BACKSTORY_RULES};
   return out;
 }
-function openingState(s,msg,kind,recall=null,speaker=dialogueFocus()){
+function openingState(s,msg,kind,recall=null,speaker=dialogueFocus(),plotIds=null){
   const out=compactState(s,msg,recall,speaker);
+  if(Array.isArray(plotIds)&&out.plots)out.plots=out.plots.filter(p=>plotIds.includes(p.id));
   if(String(msg||'').includes('【寻常相见】')){
     for(const n of Object.values(out.npcs||{})){
       delete n.arc;delete n.goal;
@@ -470,10 +471,10 @@ function openingState(s,msg,kind,recall=null,speaker=dialogueFocus()){
   delete out.craft;delete out.repertoire;
   return out;
 }
-function buildSystem(focusMsg,kind,recall=null,speaker=dialogueFocus()){
+function buildSystem(focusMsg,kind,recall=null,speaker=dialogueFocus(),plotIds=null){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
-  const compact=openingState(state,focusMsg,kind,recall,speaker);
+  const compact=openingState(state,focusMsg,kind,recall,speaker,plotIds);
   const sisterId=state.familyHouse?.sister;
   const imperial=kind!=='routine'&&emperorOpening({openingWho:speaker});
   const sys=buildStaticSystem(kind)+(kind==='routine'?'':'\n'+SCENE_COMMON_GROUND)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state,speaker)+chronicleContinuity(state,focusMsg,speaker,recall)
@@ -629,7 +630,7 @@ function buildMessages(userMsg,opts){
   const kind=(opts&&typeof opts==='object'&&opts.kind)||'full';
   const recall=opts?.storyAction==='visit'?settledCourtContext(state):null;
   const speaker=openingDialogueFocus(opts);
-  const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall,speaker)}];
+  const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall,speaker,opts?.plotIds)}];
   if(!noHistory){
     const window=history.filter(h=>storyRecordKnown(state,h,speaker)).slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
     const past=recall?window.filter(h=>[h.log,h.narrative,h.focus,h.choice].every(recall.keep)):window;
@@ -834,7 +835,9 @@ function buildSceneSystem(who,interaction=false,choice){
       biography:Array.isArray(prof.biography)?prior(prof.biography).slice(-5).map(b=>String((b&&b.text)||b||'').slice(0,100)):[],
       recent:Array.isArray(prof.recent)?prior(prof.recent).slice(-2):[]},
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
-    activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&keep(x.who,x.actor,x.title,x.note,x.next)).slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
+    activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&!x.schemeId&&!x.rivalry&&x.id!==DESTINY_PLOT_ID&&
+      (sceneCtx?.plotId===x.id||sceneCtx?.plotIds?.includes(x.id))&&keep(x.who,x.actor,x.title,x.note,x.next))
+      .map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
     castAddress:sceneCastAddress(state,who,sceneCtx?.cast),
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历

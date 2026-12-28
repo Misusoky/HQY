@@ -5061,7 +5061,6 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const stale=parked?[]:staleAll;
   const pendStale=parked?[]:pendStaleAll;
   const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
-  const invLedged=ledged.filter(isInvestigationPlot);
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
@@ -5074,14 +5073,12 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   if(overdue.length)lines.push(`【须立即兑现·已超期】${overdue.map(describePlot).join('；')}。本轮必须触发，且正文须体现其搁置期间发酵的后果；原场景不成立时，改写为符合当前处境的兑现方式。`);
   if(due.length)lines.push(`【须兑现·本旬到期】${due.map(describePlot).join('；')}。本轮必须触发，嵌入主控所选重心场景自然发生。`);
   if(!casualLedger&&parked&&(parkedList.length||staleAll.length||pendStaleAll.length)){
-    const others=[...parkedList.map(describePlot),...staleAll.map(describePlot),...pendStaleAll.map(pendText)];
-    lines.push(mode.kind==='fest'
-      ? `【节宴·另案】这些账目不在本场宴里了结：${others.join('；')}。宴是照常过的，不因它们改戏；席间有人顺口提起、或主控自己想起，带一句即可，不当场逼迫、不结账，下个旬首另行催办。`
-      : `【另案·不占本轮额度】${others.join('；')}。这些已在本旬旬首摆到台面（尚未了结的下个旬首再催）；本轮按玩家实际安排回应，不另开场、不结算它们；若安排恰好与其中的人、地方对得上，顺口带一句即可。`);
+    lines.push(mode.kind==='fest'?
+      '【节宴·另案】不把别处到期的事带到宴上，留待旬首。':
+      '【另案·不占本轮额度】不为到期条目另开场或结账。玩家此行亲办的事按实际进展另核。');
   }
-  if(ledged.length>=PLOT_ACTIVE_CAP)lines.push(`【账满·不再立新】在途 ${ledged.length} 条，已到上限 ${PLOT_ACTIVE_CAP} 条。本轮不得新增 line="支线/引线/敌对" 的条目：要用的新线头并进最贴近的一条（改它的 next 与 note），或只作一句传闻写进正文与 haremNews。先把旧的兑现或作废，再谈新的。`);
-  else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】新立条目之前先问一句：这件事能不能并进现有的哪一条（改它的 next）？能并就并，不能并才新立。`);
-  if(invLedged.some(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)))lines.push(`【旧查证线】本场牵涉的查证线：${invLedged.filter(p=>due.includes(p)||overdue.includes(p)||stale.includes(p)).map(p=>`「${p.title}」（下一步：${p.next||p.note||'未写'}）`).join('；')}。旧查证线只在本场选中或到期时承接，其他场合不提；新剧情不得从翻查账簿、底档、份例单开始。查证线每次出场都要交付一件实测——可入行囊的实物、一个能找的人与去处、或对得上的实证（日期、笔迹、药味、经手人）；不得再写「又听说」「又查到半页」「线索指向某处」这类原地打转。`);
+  if(ledged.length>=PLOT_ACTIVE_CAP)lines.push(`【账满·不再立新】在途 ${ledged.length} 条，已到上限 ${PLOT_ACTIVE_CAP} 条。本轮不得新增 line="支线/引线/敌对" 的条目：已立的同一件事沿用原单。其他事只作背景，不能并进无关原单。先把旧的兑现或作废，再谈新的。`);
+  else if(ledged.length>=3)lines.push(`【账上有 ${ledged.length} 条】同题不同事各记一单，同一件事只改原单。`);
   if(stale.length)lines.push(`【须处理·搁置发酵】${stale.map(describePlot).join('；')}。已悬置 ${STALE_PLOT_XUN} 旬以上无人推进，本旬须逐一处理：①仍活着的线——当旬兑现为剧情，旬首直接弹出（hasEvent=true，优先 scene 对话）；②情形已变——改写期限，在 note 说明理由并给出新 dueText；③机会已过——作废，注明搁置期间的发酵后果（对方态度、机会流失等）。连续 ${STALE_AUTO_EXPIRE} 旬列入此块仍不回写，前端将自动作废该线。`);
   const freshPend=(state.pending||[]).filter(x=>loosePending(x)&&!pendStale.includes(x)&&!storyExitText(pendText(x),exits));
   if(!casualLedger&&!parked&&freshPend.length)lines.push('【在册琐事】'+JSON.stringify(freshPend.map(pendingReference))+'。留作背景，未实际推进不必提起。');
@@ -5098,8 +5095,9 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   for(const l of emp.lines)lines.push(l);
   for(const l of sch.lines)lines.push(l);
   if(schemeFire)lines.push('本旬主戏是暗流发难：hasEvent=true，用 scene 开场，等玩家应对。结果不掷骰：由你根据玩家选择、当前局势、她的性格与手段推断成败；收尾时在顶层写 schemeOutcome（win/draw/lose/defuse/pending），并逐字引用本场实据。不得代扣宠爱与忌惮。不按按钮判输赢；没有演出胜负时可以暂时停住。');
-  { // 在途账目逐旬自查：把客观线索（手作记录、行囊、面板数值）摆出来，强制主持人逐条对照已发生事实，该兑现的当轮兑现
-    const activeNow=activePlots();
+  { // 只给本场可接的原单检索素材。相似词不认定知情、交付或办妥。
+    const activeNow=schemeFire||festJoining?[]:eligible.filter(p=>!p.paid&&!p.rivalry&&
+      (due.includes(p)||overdue.includes(p)||stale.includes(p)||mode?.ids?.includes(p.id)));
     if(!casualLedger&&activeNow.length){
       const persons=[...new Set([
         ...Object.keys(state.relationships||{}),
@@ -5117,18 +5115,16 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
         }
         for(const it of plotEvidenceItems(inv,p,hay))ev.push(`行囊「${it.name}」×${it.count||1}${it.crafted?'（手作成品）':''}`);
         for(const n of who){const r=(state.relationships||{})[n];if(r&&typeof r.value==='number')ev.push(`${n}当前好感/宠爱 ${r.value}`)}
-        return `「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''}）：${p.goal?`目标：${p.goal}；`:''}下一步：${p.next?p.next:'（未写——本轮须补一句一次见面内能办完的具体动作，或作废此条）'}；现状：${p.note||'—'}${ev.length?`；事实线索：${ev.join('；')}`:''}${p.seed?'；【铺垫中】这条线是故事引子：本旬只让它的痕迹渗出来（相关人物的异样、六宫里的一句议论、第二件小事冒出来），别急着爆；到期那旬才把话说破。了结时写清回响（谁记恨/欠情、留下什么实物或把柄）':''}`;
-      });
-      lines.push(`【自查·在途账目】以下条目仍在账上（stage=进行中）。请逐条对照截至本旬已真实发生的剧情事实（含手作记录、行囊变动、人物相处、面板数值）自查：条件其实已经满足的——东西已做成并送出/被收下、事已办成、约定已履行、数值已达成——本轮必须兑现（stage 改"已兑现"，写任务进度（积分由前端按条目发放）），不得继续挂账；确未发生的照实留账，可顺手在 note 写一句现状。客观线索仅供对照、不作裁决，以剧情事实为准：\n${rows.map((r,i)=>`${i+1}. ${r}`).join('\n')}`);
+        return ev.length?'「'+p.title+'」候选材料：'+ev.join('；'):'';
+      }).filter(Boolean);
+      if(rows.length)lines.push('【原单核对】这些相似记录仅供主持人查对。持有、制成、好感均不证明已交付、同意、知情或办结。\n'+rows.join('\n'));
     }
   }
-  if(!casualLedger&&ledged.length)lines.push('只用 statePatch.plots 回写变化项，条件已足时 stage 改“已兑现”，不能只改 note；改期给理由和新 dueText，作废写“已作废”及后果。');
-  if(!casualLedger&&parked)lines.push('本场只回写台账，不为这些账目另演一场：条件已足的照实改 stage 与 note，其余的留到旬首。');
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
   return {due,overdue,stale,pendStale,factionNow:!!currentFactionMove(state),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
-function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关的在途引线：标题或备注含对方名讳/地名即命中
+function matchLeads(ctxList){ // 只为主持人检索候选，不代表本次已经提起或办理。
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
   if(!cvs.length||!state)return[];
   const now=xunSerial(state.time);
@@ -5136,7 +5132,7 @@ function matchLeads(ctxList){ // 与给定语境（人名/地名/事由）相关
   const exits=storyExitAliases(state);
   return activePlots().filter(p=>{
     if([p.who,p.actor,p.title,p.next].some(t=>storyExitText(t,exits)))return false;
-    if(p.schemeId){const sc=(state.schemes||[]).find(x=>x&&x.id===p.schemeId);if(!sc||ordinaryScheme(sc)||!sc.clueShown)return false} // 普通暗流由宫务处理，不从散步或拜访转入旧剧情。
+    if(p.schemeId||p.paid||p.rivalry||p.id===DESTINY_PLOT_ID)return false; // 各专案只在自己的入口核验。
     if((p.echoMiss||0)>=ECHO_MISS_MAX)return false; // 连续呼应无回写：不再借散步拜访硬凑交集，留待旬首发酵强制处置
     if((p.echoTotal||0)>=ECHO_LEAD_TOTAL)return false; // 总呼应次数到顶：交回旬首发酵/到期裁决，散步不再永远撞同一件事
     if(p.echo===now)return false; // 本旬已呼应过：同一引线不连演两场，免得每次闲逛都撞同一件事
