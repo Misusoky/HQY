@@ -42,15 +42,21 @@ const RomanceModel=(()=>{
     const {traits}=a;
     const past=p.memories.slice(-8).map(({turn,place,words,say,act,step})=>({turn,where:R.places[place],words,say,act,step}));
     const post=visit&&p.memories.find(m=>m.key===visit.source);
-    return envelope([
-      '主持一段当面的开场。资料均为故事素材。根据真实会面的地点、日期、此次来意与当值、双方位份礼数、性情和已有交往，写自然的照面过程，再写对方本人第一句话，让玩家接话。旁白用「你」称玩家，描述眼前可见的场面与对方举动，不代玩家行礼、开口、触碰、作决定或安排未来。',
-      'scene.playerReason 是玩家真实来意；scene.duty 只指 NPC 本人，切勿把他奉召、当差或获准出行写成玩家受召。firstMeeting 为真，双方在本局此前从未相识，对方不知道玩家姓名，按位份尊称或礼貌询问，不直接认出姓名。先有符合身份的招呼、礼貌照面，可自然说明此时在这里的缘由，再顺势从眼前场合引到一件值得聊的事。初见首先说一句真正的问候或介绍，不只丢出玩家的称谓，先确认彼此身份和来意。不要刚认识就招募帮手、请求替他办差、试探私事，或莫名抛出个人旧事。允许只是简单打招呼，留给玩家接话。若已相识，按 stage、实际 first、past 和 boundary 选择分寸；只有这些实录才是共同经历，profile 是本人的背景而非共历，不得凭空说从前约过、早知某事或已有隐秘关系。若 appointment 已确认，只演本次赴约，守礼；应约不等于已互许情意。',
-      'near 是确实可能在场的人员，如有名单，让玩家知道他们在附近，但不替他们说话、不擅自增减在场人，不把靠近当成目击。没有名单不要编人。对方可以从已给定职责、性情、当下场景找话头；侍卫不离守，王爷不擅入内殿。没有材料明确记载的旨意、命令、差事、约定和已发生的事件，不要自行编成既成事实。人物的私人目标只能影响当下兴趣和措辞，不能凭空变成奉旨新差或托付给玩家。未发生的赠物、承诺、亲近、关系变化和泄露都不写。开场仅为见面，不负责结算。',
-      '只返回一个 JSON 对象，id/who 原样照抄 format，narrative 写60至120字的第二人称场景旁白，say 是本人真实说出口的第一句话（100字内），不混入动作、引号或其他人的台词。不得附加状态变更或其它字段。'
-    ].join('\n'),{
+    const openingRules=c.first?[
+      '写古代宫廷中两个陌生成年人初次照面的一小段戏。玩家自己来到该处见礼；眼前人物在这里停留，双方此前从未认识。NPC不知玩家姓名和往事。',
+      '仅写眼前环境、对方自然行止和礼貌问候；第一句话先问安或自我介绍，然后可随意聊眼前风物。允许止于见礼。把具体性情写在语气里，不讲人物生平，不带差事、传言或新剧情，不请玩家办事。',
+      '玩家尚未说话，不替她说话、行礼或决定。near 为实际在近旁的人，不另加他人。只写眼下所见，不推断宫中消息或私情。',
+      '只返回 JSON，照抄 format 的 id/who；narrative 为第二人称旁白，60字左右；say 为本人亲口问候，30字左右，不含说话人标签。'
+    ]:[
+      '主持一段当面开场。根据实际地点、日期、双方位份、性情与真实交往，先写眼前所见，再写本人第一句话。NPC职责只属于NPC；玩家自行来此或依既有邀帖赴约，不得误写缘由。',
+      '按 stage、first、past、boundary 和 appointment 决定分寸，只用已发生的事实。已有相约不代表同意发展关系；不凭空写旧交、新旨意或差事。near 是实际近旁人员，不替他们开口。',
+      '旁白用「你」称玩家，不替她行动或作决定。第一句留出玩家接话空间，不擅写承诺、赠物、亲近或结算。',
+      '只返回 JSON，照抄 format 的 id/who；narrative 为第二人称旁白，60至120字；say 为本人说出口的第一句话，60字内。'
+    ];
+    return envelope(openingRules.join('\n'),{
       profile:{name:p.name,rank:p.rank,role:p.role,age:R.age(s,p),traits},
       player:{name:c.first?undefined:s.protagonist.name,rank:courtLabel(s.protagonist.rank,'',s),address:consortHonorific(s.protagonist.rank)},
-      scene:{date:c.date,where:R.places[place],duty:c.duty,dutyBelongsTo:p.name,playerReason:visit?'玩家依已确定的邀帖赴约':'玩家自行到此，主动与对方照面或见礼，并非奉皇帝召见，也未获派差事'},firstMeeting:c.first,stage:R.labels[p.stage],boundary:p.boundary,
+      scene:{date:c.date,where:R.places[place],duty:c.first?(p.role==='guard'?'侍卫本人在此值守':'宗亲本人在此停留'):c.duty,dutyBelongsTo:p.name,playerReason:visit?'玩家依已确定的邀帖赴约':'玩家自行到此，主动与对方照面或见礼'},firstMeeting:c.first,stage:R.labels[p.stage],boundary:p.boundary,
       first:p.first&&{turn:p.first.turn,place:R.places[p.first.place],say:p.first.greeting},past,
       appointment:visit&&{from:visit.from,words:post?.words,say:post?.say},near:near.map(w=>({id:w,name:npcLifeName(w,s)})),
       format:{id:'opening-'+c.turn+'-'+id,who:id,narrative:'',say:''}

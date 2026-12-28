@@ -1048,7 +1048,7 @@ test('相见先由真实剧情接口写照面与第一句话；回包前不扣�
   assert.equal(run('calls'),1);
   assert.equal(run('JSON.stringify(state)'),run('before'));
   assert.equal(run('seen.firstMeeting'),true);
-  assert.equal(run('seen.scene.duty'),run("R.assignment(state,id,'garden')"));
+  assert.equal(run('seen.scene.duty'),run("R.person(state,id).role==='guard'?'侍卫本人在此值守':'宗亲本人在此停留'"));
   assert.equal(run('seen.scene.dutyBelongsTo'),run('R.person(state,id).name'));
   assert.match(run('seen.scene.playerReason'),/玩家自行到此/);
   assert.equal(run('seen.player.name'),undefined);assert.equal(run('seen.profile.goal'),undefined);
