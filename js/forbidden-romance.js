@@ -295,7 +295,8 @@ const Romance=(()=>{
   const consent=['yes','no','unclear'];
   const fields=['id','who','say','act','step','you','he','basis','reply','visit','gift','mail','reveal','witness'];
   const audited=['id','who','step','you','he','visit','gift','mail','reveal','witness'];
-  const material=r=>r.step!=='talk'||r.gift!=='none'||r.visit!=='none'||r.mail!=='none'||!!r.reveal||!!r.witness;
+  const consequential=r=>!['talk','probe'].includes(r.step)||r.gift!=='none'||r.visit!=='none'||r.mail!=='none'||!!r.witness;
+  const material=r=>consequential(r)||!!r.reveal;
   function validate(c,r){
     if(!c||!r||typeof r!=='object'||fields.some(k=>typeof r[k]!=='string')||
       Object.keys(r).some(k=>!fields.includes(k))||r.who!==c.id||r.id!==c.key||
@@ -303,8 +304,8 @@ const Romance=(()=>{
       !c.allowed.includes(r.step)||!consent.includes(r.you)||!consent.includes(r.he)||
       !c.visits.includes(r.visit)||!c.gifts.includes(r.gift)||!['none','open','close'].includes(r.mail)||
       r.reveal&&!profileKeys.includes(r.reveal))return false;
-    if(material(r)&&(!validText(r.basis,120)||!c.words.includes(r.basis)||!validText(r.reply,120)||
-      ![r.say,r.act].some(line=>line.includes(r.reply))))return false;
+    if(consequential(r)&&(!validText(r.basis,120)||!c.words.includes(r.basis)))return false;
+    if(material(r)&&(!validText(r.reply,120)||![r.say,r.act].some(line=>line.includes(r.reply))))return false;
     const both=r.you==='yes'&&r.he==='yes',no=r.you==='no'||r.he==='no';
     if((['friend','confidant','mutual','secret','touch','ease'].includes(r.step)||r.mail==='open'||
       ['give','accept','return'].includes(r.gift)||r.visit==='agree')&&!both)return false;

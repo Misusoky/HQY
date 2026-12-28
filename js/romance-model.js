@@ -8,9 +8,9 @@ const RomanceModel=(()=>{
     '只返回一个完整 JSON，严格照 format 的键和类型。id、who 照抄，say 为本人一句原话（当面不超过100字，信件为回信、邀帖为回帖，二百字内），act 仅当面可用，简短描述本人的动作。叙述涉及玩家一律写「你」。不写其他人台词、内心、未达成结局、露骨内容或数值。绝不能在文本里演出未被允许的动作。',
   ].join('\n');
   const semantics=[
-    '从 allowed 选一个 step。talk 普通叙话，probe 仅试探，friend 相熟，confidant 知己，you 仅玩家表露，him 仅对方表露，mutual 双方互明心意，secret 双方另行约定秘密相恋，touch 双方当下都自愿且已发生的亲近，refuse 拒绝，withdraw 收回心意，part 暂别，end 结束关系，ease 双方愿意缓和。私约绝非相恋或亲近的同意。仅一方有意不写成互许；若明确拒绝、收回或结束，先尊重界限，一方即可，不必对方批准。',
-    'you 和 he 分别填玩家和对方针对本次行动的当轮意愿 yes、no、unclear。推进必须双方确切自愿，单方表露时另一方 unclear。拒绝、反悔、暂别或结束至少一人 no。每次有实质变化都必须填 basis 和 reply，逐字摘录 words 与 say/act 中最能证明各自意愿的片段（各1至120字），不可用过往代替。条件未足只交谈或拒绝。',
-    'visit 从 visits 选。offer 是对方明确邀玩家在 venue 相见，等玩家另行答复。回信内相邀指到信那一旬，见 appointmentDate；当面相邀指本旬。agree/decline 仅对玩家实际提出的本旬正式邀约应允或谢绝，一旬一帖。邀帖渠道只能回帖，step 固定 talk，对方婉拒填 visit=decline、you=yes、he=no。不能赴约时不许答应。mail 从 mailOptions 选，仅当双方说定今后可托侍女私递填 open，明确收回许可填 close，否则 none。reveal 仅当本人确切讲明一项 profile 中的情况，填对应 origin/traits/stance/goal/ties，否则空串。',
+    '从 allowed 选一个 step。talk 普通叙话，probe 仅试探彼此情分（普通问话、探询事情一律 talk），friend 相熟，confidant 知己，you 仅玩家表露，him 仅对方表露，mutual 双方互明心意，secret 双方另行约定秘密相恋，touch 双方当下都自愿且已发生的亲近，refuse 拒绝，withdraw 收回心意，part 暂别，end 结束关系，ease 双方愿意缓和。私约绝非相恋或亲近的同意。仅一方有意不写成互许；若明确拒绝、收回或结束，先尊重界限，一方即可，不必对方批准。',
+    'you 和 he 分别填玩家和对方针对本次行动的当轮意愿 yes、no、unclear。推进必须双方确切自愿，单方表露时另一方 unclear。拒绝、反悔、暂别或结束至少一人 no。只有关系、赠物、私约、通书或知情确有实质变化时才必须填 basis 和 reply，逐字摘录 words 与 say/act 中最能证明各自意愿的片段（各1至120字），不可用过往代替。条件未足只交谈或拒绝。',
+    'visit 从 visits 选。offer 是对方明确邀玩家在 venue 相见，等玩家另行答复。回信内相邀指到信那一旬，见 appointmentDate；当面相邀指本旬。agree/decline 仅对玩家实际提出的本旬正式邀约应允或谢绝，一旬一帖。邀帖渠道只能回帖，step 固定 talk，对方婉拒填 visit=decline、you=yes、he=no。不能赴约时不许答应。mail 从 mailOptions 选，仅当双方说定今后可托侍女私递填 open，明确收回许可填 close，否则 none。reveal 默认空串。只有本人明确向玩家披露一项以前未明说的个人身份出身、性情、立场、志向或亲缘，而且本人原话足以让玩家具体得知该事实时，才填对应 origin/traits/stance/goal/ties 并在 reply 摘录实际披露原话；仅提起职责、谈论话题、表现性情或回应普通问题不算披露。披露无需玩家先表态。',
     'gift 从 gifts 选。拿出来不等于送出。show 过目，refuse 谢绝，give 仅当玩家确切赠送且他当面收下所选一件。refuse 时 you=yes、he=no。offer 他提出赠送自己的 keepsake，等待玩家另行答复；accept 是玩家明确接受先前这件赠物且他已交付，decline 是玩家婉拒（you=no）。return 双方当场交还 returning 原件。实际交割与亲近都要在 act 写明动作。不要同时邀约和送礼。无动作一律 none。不以物换情。',
     'witness 默认空串。只有 near 中确实在场的人本轮实际看清交接、亲近，或亲耳听清表意时，才复制其 id 并在 act 写出你看得见的迹象。人在附近不等于已目击，不能编造泄露或上报。旁人听见的只限 reply 原句。'
   ].join('\n');
@@ -90,8 +90,8 @@ const RomanceModel=(()=>{
         witnessValue:!r?.witness?'empty':c.near.includes(r.witness)?'present':'invalid'
       }));
       const prior=receipts.pop()?.inkAction;
-      const correction='上次回包未通过格式或本轮行为校验。请依据原场景完整重新生成 JSON，逐项照抄 format 键名、id 和 who；所有值均为字符串，不加键。普通闲谈填 step=talk，you/he=unclear，visit/gift/mail=none，basis/reply/reveal/witness 为空串，不凭空推进。只谈论当前话题不是披露身世；若明确披露个人背景，必须填原话依据。若在旁但未实际听见或看见规定行为，witness 为空串。若确有实际行动，须满足 allowed 等约束并提供当轮原话依据。';
-      r=await request([base[0],{role:'system',content:correction},base[1]],lane,signal,receipts,false,prior);
+      const correction='核对原回包的实际对白，重新输出完整 JSON。所有键和值严格照 format，不加键。普通叙话（含询问事务）只选择 talk，探询情意但未表态可用 probe；除非确实有新的行为或披露，否则沿用 format 的其他默认值。reveal 只有实际明确披露个人事实且 reply 逐字引用本人原话才填；witness 只限规定的实际目击。不可因 profile 或近旁有人而自动填写。若没有当轮明确行动依据，不要推进或编造承诺。'; 
+      r=await request([base[0],{role:'system',content:correction},{role:'user',content:JSON.stringify({context:data(c),previous:r})}],lane,signal,receipts,false,prior);
       if(!R.validate(c,r)){console.warn('[私下往来] 重试校验未过');return false;}
     }
     const audit=R.material(r)?await request(review(c,r),'other',signal,receipts,true):undefined;
