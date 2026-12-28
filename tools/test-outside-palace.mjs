@@ -913,7 +913,7 @@ test('复杂问事以模型所报的具体结论和门路为准；不合法回�
     error=>error.outsideField==='finish.outcome');
   assert.equal(run('JSON.stringify(h())===before'),true);
   assert.equal(run('state.energy'),50);
-  run("post(c,{outcome:'waiting',action:'none',finish:{outcome:'failed',action:'none',text:'我问过了，尚无实据。',memory:'未能核实所托之事。'}})");
+  run("post(c,{outcome:'waiting',action:'none',finish:{outcome:'failed',action:'none',text:'我问过了，尚无实据。'}})");
   assert.equal(run('state.energy'),45);
   run('step();step()');
   assert.equal(run('m(0).stage'),'failed');
