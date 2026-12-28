@@ -6380,7 +6380,7 @@ function sharedLayoutInterest(s,id){
   const f=supplyFaction(s,id),mine=protagonistFactionOf(s);
   const rivalry=f&&(f.attitude==='压制'||f.attitude==='敌对'||mine&&mine!==f);
   const {bold,wary}=layoutDisposition(n);
-  const seeks=npcInterests(s,id).standing;
+  const {standing:seeks,support}=npcInterests(s,id);
   const standing=courtStanding(n.rank)-courtStanding(me.rank);
   const peer=Math.abs(standing)<=config.sameRank;
   const favor=mlFavor(s),other=Number(n.favor)||0;
@@ -6417,7 +6417,7 @@ function sharedLayoutInterest(s,id){
     return make('争宠',key,null,contest?'你们在御前的分量相近。':'你近来得宠，御前提起你的时候渐多。');
   const influence='宫权'+(mine?.name||rankTitleOf(me.rank));
   if(leader&&(rivalry&&(mine||rankScoreOf(me.rank)>=rankScoreOf('美人'))||favor>=config.highFavor&&other>0&&favor>=other-8)&&
-      (seeks||bold||rivalry||/扶持自己人/.test(aim))&&open('stake:'+influence))
+      (seeks||bold||rivalry||support)&&open('stake:'+influence))
     return make('争势',influence,'duty',mine&&mine!==f?'两宫各有所属，谁能在宫中说得上话，牵着两边的体面。':'你在御前渐有分量，两宫同在争取当差人的信服。');
   return null;
 }
@@ -6642,7 +6642,7 @@ const RESPONSE_PURPOSES={
 };
 // 新人的处境与各人续写的下一步分开。共同利害只影响原有候选，不是出手、得手或有罪的依据。
 const NPC_INITIAL_AIMS={
-  high:[['争一争圣心','standing'],['守住现有位份','standing'],['扶持自己人'],['看清宫里谁可用']],
+  high:[['争一争圣心','standing'],['守住现有位份','standing'],['扶持自己人','support'],['看清宫里谁可用']],
   low:[['熬出资历'],['攀上一门靠山','patron'],['攒些银钱','silver'],['不被人踩下去','standing']],
   annual:[['站稳脚跟，先看清谁说得上话','patron','standing'],['寻一位靠得住的姐姐','patron'],
     ['攒些体面，好在人前不怯','patron'],['替母家探一探宫里的风向','patron','family']]
@@ -6670,7 +6670,7 @@ function npcInterests(s,id){
   return {patron:/靠得住|(?:寻|攀|找|求).{0,5}靠山|站稳脚跟|母家.*风向|攒些体面/.test(aim),
     standing:/争.{0,4}圣心|守住.*位份|争宠|站稳脚跟|不被人踩|锋芒/.test(aim),
     family:/外|家|族|亲/.test(aim),study:/孩子|皇子|皇女|子嗣|养育|读书|学业|师傅/.test(aim),
-    silver:/银|钱|财|家/.test(aim)};
+    silver:/银|钱|财|家/.test(aim),support:aim==='扶持自己人'};
 }
 function npcLifeIntent(s,id,raw,next){
   if(!next||!raw||typeof raw.purpose!=='string'||!npcLifeEligible(id,s.npcs?.[id],s))return null;

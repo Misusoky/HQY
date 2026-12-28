@@ -121,3 +121,16 @@ test('见闻提到玩家不等于要来商量，确有商量意愿也不是来�
   assert.equal(run("consortVisitReason(id)?.kind"),'business');
   assert.equal(run("active()"),null);
 });
+
+test('高宠低位遇温和领袖时只按当前牵挂判断争势，旧目录可还原，续写否定不再沿用',()=>{
+  const {run}=start();
+  run(`state.protagonist.rank='正七品常在';state.relationships[emperorRelKeyIn(state)]={type:'宠爱',value:58};
+    state.rankProg={};state.bedchamber={};state.schemes=[];
+    state.npcs[id]={rank:'贵妃',name:id,favor:10,hidden:{当前目标:'扶持自己人',aimTags:['support']}};
+    state.factions=[{name:'甲',leader:id,members:[],attitude:'中立'}];
+    const stake=()=>sharedLayoutInterest(state,id)?.type;`);
+  assert.equal(run("stake()"),'争势');
+  assert.equal(run("delete actor().hidden.aimTags;stake()"),'争势');
+  assert.equal(run("actor().lifeArc={rev:2,goal:'无意扶持自己人',next:'留在宫中赏花'};stake()"),undefined);
+  assert.equal(run("actor().lifeArc=null;actor().hidden.aimTags=[];stake()"),undefined);
+});
