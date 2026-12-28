@@ -2,8 +2,11 @@ import test from 'node:test';
 import {strict as assert} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+// 窄领会先在透明衣片上裁剪，再把该层合成到主画布。记录两层实际的原图采样参数。
+const paths={save(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},closePath(){},clip(){},restore(){}};
 const document={createElement:()=>({
   getContext(){return {
+    ...paths,drawImage(...args){fake.calls.push(args)},clearRect(){},
     createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
     putImageData:image=>{this.pixels=image.data}
   }}
@@ -12,7 +15,7 @@ const fit=vm.runInNewContext(readFileSync('js/fit-portraits.js','utf8')+'\n'+
   readFileSync('js/fit-seams.js','utf8')+'\nFitSeams',{document});
 const fake={
   calls:[],clearRect(x,y,w,h){if(w===1024&&h===1536)this.calls=[]},drawImage(...args){this.calls.push(args)},
-  save(){},beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},closePath(){},clip(){},restore(){}
+  ...paths
 };
 const canvas={getContext:()=>fake};
 test('原稿手位差异不再改变臂长，保留领口和长短衣摆的区别',()=>{
