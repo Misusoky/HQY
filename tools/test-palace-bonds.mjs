@@ -275,3 +275,18 @@ test('借势回击必须对准已经发生的原案、受托者和递状者，�
     assert.equal(run('known().length'),0);
   }
 });
+
+test('对白按公开现称、本名和身份区分同姓妃嫔，未相识者及私事不送入身份表',()=>{
+  const {run,json}=fixture();
+  run(`state.npcs[B].name='柳贵人';state.npcs[B].realName='柳绮';state.npcs[D].name='柳答应';state.npcs[D].realName='柳雪';state.npcs[D].known=false;
+    state.npcs[A].residence='长信宫';state.npcs[B].residence='甘泉宫';
+    state.npcs[B].hidden={私事:'密室旧约'};
+    sceneCtx={who:C,cast:[C],lines:[],ordinaryVisit:true};`);
+  const identities=json('sceneConsortIdentities(state,new Set([B]))');
+  assert.deepEqual(identities.map(r=>[r.id,r.现称,r.本名,r.位份]),[['柳妃','柳妃','柳晴','妃'],['陈贵人','柳贵人','柳绮','贵人']]);
+  assert.doesNotMatch(JSON.stringify(identities),/柳雪|密室旧约/);
+  const prompt=run("buildSceneSystem(C,false,'柳贵人是否愿意帮忙？')");
+  assert.match(prompt,/consortIdentities.*柳绮/);
+  assert.match(prompt,/同姓但不同位份或本名者是不同人/);
+  assert.doesNotMatch(prompt,/柳雪|密室旧约/);
+});
