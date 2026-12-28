@@ -2,6 +2,9 @@
    终章与卡片在同一时刻定稿，后来读档、重绘、保存图片不再抽取或改写经历。 */
 const LifeEndings=(()=>{
   const routes={
+    kindred:{label:'山水知音',text:'你翻过旧日的几页字，忽然想起还有件趣事未曾告诉他。来日相见，你有的是话说。'},
+    vow:{label:'灯下有约',text:'你记得那些匆匆的照面，也记得他如约而来时，停在廊下等你走近的模样。往后要走的路，你们仍愿一道商量。'},
+    farewell:{label:'各自珍重',text:'你曾把心意托付给一个人，也曾与他告别。你没有忘记那些日子。如今再走过旧地，你已经能安静地看一会儿花了。'},
     phoenix:{label:'凤仪天下',text:'六宫朝见的脚步渐远。你回身望了一眼那张曾经遥不可及的座椅，伸手扶正了自己的凤冠。'},
     together:{label:'白首同心',text:'帘外有人候着传话，他却把手里的事放了一放。两个人坐在窗下，连岁月过去也没有听见。'},
     mother:{label:'母凭子贵',text:'旧日殿前，人们先问你的位号。如今提起孩子的名字，便有人抬头望向你。'},
@@ -15,7 +18,7 @@ const LifeEndings=(()=>{
     fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
     regicide:{label:'弑君',text:'丧钟在宫墙之间回荡。你以为还会响第三声，等了很久，却只听见有人在窗外扫落花。'}
   };
-  const voluntary=['phoenix','together','mother','quiet','cold'];
+  const voluntary=['phoenix','together','mother','quiet','cold','kindred','vow','farewell'];
   const duration=s=>Math.max(0,s.time?paceElapsedSince(s,0):Number(s.turn)||0);
   function tenure(s){
     const turns=duration(s),years=Math.floor(turns/24),months=Math.floor(turns%24/2);
@@ -40,6 +43,7 @@ const LifeEndings=(()=>{
     if(courtInExile(s))return ['cold'];
     if(mlFavor(s)< -10)return [];
     const ids=[],elapsed=duration(s);
+    if(typeof Romance!=='undefined')ids.push(...Object.keys(Romance.endings(s)));
     if(crowned(s))ids.push('phoenix');
     if(elapsed>=48&&mlFavor(s)>=60&&mlIntimacy(s)>=70&&emperorAvailable(s))ids.push('together');
     const kids=children(s);
@@ -69,6 +73,7 @@ const LifeEndings=(()=>{
     const kids=children(s),kid=kids.find(h=>grownClose(s,h))||kids.find(closeChild)||kids[0];
     const skill=Object.entries(p.skills||{}).filter(([,v])=>Number(v)>=50).sort((a,b)=>b[1]-a[1])[0];
     const achievements=[];
+    const companion=typeof Romance!=='undefined'&&Romance.endings({...s,butterflyEnd:null})[id];
     if(crowned(s))achievements.push('册立中宫');
     if(id==='together'||id==='tong')achievements.push('与帝同心');
     if(kids.length)achievements.push('膝下子女 '+kids.length+' 人');
@@ -81,6 +86,7 @@ const LifeEndings=(()=>{
     if(merit>0)achievements.push('功绩 '+merit);
     if(!achievements.length)achievements.push('入宫'+time);
     const life=['你入宫'+time+'，如今位居'+title+'。'];
+    if(companion)life.push('你与'+Romance.label(s,companion)+'的往来，始于'+Romance.places[Romance.person(s,companion).first.place]+'。');
     if(kid){
       const raised=kid.mother===name?'亲生':'亲自抚养';
       const gift=strength(s,kid);

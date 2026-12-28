@@ -51,6 +51,7 @@ function cancelInFlight(){
   runEpoch++;
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
+  if(typeof RomanceTalk!=='undefined')RomanceTalk.reset();
   Game.cancelLayoutResultReveal();
   const spyDialog=document.getElementById?.('spyInvestigationDialog');
   if(spyDialog?.open)spyDialog.close();
@@ -443,7 +444,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
   // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
   patch={...patch};
-  for(const key of Object.keys(patch))if(['scrollProgress','keepsakeBook','dressLayers'].includes(key.split('.')[0]))delete patch[key];
+  for(const key of Object.keys(patch))if(['scrollProgress','keepsakeBook','dressLayers','romance'].includes(key.split('.')[0]))delete patch[key];
   if(patch.emperor&&typeof patch.emperor==='object'){
     for(const field of ['contact','intimacy','memories','absence','hisState','privateMood']){
       const key='emperor.'+field;
@@ -507,6 +508,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
        ['dialogueReceipts','dialogueTaskSeq','dialogueTaskClosed','inviteTurn'].includes(k.split('.')[0]))continue;
     const relPath=/^relationships\.([^.]*)((?:\..*)?)$/.exec(k);
     if(relPath){
+      if(typeof Romance!=='undefined'&&Romance.reserved(state,relPath[1]))continue;
       const id=canonicalSceneWho(relPath[1]);
       if(id)k='relationships.'+id+relPath[2];
     }
@@ -680,6 +682,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='relationships'&&v&&typeof v==='object'&&!Array.isArray(v)){ // 整表回写：逐人筛，只留下降、在场与帝
       const keep={};
       for(const name in v){
+        if(typeof Romance!=='undefined'&&Romance.reserved(state,name))continue;
         const who=canonicalSceneWho(name)||name,rv=paceRelationshipValue(who,v[name],buffBefore[who]??0);
         if(['__proto__','constructor','prototype'].includes(who))continue;
         const nv=rv&&typeof rv==='object'?Number(rv.value):Number(rv);
@@ -842,6 +845,7 @@ function applyDossier(list){
   if(!Array.isArray(list))return;
   for(const d of list){
     if(!d||!d.npc)continue;
+    if(typeof Romance!=='undefined'&&[d.npc,d.name,d.realName].some(name=>Romance.reserved(state,name)))continue;
     const id=canonicalSceneWho(d.npc)||d.npc;
     if(!state.npcs[id]){
       const title=rankTitleOf(d.rank||id);
@@ -2846,18 +2850,20 @@ const Game={
     return deck[Math.floor(Math.random()*deck.length)];
   },
   mapGo(place){ // 宫城图目的地：先进该处场景，再在里面择行事
-    if(place==='出宫'){this.goCity();return} // 出宫先过门禁，通过才进京城图
+    if(place==='出宫'){this.goCity(true);return} // 出宫先过门禁，通过才进京城图
     const key=PLACE_BY_NAME[place];
     if(key){this.enterPlace(key);return}
     toast(place+' · 暂未开放，敬请期待');
   },
-  goCity(){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
+  goCity(atGate=false){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if(!state?.protagonist){toast('尚未开局');return}
     if(courtDetained()){toast('禁足期间不能出宫');return}
     if(cityTripActive(state)){this.openCity();return}
     if(state.pregnancy){toast('有孕在身，不便出宫');return}
-    if(!hasPalacePass()){UI.openSheet('出宫');return}
+    if(!hasPalacePass()||atGate&&typeof Romance!=='undefined'&&Romance.ids.some(id=>!Romance.meetingReason(state,id,'gate'))){
+      UI.openSheet('出宫');return;
+    }
     this.departCity(false);
   },
   departCity(pay=false){
@@ -2988,7 +2994,8 @@ const Game={
       const visited=a.go==='visitNpc'&&npcVisitedThisXun(a.arg);
       const short=a.cost!=null&&energy<a.cost;
       return `<button class="place-act" ${visited||short||teaBlocked||a.disabled?'disabled':''} onclick="Game.placeAct(${i})"><span>${esc(a.label)}</span>${visited?'<span class="pa-cost">本旬已拜访</span>':tea?'<span class="pa-cost">'+esc(teaBlocked||'精力 '+TEAHOUSE_ENERGY+' · 银两 '+TEAHOUSE_FEE)+'</span>':a.note?'<span class="pa-cost">'+esc(a.note)+'</span>':a.cost!=null?`<span class="pa-cost">精力 ${a.cost}</span>`:''}</button>`;
-    }).join('')+(typeof OutsideTalk!=='undefined'?OutsideTalk.placeAction(this._place):'')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
+    }).join('')+(typeof OutsideTalk!=='undefined'?OutsideTalk.placeAction(this._place):'')+
+      (typeof RomanceTalk!=='undefined'?RomanceTalk.meeting(this._place):'')+`<button class="place-act" onclick="Game.placeBack()"><span>${p.back==='city'?'返回宫外地图':'返回'}</span></button>`;
   },
   openNurseryHeir(i){
     const h=state?.heirs?.[i];
@@ -3388,6 +3395,7 @@ const Game={
   openFamilyCompose(index){
     const form=$('#familyComposeForm'),h=state?.familyHouse;
     if(!h||phase!=='FOCUS_SELECT'||form.dataset.busy)return;
+    if(typeof RomanceTalk!=='undefined')RomanceTalk.restoreForm(form);
     form.reset();
     const presetStatus=$('#familyPresetStatus');presetStatus.textContent='';presetStatus.hidden=true;
     if(typeof OutsideTalk!=='undefined'){
@@ -3462,6 +3470,7 @@ const Game={
   async sendFamilyMail(){
     const modal=$('#familyCompose'),form=$('#familyComposeForm');
     if(!modal.open||form.dataset.busy||phase!=='FOCUS_SELECT')return;
+    if(form.dataset.romance)return RomanceTalk.send(form);
     const owner=state,turn=state.turn||0,epoch=runEpoch;
     const text=form.elements.letter.value.trim(),via=form.elements.route.value,request=form.elements.request.value;
     if(typeof OutsideTalk!=='undefined'&&(!state.familyHouse.secret||OutsidePalace.isCity(form.dataset.contact))){
@@ -4133,11 +4142,13 @@ const Game={
     else{saveActionProgress();this._endXunOpening()}
   },
   nextTurn(){
-    if(!state||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
+    if(!state||sceneCtx?.romance||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
     const owner=state,turn=owner.turn;
-    return settleAtXun(()=>UI.withSceneMotion('ink',()=>{
+    const next=()=>settleAtXun(()=>UI.withSceneMotion('ink',()=>{
       if(state===owner&&state.turn===turn)this.advanceXun();
     }));
+    const trace=typeof RomanceRisk!=='undefined'&&RomanceRisk.forRest(state);
+    return trace?RomanceTalk.beforeRest(trace,next):next();
   },
   advanceXun(){ // 休息，进入下一旬：旬数+1，精力回满，日历按两旬制推进
     if(chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
@@ -4211,6 +4222,7 @@ const Game={
     // 等旬首伤病结完再看本旬气血；只扣这一次，不改旬中回精上限。
     state.energy=Math.max(0,state.energy-xunVitalityEnergyPenalty(state));
     withDeltas(tickFamilyHouse); // 来信已进家书及本旬简报，不再重复提示
+    if(typeof Romance!=='undefined')Romance.tick(state);
     refreshShop(state); // 商城三旬一换：跨入新一轮货色即重挑
     factionTick(); // 派系：一派一步，落成剧情账；本旬不用则静默
     factionRivalryTick(); // 两派之间自己起一场：写成传闻，主控可插手
@@ -4852,7 +4864,8 @@ const Game={
     const body=$('#restBody');
     const appointments=typeof SocialVisits!=='undefined'?SocialVisits.pending(state).filter(r=>r.status==='booked'):[];
     const reminder=appointments.length?'<div class="sheet-note">尚有约未赴：'+appointments.map(r=>esc(dispName(r.who))).join('、')+'。歇下会失约。</div>':'';
-    if(body)body.innerHTML=UI.responseHtml(true)+reminder+xunSummaryHtml()+(journal?
+    const privateNotice=typeof RomanceTalk!=='undefined'?RomanceTalk.restNotice():'';
+    if(body)body.innerHTML=UI.responseHtml(true)+reminder+privateNotice+xunSummaryHtml()+(journal?
       '<div class="sheet-note journal-rest">六宫近况 · '+journal.draft.people.length+' 人合写一回'+(journal.ink?' · 过旬采用后计笔墨':' · 自配接口按请求计费')+'</div>':'');
     $('#dim').classList.add('on');
     $('#hotspots').classList.add('sleeping');
@@ -5413,7 +5426,7 @@ const Game={
   setChatSpeaker(who){
     const target=$('#chatAva');
     if(!target||!who)return;
-    const id=sceneCtx?.outside?who:canonicalSceneWho(who)||who;
+    const id=sceneCtx?.outside||sceneCtx?.romance?who:canonicalSceneWho(who)||who;
     const label=dispName(id)||id;
     if(!target.dataset||target.dataset.speaker!==id)target.innerHTML=avatarHtml(id);
     if(target.dataset)target.dataset.speaker=id;
@@ -5426,7 +5439,7 @@ const Game={
     body.appendChild(wrap);
     // 只跟随实际呈现的发言，不把插话者写成互动的默认目标。
     if(side==='npc'&&name&&(Array.isArray(segs)&&segs.length?segs.some(seg=>seg?.text&&!seg.act):String(text||'').trim()))this.setChatSpeaker(name);
-    if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation&&!sceneCtx.outside){
+    if(side==='npc'&&sceneCtx&&state&&!sceneCtx.investigation&&!sceneCtx.outside&&!sceneCtx.romance){
       const speech=evidence??(Array.isArray(segs)&&segs.length?segs.filter(seg=>seg&&!seg.act&&seg.text).map(seg=>seg.text):[text]);
       this.queueWardrobeSocial(name,speech);
     }
@@ -6045,6 +6058,7 @@ const Game={
   },
   renderSceneOpts(options){
     phase='EVENT_CHOICE';
+    if(sceneCtx?.romance)return RomanceTalk.render();
     if(sceneCtx?.heirFamily||sceneCtx?.outside){
       const f=sceneCtx.heirFamily||sceneCtx.outside;
       $('#chatOpts').innerHTML=(f.error?'<div class="chat-warn" role="status">'+esc(f.error)+'</div>':'')+
@@ -6303,6 +6317,7 @@ const Game={
     const inp=$('#chatInput');
     if(sceneCtx.perfBusy||sceneCtx.giftBusy||sceneCtx.incenseBusy)return;
     const v=inp?inp.value.trim():'';
+    if(sceneCtx.romance)return sceneCtx.pendingAct?sceneCtx.pendingAct.send(v):RomanceTalk.say(v);
     if(sceneCtx.outside){if(v)return OutsideTalk.say(v);toast('先写一句话或动作');return}
     if(sceneCtx.heirFamily){if(v)this.sendHeirTalk(v);else toast('先写一句话或动作');return;}
     const pa=sceneCtx.pendingAct;
@@ -6317,6 +6332,7 @@ const Game={
   },
   interAct(kind){
     if(phase!=='EVENT_CHOICE'||!sceneCtx){toast('此刻不便');return}
+    if(sceneCtx.romance)return RomanceTalk.stage(kind);
     if(kind==='strategy'){
       if(!this._askingCase&&strategyScene(state,sceneCtx,this.responseVisitor()))this.toggleChatMenu('strategy');
       return;
@@ -6386,6 +6402,7 @@ const Game={
     const it=(state.inventory||[])[i];
     if(!it?.name||!(Number(it.count)>0)||it.displayed){toast('此物不在随身行囊中');return}
     const who=sceneCtx.who;
+    if(sceneCtx.romance)return RomanceTalk.gift(it);
     const preview=`（拿出「${it.name}」）`;
     if(note===undefined){this.stageSceneAct(preview,n=>this.giftItem((state.inventory||[]).indexOf(it),n),true);return}
     const intentText=String(note||'').trim();
@@ -7394,6 +7411,7 @@ const Game={
     if(phase!=='EVENT_CHOICE'||!sceneCtx)return;
     sceneCtx.miaoyan?.controller?.abort();
     if(sceneCtx.night)return this.restChamber('separate',sceneCtx.night.step);
+    if(sceneCtx.romance)return RomanceTalk.finish();
     if(sceneCtx.outside)return OutsideTalk.finish();
     if(sceneCtx.heirFamily)return this.finishHeirTalk();
     if(sceneCtx.investigation)return this.finishCourtIntel();
@@ -7557,7 +7575,9 @@ const Game={
       this.bubble('sys','',dispName(who)+' '+g.type+' · '+(g.giftOnly?'赠礼':'物品')+' '+signed(g.gain)+'，交谈 '+signed(chat)+'，合计 '+signed(g.gain+chat));
     }
     this.scrollChatEnd();
-    $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
+    const farewell=sceneCtx?.banquet&&typeof RomanceTalk!=='undefined'?RomanceTalk.meeting('feast','btn btn-line'):'';
+    if(farewell)sceneCtx.departure=true;
+    $('#chatOpts').innerHTML=farewell+'<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
   },
   sceneDone(){
     if(chamberCurrent())return;

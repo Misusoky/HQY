@@ -7,7 +7,7 @@ const OutsideTalk=(()=>{
   const idFrom=form=>O.isFriend(form.dataset.contact)?form.dataset.contact:Number(form.dataset.contact);
   const sheet=id=>O.isFriend(id)?'宫外故交':'亲眷详情';
   const mailTitle=m=>m.stage==='undelivered'?'递信回报':m.via==='face'&&m.sent===m.received?'当面所托':
-    O.isFriend(m.contact)?'宫外来信':'家中来信';
+    m.romance||O.isFriend(m.contact)?'宫外来信':'家中来信';
   function reset(){
     draft?.controller?.abort();
     draft?.unlock?.();
@@ -143,6 +143,7 @@ const OutsideTalk=(()=>{
       ({done:'已办成',refused:'对方婉拒',failed:'未办成'})[m.stage]||(m.read?'已读':'待拆阅');
   }
   function ledger(m,row){
+    if(m.romance)return RomanceTalk.mailRow(m,row);
     const h=state.familyHouse,p=O.person(h,m.contact),i=h.mail.indexOf(m);
     const title=m.stage==='undelivered'?'递信回报':(m.arrived?'':'致')+O.label(p)+
       (m.ask?' · '+m.ask.title:m.stage==='waiting'?' · 所托之事':m.arrived?'来信':'');
@@ -173,7 +174,7 @@ const OutsideTalk=(()=>{
   const note=text=>text?'<p class="sheet-note family-letter-text">'+esc(text)+'</p>':'';
   function content(m){
     const h=state.familyHouse,p=O.person(h,m.contact);
-    const from=m.stage==='undelivered'?'递信回报':p?O.display(p):'原信';
+    const from=m.stage==='undelivered'?'递信回报':m.romance?Romance.label(state,m.contact):p?O.display(p):'原信';
     const summary=m.ask?m.ask.title+' · '+status(m):m.stage!=='reply'?status(m):'';
     return '<div class="sec family-note"><div class="sec-cap">'+esc(from)+'</div>'+
       (m.progress&&m.progress!==m.reply?note('先前的回话 · '+m.progress):'')+
@@ -181,6 +182,7 @@ const OutsideTalk=(()=>{
   }
   function incoming(i){
     const h=state.familyHouse,m=h.mail[i],id=m.contact;
+    if(m.romance)return content(m)+RomanceTalk.mailReply(m);
     const reply=O.canWrite(h,id)&&['known','private'].includes(O.reach(h,id))&&!O.ongoing(m)&&
       !h.mail.some(x=>x.contact===id&&O.ongoing(x))&&phase==='FOCUS_SELECT'&&!cityTripActive(state);
     return content(m)+(reply?'<button type="button" class="btn btn-primary" onclick="OutsideTalk.answer('+Number(i)+')">回信</button>':'');

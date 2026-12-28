@@ -166,7 +166,7 @@ function queueActionAutosave(){
     else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
-function saveActionProgress(atStart=false,confirmedAid=false){
+function saveActionProgress(atStart=false,confirmedAid=false,acceptCurrentOnly=false){
   if(!state?.protagonist)return false;
   if(!atStart){
     if(typeof phase==='undefined')return false;
@@ -192,8 +192,8 @@ function saveActionProgress(atStart=false,confirmedAid=false){
   }catch{
     if(!actionAutosaveWarned&&typeof toast==='function')toast('自动存档失败，请手动备份',4200);
     actionAutosaveWarned=true;
-    // 当前档已封存而第二份超额时，不能把内存回滚为仍可游玩的旧状态。
-    return currentWritten&&!!state.butterflyEnd;
+    // 当前档已封存或私下往来已落盘时，自动档副本超额不能令本次结算重放。
+    return currentWritten&&(acceptCurrentOnly||!!state.butterflyEnd);
   }
 }
 // 提醒已读单独保存在浏览器，不写入本旬游戏进度。
@@ -908,6 +908,7 @@ function normalizeState(s){
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   checkCourtStanding(s);
   residenceNormalize(s);
+  if(typeof Romance!=='undefined')Romance.normalize(s);
   if(typeof LifeEndings!=='undefined'){
     LifeEndings.sync(s);
     if(s.butterflyEnd)LifeEndings.sealCard(s);
@@ -1227,12 +1228,14 @@ const Keepsakes=(()=>{
     r.events.push({from,to,kind,turn:s.turn,date:date(s),proof});
     if(s.dressLayers?.hairPiece===r.id)delete s.dressLayers.hairPiece;
     r.owner=to;
+    if(typeof RomanceRisk!=='undefined'&&kind==='交付')RomanceRisk.keepsake(s,r,to,'custody');
     return true;
   }
   function line(s,it){
     const r=lookup(s,it);
     if(!r)return '';
     const o=r.origin;
+    if(o.npc==='player')return o.date+'，你曾亲手赠出这件'+it.name+'。';
     return o.date+'，'+o.name+(it.src==='御赐'?'赐下了这件'+it.name:'将这件'+it.name+'赠给了你')+(o.reason?'（'+o.reason+'）':'')+'。';
   }
   // 内测自由梳妆只存引用，物品仍在行囊。回退点也须实际持有才能绑定。
@@ -1247,6 +1250,7 @@ const Keepsakes=(()=>{
     if(!r||r.owner!=='player'||r.origin.npc!==proof.giver||!who||r.known.includes(who))return false;
     r.known.push(who);
     (r.reports??=[]).push({who,turn:s.turn,proof});
+    if(typeof RomanceRisk!=='undefined')RomanceRisk.keepsake(s,r,who,'origin');
     return true;
   }
   function context(s,people){
@@ -1267,6 +1271,9 @@ const Keepsakes=(()=>{
       const known=[];
       for(const who of new Set(people.filter(Boolean))){
         const id=canonicalSceneWho(who)||who;
+        // 私赠信物不把旁听者的旧见闻带入群戏，也不让换人后的同名人物继承来历。
+        if(typeof RomanceRisk!=='undefined'&&Romance.isId(r.origin.npc)&&
+          (people.some(p=>p&&(canonicalSceneWho(p)||p)!==id)||!RomanceRisk.knowsOrigin(s,r,id)))continue;
         if(r.known.includes(id)||isEmperorInSave(s,id)&&isEmperorInSave(s,r.origin.npc)){
           const {name,date,reason}=r.origin;
           known.push({人物:id,赠者:name,收下时:r.reports?.some(x=>x.who===id)?undefined:date,缘由:id===r.origin.npc?reason:undefined});

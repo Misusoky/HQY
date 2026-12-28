@@ -382,7 +382,7 @@ const UI={
     }).join('');
     return `<div class="sec" data-guide-page="交游邀约"><div class="sec-cap">递帖相邀</div><div class="setbtns social-kinds">${options}</div>
       <div class="sheet-note" style="margin:0 0 6px">耗 ${INVITE_ENERGY} 精力 · 一旬一回。${used?'<br>本旬已递过。':(low?'<br>精力不足。':'')}</div>
-      ${rows||'<div class="sheet-note">眼下没有可递帖的人。</div>'}</div>`;
+      ${rows||'<div class="sheet-note">眼下没有可递帖的人。</div>'}</div>`+(typeof RomanceTalk!=='undefined'?RomanceTalk.invitations():'');
   },
   gongServantHtml(){ // 宫谱 · 本宫住处名册
     const rows=servantRows().filter(({id,n})=>!npcStoryExit(state,id,n)).sort((a,b)=>
@@ -782,7 +782,7 @@ const UI={
       .filter(row=>row?.heard!=null&&row.notice).sort((a,b)=>b.turn-a.turn);
     const bulletin=notices.length?'<section class="sec"><div class="sec-cap">宫中暗流 · 已阅公报</div>'+
       notices.map(row=>'<div class="tl-item"><div class="tl-time">第 '+esc(xunNoOf(row.turn))+' 旬</div><p>'+esc(row.notice)+'</p></div>').join('')+'</section>':'';
-    return pending+'<section class="sec"><div class="sec-cap">结案记录</div>'+
+    return pending+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger():'')+'<section class="sec"><div class="sec-cap">结案记录</div>'+
       (records.map(r=>`<details class="case-record"><summary>第 ${xunNoOf(r.turn)} 旬 · ${esc(r.title)} · ${esc(r.claim?r.goal:r.name)}</summary>
         ${r.claim||r.leverage?'<p>'+esc(r.claim||r.leverage)+'</p>':''}<p>${esc(r.summary)}</p>
         ${r.purpose&&LAYOUT_GOALS[r.purpose]?'<div class="sheet-note">所图 · '+esc(LAYOUT_GOALS[r.purpose])+'</div>':''}
@@ -1226,7 +1226,7 @@ const UI={
     const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state):'';
     const residenceRows=(state.world?.residenceOrders||[]).filter(o=>o.target==='player')
       .map(o=>`<div class="itemrow"><span>迁居${esc(o.palace)}</span><span class="cnt">${esc(turnDateLabel(o.due)||'按期办理')}</span></div>`).join('');
-    const doing=crisisRow+rowsOf('urgent')+doingPend+residenceRows+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
+    const doing=crisisRow+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger(true):'')+rowsOf('urgent')+doingPend+residenceRows+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
     const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
     return group('待办',doing+socialRows+appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
       +(giftReplies?group('听回话',giftReplies):'')
@@ -3129,6 +3129,7 @@ const UI={
       <div class="sheet-note">有孕在身，暂不出宫。</div></div>`;
     return `<div class="sec"><div class="sec-cap">宫门</div>${status}
       <div class="sheet-note">这一趟只过一次门禁；逛完每一处可回宫外地图，点「回宫」结束行程。</div></div>
+      ${typeof RomanceTalk!=='undefined'?RomanceTalk.meeting('gate','npcrow')+(pass?RomanceTalk.escortHint():''):''}
       <div class="sec"><div class="sec-cap">出宫方式</div>
         ${pass?`<button class="npcrow" onclick="Game.departCity()">
           <span class="nr-main"><span class="nr-name">持腰牌出宫</span><span class="nr-role">验牌放行，不花银两</span></span><span class="nr-rel">京城图 ›</span></button>`:
@@ -3451,11 +3452,12 @@ const UI={
     }
     const row=(who,badge='')=>this.npcRowHtml(who,`UI.goSheet('NPC详情','${esc(who)}')`,'',badge);
     const block=(label,list,open,badge='')=>list.length?`<details class="libgroup npcgroup${badge==='已故'?' court-departed':''}"${open?' open':''}><summary>${label}（${list.length}）</summary>${list.map(id=>row(id,badge)).join('')}</details>`:'';
-    if(!top.length&&!consorts.length&&!others.length&&!cold.length&&!departed.length)return '<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>'+this.sheetHeirRegistry();
+    const contacts=typeof RomanceTalk!=='undefined'?RomanceTalk.registry():'';
+    if(!top.length&&!consorts.length&&!others.length&&!cold.length&&!departed.length)return contacts+'<div class="sec"><div class="sheet-note">尚无在册人物。</div></div>'+this.sheetHeirRegistry();
     const topLabel=top.length>1?'皇帝与太后':[...seenTop][0];
     const self=state.topGrant?`<div class="sec"><button class="itemrow" onclick="UI.goSheet('位份')"><span>${esc(state.protagonist.name)} · 本人</span><span class="cnt">${esc(courtLabel(state.protagonist.rank))}</span></button></div>`:'';
     return self+(top.length?`<div class="sec"><div class="sec-cap">${topLabel}</div>${top.map(id=>row(id)).join('')}</div>`:'')
-      +block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('其他宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
+      +contacts+block('妃嫔',consorts,true)+this.sheetHeirRegistry()+block('其他宫人',others,false)+block('冷宫',cold,true,'冷宫')+block('故人',departed,false,'已故');
   },
   sheetFactions(){ // 宫中派系：只列主控可知的部分，暗中图谋仍在暗流账
     const fs=(state.factions||[]).slice();
@@ -3559,6 +3561,7 @@ const UI={
     }).join('');
   },
   sheetNpcDetail(id){
+    if(typeof RomanceTalk!=='undefined'&&Romance.isId(id))return RomanceTalk.detail(id);
     const n=state.npcs?.[id];
     const exit=npcStoryExit(state,id)||storyExitAliases(state).get(id);
     if(exit==='已故'&&!courtCurrents().some(c=>c.inquest&&(c.deceased||c.victim)===id&&c.trail.some(r=>r.title==='薨逝'&&r.heard!=null)))

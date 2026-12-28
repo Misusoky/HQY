@@ -727,6 +727,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
   return true;
 }
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
+  if(typeof Romance!=='undefined'&&Romance.isId(who))return Romance.label(state,who);
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
   return (state?.courtTable&&isConsortNpc(who,state.npcs?.[who]))||state?.npcs?.[who]?.lifeArc?.rankChanged?npcLifeName(who):who;
 }
@@ -9194,6 +9195,7 @@ function npcLifeEligible(id,n=state.npcs?.[id],s=state){
     !['离宫','已离宫','离宫为尼'].includes(n.status);
 }
 function npcLifeName(id,s=state){
+  if(typeof Romance!=='undefined'&&Romance.isId(id))return Romance.label(s,id);
   const n=s.npcs?.[id];
   if(!n)return id;
   if(!n.lifeArc?.rankChanged&&!(s.courtTable&&isConsortNpc(id,n)))return n.name||id;
@@ -15265,6 +15267,7 @@ function personaLine(traits,tail){ // 由同一组性情生成 hidden 层的真�
 /* ============================================================ 头像系统
    「深宫群像 · 古风头像集」assets/avatars/1—68.jpg（40 未登记）。
    48—53 为皇嗣像，54—57 为宫女像，58—68 为新补的妃嫔、侍卫与太医像。
+   69—74 由宗室与宿卫按身份独占，未入库的画稿不发像。
    AVATAR_META 是人工逐张看图后的登记：身份池、性别、适龄区间、适配／相斥性情、外观注记。
    不是按文件名猜的，也不是按性情随机撒的——换图、加图必须先看原图再改这张表。
    发像规则：先看身份、性别与年龄，再按性情挑选，优先使用同类未占用头像。
@@ -15337,14 +15340,20 @@ const AVATAR_META={
   65:{cat:'consortMid',sex:'f',age:[25,36],persona:['果决','清傲','谨慎','坚忍'],avoid:['怯懦','风趣'],note:'小玉梳，紫灰立领，神情疏冷'},
   66:{cat:'consortMid',sex:'f',age:[19,30],persona:['机敏','骄矜','好胜','风趣'],avoid:['怯懦','孤傲'],note:'金花斜簪，绛红绣花，眼带笑意'},
   67:{cat:'guard',sex:'m',age:[24,38],persona:['坚忍','果决','执拗'],avoid:['怯懦'],note:'红绦武冠，深蓝甲胄，浓眉严肃'},
-  68:{cat:'physician',sex:'m',age:[42,62],persona:['细腻','温厚','风趣'],avoid:['孤傲'],note:'青袍乌纱，短须含笑，眼尾细纹'}
+  68:{cat:'physician',sex:'m',age:[42,62],persona:['细腻','温厚','风趣'],avoid:['孤傲'],note:'青袍乌纱，短须含笑，眼尾细纹'},
+  69:{cat:'guard',exclusive:'fr-luo',pending:true,sex:'m',age:[21,29],persona:['爽直','温厚'],avoid:[],note:'银纹束发冠，眉眼清朗，右侧眼下小痣，银灰护肩'},
+  70:{cat:'guard',exclusive:'fr-shen',pending:true,sex:'m',age:[23,34],persona:['谨慎','坚忍'],avoid:[],note:'红绳黑帽，神情严肃，金兽护肩，深蓝甲胄'},
+  71:{cat:'royalMan',exclusive:'fr-jing',pending:true,sex:'m',age:[24,34],persona:['机敏','风趣'],avoid:[],note:'金冠斜玉簪，眼下小痣，含笑，绛色团花袍'},
+  72:{cat:'royalMan',exclusive:'fr-yun',pending:true,sex:'m',age:[20,30],persona:['温厚','细腻'],avoid:[],note:'白花金冠，双垂珠，浅青白花袍，神情温和'},
+  73:{cat:'royalMan',exclusive:'fr-su',pending:true,sex:'m',age:[25,36],persona:['坚忍','果决'],avoid:[],note:'金边黑冠嵌青玉，浓眉，深蓝金纹袍，正面龙首'},
+  74:{cat:'royalMan',exclusive:'fr-ke',pending:true,sex:'m',age:[24,34],persona:['谨慎','执拗'],avoid:[],note:'如意纹高冠嵌青玉，端正沉静，深色金纹袍，侧面龙首'}
 };
 // 只从登记表生成发放池。幼年皇嗣另按年龄取像，成年皇子与王爷同用宗室像。
 const AVATAR_SEX={emperor:'m',royalMan:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',queen:'f',consortHi:'f',consortMid:'f',consort:'f',dowager:'f',matron:'f',maid:'f',princess:'f'};
 const AVATAR_POOLS=Object.create(null);
 for(const [key,m] of Object.entries(AVATAR_META)){
   const id=Number(key);
-  if(!m.retired&&(id<48||id>53))(AVATAR_POOLS[m.cat]??=[]).push(id);
+  if(!m.retired&&!m.exclusive&&(id<48||id>53))(AVATAR_POOLS[m.cat]??=[]).push(id);
 }
 AVATAR_POOLS.prince=AVATAR_POOLS.royalMan;
 function hashStr(s){let h=2166136261;const t=String(s||'');for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
@@ -15588,6 +15597,12 @@ function syncAvatarsToRanks(){
 }
 function avatarOf(who){ // 对话/面板取 NPC 头像：人物档案 → 仅知名讳映射
   if(!who)return'';
+  // 只接入登记到本人的图。旧存档不存路径，不从普通侍卫、皇嗣或帝王池借像。
+  if(typeof Romance!=='undefined'&&Romance.isId(who)){
+    const a=Romance.cast[who],m=AVATAR_META[a.portrait];
+    const cat=a.role==='guard'?'guard':'royalMan';
+    return m?.exclusive===who&&!m.retired&&!m.pending&&m.cat===cat&&m.sex==='m'&&a.age>=m.age[0]&&a.age<=m.age[1]?AV(a.portrait):'';
+  }
   const npcs=state&&state.npcs||{};
   // 称谓别名：正文里写「陛下」「中宫」时，仍取对应人物的脸，不要退成姓氏占位
   if(!npcs[who]){
@@ -15608,9 +15623,11 @@ function avatarHtml(who,cls){
   if(who&&who===state?.protagonist?.name)return playerAvatarHtml(cls);
   const src=avatarOf(who);
   if(src){
-    const crest=[1,3,4,5,6,8,10,11,31,32,37,44,45,46,47,67,68].includes(avatarIdOf(src));
+    const id=avatarIdOf(src);
+    const crest=AVATAR_META[id]?.exclusive||[1,3,4,5,6,8,10,11,31,32,37,44,45,46,47,67,68].includes(id);
     return `<span class="av ${cls||''} av-portrait${crest?' av-crest':''}" aria-hidden="true"><img src="${escAttr(src)}" alt="" loading="lazy" decoding="async"></span>`;
   }
+  if(typeof Romance!=='undefined'&&Romance.isId(who))who=Romance.label(state,who);
   return `<span class="av av-fb ${cls||''}" aria-hidden="true">${esc(String(who||'客').trim().charAt(0)||'客')}</span>`;
 }
 /* ============================================================ 捏主控（本地随机生成） */
@@ -16122,7 +16139,8 @@ function familyArrivals(h=state.familyHouse){
     .map(({key,record,story,text})=>({key,record,title:story.title,text,receipt:'family-letter:'+key+':'+record.letterAt}))
     .concat(h.mail.flatMap((m,i)=>m.arrived&&!m.rejected&&!m.read&&!m.notified
       ?[{index:i,record:m,title:m.stage==='undelivered'?'递信回报':
-          (m.outside&&typeof OutsidePalace!=='undefined'?OutsidePalace.label(OutsidePalace.person(h,m.contact)):h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
+          (m.romance&&typeof Romance!=='undefined'?Romance.label(state,m.contact):
+            m.outside&&typeof OutsidePalace!=='undefined'?OutsidePalace.label(OutsidePalace.person(h,m.contact)):h.people[m.contact]?.name||'家中')+'来信',text:m.reply,
           receipt:m.outside?'outside:'+m.id+':'+m.stage:'family-mail:'+i+':'+(m.sent??m.due??'')+':'+m.contact+':'+String(m.reply||'')}]:[]))
     .filter(a=>!seen.has(a.receipt));
 }
@@ -19792,8 +19810,8 @@ function cityMarketStock(s,key,good){
 }
 const CITY_GATE_COST=15;
 const PALACE_OUTSIDE='京城·宫外';
-function hasPalacePass(){
-  return (state?.inventory||[]).some(it=>it?.name==='出宫腰牌'&&
+function hasPalacePass(s=state){
+  return (s?.inventory||[]).some(it=>it?.name==='出宫腰牌'&&
     (it.src==='御赐'||/^御赐/.test(it.note||''))&&(Number(it.count)||0)>0);
 }
 function cityTripActive(s){return s?.outsidePalace==='pass'||s?.outsidePalace==='paid'}

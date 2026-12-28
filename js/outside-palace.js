@@ -61,6 +61,7 @@ const OutsidePalace=(()=>{
       limit:fields[field]+'。只知自己亲历的家事，不掌内廷私事，不替其他亲眷作主'};
   }
   function intermediary(h,id){
+    if(typeof Romance!=='undefined'&&Romance.isId(id))return;
     if(!isFriend(id)&&!h.customFamilyV&&!h.secret&&h.courier)
       return h.people.find(p=>p.name===h.courier&&p.status!=='已故');
   }
@@ -421,6 +422,7 @@ const OutsidePalace=(()=>{
   }
   function deliver(h,m){
     if(h!==state.familyHouse||!ongoing(m)||!(turn()>=m.due))return;
+    if(m.romance&&typeof Romance!=='undefined')return Romance.deliver(state,m);
     const p=person(h,m.contact);
     const q=m.replyTo&&h.mail.find(x=>x.contact===m.contact&&x.id===m.replyTo&&x.ask?.replyId===m.id&&x.ask.status==='sent');
     const channel=reach(h,m.contact);
@@ -564,5 +566,5 @@ const OutsidePalace=(()=>{
   }
   return {places,person,isCity,isFriend,openContact,label,display,bond,canWrite,mode,reach,profile,intermediary,question,ongoing,activeAsk,
     blocked,meetReason,cost,makeGuest,context,messages,validate,post,deliver,meet,onPromotion,greet,known,normalize,
-    errandHint,clearSpentLead};
+    errandHint,clearSpentLead,privateRoute,courierValid};
 })();

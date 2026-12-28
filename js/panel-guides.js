@@ -439,6 +439,31 @@ const PanelGuides=(()=>{
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
       附档:tip(['@问一问', 'input'],'要不要随问题附上存档？','只勾选这次愿意给模型看的资料，再点「问一问」预览。勾选还没有发出资料，每次提问都要重新确认。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
   };
+  // 沿用老页的已读记录，新增入口只在实际出现时引导。
+  tabs.宫谱.宗室宿卫=tip('[data-romance-registry]>summary','你能在哪里遇见他们？','你成年后，可在御花园、曲水亭或宫宴散席时遇见成年王爷。你在宫城图点「出宫」可到宫门，也可在御花园、马球场或持牌出行时遇见成年侍卫。相识后在这里点名字。');
+  tabs.NPC详情.宗室宿卫=[
+    tip('.portrait-bond','你们如今的关系','你可以翻开「近来」回看原话。你只会看到他亲口告诉你的身世和牵挂。'),
+    tip('[data-private="letter"]','怎样再次联系？','你们谈好通书后，可让忠诚至少 40 的贴身侍女私递。你也可在这里或「宫务 · 邀请」递帖，等他应允再到「行事」赴约。'),
+    tip('[data-section="bond"]>summary','你可以改变心意','你们可以做知己，也可以试探、表明心意或婉拒。亲近要双方当下都愿意。若有人目击、递信或得知信物来历，到「布局 · 暗流账」看经过，遇到问话可说明原委。')
+  ];
+  tabs.宫务.私约=tip('[data-romance-invite] .npcrow:enabled','你想私下相约？','你可写下相邀的缘由。地点随他的差事而定，你们不在寝宫相会。递出后占本旬一帖，应允后到「行事」赴约。');
+  tabs.宫务.私事问话=tip('[data-romance-question]','有人想听你说明','你可以点开问话再作答。你亲历的事和问话结果都记在「布局 · 暗流账」。');
+  tabs.待办详情.私约=tip(['@应约','@赴约','@撤回约定'],'这张帖由你决定','你可以应约、婉辞或撤回。约定后本旬再点「赴约」才会相见，歇下前记得回来看一眼。');
+  tabs.familyCompose={
+    私信:tip('textarea','你想托她递什么话？','你可以诉说近况、问心意或婉拒。递出后下一旬在宫务或宫谱看回信。侍女知道递给谁，封好的信不会让她知道正文。'),
+    私约:tip('textarea','你可以改写邀帖','你写好后点「递帖」。他会按差事和你们的交情答复，你可在「宫务 · 行事」赴约。')
+  };
+  tabs.chatview.私下往来=[
+    tip('#chatInput','你想怎么开口？','你可以自由说话或写动作，随时婉拒、反悔或缓和关系。涉及心意、赠物等变化时，会另请模型核对原话。用笔墨时，保存后才分别结算。'),
+    tip('#chatInterTrigger','你可以先问他','你可拟一句话，或选「物品」拿出信物。你仍要亲自发送。当面正式邀约也会耗 5 精力，占本旬一帖。约好通书后才能递信。'),
+    tip('#chatEnd','回到宫谱再看','你可在「宫谱 · 后宫 · 宗室与宿卫」查看往来。有人在附近未必看清，若有人问起，到「布局 · 暗流账」说明。')
+  ];
+  tabs.chatview.说明原委=tip('#chatInput','你愿意如何回应？','你可以说明来由或不作答。对方会按亲眼所见和听到的转述判断。你可以在暗流账回看答复。');
+  tabs.布局.私下往来=tip('[data-romance-trace]>summary','谁知道了什么？','你可以展开一笔见闻，先找亲历的人「说明原委」，也可以等对方问起再答。接手信物的人未必知道来历。');
+  const meetTip=tip('[data-romance-meet]','你遇到了一位过客','你可以上前见礼，也可以走开。交谈后，在「宫谱 · 后宫 · 宗室与宿卫」找他。换班或移居后，你未必还能在原处见到他。');
+  for(const place of ['garden','qushui','polo','temple','teahouse','eastMarket','westMarket'])tabs['place/'+place]={相识:meetTip};
+  tabs.出宫={相识:meetTip};
+  tabs.chatview.散席相识=meetTip;
   tabs.子女=tabs.子女详情;
   const places={
     yangxin:tip('#placeActs button','在这里能做什么？','想和皇帝当面说话，留出 20 点精力点「求见」，他有空才会见你。若是想请他赐封号，要另点「请赐封号」。'),
@@ -582,6 +607,7 @@ const PanelGuides=(()=>{
   }
   function courtTopics(root,key,sub){
     const one=s=>root.querySelector(s);
+    if((key.startsWith('place/')||key==='出宫')&&one('[data-romance-meet]'))return ['相识'];
     switch(key){
       case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'按人翻账',
         sub==='笔墨'&&one('#trialQuotaText')&&'笔墨余额',sub==='笔墨'&&one('#devInkUse:enabled')&&'选墨',
@@ -602,16 +628,17 @@ const PanelGuides=(()=>{
       }
       case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
-      case '宫务':return [sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-review]')?'补证':
+      case '宫务':return [one('[data-romance-invite] .npcrow:enabled')&&'私约',one('[data-romance-question]')&&'私事问话',sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-review]')?'补证':
         sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':
         sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
-      case '布局':return [sub==='把柄'&&'败局'];
+      case '布局':return [one('[data-romance-trace]')&&'私下往来',sub==='把柄'&&'败局'];
       case '把柄详情':return [one('[data-bond-partner]')&&'联合布局'];
       case '待办详情':return [one('[data-dialogue-account="在途"]')&&'在途',
         one('[data-dialogue-account="拟稿"]')&&'拟稿',one('[data-dialogue-quantity]')&&'备齐'];
       case 'chatview':{
+        if(one('[data-romance-meet]'))return ['散席相识'];
         if(sub==='chatInter'&&one('#chatStrategyTrigger'))return ['锦囊'];
         if(!sceneCtx||sub&&sub!=='对证')return [];
         const speak=one('#chatDraft[data-counsel]')&&'言行';
@@ -622,7 +649,7 @@ const PanelGuides=(()=>{
         return [one('#caseAsk')&&'求助',courtVisitCase()?.kind==='free'?'问证':courtVisitCase()&&'私访',speak,
           lesson&&'求师',ready&&one('#chatInterTrigger')&&'交割'];
       }
-      case '宫谱':return [sub==='后宫'&&one('.court-departed')&&'故人'];
+      case '宫谱':return [one('[data-romance-registry]')&&'宗室宿卫',sub==='后宫'&&one('.court-departed')&&'故人'];
       case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .court-thread')&&'同一桩事',one('[data-section="activity"][open] .npc-correction')&&'订正'];
       case '完整记录':return [one('.court-record')&&'案情'];
       case 'screen-main':return [typeof courtInExile==='function'&&courtInExile()&&'冷宫'];
@@ -640,7 +667,7 @@ const PanelGuides=(()=>{
     const name=root.id==='sheet'?find('#sheetTitle').textContent:root.id;
     const key=root.id==='placeview'?'place/'+Game._place:aliases[name]||name;
     if(root.id==='placeview' ? !places[Game._place] : !pages[key])return;
-    if(key==='chatview'&&!root.querySelector('#chatInput,#chatEnd'))return;
+    if(key==='chatview'&&!root.querySelector('#chatInput,#chatEnd,[data-romance-meet]'))return;
     let variant=root.querySelector('[data-guide-page]')?.dataset.guidePage;
     if(key==='chatview'&&sceneCtx?.night){
       const menu=root.querySelector('.miao-panel:not([hidden])');

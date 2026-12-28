@@ -80,6 +80,9 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   for(const k of ['time','location','lastNode','energy','world','protagonist','system']){
     if(s[k]!==undefined)out[k]=s[k];
   }
+  // 同场私语的摘要也须沿用历史上的知情范围，不能由自动档的上一个节点绕过。
+  const last=typeof history!=='undefined'&&Array.isArray(history)?history.at(-1):null;
+  if(last?.log===out.lastNode&&Array.isArray(last?.knownTo)&&!last.knownTo.includes(speaker))delete out.lastNode;
   if(s.palaceOffice){
     // 联署人留档的本名只供复核本人，不能作为旁人知情的依据。
     const {name,staffing,suspended,delegated}=s.palaceOffice;
@@ -512,6 +515,7 @@ function chamberSystem(n,morning=false){
     emperor:{name:w.name,age:w.age,persona:emperorPersonaText(state)||w.traits,health:w.health,hobby:w.hobby,
       hisState:e.hisState,relationship:empTier(),memories:emperorRecall(e,12)},
     pending:(state.pending||[]).filter(row=>dialogueKnownPending(row,emperorKey())).slice(-5).map(pendText),
+    privateWitness:typeof RomanceRisk!=='undefined'?RomanceRisk.knowledge(state,emperorKey()):undefined,
     keepsakes:Keepsakes.context(state,[emperorKey()]),phase:morning?'morning':n.phase,
     previous:prior?{time:prior.time,record:prior.kind==='me'?'敬事房记有侍寝':'仅相伴，分寝安置'}:undefined,
     mood:n.mood,events:n.events.slice(-30),distance:n.distance,offer:n.offer,outcome:n.outcome,
@@ -807,6 +811,9 @@ function buildSceneSystem(who,interaction=false,choice){
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who,recall),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
+      privateWitness:typeof RomanceRisk!=='undefined'&&!sceneCtx?.banquet&&
+        !(sceneCtx?.cast||[]).some(w=>canonicalSceneWho(w)!==canonicalSceneWho(who))?
+        RomanceRisk.knowledge(state,canonicalSceneWho(who)||who):undefined,
       outsideNews:typeof OutsidePalace!=='undefined'?OutsidePalace.known(state):undefined,
       replies:(Array.isArray(state.dialogueTaskClosed)?state.dialogueTaskClosed:[])
         .filter(x=>x?.npc===canonicalSceneWho(who)&&typeof x.success==='boolean'&&keep(x.topic,x.note))
@@ -1151,7 +1158,9 @@ function reviewedKeepsakeKnowledge(records,data,rows){
   const result=[];
   for(const v of records||[]){
     const item=data.items?.find(it=>it.pieceId&&it.pieceId===v.pieceId);
-    const who=canonicalSceneWho(v.listener),giver=canonicalSceneWho(v.giver);
+    // 私赠人可作为原件的赠主受核，不因此取得通用场景的出场资格。
+    const who=canonicalSceneWho(v.listener);
+    const giver=typeof Romance!=='undefined'&&Romance.isId(v.giver)?v.giver:canonicalSceneWho(v.giver);
     const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
     if(!item||!who||!giver||giver!==item.giverKey||item.known?.includes(who)||
        i<=j||!dialoguePlayerLine(rows,v.basis,who)||rows[i]?.type!=='say'||canonicalSceneWho(rows[i].who)!==who)continue;
@@ -2410,6 +2419,23 @@ function courtIntelWitnessParts(sc,speaker){
 }
 // 新剧情输出是最后一道闸：拦截消失的说话人，也拦截“某某的人替她传话”这种间接复活。
 function guardExitedStory(p,s){
+  // 宗室宿卫不能跟随通用对话换场。仅核对结构化发言者身份，提到一个名字不算本人到场。
+  if(typeof Romance!=='undefined'&&s?.romance&&p.scene){
+    const speaker=who=>Romance.reserved(s,who);
+    const sc=p.scene;
+    // 回包偶有把分段数组再编码成 JSON 的情形，身份校验必须早于通用分段解析。
+    const list=value=>{
+      if(typeof value==='string')try{value=JSON.parse(value)}catch{}
+      return Array.isArray(value)?value:[value];
+    };
+    if(speaker(sc.who)||list(sc.parts).some(part=>speaker(part?.who))||
+      list(sc.speakers).some(w=>speaker(w?.who||w?.id||w))){
+      // 整场未发生，附在场外的传闻、转交、约定、旁白也没有来源。
+      for(const k of Object.keys(p))delete p[k];
+      return Object.assign(p,{hasEvent:false,narrative:'你没有在这里见到他。',options:[],changes:[],todo:[],
+        statePatch:{},dossier:[],_exitBlocked:true});
+    }
+  }
   const exits=storyExitAliases(s);
   if(!exits.size)return p;
   const named=t=>storyExitText(t,exits);

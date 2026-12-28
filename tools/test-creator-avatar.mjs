@@ -22,8 +22,12 @@ test('题名页仅预览初始立绘，和亲旧档的自选头像也不再保�
 });
 
 test('每张在用头像均有本地图与登记，四档妆饰互斥',()=>{
-  const active=run('Object.keys(AVATAR_META).filter(i=>!AVATAR_META[i].retired).map(Number)');
-  assert.equal(active.length,66);
+  const active=run('Object.keys(AVATAR_META).filter(i=>!AVATAR_META[i].retired&&!AVATAR_META[i].pending).map(Number)');
+  assert.equal(active.filter(id=>id<=68).length,66);
+  for(let i=69;i<=74;i++){
+    assert.equal(active.includes(i),existsSync(new URL('../assets/avatars/'+i+'.jpg',import.meta.url)));
+    assert.equal(run('Object.values(AVATAR_POOLS).some(pool=>pool.includes('+i+'))'),false);
+  }
   for(const id of active){
     assert.ok(existsSync(new URL('../assets/avatars/'+id+'.jpg',import.meta.url)));
     assert.ok(run('AVATAR_META['+id+'].note'));
@@ -34,7 +38,7 @@ test('每张在用头像均有本地图与登记，四档妆饰互斥',()=>{
   assert.deepEqual(ids('queen'),[4,37]);
   for(const cat of ['consort','consortMid','consortHi','queen','maid','matron']){
     const allowed=ids(cat);
-    for(let id=1;id<=68;id++)assert.equal(run(`avatarFitsCat(${id},'${cat}')`),allowed.includes(id));
+    for(let id=1;id<=74;id++)assert.equal(run(`avatarFitsCat(${id},'${cat}')`),allowed.includes(id));
   }
 });
 
