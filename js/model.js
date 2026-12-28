@@ -2678,6 +2678,9 @@ function parsePayload(raw,inkForm=''){
   if(p.scene&&typeof p.scene==='string'&&/^\s*\{/.test(p.scene)){
     try{p.scene=JSON.parse(p.scene)}catch(e){try{p.scene=JSON.parse(repairJsonText(p.scene))}catch(e2){}}
   }
+  // 下划线键是本地审过的凭据，例如议位授权和本场人物。回包不能自签。
+  for(const value of [p,p.scene,p.statePatch])if(value&&typeof value==='object')
+    for(const key of Object.keys(value))if(key.startsWith('_'))delete value[key];
   if(inkForm)inkStoryShape(p,inkForm,fail);
   // 已有当面台词或动作时可省略空旁白。截断的对象仍由上面的解析器拒绝，不能猜补结算。
   if(p.scene?.state==='ongoing'&&Array.isArray(p.scene.parts)&&p.scene.parts.some(part=>

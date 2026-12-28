@@ -9133,7 +9133,7 @@ function relSnapshotNum(){
 /* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
 function statSnapshot(){
   const p=(state&&state.protagonist)||{};
-  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),silver:Number(p.silver)||0,points:Number(p.points)||0};
+  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),intimacy:mlIntimacy(state),merit:Number(state?.rankProg?.merit)||0,silver:Number(p.silver)||0,points:Number(p.points)||0};
 }
 function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
@@ -9142,11 +9142,14 @@ function statDeltaList(b){
     if(c!==a)out.push(`${k==='才华'?'慧心':k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
   const rels=(state&&state.relationships)||{};
-  for(const who of Object.keys(b.rels)){
-    const v=rels[who],n=relNumOf(who);
-    if(n==null||n===b.rels[who])continue;
+  for(const who of Object.keys(rels)){
+    const v=rels[who],n=relNumOf(who),old=b.rels[who]??0;
+    if(n==null||n===old)continue;
     const type=(v&&typeof v==='object'&&v.type)||'好感';
-    out.push(`${dispName(who)} ${type} ${n>b.rels[who]?'+':'−'}${Math.abs(n-b.rels[who])}`);
+    out.push(`${dispName(who)} ${type} ${n>old?'+':'−'}${Math.abs(n-old)}`);
+  }
+  for(const [label,old,now] of [['知心',b.intimacy,mlIntimacy(state)],['功绩',b.merit,Number(state?.rankProg?.merit)||0]]){
+    if(Number.isFinite(old)&&now!==old)out.push(label+' '+(now>old?'+':'−')+Math.abs(now-old));
   }
   const dS=roundSilver((Number(p.silver)||0)-b.silver),dP=(Number(p.points)||0)-b.points;
   if(dS)out.push(`银两 ${dS>0?'+':'−'}${Math.abs(dS)}`);
@@ -12905,7 +12908,12 @@ function trimEmperorMemories(e){
 function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];
-  if(field==='intimacy'&&typeof v==='number'){e.intimacy=Math.max(0,Math.min(100,Math.round(paceValue(e.intimacy,v))));majors.push('知心变化')}
+  if(field==='intimacy'&&Number.isFinite(v)){
+    const old=mlIntimacy(state),delta=Math.max(-5,Math.min(5,v-old));
+    // 未初始化的旧账没有可翻倍的差额。正常读档已按原宠爱档位补值。
+    e.intimacy=clamp01_100(Number.isFinite(e.intimacy)?old+paceDelta(delta):v);
+    if(e.intimacy!==old)majors.push('知心变化');
+  }
   else if(field==='contact'&&typeof v==='string'&&v.trim()){e.lastContact=xunSerial(state.time);if(e.absence)e.absence=null;
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
     if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
@@ -12929,12 +12937,12 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
   else if(field==='hisState'&&typeof v==='string'){e.hisState=v.slice(0,90)}
   return majors;
 }
-function migrateEmperor(s){ // 旧档补恩宠账：知心按宠爱保守初值，上次接触自本旬起算（不追溯历史）；已有 emperor 块只补旗标，不动数据
-  if(s.emperorV1)return;
-  if(!s.emperor||typeof s.emperor!=='object'){
-    const favor=Number((s.relationships&&s.relationships['皇帝']||{}).value)||0;
-    s.emperor={intimacy:favor>=70?50:favor>=50?35:favor>=30?20:8,lastContact:xunSerial(s.time),absence:null,hisState:'',memories:[]};
-  }
+function migrateEmperor(s){ // 支持只有部分御前旧账、或以本名作关系键的存档
+  if(!s.emperor||typeof s.emperor!=='object'||Array.isArray(s.emperor))s.emperor={absence:null,hisState:'',memories:[]};
+  const e=s.emperor,favor=mlFavor(s);
+  e.intimacy=e.intimacy!=null&&e.intimacy!==''&&Number.isFinite(Number(e.intimacy))?clamp01_100(Number(e.intimacy))
+    :favor>=70?50:favor>=50?35:favor>=30?20:8;
+  if(!Number.isFinite(e.lastContact))e.lastContact=xunSerial(s.time);
   s.emperorV1=true;
 }
 function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注意力经济软约束；与剧情账并行，剧情额度紧张时降格"并账"
@@ -16598,18 +16606,6 @@ function sanitizeAttrs(at){
   syncPregRate(at);
   return at;
 }
-function cleanPatchAttrs(at){ // 回写用：只清理旧键，不给补默认值——否则局部补丁会把未提及的属性冲成默认
-  if(!at||typeof at!=='object')return at;
-  delete at['才华'];delete at['慧心']; // 慧心只从实际修习和阅览结算
-  delete at['交际'];delete at['手段'];delete at['孕率'];
-  if(at['威望']!=null){
-    const cur=(state&&state.protagonist&&state.protagonist.attributes)||{};
-    const base=(at['忌惮']!=null?at['忌惮']:cur['忌惮']);
-    at['忌惮']=clamp01_100(Math.round(((Number(base)||0)+(Number(at['威望'])||0))/2));
-    delete at['威望'];
-  }
-  return at;
-}
 function clampStateAttrs(){ // 整块回写后兜底：才华可过百、其余夹 0—100，气血不越根基
   const p=state&&state.protagonist;if(!p||!p.attributes)return;
   const at=p.attributes;
@@ -16630,15 +16626,6 @@ function getPath(obj,path){
   const ks=path.split('.');let o=obj;
   for(const k of ks){if(o==null||typeof o!=='object')return undefined;o=o[k]}
   return o;
-}
-function mergeDeep(target,src){ // 模型偶尔把嵌套对象整块写进 statePatch：合并而非替换，避免丢掉未提及的字段
-  for(const k in src){
-    if(k==='__proto__'||k==='constructor'||k==='prototype')continue;
-    const v=src[k],cur=target[k];
-    if(v&&typeof v==='object'&&!Array.isArray(v)&&cur&&typeof cur==='object'&&!Array.isArray(cur))mergeDeep(cur,v);
-    else if(v!==undefined)target[k]=v;
-  }
-  return target;
 }
 function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]||String(n);if(n<20)return'十'+(n%10?'一二三四五六七八九'[n%10-1]:'');return Math.floor(n/10)+'十'+(n%10?'一二三四五六七八九'[n%10-1]:'')}
 function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1

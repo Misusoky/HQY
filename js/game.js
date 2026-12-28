@@ -276,23 +276,34 @@ function giftRelationshipPatch(patch,who){
 }
 function settledPaceChanges(changes,before){
   if(!Array.isArray(changes))return changes;
-  const after=statSnapshot();
+  const after=statSnapshot(),seen=new Set();
   return changes.flatMap(line=>{
     const text=String(line),m=text.trim().match(/^(.*?)\s*([+＋−–－-])\s*\d+(?:\.\d+)?\s*(点|两)?[。.]?$/);
     if(!m)return [line];
     const label=m[1].trim().replace(/[：:]$/,'');
     const rel=label.match(/^(.+?)\s*(好感|宠爱|仇恨|知心)$/);
     const attr=label==='慧心'?'才华':label==='气血'?'体质':label;
-    let delta;
-    if(rel){const who=canonicalSceneWho(rel[1].trim())||rel[1].trim();
-      if(Object.hasOwn(after.rels,who)||Object.hasOwn(before.rels,who))
-        delta=(after.rels[who]??0)-(before.rels[who]??0);}
+    let delta,key=attr,display=label;
+    if(label==='知心'||rel?.[2]==='知心'){
+      if(rel&&!isEmperorInSave(state,rel[1].trim()))return [];
+      delta=after.intimacy-before.intimacy;key='知心';
+    }else if(rel||label==='宠爱'){
+      const name=rel?rel[1].trim():'皇帝',id=canonicalSceneWho(name);
+      const who=isEmperorInSave(state,id||name)?emperorRelKeyIn(state):id||name;
+      if(!Object.hasOwn(after.rels,who)&&!Object.hasOwn(before.rels,who))return [];
+      delta=(after.rels[who]??0)-(before.rels[who]??0);key='rel:'+who;
+      if(rel)display=dispName(who)+' '+(isEmperorInSave(state,who)?'宠爱':relIsHatred(who)?'仇恨':'好感');
+    }
+    else if(label==='功绩')delta=after.merit-before.merit;
+    else if(label==='精力')return []; // 行动费在本轮回写之后由行动入口自己报告
     else if(label==='银两')delta=roundSilver(after.silver-before.silver);
     else if(label==='积分')delta=after.points-before.points;
     else if(Object.hasOwn(after.at,attr)||Object.hasOwn(before.at,attr))delta=(Number(after.at[attr])||0)-(Number(before.at[attr])||0);
     else if(Object.hasOwn(after.skills,label)||Object.hasOwn(before.skills,label))delta=(Number(after.skills[label])||0)-(Number(before.skills[label])||0);
     if(delta==null)return [line];
-    return delta?[(rel?dispName(canonicalSceneWho(rel[1].trim())||rel[1].trim())+' '+rel[2]:label)+' '+(delta>0?'+':'−')+Math.abs(delta)+(m[3]||'')]:[];
+    if(seen.has(key))return [];
+    seen.add(key);
+    return delta?[display+' '+(delta>0?'+':'−')+Math.abs(delta)+(m[3]||'')]:[];
   });
 }
 function grantGiftGoodwill(who,base=1){ // 每件真正确认的赠礼各结一次；口味单独加成
@@ -403,21 +414,93 @@ function relInCast(who,castSet){
   return false;
 }
 let _relBlockedGains=[]; // 本补丁里被拦下的「不在场却涨好感」，供 finalize 过滤变化条
-function paceRelationshipValue(who,value,baseline=relNumOf(who)){
-  const old=Number.isFinite(baseline)?baseline:0;
-  const emperor=isEmperorRelKey(who),upper=emperor?heqinFavorCap(state):100;
-  if(emperor&&!fastPace(state))return value;
-  const clamp=n=>{
-    const delta=n-old;
-    const change=emperor?delta:Math.max(-10,Math.min(10,delta));
-    return Math.max(emperor?Math.min(0,old):-100,Math.min(upper,old+paceDelta(change)));
-  };
-  if(typeof value==='number'&&Number.isFinite(value))return clamp(value);
-  if(value&&typeof value==='object'&&typeof value.value==='number'&&Number.isFinite(value.value)){
-    if(value.type==='仇恨'&&!relIsHatred(who))return {...value,value:Math.max(0,Math.min(10,value.value))};
-    return {...value,value:clamp(value.value)};
+// 回包是有限的变动提案，不是存档的局部副本。只展开约定的层级，点路径优先。
+// 每个人只接受一个目标值，所有差额都从同一个提交前快照算起。
+function patchRecord(value){return value!==null&&typeof value==='object'&&!Array.isArray(value)}
+function patchNumber(value){return Number.isFinite(value)&&Math.abs(value)<=Number.MAX_SAFE_INTEGER}
+function relationshipProposals(raw){
+  const rows=new Map();
+  function take(name,value,priority){
+    if(!patchNumber(value)||typeof name!=='string'||!name||['__proto__','prototype','constructor'].includes(name))return;
+    const id=canonicalSceneWho(name);
+    if(!id||npcStoryExit(state,id)||typeof Romance!=='undefined'&&Romance.reserved(state,id))return;
+    const who=isEmperorInSave(state,id)?emperorRelKeyIn(state):id;
+    // 存档键优先于称呼。两个相同优先级的别名给出不同数值时，不能任选一项。
+    const order=priority+(name===who?4:0),prev=rows.get(who);
+    if(!prev||order>prev.order)rows.set(who,{value,order});
+    else if(order===prev.order&&prev.value!==value)prev.conflict=true;
   }
-  return value;
+  if(patchRecord(raw.relationships))for(const [name,v] of Object.entries(raw.relationships))
+    take(name,patchRecord(v)?v.value:v,0);
+  for(const [path,v] of Object.entries(raw)){
+    const field=/^relationships\.([^.]+)(\.value)?$/.exec(path);
+    if(field)take(field[1],!field[2]&&patchRecord(v)?v.value:v,field[2]?2:1);
+  }
+  return [...rows].filter(([,v])=>!v.conflict).map(([who,{value}])=>[who,value]);
+}
+function normalizeCourtPatch(raw){
+  const out=Object.create(null);
+  if(!patchRecord(raw))return out;
+  function field(path){
+    if(Object.hasOwn(raw,path))return raw[path];
+    const keys=path.split('.');
+    for(let i=keys.length-1;i>0;i--){
+      const parent=keys.slice(0,i).join('.');
+      if(!Object.hasOwn(raw,parent))continue;
+      let value=raw[parent];
+      for(const k of keys.slice(i)){
+        if(!patchRecord(value)||!Object.hasOwn(value,k))return;
+        value=value[k];
+      }
+      return value;
+    }
+  }
+  // 专账由各自的结算器核验，不能从通用补丁设置身份、档案、时间、权限、图鉴或订单状态。
+  for(const key of ['emperorFavor','emperorStory','npcArc','npcMemory','servantMood','servantNote','factions',
+      'plots','schemeExpose','schemeDefuse','pending','pending.add','pending.remove','pending.update','inventory.add',
+      'items.systemItems','items.medical','items.empressDowager','items.emperor','items.others','items.misc','items.plants',
+      'rankPush','rankBlock','rankBreakNote']){
+    if(Object.hasOwn(raw,key))out[key]=raw[key];
+  }
+  for(const key of ['emperor.contact','emperor.intimacy','emperor.memories','emperor.absence','emperor.hisState','emperor.privateMood']){
+    const v=field(key);
+    if(v!==undefined)out[key]=v;
+  }
+  out.relationships=relationshipProposals(raw);
+  const skills=Object.keys(state.protagonist?.skills||{}).filter(k=>SKILL_POOL.includes(skillPoolKeyOf(k))&&!k.includes('.'));
+  for(const path of ['protagonist.constitutionBase','protagonist.attributes.体质','protagonist.attributes.外貌',
+      'protagonist.attributes.忌惮','protagonist.silver','rankProg.merit',...skills.map(k=>'protagonist.skills.'+k)]){
+    const v=field(path);
+    if(!patchNumber(v))continue;
+    const old=Number(getPath(state,path))||0;
+    const after=paceValue(old,v);
+    if(!patchNumber(after))continue;
+    if(path==='protagonist.silver'){
+      if(after>=0)out[path]=roundSilver(after);
+      continue;
+    }
+    out[path]=Math.round(after);
+  }
+  if(raw.rankBreak!=null)out.rankBreak=raw.rankBreak;
+  const rank=field('protagonist.rank');
+  if(typeof rank==='string'&&rank.trim())out['protagonist.rank']=rank.trim();
+  return out;
+}
+function settleRelationshipProposals(rows,castSet,before,servants){
+  for(const [who,value] of rows){
+    const old=before[who]??0,emperor=isEmperorInSave(state,who);
+    if(!emperor&&!relInCast(who,castSet)){
+      if(value>old)_relBlockedGains.push(who);
+      if(value>old||servants.has(who))continue;
+    }
+    const upper=emperor?heqinFavorCap(state):100;
+    const lower=emperor?Math.min(0,old):servants.has(who)||relIsHatred(who)?0:-100;
+    const delta=emperor?value-old:Math.max(-10,Math.min(10,value-old));
+    const next=Math.max(lower,Math.min(upper,Math.round(old+paceDelta(delta))));
+    if(old===next)continue;
+    relSetNum(who,next);
+    if(emperor)state.relationships[who].type='宠爱';
+  }
 }
 // 只在位份真正升高时结算一次。复位仍赐衣料和银子，已在囊中的专属首饰不再重发。
 function grantPromotionGifts(rank,localGrant){
@@ -436,55 +519,7 @@ function grantPromotionGifts(rank,localGrant){
 }
 function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   if(!patch||state?.butterflyEnd)return[];
-  // 先结算本场实绩，再统一走位份闸门；对象式回写也要执行升降后的落账。
-  patch={...patch};
-  for(const key of Object.keys(patch))if(['scrollProgress','keepsakeBook','dressLayers','romance'].includes(key.split('.')[0]))delete patch[key];
-  if(patch.emperor&&typeof patch.emperor==='object'){
-    for(const field of ['contact','intimacy','memories','absence','hisState','privateMood']){
-      const key='emperor.'+field;
-      if(Object.hasOwn(patch.emperor,field)&&!Object.hasOwn(patch,key))patch[key]=patch.emperor[field];
-    }
-  }
-  delete patch.emperor; // 御前见闻只从宫人实际说出的传闻入账
-  if(fastPace(state)){
-    // 把整块数值回写归到相同的校验入口；不改动模型给的剧情、时间、道具实体。
-    const expand=(key,fields=null)=>{
-      const v=patch[key];
-      if(!v||typeof v!=='object'||Array.isArray(v))return;
-      const left={...v};
-      for(const [field,val] of Object.entries(v)){
-        if(fields&&!fields.includes(field))continue;
-        const path=key+'.'+field;
-        if(!Object.hasOwn(patch,path))patch[path]=val;
-        delete left[field];
-      }
-      if(Object.keys(left).length)patch[key]=left;else delete patch[key];
-    };
-    expand('protagonist',['attributes','skills','silver','constitutionBase']);
-    expand('protagonist.attributes',['体质','外貌','忌惮']);
-    expand('protagonist.skills');
-    for(const k of Object.keys(patch)){
-      if(/^(?:protagonist\.(?:skills\.[^.]+|attributes\.(?:体质|外貌|忌惮)|silver|constitutionBase)|rankProg\.merit)$/.test(k)){
-        if(typeof patch[k]==='number'){
-          patch[k]=paceValue(getPath(state,k),patch[k]);
-          if(k==='protagonist.silver')patch[k]=Math.max(0,patch[k]);
-        }
-      }
-    }
-  }
-  const proposedRank=patch['protagonist.rank']??patch.protagonist?.rank;
-  delete patch['protagonist.rank'];
-  delete patch['protagonist.rankEpithet']; // 普通剧情及晋位不能另赐或抹掉封号
-  if(patch.protagonist&&typeof patch.protagonist==='object'&&!Array.isArray(patch.protagonist)){
-    const {name,age,adult,rank,rankEpithet,dead,alive,points,appearance,avatar,wardrobeFabrics,wardrobe,maids,family,familyBackstory,origin,pregnancy,...rest}=patch.protagonist;
-    patch.protagonist=rest;
-  }
-  if(patch.rankBreak!=null){
-    const grant=patch.rankBreak;
-    delete patch.rankBreak;
-    patch.rankBreak=grant;
-  }
-  if(typeof proposedRank==='string'&&proposedRank.trim())patch['protagonist.rank']=proposedRank.trim();
+  patch=normalizeCourtPatch(patch);
   const __snap=statSnapshot(); // 本补丁的起点：结束后算差额，当场弹小窗，不等旬末
   const majors=[];
   _relBlockedGains=[];
@@ -495,48 +530,39 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   const ownServants=new Set(servantRows().map(({id})=>id));
   const servantBefore=new Map([...ownServants].map(id=>[id,servantAffinity(id)])),servantMoods=new Map();
   const pb=patch['protagonist.constitutionBase'];
-  if(typeof pb==='number')baseCap=Math.max(baseCap,Math.round(pb)); // 同补丁先抬根基，再按新根基钳气血
-  for(const key in patch){
-    let k=key;
-    if(DIALOGUE_PROPOSAL_FIELDS.includes(k.split('.')[0])||
-       ['dialogueReceipts','dialogueTaskSeq','dialogueTaskClosed','inviteTurn'].includes(k.split('.')[0]))continue;
-    const relPath=/^relationships\.([^.]*)((?:\..*)?)$/.exec(k);
-    if(relPath){
-      if(typeof Romance!=='undefined'&&Romance.reserved(state,relPath[1]))continue;
-      const id=canonicalSceneWho(relPath[1]);
-      if(id)k='relationships.'+id+relPath[2];
+  if(typeof pb==='number')baseCap=Math.max(30,Math.round(pb));
+  for(const [k,proposal] of Object.entries(patch)){
+    if(dgNow&&(k==='relationships'||k.startsWith('emperor.')||k==='protagonist.rank'||
+      k==='protagonist.attributes.外貌'||k==='protagonist.attributes.忌惮'))continue;
+    if(k==='relationships'){settleRelationshipProposals(proposal,castSet,buffBefore,ownServants);continue}
+    if(['emperorFavor','emperorStory','npcArc','npcMemory','servantNote'].includes(k)){
+      if(!patchRecord(proposal))continue;
+      const seen=new Set();
+      for(const [w,value] of Object.entries(proposal)){
+        const id=canonicalSceneWho(w),n=state.npcs?.[id];
+        if(!n||seen.has(id)||npcStoryExit(state,id))continue;
+        if(k==='emperorFavor'){
+          if(!patchNumber(value)||!isConsortNpc(id,n))continue;
+          const old=Number(n.favor)||0,change=Math.max(-8,Math.min(8,value-old));
+          n.favor=clamp01_100(old+paceDelta(change));
+          if(Math.abs(n.favor-old)>=8)majors.push('帝宠「'+id+'」');
+        }else{
+          if(typeof value!=='string'||!value.trim())continue;
+          const note=value.trim().slice(0,120);
+          if(k==='emperorStory'&&isConsortNpc(id,n))n.emperorStory=note;
+          else if(k==='npcArc'&&!n.lifeArc?.rev)n.arc=note;
+          else if(k==='npcMemory'||k==='servantNote'&&ownServants.has(id)&&relInCast(id,castSet))npcMemoryAdd(id,note);
+        }
+        seen.add(id);
+      }
+      continue;
     }
-    if(['protagonist','world','protagonist.attributes','protagonist.skills'].includes(k)&&
-      (!patch[key]||typeof patch[key]!=='object'||Array.isArray(patch[key])))continue;
-    if(k==='world'){
-      const {emperor,year,era,heirs,residence,mainPalace,mainConsort,extraPalaces,residenceRegistry,residenceOrders,residenceHistory,...world}=patch[key];
-      patch[key]=world;
-    }
-    if(/^world\.(?:residence|mainPalace|mainConsort|extraPalaces|residenceRegistry|residenceOrders|residenceHistory)(?:\.|$)|^residenceMove(?:\.|$)/.test(k))continue;
-    if(k==='log'||/^(?:familyHouse|hospital|officeAudit|xunBook|library|openingRoute|chronicle)(?:\.|$)|^protagonist\.(?:family|origin|familyBackstory)(?:\.|$)/.test(k))continue;
-    if(k==='npcs'||k.startsWith('npcs.')||k==='avatarMap'||k.startsWith('avatarMap.'))continue; // 人物档案/头像由 dossier 与前端分配管理；拒绝模型整表覆盖
-    if(k==='servants'||k.startsWith('servants.')||k==='servantIds'||k.startsWith('servantIds.')||k==='servantMeta'||k.startsWith('servantMeta.')||k==='protagonist.maids')continue; // 宫人账、编制与派属名单由前端管理
-    if(/^protagonist\.attributes\.(交际|手段|威望|孕率)$/.test(k))continue; // 交际／手段已撤；威望并入忌惮；孕率是派生值，不接受回写
-    if(dgNow&&(/^relationships(?:\.|$)/.test(k)||/^emperor\./.test(k)||/^protagonist\.rank$/.test(k)||/^protagonist\.attributes\.(外貌|忌惮)$/.test(k)))continue; // 易容期间：这些账记在被冒名者名下，不落到主控身上
-    if(/^(?:mainBeat|lifeScroll|endingSeen|turn|time|paceTrail|world\.(?:emperor|year|era)|protagonist\.(?:name|age|adult|dead|alive))(?:\.|$)/.test(k))continue; // 身份、年龄和结局由本地规则判定
-    if(k==='emperorFavor'){ // 帝宠变动：{称谓: 新值}
-      const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(!n)continue;const old=Number(n.favor)||0;n.favor=clamp01_100(paceValue(old,obj[w]));if(Math.abs(n.favor-old)>=8)majors.push(`帝宠「${w}」`)}
-      continue}
-    if(k==='emperorStory'){ // 帝与某人的旧事：{称谓: "一句话"}，覆盖式更新
-      const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n)n.emperorStory=String(obj[w]||'').slice(0,120)}
-      continue}
-    if(k==='npcArc'){ // 各人眼下的事：{称谓: "一句话（含期限）"}
-      const obj=patch[k]||{};for(const w in obj){const n=state.npcs?.[canonicalSceneWho(w)];if(n&&!n.lifeArc?.rev)n.arc=String(obj[w]||'').slice(0,120)}
-      continue}
-    if(/^(?:wisdomPractice|courtPlan|npcLife|npcLifeChoice|npcSpyReports|spyLeverages|leverageDiscoveries|gardenLeverageTrial|courtIntel|npcTastes|cityMarket|lastTeahouseMonth)(?:\.|$)/.test(k))continue; // 暗账和眼线仅从正式结算入口入档
-    if(k==='npcMemory'){ // 事件记忆账：{称谓: "一句具体的旧账"}——当众发难、结盟许诺、结怨服软等值得翻的旧事
-      const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(w,obj[w]);
-      continue}
     if(k==='servantMood'){ // 兼容旧回包，当面有实质反应但未回写好感时才折算
-      const obj=patch[k]||{},applied=new Set();
+      if(!patchRecord(proposal))continue;
+      const obj=proposal,applied=new Set();
       for(const w in obj){
         const id=canonicalSceneWho(w)||w;
-        const n=state.npcs?.[id],sv=n?.servant;if(!ownServants.has(id)||!sv||applied.has(id)||dgNow||!relInCast(id,castSet))continue;
+        const n=state.npcs?.[id],sv=n?.servant;if(!ownServants.has(id)||!sv||npcStoryExit(state,id)||applied.has(id)||dgNow||!relInCast(id,castSet))continue;
         const mood=String(obj[w]||'');
         const d=mood==='感激'?3:(mood==='心虚'?-2:(mood==='不安'?-1:(mood==='寒心'?-3:0)));
         if(!d)continue;
@@ -545,16 +571,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       }
       continue;
     }
-    if(k==='servantNote'){ // 宫人与主控之间的旧账：{姓名: "一句具体的事"}
-      const obj=patch[k]||{};for(const w in obj)npcMemoryAdd(canonicalSceneWho(w)||w,obj[w]);
-      continue;
-    }
-    if(k==='secrets'){ // 隐秘与把柄：learn 让主控掌握一条（查证交付/交底），add 新立秘密，use 用掉一条把柄
-      const v=patch[k]||{};
-      if(Array.isArray(v.add))for(const a of v.add)secretAdd(a&&a.who,a&&a.text,a&&a.kind);
-      if(Array.isArray(v.learn))for(const l of v.learn)secretLearn(l&&(l.id||l.who));
-      if(Array.isArray(v.use))for(const id of v.use)secretUse(id);
-      continue}
     if(k==='factions'){ // 派系账：只认白名单字段；实力由成员忌惮推导；瓦解须过前端条件
       const obj=patch[k];
       if(obj&&typeof obj==='object'&&!Array.isArray(obj))for(const nm in obj){
@@ -582,14 +598,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       }
       continue;
     }
-    if(/^(?:turn|fastPace|paceTrail|dressLayers|wardrobeOrders|wardrobeOwned|courtyardPlanting|socialVisits)(?:\.|$)/.test(k))continue; // 回合数前端自管
-    if(k==='protagonist.points'||k==='system.points')continue; // 积分只按任务兑现由前端发放：模型的回写一律不认，免得凭空多出积分
-    if(/^protagonist\.(appearance|avatar|wardrobeFabrics|wardrobe)(\.|$)/.test(k)||(k==='protagonist'&&(!patch[k]||typeof patch[k]!=='object'||Array.isArray(patch[k]))))continue;
-    if(/^(?:palaceOffice|feastOffice|schemes|schemeMeta|layoutReveal|layoutResults|spyLeverages|lastFestSerial|wardrobeFeastAttire)(?:\.|$)/.test(k))continue; // 宫权、案卷和入席只由本地结算
-    if(k==='allowance'||k.startsWith('allowance.'))continue; // 份例和发放记录由前端管理
-    if(k==='studio'||k.startsWith('studio.'))continue; // 墨妙斋已经本地结算，模型不能重写作品账
-    if(k==='time'||k.startsWith('time.'))continue; // 日历前端自管，模型不能改变晋位窗口
-    if(/^(?:outsidePalace|disguise)(?:\.|$)/.test(k))continue; // 宫门通行由前端管理，已停用易容
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]],{fromModel:true});continue} // 行囊入库（前端合并件数）
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
       const wasActive={}; // 只认「本来就是进行中、这一轮被模型改成已兑现」的条目：新立的、重复发来的都不算任务完成
@@ -643,58 +651,8 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       for(const x of arr){const it=parseLegacyItem(x,label);if(it)addToInventory([it],{fromModel:true})}
       continue;
     }
-    if(k==='inventory'||k.startsWith('inventory.'))continue; // 只认上面的 inventory.add，防止整表或逐字段改道具
-    if(/^(topGrant|courtRankChoice|epithetPetition|protagonist\.rankEpithet|statePatch|heqinFinale|heqinCompletedLines|familyHouse|openingRoute|mainLine|fanScroll|courtCrisis|playerIllness|butterflyKnown|butterflyGreetingHandled|butterflyTask|butterflyEnd)(\.|$)/.test(k))continue;
-    if(/^(pregnancy|postpartumUntil|heirs|bedchamber|chamberIntel|nightForce|xunDawn|xunIntent)(\.|$)|^protagonist\.pregnancy(\.|$)/.test(k)||k==='world.heirs')continue; // 孕事/皇嗣/承宠账由前端结算：模型不得直接改写
-    if(/(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(k))continue;
-    let v=patch[key];
-    if(v===undefined||v===null)continue; // 空值不参与结算，避免整块字段被 null 冲掉
-    /* 好感只记在场的人：没有照面、没说上话的人，不上涨好感（下降照常，后果可以隔着宫墙传到）。
-       模型爱在旁白里提一句就顺手加好感，这里直接把没到场的那一笔拦掉，连变化条一起撤。 */
-    if(/^relationships\./.test(k)){
-      const mm=/^relationships\.(.+?)\.(value|type|note)$/.exec(k);
-      const who=mm?mm[1]:k.slice('relationships.'.length);
-      if(ownServants.has(who)){
-        if(dgNow||!relInCast(who,castSet))continue;
-        if(mm?.[2]==='type')continue;
-        if(!mm||mm[2]==='value'){
-          const value=typeof v==='object'?v.value:v;
-          if(value==null||value===''||!Number.isFinite(Number(value)))continue;
-          const bond=clamp01_100(Number(value));
-          v=mm?bond:{...(typeof v==='object'?v:{}),type:'好感',value:bond};
-        }
-      }
-      if(!mm||mm[2]==='value'){
-        v=paceRelationshipValue(who,v,buffBefore[who]??0);
-        const nv=Number(v&&typeof v==='object'?v.value:v);
-        if(Number.isFinite(nv)&&nv>(relValueOf(who)??0)&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
-          _relBlockedGains.push(who);continue;
-        }
-      }
-    }
-    if(k==='relationships'&&(typeof v!=='object'||Array.isArray(v)))continue; // 整表只能是对象：字符串/数组不接
-    if(k==='relationships'&&v&&typeof v==='object'&&!Array.isArray(v)){ // 整表回写：逐人筛，只留下降、在场与帝
-      const keep={};
-      for(const name in v){
-        if(typeof Romance!=='undefined'&&Romance.reserved(state,name))continue;
-        const who=canonicalSceneWho(name)||name,rv=paceRelationshipValue(who,v[name],buffBefore[who]??0);
-        if(['__proto__','constructor','prototype'].includes(who))continue;
-        const nv=rv&&typeof rv==='object'?Number(rv.value):Number(rv);
-        const cur=(state.relationships||{})[who];
-        const ov=cur&&typeof cur==='object'?Number(cur.value):Number(cur);
-        if(Number.isFinite(nv)&&nv>((Number.isFinite(ov)?ov:0))&&!isEmperorRelKey(who)&&!relInCast(who,castSet)){
-          _relBlockedGains.push(who);continue;
-        }
-        if(ownServants.has(who)){
-          if(dgNow||!relInCast(who,castSet))continue;
-          const raw=rv&&typeof rv==='object'?rv.value:rv;
-          if(raw==null||raw===''||!Number.isFinite(Number(raw)))continue;
-          keep[who]={...(typeof rv==='object'?rv:{}),type:'好感',value:clamp01_100(Number(raw))};
-        }else keep[who]=rv;
-      }
-      v=keep;
-      if(!Object.keys(v).length)continue;
-    }
+    let v=proposal;
+    if(v==null)continue;
     if(k==='rankPush'){ // 本旬晋位确有进展或受阻：只记旬号，位份由前端核准
       const prog=rankProgOf(state);
       if(v===true||v==='true'||v===1)prog.lastPush=state.turn;
@@ -709,7 +667,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
       }
       continue}
     if(k==='rankBreakNote')continue;
-    if(/^courtTable(?:\.|$)/.test(k))continue;
     if(k==='rankBlock'){if(typeof v==='string'&&v.trim())rankProgOf(state).block=v.trim().slice(0,80);continue}
     let promotionWindow=null,grant=null,rankChoice=null,heirAid=false;
     if(k==='protagonist.rank'){ // 晋位有门槛：资未足、或晋位窗口未开又没有破格，都改不动
@@ -755,22 +712,14 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='protagonist.rank'&&!courtVacant(state,rankTitleOf(v)))continue;
     if(k==='protagonist.rank'&&rankTitleOf(v)==='皇后'&&occupyingQueen(state))continue;
     if(k==='protagonist.constitutionBase'&&typeof v==='number'){v=Math.max(30,Math.round(v));setPath(state,k,v);continue} // 体质根基 30 起，不设上限：锻炼/调理/伤病在此结算
-    if(/^rankProg(?:\.|$)/.test(k)&&k!=='rankProg.merit')continue; // 晋位排期字段由前端管，模型只能写功绩
     if(k==='rankProg.merit'&&typeof v==='number'){
       v=Math.max(0,Math.min(9,Math.round(v)));
       const prog=rankProgOf(state),before=Number(prog.merit)||0;
       if(v>before){prog.meritLog=Array.isArray(prog.meritLog)?prog.meritLog:[];prog.meritLog.push({xun:xunSerial(state.time||{}),d:v-before});if(prog.meritLog.length>6)prog.meritLog=prog.meritLog.slice(-6)}
     }
     if(/protagonist\.skills\./.test(k)&&typeof v==='number')v=Math.max(0,Math.min(SKILL_MAX,Math.round(v)));
-    else if(/^protagonist\.attributes\.(?:才华|慧心)$/.test(k))continue;
     else if(/protagonist\.attributes\./.test(k)&&typeof v==='number')v=clamp01_100(v);
     if(k==='protagonist.attributes.体质'&&baseCap>0)v=Math.min(v,baseCap); // 气血（体质）永不高于根基
-    if(v&&typeof v==='object'&&!Array.isArray(v)){ // 模型把 {"protagonist":{"attributes":{...}}} 整块写进来时按字段合并
-      if(k==='protagonist')cleanPatchAttrs(v.attributes);
-      else if(k==='protagonist.attributes')cleanPatchAttrs(v);
-      const cur=getPath(state,k);
-      if(cur&&typeof cur==='object'&&!Array.isArray(cur)){mergeDeep(cur,v);continue}
-    }
     const rankBefore=(k==='protagonist.rank')?String(((state.protagonist||{}).rank)||''):'';
     const oldLabel=rankBefore?courtLabel(rankBefore):'';
     const oldAddress=rankBefore?consortTitleOf(state.protagonist.name,rankBefore,protagonistRankParts(state).epithet,state):'';
@@ -811,8 +760,6 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         if(!localGrant)toast(`晋位：${courtLabel(v)}`,3600);
       }
     }
-    if(/\.rank$/.test(k))rankChanged=true;
-    if(/死亡|薨|病逝|暴毙/.test(k))majors.push('死亡');
   }
   for(const id of ownServants){
     const sv=servantOf(id),prev=servantBefore.get(id),current=servantAffinity(id),reaction=servantMoods.get(id);
@@ -827,7 +774,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     try{syncAvatarsToRanks()}catch(e){console.warn('[头像] 位份变动后校正失败',e)}
     residenceNormalize(state);
   }
-  try{clampStateAttrs()}catch(e){}
+  clampStateAttrs();
   checkCourtStanding(state);
   if(courtInExile())state.location='冷宫';
   longBuffAfterGains(buffBefore);
@@ -945,6 +892,7 @@ function guardDialoguePatch(p,ctx){
     if(unsupported||DIALOGUE_MANAGED_ROOTS.has(root)||root==='plots'&&key!=='plots'||
        root==='rankProg'&&(!ctx?.plotId||key!=='rankProg.merit')||
        root==='inventory'&&key!=='inventory.add'||
+       /^protagonist\.(?:family|origin|familyBackstory)(?:\.|$)/.test(key)||
        root==='protagonist'&&['energy','pregnancy','heirs','children','maids','rankProg','title','palaceOffice'].includes(prop)||
        root==='world'&&prop&&['emperor','heirs','residence','residenceOrders','residenceHistory','residenceRegistry','extraPalaces','mainPalace','mainConsort'].includes(prop))delete patch[key];
   }
@@ -1034,7 +982,7 @@ function guardDialoguePatch(p,ctx){
     else if(rest.length||!Object.hasOwn(sanitizeRelation({[prop]:patch[k]},name),prop))delete patch[k];
   }
   if(patch.protagonist&&typeof patch.protagonist==='object'){
-    const {rank,silver,salary,energy,heirs,pregnancy,children,maids,rankProg,title,palaceOffice,...other}=patch.protagonist;
+    const {rank,silver,salary,energy,heirs,pregnancy,children,maids,rankProg,title,palaceOffice,family,origin,familyBackstory,...other}=patch.protagonist;
     patch.protagonist=other;
   }
   for(const k of Object.keys(patch)){
@@ -1313,6 +1261,14 @@ function keepCourtSettlement(payload){
 }
 function settlementPatch(payload,act=null){
   const patch={...(payload.statePatch||{})};
+  // 册命窗和已核准的御前原话分别经专用入口落账。日常、后台与普通收场不自行授位。
+  if(!sceneCtx?.promotion){
+    delete patch['protagonist.rank'];
+    if(patchRecord(patch.protagonist)){
+      const {rank,...rest}=patch.protagonist;
+      patch.protagonist=rest;
+    }
+  }
   if(!act)return patch; // 顶层 todo 只供展示，不能自动变成新待办。
   for(const k of Object.keys(patch)){
     if(/^(?:energy|protagonist\.energy)(?:\.|$)/.test(k)||
