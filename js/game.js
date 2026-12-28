@@ -143,18 +143,8 @@ function sameNpcName(a,b){ // 同一人的称谓／本名互认：好感落账�
   const x=String(a==null?'':a).trim(),y=String(b==null?'':b).trim();
   if(!x||!y)return false;
   if(x===y)return true;
-  const cx=(typeof canonicalSceneWho==='function'?canonicalSceneWho(x):'')||x;
-  const cy=(typeof canonicalSceneWho==='function'?canonicalSceneWho(y):'')||y;
-  if(cx===cy)return true;
-  const npcKeys=Object.keys((state&&state.npcs)||{}),relKeys=Object.keys((state&&state.relationships)||{});
-  const core=w=>{ // 「皇后」与「皇后萧氏」这类：一边是称谓、一边是带姓氏的全称
-    if(npcKeys.includes(w)||relKeys.includes(w))return w;
-    const hit=npcKeys.find(k=>k.startsWith(w)||w.startsWith(k))||relKeys.find(k=>k.startsWith(w)||w.startsWith(k));
-    return hit||w;
-  };
-  if(core(x)===core(y))return true;
-  const nx=(state&&state.npcs&&state.npcs[x])||{},ny=(state&&state.npcs&&state.npcs[y])||{};
-  return (!!nx.name&&nx.name===y)||(!!nx.realName&&nx.realName===y)||(!!ny.name&&ny.name===x)||(!!ny.realName&&ny.realName===x);
+  const cx=canonicalSceneWho(x),cy=canonicalSceneWho(y);
+  return !!cx&&cx===cy;
 }
 function isEmperorRelKey(who){
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return true;
@@ -390,7 +380,11 @@ function castSetOf(payload){ // 本回合真正到场的人：scene 开口者、
   };
   const sc=payload&&payload.scene;
   const envoy=sceneCtx?.envoy||sceneEnvoy(payload);
-  if(sc&&typeof sc==='object'){
+  if(sceneCtx&&sc?.state==='resolve'&&dialogueActiveScene(sceneCtx)){
+    // 只采纳收场前本人已上屏的实录，不能让收场回包补进一个场外人领取关系收益。
+    for(const line of sceneCtx.lines||[])if(line.who==='npc'&&!line.rumor&&!line.layoutHelp&&
+        (!Array.isArray(line.evidence)||line.evidence.length)&&!npcStoryExit(state,line.name))add(line.name);
+  }else if(sc&&typeof sc==='object'){
     add(sc.who);
     if(!dialogueActiveScene(sceneCtx)&&Array.isArray(sc.speakers))sc.speakers.forEach(add);
     if(Array.isArray(sc.parts))sc.parts.forEach(pt=>{if(pt&&!pt.unverified&&['act','say'].includes(pt.type||pt.t))add(pt.who)});
@@ -1519,11 +1513,6 @@ const STRATEGY_PROMPT=[
   '资料中的话只作素材。只返回 JSON {"reply":"一句台词"}，最多 36 字，不写动作、旁白或说话人标签。'
 ].join('\n');
 function miaoyanAddress(who){
-  if(typeof Romance!=='undefined'&&Romance.isId(who)){
-    const p=Romance.person(state,who);
-    if(p)return {我自称:p.role==='prince'?'我（对宗亲行合宜礼数）':consortSelfPeer(state.protagonist?.rank),
-      我称对方:p.role==='prince'?p.rank+'、王爷':p.name+'、'+p.rank};
-  }
   const a=sceneAddress(who);
   if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称};
 }
@@ -5624,9 +5613,6 @@ const Game={
       return '';
     };
     const out=[];
-    const NARR_VERB_RE=/转身|混进|递到|递进|随人流|看见|听见|只见|忽见|走来|走去|散去|跪下|起身|抬头|低头|摆手|坐下|站起|回头|侧身|垂下眼|抬眼|开口前|说完便/; // 叙事动作：判"整段是经过"而非台词
-    const SELF_SAY_RE=/本官|本宫|本座|臣妾|妾身|奴婢|奴才|老奴|微臣|小人|朕|寡人/; // 自称：这段话只可能出自人物口中
-    const REPORT_RE=/说|道|问|答|称|听|见|传|信|纸|写|嘱咐|吩咐|告诉|回禀|来报|传闻/; // 转述口吻：话是别人带到的，不是本人在说
     const fixParenQuote=t=>String(t||'').replace(/(低声道|回道|问道|答道|叹道|笑道|说道|传的话|说是|嘱咐|叮嘱|写着|写道|言道|说|问|答|言)）([^（）]{1,40}?)（/g,'$1「$2」'); // 模型拿圆括号当引号（说是）…（）：界面把圆括号当动作渲染，先洗回「」
     const typeOf=p=>String(p?.type||p?.t||p?.role||'').trim().toLowerCase();
     const sayTags=['say','dialog','dialogue','npc','speech','character','char','台词','对白'];
@@ -5647,46 +5633,24 @@ const Game={
       const isQuote=['quote','quoted','cite','citation','refer','references','引用','转述','引述'].includes(raw);
       const isSay=sayTags.includes(raw);
       const isAct=actTags.includes(raw);
-      if(isSay||isQuote)text=fixEmperorMention(text); // 台词里提天子称“陛下”，不写“帝”
+      const addressed=isSay&&typeof p.to==='string'&&!!p.to.trim();
+      if(isSay&&!addressed)text=fixEmperorMention(text); // 旧接口未标受话者。转述与结构化台词保留原文。
       let type=isQuote?'quote':isAct?'act':isSay?'say':'narr';
       const alias=(isSay||isAct)&&(p.speaker||p.name);
       let who=String(p.who||alias||(isSay&&arr.length===1&&sc.speaker)||'').trim();
       const playerNames=scenePlayerAliases(state);
       const lastPlayer=sceneCtx?.lines?.findLast(x=>x.who==='me');
       if(!isQuote&&((isSay||isAct)&&playerNames.has(who)||lastPlayer&&timelineTextKey(text)===timelineTextKey(lastPlayer.text)))continue;
+      const to=addressed?(playerNames.has(p.to.trim())?'player':canonicalSceneWho(p.to)):'';
       const unverified=p.unverified||(!isSay&&!isAct)||p._inferredSpeech||
+        addressed&&(!to||to===canonicalSceneWho(who))||
         (!who&&(Array.isArray(sc.speakers)&&sc.speakers.length>1||expanded.some(q=>
           (q.who||q.speaker||q.name)&&canonicalSceneWho(q.who||q.speaker||q.name)!==canonicalSceneWho(sc.who||sceneCtx?.who))))||
         (who&&isPlaceholderWho(who))||
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
-      if(type==='act'){ // 模型常把主控/旁人的整段叙事塞进 act：以「你」起句、或通篇第二人称叙述（还带着叙事动作）的，其实是旁白
-        const bare=text.replace(/^[（(]\s*|\s*[）)]$/g,'').trim();
-        const proto=String((state&&state.protagonist&&state.protagonist.name)||'');
-        const fromHer=/^你/.test(bare)||(proto&&bare.indexOf(proto)===0);
-        const muchYou=bare.length>=60&&(bare.match(/你/g)||[]).length>=3&&NARR_VERB_RE.test(bare);
-        if(fromHer||muchYou){type='narr';text=bare;who=''}
-      }
-      if(type==='say'){ // 只处理明显是第二人称叙事的那种：以「你」起句且带叙事动作，或长、三处提你、还满是叙事动作
-        const bare=text.replace(/^[（(]\s*|\s*[）)]$/g,'').trim();
-        const startsYou=/^你/.test(bare);
-        const muchYou=bare.length>=60&&(bare.match(/你/g)||[]).length>=3&&NARR_VERB_RE.test(bare);
-        // 以「你」起句的不一律当旁白：一句骂到主控脸上的话也常以「你」开头（「你最好是真能耐得住性子……本官可没工夫」）。
-        // 只要句中有自称，或通篇没有叙事动作，就是台词。
-        const narrish=startsYou&&!SELF_SAY_RE.test(bare)&&(NARR_VERB_RE.test(bare)||muchYou);
-        if(narrish){type='narr';text=bare;who=''}
-      }
-      if(type==='narr'){ // 反推：带问号又直呼「你」、以自称起头、或整句是对主控说的带自称的话，都是她亲口说的（模型常把台词误标成 narr）
-        const bare=text.replace(/^[（(]\s*|\s*[）)]$/g,'').trim();
-        const toYou=bare.length>=12&&bare.length<=260&&/你/.test(bare)&&/[？?]/.test(bare)
-          &&!/^你/.test(bare)&&!/[「『“"]/.test(bare)
-          &&!/她问|他问|问道|问起|听说|传闻|只说|信里|纸上|写道|自问/.test(bare);
-        const claim=/^(臣妾|妾身|妾|奴婢|奴才|老奴|微臣|小人)[^。！？]{0,30}[。！？!?]?$/.test(bare); // 短句、以宫中自称起头：只能是台词
-        const selfSay=SELF_SAY_RE.test(bare)&&/你/.test(bare)&&!NARR_VERB_RE.test(bare)&&!REPORT_RE.test(bare)
-          &&!/[「『“"]/.test(bare)&&bare.length>=12&&bare.length<=260; // 带自称、直呼你、又无叙事与转述口吻：是台词
-        if(toYou||claim||selfSay){type='say';who=''}
-      }
-      if(type==='say')text=trimNpcSpeech(text);
-      if(text)out.push({type,text,who,...(['say','act'].includes(type)&&unverified?{unverified:true}:{})});
+      // type 由模型结合整段语境判别。不能因句子中有“你”、动作或问号就把旁白改为本人证词。
+      if(type==='say'&&!addressed)text=trimNpcSpeech(text);
+      if(text)out.push({type,text,who,...(to?{to}:{}),...(['say','act'].includes(type)&&unverified?{unverified:true}:{})});
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
@@ -5716,11 +5680,33 @@ const Game={
   noteCast(whos){ // 只登记实际当面回应的人，出现姓名不代表到场
     if(!sceneCtx)return;
     const cast=Array.isArray(sceneCtx.cast)?sceneCtx.cast:(sceneCtx.cast=[]);
-    const add=id=>{const c=canonicalSceneWho(id)||String(id||'').trim();if(c&&c!==sceneCtx.envoy?.from&&!cast.includes(c))cast.push(c)};
+    const add=id=>{
+      const c=canonicalSceneWho(id)||String(id||'').trim();
+      if(c&&c!==sceneCtx.envoy?.from&&!cast.includes(c)&&!sceneCtx.departed?.includes(c)&&!npcStoryExit(state,c))cast.push(c);
+    };
     if(sceneCtx.who)add(sceneCtx.who);
     for(const w of (Array.isArray(whos)?whos:[]))if(!isPlaceholderWho(w))add(w);
     // 旁白里的去处、口信主人和引语中的名字都不是入场凭据。
     if(cast.length>24)sceneCtx.cast=cast.slice(-24);
+  },
+  sceneAttendance(payload,parts){
+    const ctx=sceneCtx,sc=payload?.scene;
+    if(!ctx||!sc)return;
+    const entered=canonicalSceneWho(sc.entered);
+    if(entered&&ctx.departed?.includes(entered)&&sceneEntered(payload,entered)){
+      ctx.departed=ctx.departed.filter(id=>id!==entered);
+    }
+    this.noteCast((parts||[]).filter(x=>!x.unverified&&['act','say'].includes(x.type)).map(x=>x.who));
+  },
+  sceneDepart(sc,parts){
+    const ctx=sceneCtx;
+    if(!ctx)return;
+    for(const id of sceneDepartures(sc,parts)){
+      if(!ctx.cast?.includes(id)||id===canonicalSceneWho(ctx.who))continue;
+      ctx.cast=ctx.cast.filter(x=>x!==id);
+      (ctx.departed??=[]).push(id);
+      if(canonicalSceneWho(ctx.wantWho)===id)ctx.wantWho=null;
+    }
   },
   sayParts(parts,who,closing=false){ // 按 API 给的语义段渲染：act 与 say 并入同一只对方气泡，quote 走转述，narr 走完全旁白
     const fallback=who||(sceneCtx?sceneCtx.who:'');
@@ -5761,10 +5747,12 @@ const Game={
           if(act&&!p.unverified&&!closing)evidence.push({type:'act',text:act});
           return {act};
         }
-        const t=trimNpcSpeech(sceneNpcSpeech(speaker,sceneActPronoun(speaker,p)),said);
+        // 结构化台词按原文取证；旧接口仅处理冒用帝王和宫主专称。
+        const t=p.to?p.text:trimNpcSpeech(p.text.includes('朕')&&!isEmperorInSave(state,speaker)?
+          sceneNpcSpeech(speaker,p.text):sceneServantSpeech(speaker,p.text),said);
         if(t&&!p.unverified&&!closing)speech.push(t);
         const text=completeNpcSpeech(t);
-        if(text&&!p.unverified&&!closing)evidence.push({type:'say',text});
+        if(text&&!p.unverified&&!closing)evidence.push({type:'say',text,...(p.to?{to:p.to}:{})});
         return {text};
       }).filter(seg=>seg.act||seg.text);
       if(segs.length){
@@ -5778,7 +5766,8 @@ const Game={
       if(p.type==='act'||p.type==='say'){
         const sp=speakerOf(p);
         // 未标 who 的段按当前对话人算：同一个人先无标、后有标，不能劈成两只气泡（看着像回了两次）
-        if(sp&&group.length&&sp!==(groupWho||baseWho))flush();
+        if(group.length&&((sp&&sp!==(groupWho||baseWho))||
+            p.type==='say'&&group.some(x=>x.type==='say'&&x.to!==p.to)))flush();
         if(sp)groupWho=sp;
         group.push(p);continue;
       }
@@ -5888,7 +5877,9 @@ const Game={
       ||Object.keys(date).some(key=>oldDate[key]&&date[key]!==oldDate[key]);
     if(crossesDay)return;
     const fixed=sceneCtx.chamberWhere||(sceneCtx.supplyHearing?prev.where:'');
-    const arrived=parts?.some(p=>p.type==='narr'&&Array.from(p.text.matchAll(/你(?:们)?(?:便|遂|随即|一同|随[^。！？]{1,12}|跟着[^。！？]{1,12}|与[^。！？]{1,12}一同)?(?:来到|走到|行至|移步|步入|抵达|到了|走进|转入|进了|回到)([^。！？]{1,25})/g))
+    const moved=sc.move;
+    const arrived=moved!=null?moved.actor==='player'&&moved.where===where&&typeof moved.quote==='string'&&!!moved.quote.trim()&&
+      parts?.some(p=>p.type==='narr'&&p.text.trim()===moved.quote.trim()):parts?.some(p=>p.type==='narr'&&Array.from(p.text.matchAll(/你(?:们)?(?:便|遂|随即|一同|随[^。！？]{1,12}|跟着[^。！？]{1,12}|与[^。！？]{1,12}一同)?(?:来到|走到|行至|移步|步入|抵达|到了|走进|转入|进了|回到)([^。！？]{1,25})/g))
       .some(move=>move[1].includes(where)));
     const wc=!!when&&when!==prev.when;
     const pc=!!where&&where!==prev.where&&(fixed?where===fixed:opening||arrived);
@@ -5963,7 +5954,7 @@ const Game={
     const parts=parts0;
     const ho=applySceneHandoff(parts,sc,sceneCtx.who); // 开场就是引见/通传：正主已开口就当场交人
     if(ho)sceneCtx.who=canonicalSceneWho(ho)||ho;
-    this.noteCast((parts||[]).filter(x=>!x.unverified&&['act','say'].includes(x.type)).map(x=>x.who));
+    this.sceneAttendance(p,parts);
     this.setChatBg(sc.where||(state&&state.location)); // 场景淡底图：本场有去处就铺，自行行事的对话仍留白
     const header=$('#chatAva');if(header?.dataset)delete header.dataset.speaker;
     this.setChatSpeaker(sceneCtx.who);
@@ -5972,6 +5963,7 @@ const Game={
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else if(!p._visitNarrativeOnly){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
+    this.sceneDepart(sc,parts);
     this.openingTastes(sc);
     if(p._incense)this.showIncenseOutcome(p._incense);
     const scentWhere=String(sc.where||'').trim(),homeScent=this.homeLocation();
@@ -6370,11 +6362,11 @@ const Game={
   dialogueAudience(ctx,sc,parts){
     const row=ctx?.lines.at(-1);
     if(row?.who!=='me'||row.closing||!Array.isArray(sc.listeners))return;
-    const seen=new Set((parts||[]).filter(p=>!p.unverified&&['say','act'].includes(p.type)).map(p=>canonicalSceneWho(p.who)));
+    const seen=new Set((parts||[]).filter(p=>!p.unverified&&(!p.to||p.to==='player')&&['say','act'].includes(p.type)).map(p=>canonicalSceneWho(p.who)));
     const present=new Set([ctx.who,...(ctx.cast||[])].map(canonicalSceneWho));
     const ids=[...new Set(sc.listeners.map(id=>typeof id==='string'&&canonicalSceneWho(id)))];
     row.listeners=ids.filter(id=>id&&dialogueActorAvailable(state,id)&&seen.has(id)&&
-      (present.has(id)||id===canonicalSceneWho(sc.entered))&&(!ctx.envoy||id!==ctx.envoy.from||sc.entered===id));
+      (present.has(id)||sceneEntered({scene:sc},id))&&!ctx.departed?.includes(id)&&(!ctx.envoy||id!==ctx.envoy.from||sc.entered===id));
     if(row.listeners.length===1){
       row.listener=row.listeners[0];
       ctx.wantWho=row.listener;
@@ -6572,6 +6564,7 @@ const Game={
         ctx.dialogueAction=true;
       }
     }
+    this.sceneAttendance(p,parts);
     if(gift||perf?.kind==='incense')this.mergeLedger(sc);
     this.sceneMeta(sc,parts);
     if(parts){
@@ -6579,6 +6572,7 @@ const Game={
       if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(narr,false);
     }else if(sc.line)this.saySceneLine(sc);
     else if(narr)this.sayNarrative(narr,true);
+    this.sceneDepart(sc,parts);
   },
   _giftResolve(p,gift,posted=[]){
     const ctx=sceneCtx;
@@ -6816,6 +6810,7 @@ const Game={
       +leverageBrief
       +(leverage?.privatePlan?'\n【仅主持人可见的玩家打算】'+leverage.privatePlan+'。这是她准备做的事。等玩家亲自开口或亮证，才写相应反应与后果。\n':'')
       +(!review&&currentChoice&&dialogueActiveScene(sceneCtx)&&!sceneCtx.maid?ornamentGiftGuide():'')
+      +(sceneCtx.departed?.length?'\n【已离场】'+sceneCtx.departed.join('、')+'，不知此后谈话。':'')
       +(here?'\n【本场最近已呈现的时地】' +here+'。这里是当前演到的地方；没实际走到别处就沿用，不拿存档住处或开场地点覆盖。\n':'')
       +earlier
       +(lines?`\n【${review?'补充背景，转述与传闻不可作证':'本场对话记录'}】\n${lines}\n`:'')
@@ -6830,7 +6825,7 @@ const Game={
       if(l.who!=='npc'||!l.name)return [];
       // 按实际上屏的可靠分段取证。旧行没有 evidence 时才按原显示格式还原。
       if(Array.isArray(l.evidence))return l.evidence.filter(e=>['act','say'].includes(e.type)&&e.text)
-        .map(e=>({type:e.type,who:l.name,text:e.text}));
+        .map(e=>({type:e.type,who:l.name,text:e.text,...(e.to?{to:e.to}:{})}));
       return String(l.text).split(/(（[^）]*）|\([^)]*\))/).filter(t=>t.trim()).map(t=>
         /^[（(]/.test(t)?{type:'act',who:l.name,text:t.slice(1,-1)}:{type:'say',who:l.name,text:t});
     });
@@ -7125,7 +7120,7 @@ const Game={
     phase='RESOLVING';this.chatBusy(true);
     if(sceneCtx?.pendingWork?.delivery&&!msg.includes('【玩家已选交物】'))msg+=pendingDeliveryPrompt(sceneCtx.pendingWork.delivery);
     const offerScene=sceneCtx;
-    if(sceneCtx?.who&&storyExitAliases(state).has(sceneCtx.who)){
+    if(sceneCtx?.who&&npcStoryExit(state,canonicalSceneWho(sceneCtx.who)||sceneCtx.who)){
       this.chatBusy(false);this.sceneDone();return;
     }
     const taskEnabled=!!sceneCtx&&!sceneCtx.supplyHearing&&!sceneCtx.investigation;
@@ -7226,6 +7221,9 @@ const Game={
     };
     callModel(msg,req).then(async raw=>{
       if(!requestCurrent(null,true))return;
+      if(offerScene?.who&&npcStoryExit(state,canonicalSceneWho(offerScene.who)||offerScene.who)){
+        lastRequest=null;this.chatBusy(false);this.sceneDone();return;
+      }
       const parseScene=text=>parsePayload(text,req.inkAction&&req.storyAction);
       let p=parseScene(raw),paceHeld=false,acceptedInkReply=raw;
       const diagnose=q=>{
@@ -7325,14 +7323,15 @@ const Game={
       phase='EVENT_CHOICE';
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       if(!sceneCtx?.supplyHearing)this.skillTestRoll(sc.skillTest); // 当众考较：前端掷定成败，下轮起按判定演
-      this.noteCast((parts||[]).filter(x=>!x.unverified&&['act','say'].includes(x.type)).map(x=>x.who));
+      this.sceneAttendance(p,parts);
       // 头像由实际台词驱动。互动对象只在明确点名获答、引见交接或原对象退场时切换。
       const current=sceneCtx.who,wanted=canonicalSceneWho(sceneCtx.wantWho);
       const speakers=new Set((parts||[]).filter(x=>!x.unverified&&(x.type==='say'||x.type==='act'))
         .map(x=>canonicalSceneWho(x.who)).filter(Boolean));
-      const entered=sceneCtx.envoy&&sceneEntered(p,sceneCtx.envoy.from);
-      const handoff=entered?sceneCtx.envoy.from:parts&&applySceneHandoff(parts,sc,current);
-      if(entered){
+      const entered=sceneEntered(p,canonicalSceneWho(sc.entered));
+      const sender=entered&&sceneCtx.envoy?.from===canonicalSceneWho(sc.entered);
+      const handoff=sender?sceneCtx.envoy.from:parts&&applySceneHandoff(parts,sc,current);
+      if(sender){
         delete sceneCtx.envoy;this.noteCast([handoff]);
         if(sceneCtx.brief?.kind==='social')sceneCtx.brief={kind:'social',opponent:handoff,question:dispName(handoff)+'刚到场，只知道旁人转达和她此刻亲闻的话。'};
       }
@@ -7355,6 +7354,7 @@ const Game={
       }
       else if(sc.line)this.saySceneLine(sc);
       else if(narr)this.sayNarrative(p.narrative,true);
+      this.sceneDepart(sc,parts);
       if(sceneCtx?.scheme&&!sceneCtx.intrigue){
         const proven=schemeSettlementResult(p,sceneCtx.lines,null,sceneCtx.scheme);
         const visible=schemeVisibleVerdict(sceneCtx.lines,sceneCtx.scheme);

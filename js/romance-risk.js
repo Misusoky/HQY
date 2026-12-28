@@ -165,7 +165,7 @@ const RomanceRisk=(()=>{
     if(t.via)peers.push(find(s,t.via).holder);
     const ties=PalaceBonds.brief(s,who,peers,true);
     const receipt='见闻-'+(all(s).indexOf(t)+1)+'-'+s.turn+'-'+t.status;
-    const address=sceneAddress(who,{currentRankOnly:true});
+    const address=sceneAddress(who,{s,currentRankOnly:true});
     const playerName=s.protagonist.name,speakerName=npcLifeName(who,s);
     const issueParticipant=t.via?'转述的听者':t.kind==='letter'?speakerName+'本人奉'+playerName+'之命亲手递封好的信给'+R.label(s,t.person)+'；知道谁吩咐、亲自经手和收信人；不知道封内原文。':speakerName+'本人亲历这件事，不是听旁人转述。';
     const data={receipt,who,name:speakerName,role:n.rank,job:n.servant?.job,

@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture} from './rules-audit-fixture.mjs';
+
+function meeting(){
+  const f=fixture();
+  f.run(`cleanStart();
+    state.npcs={陆嫔:{name:'陆嫔',rank:'从四品嫔',realName:'陆宁'},章美人:{name:'章美人',rank:'正六品美人',realName:'章绫'},
+      陆贵人:{name:'陆贵人',rank:'正五品贵人',realName:'陆宁'},章美人之侍女:{rank:'宫女',servant:{role:'maid'}},
+      皇后魏氏:{rank:'正一品皇后',realName:'魏如意'},李大夫:{rank:'太医'},乌总领:{rank:'侍卫总领'},皇帝:{rank:'皇帝'}};
+    state.relationships={皇帝:{type:'宠爱',value:18},陆嫔:{type:'好感',value:1},章美人:{type:'好感',value:2}};
+    sceneWhoHint=null;sceneCtx={who:'陆嫔',cast:['陆嫔','章美人'],meta:{},lines:[],ledger:[],round:1};
+    Game.bubble=()=>{};Game.setChatBg=()=>{};Game.quoteBubble=()=>{};`);
+  return f;
+}
+
+test('存档索引不随晋降变化，重复本名和任意前缀不能指认在场人，称号只认唯一现任',()=>{
+  const {run}=meeting();
+  assert.equal(run("canonicalSceneWho('陆宁')"),'');
+  assert.equal(run("factionNpcKey(state,'陆宁')"),'');
+  assert.equal(run("sameNpcName('陆嫔','陆')"),false);
+  assert.equal(run("sameNpcName('章美人','章美人之侍女')"),false);
+  assert.equal(run("sameNpcName('皇后','皇后魏氏')"),true);
+  assert.equal(run("canonicalSceneWho('陛下')"),'皇帝');
+  run("state.npcs.陆嫔.rank='正二品贵妃';state.npcs.陆嫔.rankEpithet='淳'");
+  assert.equal(run("dispName('陆嫔')"),'淳贵妃');
+  assert.equal(run("canonicalSceneWho('淳贵妃')"),'陆嫔');
+  assert.equal(run("canonicalSceneWho('陆嫔')"),'陆嫔');
+  assert.equal(run("sceneAddress('淳贵妃').iCall"),'淳贵妃娘娘');
+  assert.equal(run("sceneAddress('章美人之侍女').对方自称"),'奴婢');
+});
+
+test('同一说话人面对玩家、上位、帝和宫人按听者分开，私下亲称须有真实交情',()=>{
+  const {run,json}=meeting();
+  run(`state.protagonist={name:'欧阳岚',rank:'正五品贵人'};
+    sceneCtx.cast.push('李大夫','皇帝');
+    const matrix=sceneCastAddress(state,'章美人',sceneCtx.cast);
+    const z=matrix.find(r=>r.who==='章美人').to;
+    const l=matrix.find(r=>r.who==='陆嫔').to;`);
+  assert.deepEqual(json('z.player'),['嫔妾','欧阳贵人']);
+  assert.deepEqual(json('z.陆嫔'),['嫔妾','陆嫔娘娘']);
+  assert.deepEqual(json('l.章美人'),['本宫','章美人']);
+  assert.deepEqual(json('l.皇帝'),['臣妾','陛下']);
+  assert.deepEqual(json("matrix.find(x=>x.who==='李大夫').to.player"),['臣','小主']);
+  assert.equal(run("miaoyanAddress('乌总领').我自称"),'我');
+  assert.equal(run("sceneAddress('乌总领').对方自称"),'卑职');
+  assert.equal(run("sceneAddress('皇后').mySelf"),'嫔妾');
+  run("state.relationships.陆嫔.value=99;state.npcMeets.陆嫔=1");
+  assert.equal(run("sceneAddress('陆嫔').亲称"),undefined);
+  run("state.npcMeets.陆嫔=8");
+  assert.match(run("sceneAddress('陆嫔').亲称"),/私下/);
+  assert.match(run("buildSceneSystem('陆嫔')"),/castAddress.*章美人/s);
+});
+
+test('私交初见不泄玩家本名，不让王爷套用宫人称呼。宿卫沿用卑职',()=>{
+  const {run,json}=meeting();
+  run(`function first(id){
+    const p={...Romance.cast[id],name:'谢川',memories:[]};
+    return JSON.parse(RomanceModel.openingMessages({s:state,p,id,first:true,near:[],place:'garden',turn:1})[1].content)
+  }`);
+  const prince=json("first('fr-yun')"),guard=json("first('fr-luo')");
+  assert.equal(prince.player.name,undefined);
+  assert.equal(prince.player.speakerSelf,'本王');
+  assert.doesNotMatch(prince.player.address,/小主|江/);
+  assert.equal(guard.player.speakerSelf,'卑职');
+  assert.equal(guard.player.address,'小主');
+  assert.doesNotMatch(guard.scene.playerReason,/行礼|见礼/);
+});
+
+test('说话、听见、援引与转述分开，第三人原话和结构化台词不被改写',()=>{
+  const {run,json}=meeting();
+  run(`const sc={who:'陆嫔',parts:[
+    {who:'陆嫔',to:'章美人',type:'say',text:'我倒记得你说「本宫的花」。'},
+    {who:'陆嫔',to:'player',type:'say',text:'你见过她说的花吗？'},
+    {who:'李大夫',type:'quote',text:'帝说先帝在此种花。'},
+    {type:'narr',text:'谁会知道你几时才把花带回去？'}]};
+    Game.sayParts(Game.sceneParts(sc));`);
+  const rows=json("Game.sceneItemReviewRows(sceneCtx)");
+  assert.equal(rows.length,3);
+  assert.equal(rows[0].text,'我倒记得你说「本宫的花」。');
+  assert.equal(rows[0].to,'章美人');
+  assert.equal(rows[1].type,'say');
+  assert.equal(rows[2].type,'narr');
+  assert.equal(run("sceneCtx.lines[2].text"),'帝说先帝在此种花。');
+  assert.deepEqual(json("sceneLinesForListener(sceneCtx.lines,'章美人').map(x=>x.text)"),[rows[0].text]);
+  assert.equal(run("castSetOf({scene:{state:'resolve',who:'李大夫',parts:[{who:'李大夫',type:'say',text:'臣在。'}]}}).has('李大夫')"),false);
+});
+
+test('离场必须引用实际旁白，再进场须有本人开口，转述、点名和旧回应不构成新听者',()=>{
+  const {run,json}=meeting();
+  run(`const gone={who:'章美人',quote:'她作别，出了角门。'};
+    const sc={departures:[gone],parts:[{type:'narr',text:gone.quote}]};
+    Game.sceneDepart({departures:[{...gone,quote:'改了的话'}]},sc.parts);
+    Game.sceneDepart(sc,[...sc.parts,{type:'say',who:'章美人',text:'我还在。'}])`);
+  assert.equal(run("sceneCtx.cast.includes('章美人')"),true);
+  run(`Game.sceneDepart(sc,sc.parts);
+    Game.recordLine('me','烦请将此物带走。');
+    const parts=[{type:'say',who:'章美人',text:'交给我。'}];
+    Game.dialogueAudience(sceneCtx,{listeners:['章美人']},parts)`);
+  assert.deepEqual(json("sceneCtx.cast"),['陆嫔']);
+  assert.deepEqual(json("sceneCtx.lines.at(-1).listeners"),[]);
+  assert.match(run("guardScenePresence({scene:{parts}},sceneCtx)"),/退场/);
+  assert.match(run("guardScenePresence({scene:{parts,entered:'章美人',entryQuote:'无凭据'}},sceneCtx)"),/退场/);
+  run(`const returning={narrative:'章美人挑帘进来。',scene:{entered:'章美人',entryQuote:'章美人挑帘进来。',parts}}`);
+  assert.equal(run("guardScenePresence(returning,sceneCtx)"),'');
+  run("Game.sceneAttendance(returning,parts)");
+  assert.deepEqual(json("sceneCtx.cast"),['陆嫔','章美人']);
+  assert.deepEqual(json("sceneLinesForListener(sceneCtx.lines,'章美人')"),[]);
+});
+
+test('移动凭本轮已显示的原文，委托他人前往不搬动玩家，越日无效',()=>{
+  const {run}=meeting();
+  run(`Game.sceneMeta({where:'檐下',when:'午后'},null,true);
+    const q='雨脚渐密，一行人已在东暖阁内。';
+    const move={actor:'player',where:'东暖阁',quote:q};
+    function go(extra={},when=''){Game.sceneMeta({where:'东暖阁',when,move:{...move,...extra}},[{type:'narr',text:q}])}
+    go({actor:'李大夫'});go({quote:'转述'});go({},'次日清晨')`);
+  assert.equal(run('sceneCtx.meta.where'),'檐下');
+  run('go()');
+  assert.equal(run('sceneCtx.meta.where'),'东暖阁');
+});

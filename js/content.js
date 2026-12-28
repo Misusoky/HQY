@@ -1014,11 +1014,11 @@ const DRESSING_PROMPT=[
 
 const SCENE_PARTS_RULES = [
 '【喜好】开场若本人亲口肯定自己的明确喜好，scene.disclosures 逐件填 {kind:"taste",stage:"done",effective:true,disclosed:true,npc:发言者键,target:本人键,topic:"food 或 color 或 style",value:标准名,quote:本人原话}。无披露省略。主控接话后改用 dialogueFacts 和 dialogueCheck:action，引用本人行，传闻、推测、否定和转述不得认作亲口表态。',
-'【知情和换人】开场只有使者到场，scene.envoy 填 {from:未到场的主人键,who:实际使者称谓}，由使者说话。口信原文用 quote，主人不列入场。本人后来确已出现并直接开口时填 scene.entered 本人键、scene.entryQuote 引用本轮 narr 或 narrative 中写明入场的原文。实际交接后填 scene.focus 为新的当面对话人。多人交谈每段写明 who，scene.listeners 仅列本轮真正听到并回应的角色键。不得凭传话替主人签收、许诺或批示。',
+'【知情和换人】开场只有使者到场，scene.envoy 填 {from:未到场的主人键,who:实际使者称谓}，由使者说话。口信原文用 quote，主人不列入场。本人后来确已出现并直接开口时填 scene.entered 本人键、scene.entryQuote 引用本轮 narr 或 narrative 中写明入场的原文。实际交接后填 scene.focus 为新的当面对话人。离场写 scene.departures:[{who,quote:逐字引用完整退场 narr}]。主谈者若无人接替只写告辞，等玩家收场。每个 say 写明 who 和 to（当面听者键，对玩家填 player），按两人当前身份称呼和自称。scene.listeners 仅列本轮真正听到并回应的角色键。不得凭传话替主人签收、许诺或批示。',
 '【scene.parts】先写实际开口的 speakers（按顺序，至多三人），再写 parts（总长最多 '+SCENE_TEXT_LIMIT+' 字）。每段交代一件事，有内容才写；act／say 先标本人 who，再写 text。',
 'say 直接写此人当面说的话，用中文标点收句，text 填台词本身。act 交代此人一笔可见的动作神态，同人的 act／say 挨着写。',
 'narr 交代客观经过、其他人动作、时地或物件变化，省略 who。quote 记转述、传闻和书信原话，who 标原话者，出处不明可省。也可在 narr 里用「」引用。括号留给动作。',
-'结构：{"speakers":["在场人甲"],"parts":[{"who":"在场人甲","type":"act","text":"本人可见的动作。"},{"who":"在场人甲","type":"say","text":"本人当面的话。"},{"type":"narr","text":"现场变化。"}]}',
+'结构：{"speakers":["在场人甲"],"parts":[{"who":"在场人甲","type":"act","text":"本人可见的动作。"},{"who":"在场人甲","to":"player","type":"say","text":"本人当面的话。"},{"type":"narr","text":"现场变化。"}]}',
 '【归属】scene.who 填当前接话人的在册称谓，帝填「皇帝」。实际交接时用 narr 过渡，再改 scene.who；插话者按本人身份标 who。每人只以自己的身份发言、传达或行事。',
 '【皇嗣】实龄未满两岁只写动作，不列入 speakers，不说话或引语。两至五岁只谈身边小事。宫务不让孩子代言，在场乳母开口须标她自己的 who，无合适人只写动作物件。'
 ].join('\n');
@@ -1026,14 +1026,14 @@ const SCENE_PARTS_RULES = [
 /* 开场与逐轮对话都由玩家自填，旧回复仍按原上限读入。 */
 const SCENE_REPLY_MAX_CHARS=36;
 const SCENE_REPLY_PAIR_RULE='每项动作、台词、括号和标点合计最多 '+SCENE_REPLY_MAX_CHARS+' 字。';
-const SCENE_CONTINUITY_RULE='【时地与在场】沿用上一笔已呈现的时间、地点与在场人。确实到别处时，写一笔经过并更新 scene.where；时辰实际推进才写 scene.when。委托他人外出时，各人按实际所在行动。给实际在场者发言，宫人和皇嗣按名册中所属宫室、亲生或抚养关系行动。需要新人物出场时先写实际到场。旧事取存档中已确认的经历、原话及来源；没有相应记录就从眼前起新话头。主控自己的输入已由界面呈现，不在返回的台词中重复。';
+const SCENE_CONTINUITY_RULE='【时地与在场】沿用上一笔已呈现的时间、地点与在场人。玩家实际到别处时，写出经过、更新 scene.where，填 scene.move:{actor:"player",where,quote:完整抵达旁白}；时辰实际推进才写 scene.when。委托他人外出时，各人按实际所在行动。给实际在场者发言，宫人和皇嗣按名册中所属宫室、亲生或抚养关系行动。需要新人物出场时先写实际到场。旧事取存档中已确认的经历、原话及来源；没有相应记录就从眼前起新话头。主控自己的输入已由界面呈现，不在返回的台词中重复。';
 // Few-shot examples illustrate a decision, not interchangeable plot templates.
 const SCENE_DRAMATIC_FOCUS='【戏从人起】照当下地点与来意开场。初见先自然见礼，不虚构旧交、奉召或差事。寻常寒暄可以只聊眼前；有正事，就从她自己的难处、欲求或共同约定开口。礼数写在称谓、座次、谁先开口和谁肯让步上。';
 const SCENE_KNOWLEDGE_RULE='【知情边界】按当前身份称呼。只承接本人亲历、亲耳听到或确已传到的事，开场从眼下的来意起，不罗列近况。暗流、私账、候选名单与帝设性格不属于共同回忆。第三人的消息保留来源和疑点，未相识、失联或退场者不得凭转述到场。replies 是本人已结委托，问起照实回话，不再立账。好感按实际相处和已做的事合计，称谓、提及礼物或重复确认不计，已落账的代价与收益不再计算。';
 const SCENE_MODULE = [
 SCENE_KNOWLEDGE_RULE,
 '【开场】有当面言行便用 scene，摆一个能接话的局面。开场 narrative 最多 60 字，交代时地和怎样相遇；把第一句当面话交给开口的人。冲突交代指控、依据与得失，串门问安可只寒暄。演到该主控开口或行动时停。',
-'{"hasEvent":true,"eventSource":"在册称谓","narrative":"相遇经过。","scene":{"state":"ongoing","who":"在册称谓","speakers":["在册称谓"],"when":"当场时辰","where":"实际地点","parts":[{"who":"在册称谓","type":"say","text":"本人开场白。"}]},"options":[],"statePatch":{}}',
+'{"hasEvent":true,"eventSource":"在册称谓","narrative":"相遇经过。","scene":{"state":"ongoing","who":"在册称谓","speakers":["在册称谓"],"when":"当场时辰","where":"实际地点","parts":[{"who":"在册称谓","to":"player","type":"say","text":"本人开场白。"}]},"options":[],"statePatch":{}}',
 SCENE_DRAMATIC_FOCUS,
 SCENE_PARTS_RULES,
 'eventSource 同 scene.who。只有非对话的突发事态、文书、独自发现确需选择时，才省略 scene 并写 hasEvent=true，options 给两项有实际区别的当场言行 [{id,text}]，不写 check。'

@@ -214,7 +214,8 @@ const OutsidePalace=(()=>{
       memories:(c.p.memories||[]).slice(-6),
       channel:c.face?PLACES[isCity(c.id)?c.id:'family'].name:c.via==='official'?'按章递信':'私递',
       player:c.city?'以寻常客人相见，不知宫中身份。只有来往中对方亲口自述才可视为听说。':
-        {name:state.protagonist.name,rank:courtLabel(state.protagonist.rank),address:consortHonorific(state.protagonist.rank),house:h.house},
+        {name:state.protagonist.name,rank:courtLabel(state.protagonist.rank),address:isFriend(c.id)?'按已知身份与实际交情相称':
+          c.via==='official'?consortTitleOf(state.protagonist.name,state.protagonist.rank,state.protagonist.rankEpithet,state):'按亲属关系与家中旧称相称',house:h.house},
       intent:c.face?'当面对话':actions[c.request],allowed:Object.fromEntries(c.options.map(k=>[k,
         k==='introduce'?'仅应明确请求，代问'+links[c.link].role+'是否愿意通书。须本人已同意接信才算办成，不约见，不凭空取名或提供证词':aid[k]])),
       canWait:c.canWait,canAsk:c.canAsk,canChange:c.canChange,

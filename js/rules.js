@@ -729,7 +729,7 @@ function addPending(text){ // 记一条待续琐事（去重；同一件事换�
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
   if(typeof Romance!=='undefined'&&Romance.isId(who))return Romance.label(state,who);
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
-  return (state?.courtTable&&isConsortNpc(who,state.npcs?.[who]))||state?.npcs?.[who]?.lifeArc?.rankChanged?npcLifeName(who):who;
+  return isConsortNpc(who,state?.npcs?.[who])?npcLifeName(who):who;
 }
 // 情报不等于把柄。案卷与证词底本不走模型通用写档入口。
 const COURT_GOSSIP_LEGACY_QUOTE='值夜人亲耳听见那位娘娘在小宴上逐句学话；传出来的那句刻薄话，原先那人没有说过。';
@@ -5933,7 +5933,8 @@ function rankTitleOf(name){
    详见世界书 8.5「称呼」；界面与提示词都走这里，别在各处另写一套。 */
 const ADDRESS_GRADES=[...new Set(RANK_ORDER.map(t=>RANK_GRADE[t]))];
 function addressGrade(rank){ // 册命品阶优先；未带品级的旧档使用内部位号。
-  const r=String(rank||'');
+  const r=String(rank||'').trim();
+  if(CHAMBER_BLOCK.test(r)||EMPEROR_ID_RE.test(r))return '';
   return /^(?:正|从)[一二三四五六七八九]品/.exec(r)?.[0]||RANK_GRADE[rankTitleOf(r)]||'';
 }
 function addressGradeIndex(rank){return ADDRESS_GRADES.indexOf(addressGrade(rank))}
@@ -5944,17 +5945,55 @@ function consortSelfPeer(rank){return addressIsHighRank(rank)?'本宫':'我'}
 function consortSelfBetween(s,rank,otherRank,forceUp=false){
   return forceUp||addressGradeIndex(otherRank)>addressGradeIndex(rank)?consortSelfUp(rank):consortSelfPeer(rank);
 }
+const COURT_STAFF_SELF=Object.freeze({maid:'奴婢',eunuch:'奴才',matron:'老奴',guard:'卑职',physician:'臣'});
+// 身份和受话者分开。王爷、宿卫只在私交入口取本人，不把私交名册注册成普通来客。
+function courtSpeaker(s,key,{currentRankOnly=false,person=null}={}){
+  if(key==='player'){
+    const p=s.protagonist||{},{rank,epithet}=protagonistRankParts(s);
+    return {id:key,role:'consort',rank,queen:rankTitleOf(rank)==='皇后',title:consortTitleOf(p.name,rank,epithet,s)||p.name||'主控'};
+  }
+  const privateNpc=person||(typeof Romance!=='undefined'&&Romance.isId(key)?Romance.person(s,key):null);
+  if(privateNpc)return {id:key,role:privateNpc.role==='prince'?'royalMan':'guard',rank:privateNpc.rank,title:privateNpc.name,private:true};
+  const id=courtNpcKey(s,key)||key,n=s?.npcs?.[id]||{},rank=String(n.rank||'');
+  if(isEmperorInSave(s,id))return {id,role:'emperor',rank,title:'帝'};
+  if(isDowagerOf(s,id))return {id,role:'dowager',rank,title:'太后'};
+  const queen=rank?rankTitleOf(rank)==='皇后':!currentRankOnly&&id==='皇后';
+  const rawName=npcLifeName(id,s)||n.name||id||'你';
+  const title=!s.courtTable&&!n.lifeArc?.rankChanged&&!n.rankEpithet&&rankTitleOf(id)&&
+    !rankTitleOf(rawName)&&rankTitleOf(id)===rankTitleOf(rank)?id:rawName;
+  if(queen||isConsortNpc(id,n))return {id,role:'consort',rank:rank||'皇后',queen,
+    title:queen?courtLabel('皇后',id,s):title};
+  const role=n.servant?.role||avatarRole(rank)||(s.protagonist?.maids?.includes(id)?'maid':'')||
+    (!rank?avatarRole(id):'');
+  return {id,role,rank,title};
+}
+function courtAddressBetween(from,to){
+  const staff=Object.hasOwn(COURT_STAFF_SELF,from.role);
+  const higher=to.role==='emperor'||to.role==='dowager'||to.queen&&!from.queen||
+    (to.role==='consort'&&!from.queen&&addressGradeIndex(to.rank)>addressGradeIndex(from.rank));
+  const self=staff?COURT_STAFF_SELF[from.role]:
+    from.role==='emperor'?'朕':from.role==='dowager'?'哀家':
+    from.role==='royalMan'?(to.role==='emperor'?'臣':'本王'):
+    from.role==='consort'?(to.role==='royalMan'?'我':higher?consortSelfUp(from.rank):consortSelfPeer(from.rank)):'';
+  let call=to.title;
+  if(to.role==='emperor')call='陛下';
+  else if(to.role==='dowager')call='太后娘娘';
+  else if(to.role==='royalMan')call=to.rank+'、王爷';
+  else if(to.role==='consort'){
+    if(staff)call=consortHonorific(to.rank);
+    else if(from.role==='emperor')call='人前称「'+to.title+'」，私下可称名或「你」';
+    else if((from.role==='consort'&&higher||from.role==='royalMan')&&addressIsHighRank(to.rank))call=to.title+'娘娘';
+  }else if(Object.hasOwn(COURT_STAFF_SELF,to.role)){
+    call=to.private?to.title+'、'+to.rank:to.role==='guard'?to.title+'或按职衔相称':'按本人名字或职衔相称';
+  }
+  return {self,call};
+}
 function npcSelfToPlayer(s,id){
-  const n=s?.npcs?.[id];
-  if(!n)return '';
-  if(isEmperorInSave(s,id))return '朕';
-  if(/太后/.test(n.rank||'')||/太后/.test(id))return '哀家';
-  const staffRole=n.servant?.role||avatarRole(String(n.rank||''));
-  const staffSelf={maid:'奴婢',eunuch:'奴才',matron:'老奴',guard:'卑职',physician:'臣'}[staffRole];
-  return staffSelf||(isConsortNpc(id,n)?consortSelfBetween(s,n.rank,s.protagonist?.rank):'');
+  if(!s?.protagonist||!id)return '';
+  return courtAddressBetween(courtSpeaker(s,id),courtSpeaker(s,'player')).self;
 }
 
-function consortSurname(name){const s=String(name||'').trim();return s?s.slice(0,1):''}
+function consortSurname(name){return heirNameParts({name}).surname||String(name||'').trim().slice(0,1)}
 function rankWithoutGrade(rank){
   return String(rank||'').trim().replace(/（.*?）$/,'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'').trim();
 }
@@ -6056,12 +6095,12 @@ function addressBrief(s,who='',speech=false){
   if(!s?.protagonist)return '';
   const p=s.protagonist,{rank,epithet}=protagonistRankParts(s);
   const title=consortTitleOf(p.name,rank,epithet,s)||String(p.name||'主控');
-  const roster=s.courtTable?'【本档位号】回写认人物索引，正文用名册现称：'+Object.keys(s.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id])).map(id=>id+'称'+npcLifeName(id,s)).join('；')+'。':'';
+  const roster=s.courtTable?'【本档位号】回写认人物索引，正文用名册现称：'+Object.keys(s.npcs||{}).filter(id=>isConsortNpc(id,s.npcs[id])&&!npcStoryExit(s,id)).map(id=>id+'称'+npcLifeName(id,s)).join('；')+'。':'';
   const low=courtThreshold('贵人',s),upper=courtThreshold('嫔',s);
-  const a=who&&typeof state!=='undefined'&&s===state?sceneAddress(who):null;
-  const self=a?.对方自称||a&&npcSelfToPlayer(s,canonicalSceneWho(who)||who);
+  const a=who?sceneAddress(who,{s}):null;
+  const self=a?.对方自称;
   const meeting=a?'【这次见面】对方称主控：'+a.callMe+'；主控称对方：'+a.iCall+'；主控自称：'+a.mySelf+(self?'；对方自称：'+self:'')+'。'+(a.亲称?a.亲称+'。':''):'',
-    voices=speech&&!a?Object.keys(s.npcs||{}).map(id=>{const self=npcSelfToPlayer(s,id),a=typeof state!=='undefined'&&s===state?sceneAddress(id):null;return self?npcLifeName(id,s)+'＝'+self+(a?'（称玩家'+a.callMe+'）':''):''}).filter(Boolean):[];
+    voices=speech&&!a?Object.keys(s.npcs||{}).filter(id=>!npcStoryExit(s,id)).map(id=>{const a=sceneAddress(id,{s}),self=a?.对方自称;return self?npcLifeName(id,s)+'＝'+self+(a?'（称玩家'+a.callMe+'）':''):''}).filter(Boolean):[];
   return courtTopNote(s)+roster+'【称呼】主控现称「'+title+'」'+(epithet?'，升降沿用封号「'+epithet+'」':'')+'。只有宫人当面称她「'+consortHonorific(rank)+'」，按职分自称：宫女奴婢、内侍奴才、嬷嬷老奴、侍卫卑职、太医臣。妃嫔之间按实际品阶和亲疏相称：上位称下位用姓或封号加现位号、名字或「你」；下称上时，从四品（'+upper+'）及以上在现称后加「娘娘」，正五品（'+low+'）及以下用现称；平辈用现称或按交情称名字。「小主」是宫人对低位妃嫔的称呼，不用于妃嫔互称；不能因为客气便改称小主。亲厚或知己私下可按长幼或旧例称姐姐、妹妹，人前按礼。主控对帝、太后、皇后或上位自称「'+consortSelfUp(rank)+'」，对平辈、下位和宫人自称「'+consortSelfPeer(rank)+'」。其余妃嫔同例：从四品（'+upper+'）及以上对上臣妾，对平辈和下位本宫；正五品（'+low+'）及以下对上嫔妾，对平辈和下位我。帝自称朕，旁人称陛下；太后自称哀家，旁人称太后娘娘；太医自称臣。'+meeting+(voices.length?'【各人对主控开口时的自称】'+voices.join('；')+'。按当前说话人选定对应自称；位号用于身份与相互称谓，自称使用指定的人称词。台词直接呈现人物说出口的完整话。':'');
 }
 function visitCourtesyBrief(s,guest){
@@ -6077,37 +6116,33 @@ function visitCourtesyBrief(s,guest){
   return '\n【本次来访的礼数】'+greeting+'进的是主控的住处，宾主与位次各按各的：作客的一方照自己的位次见礼，也可以主动把来意说清。';
 }
 const SCENE_GIFT_CONTINUITY='\n【送物与受礼】按当事人完整的言行理解礼貌措辞，分清接受、谢绝与尚未答复。承接已经表明的态度和已经发生的动作，以最后明确的交接为准；交接未定时，物件沿用原先的持有状态。';
-function sceneAddress(who,{currentRankOnly=false}={}){ // 按这一位的当前位号、品级和交情给具体用语
-  if(!state?.protagonist)return null;
-  const id=canonicalSceneWho(who)||who;
-  const p=state.protagonist,{rank,epithet}=protagonistRankParts(state);
-  const npc=state.npcs?.[id]||{},npcRank=String(npc.rank||'');
-  const emp=typeof UI!=='undefined'&&UI.isEmperorId?.(id);
-  const isQueen=npcRank?rankTitleOf(npcRank)==='皇后':!currentRankOnly&&/皇后/.test(id);
-  const isDowager=/太后/.test(id)||/太后/.test(npcRank);
-  const servant=isServantWho(id)||/太监|宫女|嬷嬷|女官|太医|侍卫|掌事/.test(npcRank);
-  const npcGrade=addressGrade(npcRank),myGrade=addressGrade(rank);
-  const npcHigh=isQueen||isDowager||addressGradeIndex(npcRank)>addressGradeIndex(rank);
-  const meHigh=addressGradeIndex(rank)>addressGradeIndex(npcRank);
-  const title=consortTitleOf(p.name,rank,epithet)||p.name||'主控';
-  const consort=isConsortNpc(id,npc)&&!servant;
-  const named=String(dispName(id)||npc.name||id||'你');
-  let callMe,iCall;
-  if(emp){callMe='人前称「'+title+'」，私下可称名或「你」';iCall='陛下'}
-  else if(isDowager){callMe=title;iCall='太后娘娘'}
-  else if(isQueen){callMe=title;iCall=courtLabel('皇后',id,state)+'娘娘'}
-  else if(servant){callMe=consortHonorific(rank);iCall=npcSelfToPlayer(state,id)==='卑职'?named+'或按职衔相称':'按本人名字或职衔相称'}
-  else if(consort){
-    callMe=meHigh&&addressIsHighRank(rank)?title+'娘娘':title;
-    iCall=npcHigh&&addressIsHighRank(npcRank)?named+'娘娘':named;
-  }else{callMe=title;iCall=named}
-  const intimate=consort&&!isQueen&&rankTitleOf(rank)!=='皇后'&&['close','ally'].includes(relTier(id).key);
-  return {protagonistRank:courtLabel(rank),对方身份:emp?'帝':isDowager?'太后':consort||isQueen?'妃嫔':servant?'宫人':'其他',
-    双方品级:myGrade&&npcGrade?{玩家:myGrade,对方:npcGrade,对方位次:npcHigh?'高于玩家':meHigh?'低于玩家':'同品'}:undefined,
-    callMe,iCall,mySelf:consortSelfBetween(state,rank,npcRank,emp||isQueen||isDowager),
-    peerSelf:consortSelfPeer(rank),title,
-    ...((consort||servant)&&npcSelfToPlayer(state,id)?{对方自称:npcSelfToPlayer(state,id)}:{}),
+function sceneAddress(who,{s=state,currentRankOnly=false,person=null}={}){
+  if(!s?.protagonist)return null;
+  const player=courtSpeaker(s,'player'),npc=courtSpeaker(s,who,{currentRankOnly,person});
+  const me=courtAddressBetween(player,npc),other=courtAddressBetween(npc,player);
+  const consort=npc.role==='consort',a=addressGradeIndex(player.rank),b=addressGradeIndex(npc.rank);
+  const intimate=consort&&!npc.queen&&!player.queen&&['close','ally'].includes(relTier(npc.id,s).key);
+  const role={emperor:'帝',dowager:'太后',royalMan:'王爷',consort:'妃嫔'}[npc.role]||
+    (Object.hasOwn(COURT_STAFF_SELF,npc.role)?'宫人':'其他');
+  return {protagonistRank:courtLabel(player.rank,'',s),对方身份:role,
+    双方品级:consort&&a>=0&&b>=0?{玩家:ADDRESS_GRADES[a],对方:ADDRESS_GRADES[b],对方位次:b>a?'高于玩家':a>b?'低于玩家':'同品'}:undefined,
+    callMe:other.call,iCall:me.call,mySelf:me.self,peerSelf:consortSelfPeer(player.rank),title:player.title,
+    ...(other.self?{对方自称:other.self}:{}),
     ...(intimate?{亲称:'两人私下可按彼此已知的长幼或旧例叫姐姐、妹妹，人前按现位号'}:{})};
+}
+// 单人相见只发主客一组。多人交谈补上换听者时实际要用的自称和称呼。
+function sceneCastAddress(s,who,cast){
+  const ids=[...new Set([who,...(cast||[])].map(w=>courtNpcKey(s,w)).filter(id=>id&&!npcStoryExit(s,id)))];
+  if(ids.length<2)return;
+  const people=ids.slice(0,4).map(id=>courtSpeaker(s,id)),player=courtSpeaker(s,'player');
+  return people.map(person=>{
+    const listeners=[player,...people.filter(p=>p!==person)];
+    return {who:person.id,name:person.title,grade:addressGrade(person.rank)||undefined,
+      to:Object.fromEntries(listeners.map(to=>{
+        const pair=courtAddressBetween(person,to);
+        return [to.id,[pair.self,pair.call]];
+      }))};
+  });
 }
 /* 名册纪律：妃嫔名册只由前端生成（开局、每年新人、册封），模型不得临时添人。
    世界生成的妃嫔 rank 一律带品级（正二品 贵妃）；没有品级又查无帝宠/旧事/出身传记的，
@@ -8335,10 +8370,8 @@ function npcFearOf(n,id=''){
   return isRoyalFearNpc(n,id)?100:(palaceStaffFearDefault(n)??legacyNpcFearDefault(n,id));
 }
 function factionNpcKey(s,name){
-  if(!name)return '';
-  const npcs=s.npcs||{};
-  return Object.prototype.hasOwnProperty.call(npcs,name)?name:
-    Object.keys(npcs).find(id=>npcs[id]&&(npcs[id].name===name||npcs[id].realName===name))||'';
+  const key=courtNpcKey(s,name);
+  return key&&Object.hasOwn(s.npcs||{},key)?key:'';
 }
 function factionPowerOf(f,s=state){
   if(!f||!s)return 0;
@@ -8912,12 +8945,8 @@ function applyIntervention(mode){ // 插手派系争斗的前端落账：帮的�
 const DESTINY_PLOT_ID='p-destiny';
 function mlAttr(s,k){return Number((((s||{}).protagonist||{}).attributes||{})[k])||0}
 function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能是他的本名：两处都要认
-  const rels=(s&&s.relationships)||{};
-  return Object.keys(rels).find(k=>{
-    if(/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家)$/.test(String(k)))return true;
-    if(s&&s.world&&s.world.emperor&&s.world.emperor.name===k)return true;
-    return (rels[k]&&typeof rels[k]==='object'&&rels[k].type==='宠爱');
-  })||'皇帝';
+  const rels=s?.relationships||{};
+  return Object.keys(rels).find(k=>isEmperorInSave(s,k))||'皇帝';
 }
 function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
@@ -8932,9 +8961,12 @@ function npcStoryExit(s,who,n=s?.npcs?.[who]){
   const marks=[n?.status,n?.state,n?.life,n?.health,n?.rank,n?.note,...kin.flatMap(name=>{
     const r=s.relationships?.[name];return [r?.status,r?.state,r?.note];
   })].filter(t=>typeof t==='string').flatMap(t=>t.split(/[。！？；，\n]/)).map(t=>t.trim());
-  if(n?.dead||n?.alive===false||marks.some(t=>/^(?:(?:已|因病|因伤|于[^。]{1,15})?(?:薨逝|薨|驾崩|病逝|病故|去世|过世|身故|亡故|已故|已死|死亡|殁|暴毙|遇害|身亡|仙逝|死了|死))(?:$|[（(]|于|，)/.test(t))||
+  if(n?.dead||n?.lifeArc?.dead||n?.alive===false||marks.some(t=>/^(?:(?:已|因病|因伤|于[^。]{1,15})?(?:薨逝|薨|驾崩|病逝|病故|去世|过世|身故|亡故|已故|已死|死亡|殁|暴毙|遇害|身亡|仙逝|死了|死))(?:$|[（(]|于|，)/.test(t))||
     (isDowagerOf(s,who)&&dowagerUnavailable(s)))return '已故';
   if(marks.some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:$|幽禁|禁足|囚禁|中|[（(]|已)|(?:幽禁|废黜)[（(]冷宫)/.test(t)))return '冷宫';
+  // 只取身份状态。短暂外出、转述“离宫”和尚未到期的药效都不是永久退场。
+  if(n?.left===true||n?.servant?.status==='已遣出'||[n?.status,n?.state,n?.lifeArc?.status].some(x=>
+    ['离宫','已离宫','已遣出','遣出宫','出宫归家','削籍'].includes(x)))return '离宫';
   return '';
 }
 function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧称；已换人的同姓位号不能误杀新人。
@@ -9202,11 +9234,12 @@ function npcLifeName(id,s=state){
   if(typeof Romance!=='undefined'&&Romance.isId(id))return Romance.label(s,id);
   const n=s.npcs?.[id];
   if(!n)return id;
-  if(!n.lifeArc?.rankChanged&&!(s.courtTable&&isConsortNpc(id,n)))return n.name||id;
+  // 旧档 name 本身可能是正式称谓；只在有实际册命、封号或本档自定义表时重算。
+  if(!n.lifeArc?.rankChanged&&!n.rankEpithet&&!(s.courtTable&&isConsortNpc(id,n)))return n.name||id;
   if(s.courtTable&&rankTitleOf(n.rank)==='皇后')return courtLabel('皇后',id,s)+(n.realName||'').slice(0,1)+'氏';
-  const title=consortTitleOf(n.realName||n.name||id,n.rank,'',s,id);
+  const title=consortTitleOf(n.realName||n.name||id,n.rank,n.rankEpithet||'',s,id);
   const clash=Object.entries(s.npcs).some(([other,x])=>x&&other!==id&&
-    (other===title||x.name===title||x.realName===title||((x.lifeArc?.rankChanged||s.courtTable&&isConsortNpc(other,x))&&consortTitleOf(x.realName||x.name||other,x.rank,'',s,other)===title)));
+    (other===title||x.name===title||x.realName===title||((x.lifeArc?.rankChanged||s.courtTable&&isConsortNpc(other,x))&&consortTitleOf(x.realName||x.name||other,x.rank,x.rankEpithet||'',s,other)===title)));
   return clash?n.realName||id:title;
 }
 // 引荐是日间相见，不占翻牌；模型只演是否应允，不能直接改宠爱、忌惮或位份。
@@ -12934,10 +12967,8 @@ function adjudicateEmperor(now,ctx){ // 恩宠账：相处节奏硬约束＋注�
 const CHAMBER_RANKS=/皇后|皇贵妃|贵妃|贤妃|良妃|淑妃|德妃|妃|贵嫔|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子/;
 const CHAMBER_BLOCK=/皇嗣|皇子|皇女|公主|太后|太妃|太嫔|宫女|太监|太医|侍卫|掌事|姑姑|女官|女史|乳母/;
 function isConsortNpc(id,n){
-  if(!n||!n.rank)return false;
-  const s=String(id||'')+' '+String(n.rank||'');
-  if(CHAMBER_BLOCK.test(s))return false;
-  return CHAMBER_RANKS.test(String(n.rank||''));
+  if(!n?.rank||n.servant||CHAMBER_BLOCK.test(n.rank)||EMPEROR_ID_RE.test(n.rank))return false;
+  return CHAMBER_RANKS.test(n.rank)||!!(addressGrade(n.rank)&&!avatarRole(n.rank));
 }
 function favorOf(who){
   const r=(state.relationships||{})[who];
@@ -15128,22 +15159,19 @@ const REL_TIERS=[
   {key:'close',label:'亲厚',min:50,max:69,allow:'可托事、可诉苦，会替你遮掩，也会开口求你',deny:''},
   {key:'ally',label:'知己',min:70,max:9999,allow:'可交底、可共谋、肯替你担风险',deny:''}
 ];
-function relValueOf(who){
-  const r=((state&&state.relationships)||{})[who];
+function relValueOf(who,s=state){
+  const r=s?.relationships?.[who];
   if(r==null)return null;
   if(typeof r==='object'){const v=Number(r.value);return Number.isFinite(v)?v:null}
   const v=Number(r);return Number.isFinite(v)?v:null;
 }
-function meetCountOf(who){ // 会面账：见过几次。没有这本账（旧档）返回 null，不据此封顶
-  const m=state&&state.npcMeets;
+function meetCountOf(who,s=state){ // 会面账：见过几次。没有这本账（旧档）返回 null，不据此封顶
+  const m=s?.npcMeets;
   if(!m||typeof m!=='object')return null;
   const c=Number(m[who]);
   if(Number.isFinite(c))return c;
-  const npcs=(state&&state.npcs)||{}; // 称谓与本名两种写法都能对上
-  for(const id in npcs){const n=npcs[id];
-    if(n&&(n.name===who||n.realName===who)){const v=Number(m[id]);return Number.isFinite(v)?v:0}
-  }
-  return 0;
+  const id=courtNpcKey(s,who);
+  return id&&Number.isFinite(Number(m[id]))?Number(m[id]):0;
 }
 function ensureNpcMeets(s){ // 旧档按已有好感折回见面次数，免得老关系一夜之间变成初识
   if(!s)return null;
@@ -15158,11 +15186,11 @@ function ensureNpcMeets(s){ // 旧档按已有好感折回见面次数，免得�
   s.npcMeets=m;s.npcMeetsV=1;
   return m;
 }
-function relTier(who){
-  const r=((state&&state.relationships)||{})[who]||null;
-  const raw=relValueOf(who);
+function relTier(who,s=state){
+  const r=s?.relationships?.[who]||null;
+  const raw=relValueOf(who,s);
   const v=raw==null?0:raw; // 没有账＝尚无往来，按初识算；0 也是初识，不是有隙
-  const meets=meetCountOf(who);
+  const meets=meetCountOf(who,s);
   if((r&&typeof r==='object'&&r.type==='仇恨')||v<=-20){
     // 少量旧档按正数记仇恨的深浅。提示里的好感与求援判定同向，不改写原账。
     return {key:'feud',label:'结怨',value:raw==null?null:-Math.abs(raw),meets,first:false,allow:REL_TIERS[0].allow,deny:REL_TIERS[0].deny};
@@ -16718,7 +16746,10 @@ const SECRET_POOL=[
 const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家|帝)$/; // 帝的称谓键：身份闸与归一都用
 function isEmperorInSave(s,who){
   const name=String(who||'').trim();
-  return !!name&&(EMPEROR_ID_RE.test(name)||s?.world?.emperor?.name===name||s?.relationships?.[name]?.type==='宠爱');
+  if(!name)return false;
+  const n=s?.npcs?.[name];
+  if(n?.rank&&(isConsortNpc(name,n)||CHAMBER_BLOCK.test(n.rank)||n.servant))return false;
+  return EMPEROR_ID_RE.test(name)||EMPEROR_ID_RE.test(n?.rank)||s?.world?.emperor?.name===name||s?.relationships?.[name]?.type==='宠爱';
 }
 const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——妃嫔池的「入宫/份例/请脉」口吻不配帝王身份
   {kind:'旧事',text:'{w}登基前在东宫蛰伏了七年，最信不过的就是身边人递的好话——潜邸的旧仆如今只剩一个还在御前'},
@@ -19185,12 +19216,11 @@ function guardBanquetCast(p){
   return p;
 }
 function sceneServantSelf(who){
-  const id=canonicalSceneWho(who);
-  if(!id||id===state?.protagonist?.name)return '';
-  const npc=state?.npcs?.[id];
-  const role=npc?.servant?.role||avatarClassOf(npc?.realName||npc?.name||id,npc?.rank||'');
-  return {maid:'奴婢',eunuch:'奴才',matron:'老奴',guard:'卑职',physician:'臣'}[role]||'';
+  if(!who||!state?.protagonist||who===state.protagonist.name)return '';
+  const speaker=courtSpeaker(state,who);
+  return COURT_STAFF_SELF[speaker.role]||'';
 }
+// 以下旧格式兼容仅供无受话者的老式整段台词。结构化新段落保留原话。
 function sceneServantSpeech(who,text){
   if(!text.includes('本宫'))return text;
   const proper=sceneServantSelf(who);
@@ -19298,8 +19328,45 @@ function sceneEnvoyBrief(scene){
   const sender=dispName(e.from);
   return '\n【当场】说话的是'+e.who+'，奉'+sender+'之命来。'+sender+'本人不在场。来人只知交代给自己的话和眼前所见，只能代为转达。转引原话用 quote 标原主。此刻不替原主表态、承诺或结算私交。';
 }
+function sceneDepartures(sc,parts){
+  const gone=new Set();
+  if(!Array.isArray(sc?.departures)||!Array.isArray(parts))return gone;
+  for(const row of sc.departures){
+    const id=canonicalSceneWho(row?.who),proof=row?.quote;
+    if(!id||typeof proof!=='string'||!proof.trim())continue;
+    const at=parts.findIndex(p=>p?.type==='narr'&&p.text?.trim()===proof.trim());
+    if(at<0||parts.slice(at+1).some(p=>['act','say'].includes(p?.type)&&
+        (canonicalSceneWho(p.who)===id||canonicalSceneWho(p.to)===id)))continue;
+    gone.add(id);
+  }
+  return gone;
+}
+function scenePresenceIssue(p,ctx,parts){
+  if(!ctx||!Array.isArray(parts))return '';
+  const sc=p.scene,here=new Set([ctx.who,...(ctx.cast||[])].map(canonicalSceneWho).filter(Boolean));
+  const gone=sceneDepartures(sc,parts);
+  const entering=canonicalSceneWho(sc.entered);
+  if(entering&&sceneEntered(p,entering))here.add(entering);
+  for(const part of parts){
+    if(!part||!['act','say'].includes(part.type)||part.unverified)continue;
+    const id=canonicalSceneWho(part.who)||(!part.who?canonicalSceneWho(sc.who||ctx.who):'');
+    for(const actor of [id,canonicalSceneWho(part.to)]){
+      if(!actor)continue;
+      if(npcStoryExit(state,actor)||ctx.departed?.includes(actor)&&!(actor===entering&&sceneEntered(p,actor)))
+        return '退场者不能说话、听见或经手。重新入场须有本人开口和可见的入场原文。';
+      // 开场与公开席面有各自的到场校验。私下不得用一份新名单绕开入场手续。
+      if(!ctx.banquet&&!ctx.envoy&&dialogueActiveScene(ctx)&&here.size&&!here.has(actor))
+        return '场外人不能冒领或插话。确实到场才写 entered、entryQuote 和本人当面的话。';
+    }
+  }
+  if(gone.has(canonicalSceneWho(ctx.who))&&sc.state!=='resolve'){
+    const next=sceneHandoffTarget(parts,sc,ctx.who);
+    if(!next||gone.has(next))return '此刻若无在场人接话，只写告辞，等玩家自行收场。';
+  }
+  return '';
+}
 function guardScenePresence(p,ctx){
-  if(!p||ctx?.banquet||ctx?.destiny||p._fest)return '';
+  if(!p||ctx?.destiny||p._fest)return '';
   const sc=p.scene;
   if(typeof p.narrative==='string')p.narrative=sceneNameNow(p.narrative);
   if(!sc)return ctx?.envoy?sceneEnvoyBrief(ctx):'';
@@ -19309,8 +19376,11 @@ function guardScenePresence(p,ctx){
     if(normalized?.length)sc.parts=normalized;
   }
   const parts=Array.isArray(sc.parts)?sc.parts:[];
+  const issue=scenePresenceIssue(p,ctx,parts);
+  if(issue)return issue;
+  if(ctx?.banquet)return '';
   if(typeof sc.line==='string')sc.line=sceneNameNow(sc.line);
-  for(const x of parts)if(x&&x.type!=='quote'&&typeof x.text==='string')x.text=sceneNameNow(x.text);
+  for(const x of parts)if(x&&x.type!=='quote'&&!x.to&&typeof x.text==='string')x.text=sceneNameNow(x.text);
   const e=ctx?ctx.envoy:sceneEnvoy(p);
   if(!e)return '';
   const isSender=w=>w&&(canonicalSceneWho(w)||w)===e.from;
@@ -19511,6 +19581,8 @@ function sceneLinesForListener(lines,who){
       if(!assigned)heard=true;
       return true;
     }
+    if(row.who==='npc'&&Array.isArray(row.evidence)&&row.evidence.some(p=>p.to&&p.to!=='player'))
+      return row.evidence.some(p=>p.to===who);
     return heard;
   });
 }
@@ -19536,17 +19608,26 @@ function scenePlayerAliases(s){
   if(surname&&!Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName].includes(surname)))names.push(surname);
   return new Set(names.filter(Boolean));
 }
-function canonicalSceneWho(who){ // 对话中换人守卫：只认档案在册的人物并归一到称谓 id；认不出返回 ''
-  const w=String(who||'').trim();
-  if(isPlaceholderWho(w))return '';
-  const npcs=(state&&state.npcs)||{};
-  if(npcs[w])return w;
-  for(const id in npcs){const x=npcs[id];if(x&&(x.name===w||x.realName===w||((x.lifeArc?.rankChanged||state.courtTable)&&npcLifeName(id)===w)))return id}
-  if(typeof UI!=='undefined'&&UI.isEmperorId(w)){ // 皇上/陛下/圣上等称谓：归一到帝的存档键，标题、头像、关系才找得到人
-    return Object.keys(npcs).find(id=>UI.isEmperorId(id))||Object.keys((state&&state.relationships)||{}).find(id=>UI.isEmperorId(id))||'皇帝';
+// 索引始终优先。称号、本名或职称只能在唯一指向一人时替代索引；不按名字前缀或遍历顺序猜人。
+function courtNpcKey(s,who){
+  const w=typeof who==='string'?who.trim():'';
+  if(!w||!s||isPlaceholderWho(w))return '';
+  const npcs=s.npcs||{};
+  if(Object.hasOwn(npcs,w)&&npcs[w])return w;
+  const candidates=new Set();
+  const emp=isEmperorInSave(s,w),dowager=isDowagerOf(s,w),queen=['皇后','皇后娘娘','中宫'].includes(w);
+  for(const [id,n] of Object.entries(npcs)){
+    if(!n)continue;
+    if(n.name===w||n.realName===w||emp&&isEmperorInSave(s,id)||dowager&&isDowagerOf(s,id)||
+       queen&&rankTitleOf(n.rank)==='皇后'&&!npcStoryExit(s,id)||
+       isConsortNpc(id,n)&&npcLifeName(id,s)===w)candidates.add(id);
+    if(candidates.size>1)return '';
   }
+  if(candidates.size)return candidates.values().next().value;
+  if(emp)return Object.keys(s.relationships||{}).find(id=>isEmperorInSave(s,id))||'皇帝';
   return '';
 }
+function canonicalSceneWho(who){return courtNpcKey(typeof state!=='undefined'&&state,who)}
 
 /* ============================================================ 墨妙斋（书画）
    写字作画：前端自结，不走模型。宫中每旬供给份例纸墨两幅，不费银两；

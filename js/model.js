@@ -665,7 +665,7 @@ function buildSettleMessages(userMsg,planTask=''){
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state,userMsg))+(dialogueFocus()||!sceneCtx?secretsBrief():'')
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
-      +'\n\n'+addressBrief(state)
+      +'\n\n'+addressBrief(state,dialogueFocus())
       +'\n\n'+presenceBrief(state)+'\n\n'+personaActTable()+servantFocusBrief()
       +(emperorScene?emperorSettleBrief():'')},
     {role:'user',content:String(userMsg)+(sceneCtx?.lifeMeeting?
@@ -679,10 +679,10 @@ social?'你正在《红墙引》中扮演皇帝。用他本人的口吻和行动
 social?'':NO_DIALOGUE_TICS,
 SCENE_COMMON_GROUND,
 social?EMPEROR_TALK_STYLE+'\n'+SCENE_SCOPE_RULE:TURN_STYLE,
-'【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
+'【输出】{"narrative":"","hasEvent":true,"scene":{"state":"ongoing","who":"当前对方称谓","speakers":["本轮开口的人"],"parts":[{"who":"本轮开口的人","to":"player","type":"say","text":"当面原话。"}],"ledger":["新确认的事"]},"options":[]}。玩家主动结束才收尾。本轮即使话尽也只用 ongoing，给可见回应或告辞，不替玩家写接话。ledger 每条最多 20 字。',
 SCENE_PARTS_RULES,
 social?'【言行】帝设与眼前的相处优先。她括号内是动作神态，括号外是说出口的话。未说的打算不可当承诺。':'【言行】按 npc.act 的口吻、手段和雷区，结合交情、所知和眼前局势回应。傲者对生人可冷淡，守礼也可带刺，信任后才卸下锋芒。温厚者拒绝也留余地。主控括号内是动作神态，括号外是当下说的话，未说的打算不能当成承诺。',
-'【称呼】本轮对话人按 address.callMe 称主控，address.亲称 给的是私下可用的选项。依 address.对方身份 和 双方品级 区分说话人。妃嫔间上位称下位用姓或封号加现位号、名字或「你」；下位称上位从四品及以上在现称后加「娘娘」，其余用现称；同品按真实关系。只有宫人对低位妃嫔称「小主」，妃嫔相互称呼不使用「小主」，包括句中宾语（例如惊扰、劳烦的对象）；亲厚或知己私下可沿用「姐姐／妹妹」。实际品阶以本档品级为准，不按位号字面猜测。对话中的妃嫔按 address.对方自称直接落笔，换说话人或听话人时按其当前身份与位次。每句交付自然完整的台词；帝称朕，太后称哀家，宫人按实际品阶用「小主／娘娘」，按 npcSelf 自称。iCall、mySelf、peerSelf 属于主控。人物与位号从名册取，地点用真实宫室。',
+'【称呼】address.callMe、对方自称只适用于当前对方对玩家说话，iCall、mySelf、peerSelf 属于玩家。换人时按 castAddress 中 who 对 to 的[本人自称,称对方]重新取用。妃嫔相互称呼不使用「小主」。上位称下位用现称、名字或你，下称上按实际品阶，从四品及以上加娘娘。同品按交情，亲称只限熟人私下。按名册用现称，位号不能作自称，引语保留原话。帝自称朕，太后哀家，太医臣。',
 '【旧事】soFar 只作参考。问起或有关才接续确有的约定、旧物或共历，既已办完就不重办。把柄翻到台面时写清来由，传闻沿用它的出处和真伪。',
 social?'':'【推进】有 brief 就办眼下那件事，玩家追加的其他事也逐件回应，各自记账。问事实先直答所知，或说清障碍和可查之处。暗流依局势和准备演出行动与后果，收场再核胜负；闲谈可以只让关系有变化，话尽可自然告辞。',
 social?'':SERVANT_SCENE_RULE,
@@ -796,7 +796,7 @@ function buildSceneSystem(who,interaction=false,choice){
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&keep(x.who,x.actor,x.title,x.note,x.next)).slice(0,6).map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
-    npcSelf:(typeof sceneServantSelf==='function')?sceneServantSelf(who)||undefined:undefined, // 本场双方的确切称呼（callMe/iCall/mySelf）
+    castAddress:sceneCastAddress(state,who,sceneCtx?.cast),
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历
     brief:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.brief)?sceneCtx.brief:null, // 本场戏核：目标/阻碍/得失
     scheme:(typeof sceneCtx!=='undefined'&&sceneCtx&&sceneCtx.scheme)?{who:sceneCtx.scheme.who,target:SCHEME_TARGET_TEXT[sceneCtx.scheme.target]||sceneCtx.scheme.target,severity:sceneCtx.scheme.severity,methodName:sceneCtx.scheme.methodName,exposed:!!sceneCtx.scheme.exposed}:null, // 暗流：结果由模型裁定
@@ -891,7 +891,7 @@ async function requestDressing(maid,part,item,choices,signal){
 const DIALOGUE_DECISION_RULES='先分辨每一件事的时间、授权、条件与最终去向。假设、设想、条件未成、转述、已结旧事、询问细节或单方面要求不产生任何承诺。承办人确实承领或本人正式许诺且条件已满足才填 effective:true。原单被明确叫停按 T 编号返回 taskUpdates 的 {id,op:"done",stage:"withdrawn",result:"failed",line:撤回人原话行}，包括玩家撤回自己的实物礼约。'+
   '银钱独立记账，绝不能写成物品、礼约或普通待办。实物填 asset:"item"，礼约须有具体可赠物名。区分同一句中的否认旧事与另行给付，逐笔追踪玩家原始授权、接手者与随后确认或退回。对方实际掌握款项后询问、致谢、迟疑不等于已退回；确认保留时沿用原授权和真实接手行，不能重复出资。'+
   '主控付款填 payments，每笔 status:paid（本人实收）或 held（接手代递）或 pending（尚未实交）或 refused/withdrawn（拒收/撤回）、target、carrier（代递才填）、amount、gift、basis、line。仅同额的新授权且另有实际接手加 fresh:true。来款和直付原银退回才在 dialogueFacts 报 silver。';
-const DIALOGUE_EVIDENCE_RULES='只依据已显示的实录判定。每项 line 指向本人说话或动作的 L 编号，basis 指向在先的玩家授权。逐轮尚无行号时逐字填 quote、basisQuote，注明 source 和本人。问价、出示、假设、提议、旧事、条件未满足、转述、玩笑和单方指称均不算履行。按最终有效决定逐事报告，已办过的勿重报。'+
+const DIALOGUE_EVIDENCE_RULES='只依据已显示的实录判定。who 是本人，to 是直接听者，对第三人的话不能当成向玩家承诺或交付。每项 line 指向本人说话或动作的 L 编号，basis 指向在先的玩家授权。逐轮尚无行号时逐字填 quote、basisQuote，注明 source 和本人。问价、出示、假设、提议、旧事、条件未满足、转述、玩笑和单方指称均不算履行。按最终有效决定逐事报告，已办过的勿重报。'+
   'dialogueFacts 每项提供本人行 line。实物交割按 itemTransfers 单列，凭原单退物才在 dialogueFacts 填 item。sender 和 recipient 分别为实际交出者与接手者，玩家用 player，填 item、status、gift，交出行用 line，随后接收行用 answerLine。银两填 payer、carrier、target、amount、gift 布尔值，主控用 player；直收 done，代递接手 working，退回 returned。主控付款必填 basis，金额由你综合上下文换算为以两计的 JSON 数字，最多两位小数，所有已交付银钱加 handed:true，独立再次给付加 fresh:true，直收原款已如数实际交还主控才写 stage:returned、payer:player、handed:true、line:本人退还动作、target:原收款人，跨场必填 returnId 指向原款 transferId，同场可用 paymentLine 指原授权，已扣在途银款只报 deliveryResults，第三人出资填 payerLine。册命 rank 已正式下旨才加 decreed:true，宴差 office 填 action 与 basis。'+
   'dialogueGifts 仅未履行的明确实物礼约，填 effective:true、asset:"item"、stage:promised、direction:give/receive、npc、item、count正整数、line、wait。residenceMove 仅当下正式授意，填 stage:ordered、kind:assign/build/cancel、target、palace、wait:0至3、line，只有明确授权另择空宫时加 choose:true、palace 填空串。撤令后重新正式授权须有新行并加 fresh:true，提议、旧令、转述、附条件或代为应承均填 null。';
 const DIALOGUE_AUDIT_RULES=DIALOGUE_DECISION_RULES+DIALOGUE_EVIDENCE_RULES+
@@ -2461,7 +2461,8 @@ function guardExitedStory(p,s){
       !sc.parts.some(part=>part?.who&&!named(part.who)&&/^(say|dialog|dialogue|npc|speech|character|char|台词|对白)$/i.test(String(part.type||part.t||part.role||'')))&&
       !sc.line));
   const a=clean(p.narrative);
-  if(blocked){p.hasEvent=false;delete p.scene;p.options=[];p.changes=[];p.todo=[];p.statePatch={};p.dossier=[];p._exitBlocked=true;delete p.pendingOutcome;delete p.schemeOutcome;delete p.itemOutcome;delete p.giftFollowup;delete p.proxyTransfer;}
+  // 场景整体失效时不保留任何独立提案。人物在请求期间离开属于本地状态变化。
+  if(blocked)return {hasEvent:false,narrative:'',options:[],changes:[],todo:[],statePatch:{},dossier:[],_exitBlocked:true};
   p.narrative=a;
   p.options=list(p.options,eligibleRow);
   for(const k of ['changes','todo','dossier','haremNews','npcLife','npcSpyReports','taskUpdates','dialogueGifts','dialogueFacts']){
@@ -2717,8 +2718,13 @@ function parsePayload(raw,inkForm=''){
   if(p.schemeOutcome!=null)p.schemeOutcome=String(p.schemeOutcome).toLowerCase();
   delete p.mainBeat;
   separateCourtPlan(p);
-  const result=guardExitedStory(p,typeof state==='undefined'?null:state);
-  if(inkForm&&result._exitBlocked)fail('请核对本场人物，已退场者不能再出场');
+  const owner=typeof state==='undefined'?null:state;
+  const result=guardExitedStory(p,owner);
+  if(inkForm&&result._exitBlocked){
+    // 当前听者已退场时收回这条过期回包，不应再向模型追问同一个人；其余错配仍报错。
+    const current=typeof sceneCtx!=='undefined'&&sceneCtx?.who;
+    if(!current||!npcStoryExit(owner,current))fail('请核对本场人物，已退场者不能再出场');
+  }
   return result;
 }
 
