@@ -4947,6 +4947,9 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       do row.id=prefix+turn+'-'+(++legacy);while(ids.has(row.id)||titles.has(row.id));
       ids.add(row.id);
     }
+    if(row.factionTalk&&!row.factionTalk.commit&&row.work?.due==null){
+      (row.work??={}).due=talkFactionDue(row,turn);
+    }
     if(row.work&&row.dialogueTask?.actor==='npc'&&!dialogueTaskManaged(row)&&row.work.due==null){
       // A promise to report back has a due date even if the NPC gave none.
       row.work.due=Math.min(turn,(row.createdTurn??row.touch??turn)+2);
@@ -11165,7 +11168,7 @@ function settleTalkFaction(s,ctx,v,rows){
   const commit=action==='wait'?'':action;
   row.touch=turn;
   row.factionTalk.commit=commit;
-  row.work={note:v.quote,next:commit?'等她依约行事。':'等她自己回话，可在下次见面时继续谈。',due:v.wait?turn+v.wait:row.work.due??null};
+  row.work={note:v.quote,next:commit?'等她依约行事。':'等她自己回话，可在下次见面时继续谈。',due:v.wait?turn+v.wait:talkFactionDue(row,turn)};
   npcMemoryAdd(id,row.t+' · '+row.work.note);
   return {op,row,topic:pendText(row)};
 }
@@ -11180,13 +11183,18 @@ function talkFactionTick(){
     if(f.commit&&row.work?.due!=null&&row.work.due<=(state.turn||0))closeTalkFaction(state,row,f.commit);
   }
 }
+// 约定另行回话而未报期限的沿用下旬回信。显示、取信和失败结案使用同一到期日。
+function talkFactionDue(row,turn){
+  if(Number.isInteger(row.work?.due))return row.work.due;
+  return (Number.isInteger(row.touch)?row.touch:row.createdTurn??turn)+1;
+}
 function dueTalkFactionLetter(s=state){
   const turn=s.turn||0;
   return (s.pending||[]).filter(row=>{
     const f=row.factionTalk;
-    return f&&!f.commit&&(row.work?.due??(row.touch??turn)+1)<=turn&&f.attemptTurn!==turn&&
+    return f&&!f.commit&&talkFactionDue(row,turn)<=turn&&f.attemptTurn!==turn&&
       talkFactionSource(s,f.npc)?.name===f.from;
-  }).sort((a,b)=>(a.work?.due??a.touch)-(b.work?.due??b.touch))[0]||null;
+  }).sort((a,b)=>talkFactionDue(a,turn)-talkFactionDue(b,turn))[0]||null;
 }
 function talkFactionLetterPrompt(s,row){
   if(!row)return '';
@@ -11202,7 +11210,7 @@ function talkFactionLetterPrompt(s,row){
 }
 function failDueFactionReply(s,row,note){
   const f=row?.factionTalk,turn=s.turn||0;
-  if(!f||!(s.pending||[]).includes(row)||(row.work?.due??Infinity)>turn)return null;
+  if(!f||!(s.pending||[]).includes(row)||talkFactionDue(row,turn)>turn)return null;
   const event=closeTalkFaction(s,row,'refuse',note);
   if(s===state){
     const book=npcLifeBook(s),key=[turn,f.npc,'派系/回音'].join('/');

@@ -215,3 +215,49 @@ test('只有邀请和考虑，没有承诺回话时不立待办',async()=>{
   assert.equal(run('state.pending?.length||0'),0);
   assert.equal(run('protagonistFactionOf(state)'),null);
 });
+
+async function letterRun(wait=1){
+  const f=fixture();
+  await f.turn(invite,payload('请容我回去想一想，定会亲自回信。'),{wait});
+  f.run(`next();sceneCtx=null;phase='FOCUS_SELECT';
+    const job=dueTalkFactionLetter(),letters=[],closed=[];
+    callModel=()=>new Promise((resolve,reject)=>letters.push({resolve,reject}));
+    const answer=(over={})=>letters[0].resolve(JSON.stringify({narrative:'',factionLetter:{
+      id:job.id,npc:'沈美人',decision:'join',text:'我已想清楚了，愿投娘娘这一系。',...over}}));
+    UI.showBusy=()=>{};UI.hideBusy=()=>closed.push(state.turn);
+    Game._endXunOpening=()=>true;`);
+  return f;
+}
+test('私信实际入口只结本旬本人原单，不给漏号的来信补号，换档和晚到失败均不关闭新旬等待',async()=>{
+  for(const [change,reply,expected] of [
+    ['','answer()','入系'],['','answer({id:undefined})','未成'],['','answer({npc:"王贵妃"})','未成'],
+    ['state.turn++','answer()','迟到'],['state.turn++','letters[0].reject(Error("旧信"))','迟到'],
+    ['state=JSON.parse(JSON.stringify(state))','answer()','迟到'],
+    ['job.work.note="已另约"','answer()','改口'],['job.work.due=9','letters[0].reject(Error("旧信"))','改口'],
+    ['state.pending=[JSON.parse(JSON.stringify(job))]','answer()','改口']
+  ]){
+    const {run}=await letterRun();
+    const pending=run('Game._requestFactionLetter(job)');
+    run('Game._requestFactionLetter(job)');
+    assert.equal(run('letters.length'),1);
+    run(change+';'+reply);
+    await pending;
+    assert.equal(run('closed.length'),expected==='迟到'?0:1);
+    assert.equal(run('state.pending.length'),['入系','未成'].includes(expected)?0:1);
+    assert.equal(run('state.npcs.沈美人.faction'),expected==='入系'?'含凉殿一系':'披香殿一系');
+  }
+});
+test('已承诺另行回信但没给具体日期，沿用下旬。原单重读、接口失败和旬后续办不再重复发信',async()=>{
+  const {run}=await letterRun(null);
+  assert.equal(run('job.work.due'),5);
+  run('delete job.work.due;state.pending=normalizePending(state.pending,state.turn)');
+  assert.equal(run('dueTalkFactionLetter().work.due'),5);
+  const pending=run('Game._requestFactionLetter(dueTalkFactionLetter())');
+  run('letters[0].reject(Error("未取得回信"))');
+  await pending;
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.npcs.沈美人.faction'),'披香殿一系');
+  assert.match(run('npcLifeReadyNews().find(x=>x.kind==="派系/回音").text'),/未能取得回信/);
+  run('next();Game._requestFactionLetter(job)');
+  assert.equal(run('letters.length'),1);
+});

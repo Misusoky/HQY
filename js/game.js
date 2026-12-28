@@ -54,6 +54,7 @@ function resetWorkshopDrafts(){
 }
 function cancelInFlight(){
   runEpoch++;
+  Game.cancelOpeningWork();
   resetWorkshopDrafts();
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   Game.cancelMindRead();Game._targetPick=null;
@@ -100,6 +101,10 @@ function storyInk(lane,previous){
   // 纠错共用本次行动。两份候选都作废时没有可结算的账，手动重试才开启新行动。
   if(previous&&!previous.posted&&previous.sent<2)return previous;
   return newTrialInkAction();
+}
+function xunStamp(){return {owner:state,turn:state.turn,epoch:runEpoch}}
+function xunCurrent(stamp){
+  return !!stamp&&state===stamp.owner&&runEpoch===stamp.epoch&&state.turn===stamp.turn&&palaceNoticesActive(state);
 }
 function settleAtXun(action){
   try{return action()}catch(e){
@@ -4608,9 +4613,9 @@ const Game={
   },
   nextTurn(){
     if(!state||sceneCtx?.romance||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
-    const owner=state,turn=owner.turn;
+    const stamp=xunStamp();
     const next=()=>settleAtXun(()=>UI.withSceneMotion('ink',()=>{
-      if(state===owner&&state.turn===turn)return this.advanceXun();
+      if(xunCurrent(stamp))return this.advanceXun();
     }));
     const trace=typeof RomanceRisk!=='undefined'&&RomanceRisk.forRest(state);
     return trace?RomanceTalk.beforeRest(trace,next):next();
@@ -4944,16 +4949,24 @@ const Game={
     this.scrollChatEnd();
     $('#chatOpts').innerHTML='<button class="btn btn-primary" onclick="Game.sceneDone()">继续</button>';
   },
+  cancelOpeningWork(){
+    if(this._restTicket)this.wake();
+    this._openingWork=null;
+  },
   _runNpcLife(supplyId){
-    const prompt=npcLifePrompt(),owner=state;
+    if(!palaceNoticesActive()||xunCurrent(this._openingWork))return;
+    const prompt=npcLifePrompt(),job=xunStamp();
     const settle=(patch,reason)=>{
-      if(owner!==state||!palaceNoticesActive(owner))return;
+      if(!xunCurrent(job))return;
       npcLifeStage(patch?.npcLife,patch?.courtPlan,reason);
       phase='FOCUS_SELECT';
-      if(supplyId){
+      // 读档恢复以实际展示为准。等待近况时不能先核销案卷，结案后也不再压住简报。
+      const supply=supplyId&&this.supplyForOpening(supplyId);
+      if(supply){
         this._xunSupply=true;
+        this.openSupplyCase(supply.id);
+        supply.supply.opened=true;
         syncActionState();
-        this.openSupplyCase(supplyId);
       }else if(!this._endXunOpening())this.seekPromotion();
     };
     if(state.npcLife?.journalTurn===state.turn){settle(null);return}
@@ -4962,40 +4975,45 @@ const Game={
     if(!prompt&&!plan){settle(null);return}
     phase='NARRATING';
     UI.showBusy('整理六宫近况','',false,true);
-    const epoch=runEpoch;
+    this._openingWork=job;
     const messages=[
       {role:'system',content:prompt?'你为架空古代宫廷游戏续写人物私下生活。只输出完整 JSON {"narrative":"","statePatch":{"npcLife":[]}}。按给定名册与前情推进。只交本旬的事，不写主控戏。'+
         (plan?'另将所需的 courtPlan 放入同一个 statePatch。':''):COURT_PLAN_SYSTEM},
       {role:'user',content:fmtTime()+prompt+plan}
     ];
-    callModel('',{messages,maxTokens:prompt?1100:520,timeoutMs:20000,noRetry:true,privateLife:true,expect:'privateLife'}).then(parsePrivateLife).then(patch=>{
-      if(epoch!==runEpoch||owner!==state)return;
+    const finish=(patch,err)=>{
+      if(this._openingWork!==job||!xunCurrent(job))return;
+      this._openingWork=null;
+      if(err)console.warn('[妃嫔暗账] 本旬未取得回话',err?.name);
       UI.hideBusy();
-      settle(patch);
-    },err=>{
-      if(epoch!==runEpoch||owner!==state)return;
-      console.warn('[妃嫔暗账] 本旬未取得回话',err?.name);
-      UI.hideBusy();settle(null,'未取得回话');
-    });
+      return settle(patch,err?'未取得回话':undefined);
+    };
+    return callModel('',{messages,maxTokens:prompt?1100:520,timeoutMs:20000,noRetry:true,privateLife:true,expect:'privateLife'})
+      .then(parsePrivateLife).then(patch=>finish(patch),err=>finish(null,err));
   },
   _requestFactionLetter(row){
-    const owner=state,epoch=runEpoch;
+    if(!palaceNoticesActive()||xunCurrent(this._openingWork)||!row||dueTalkFactionLetter(state)!==row)return;
+    const owner=state,job=xunStamp();
+    const match=()=>JSON.stringify([row.id,row.factionTalk,row.work]);
+    const request=match();
     const messages=[
       {role:'system',content:'你写架空宫廷游戏里一封已经到期的私信。按人物关系和约定给出明确决定。只输出 JSON，顶层必须是 narrative（空串）和 factionLetter（含原样 id 与一句本人台词 text）。不写旁白、待办或状态变更。'},
       {role:'user',content:fmtTime()+talkFactionLetterPrompt(owner,row)}
     ];
     phase='NARRATING';
     UI.showBusy('铺排中','正在等这封私信……',true);
+    this._openingWork=job;
     const finish=(letter,parsed)=>{
-      if(epoch!==runEpoch||owner!==state||!palaceNoticesActive(owner))return;
-      if(typeof letter==='string')letter={id:row.id,text:letter};
-      else if(letter&&typeof letter==='object'&&letter.id==null)letter={...letter,id:row.id};
-      if(parsed)applyTalkFactionLetter(owner,row,letter);
-      else failDueFactionReply(owner,row,'本次未能取得回信，不改变派系归属。');
+      if(this._openingWork!==job||!xunCurrent(job))return;
+      this._openingWork=null;
+      if(dueTalkFactionLetter(owner)===row&&request===match()){
+        if(parsed)applyTalkFactionLetter(owner,row,letter);
+        else failDueFactionReply(owner,row,'本次未能取得回信，不改变派系归属。');
+      }
       phase='FOCUS_SELECT';UI.hideBusy();syncActionState();
       if(!this._endXunOpening())this.seekPromotion();
     };
-    callModel('',{messages,maxTokens:1400,timeoutMs:22000,noRetry:true}).then(parsePayload)
+    return callModel('',{messages,maxTokens:1400,timeoutMs:22000,noRetry:true}).then(parsePayload)
       .then(p=>finish(p.factionLetter,true),()=>finish(null,false));
   },
   _clearPalaceNewsDisplay(){
@@ -5005,6 +5023,7 @@ const Game={
   },
   // 退回标题、换档和终章只撤下界面。不能走「记下了」，否则会核销未读消息、夜账与家书。
   _clearTurnNotices(){
+    this.cancelOpeningWork();
     this._clearPalaceNewsDisplay();
     this._questWait?.disconnect();this._questWait=null;
     if(!palaceNoticesActive())this._palaceNoticeScheduled=null;
@@ -5121,6 +5140,11 @@ const Game={
       UI.pushCard(`<article class="turncard"><div class="card-head"><div><div class="card-focus">【宫斗系统】<b>暗流得手</b></div></div>${UI.seal()}</div><div class="card-body">上一旬你没有接住${esc(n.sc.who)}的手：${esc((SCHEME_TARGET_TEXT[n.sc.target]||n.sc.target))}受损。${esc((n.changes||[]).join('；'))}</div></article>`);
     }
   },
+  supplyForOpening(id){
+    const serial=xunSerial(state.time);
+    return (state.schemes||[]).find(sc=>(id==null||sc.id===id)&&sc.supply&&!sc.done&&!sc.supply.opened&&
+      serial>=sc.fireAt&&serial>=sc.clueAt);
+  },
   _xunStartPop(){ // 旬首强制处置：固定节宴/发酵引线/琐事/暗流发难一旬之首直接弹出（hasEvent=true）；主线断档同在此补新主线
     if(!palaceNoticesActive()||phase!=='FOCUS_SELECT')return;
     if(Game._questOpen){Game._pendingXunPop=true;return;} // 主线弹窗未关：旬首处置等它关完再走
@@ -5128,10 +5152,8 @@ const Game={
     if(state.openingWoo&&!state.openingWoo.done&&xunSerial(state.time)>Number(state.openingWoo.until))delete state.openingWoo; // 头一个月过去，没人来便不再补
     if(state.schemeMeta?.tickTurn!==state.turn){this.tickOpeningSchemes();syncActionState();UI.syncFestivalBadge?.()}
     if(this.showCourtEnding())return;
-    const supply=(state.schemes||[]).find(sc=>sc.supply&&!sc.done&&xunSerial(state.time)>=sc.fireAt&&!sc.supply.opened);
+    const supply=this.supplyForOpening();
     if(supply){
-      supply.supply.opened=true;
-      syncActionState();
       this._runNpcLife(supply.id);
       return;
     }
@@ -5330,6 +5352,8 @@ const Game={
     toast(`传膳「${d.name}」，本旬余 ${mealLeft()} 次，变化记入旬末小结`);
   },
   restFlow(){ // 歇下一旬：先汇总本旬行事与真实数值变化（只读，不新增），再渐暗
+    if(!state||phase!=='FOCUS_SELECT'||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||
+      !palaceNoticesActive()||xunCurrent(this._restTicket)||xunCurrent(this._openingWork))return;
     ensureXunBook();
     const journal=beginNpcJournal();
     const title=$('#restTitle');if(title)title.textContent='歇下一旬';
@@ -5341,10 +5365,22 @@ const Game={
       '<div class="sheet-note journal-rest">六宫近况 · '+journal.draft.people.length+' 人合写一回'+(journal.ink?' · 过旬采用后计笔墨':' · 自配接口按请求计费')+'</div>':'');
     $('#dim').classList.add('on');
     $('#hotspots').classList.add('sleeping');
-    setTimeout(()=>{if($('#dim').classList.contains('on'))$('#restModal').classList.add('on')},1300);
+    const ticket=this._restTicket=xunStamp();
+    ticket.timer=setTimeout(()=>{
+      if(ticket===this._restTicket&&xunCurrent(ticket)&&phase==='FOCUS_SELECT'&&$('#dim').classList.contains('on'))
+        $('#restModal').classList.add('on');
+    },1300);
   },
-  wake(){ $('#dim').classList.remove('on');$('#hotspots').classList.remove('sleeping');$('#restModal').classList.remove('on') },
-  restNow(){UI.hideRestTip();this.wake();this.nextTurn()},
+  wake(){
+    if(this._restTicket)clearTimeout(this._restTicket.timer);
+    this._restTicket=null;
+    $('#dim').classList.remove('on');$('#hotspots').classList.remove('sleeping');$('#restModal').classList.remove('on');
+  },
+  restNow(){
+    if(!xunCurrent(this._restTicket)||phase!=='FOCUS_SELECT'||!$('#restModal').classList.contains('on'))return;
+    UI.hideRestTip();this.wake();
+    return this.nextTurn();
+  },
   dismissRest(){UI.hideRestTip();this.wake()},
   closeActResult(){
     $('#actModal').classList.remove('on');
