@@ -278,3 +278,48 @@ test('案主已离宫，即使现称被别人沿用，也按原号止案并准�
   assert.match(run('state.plots[0].note'),/已离宫/);
   assert.doesNotMatch(run('state.plots[0].note'),/已故/);
 });
+
+test('分段、同人合泡、上屏实录与收尾都保留传闻边界，可信句不殃及相邻句',()=>{
+  const {run,json}=meeting();
+  run(`const parts=[
+    {type:'act',who:'陆嫔',text:'搁下扇子。'},
+    {type:'say',who:'陆嫔',text:'我替她传个话。',to:'player',rumor:true},
+    {type:'say',who:'陆嫔',text:'我想喝茶。',to:'player'},
+    {type:'narr',text:'宫人传言有赏。',rumor:true},
+    {type:'narr',text:'旧闻待核。',verified:false},
+    {type:'act',who:'陆嫔',text:'已将赏银收讫。',rumor:true},
+    {type:'say',who:'陆嫔',text:'人都走了。',to:['player']},
+    {type:'narr',text:'你端起了茶。'}];
+    const parsed=Game.sceneParts({who:'陆嫔',parts});
+    Game.sayParts(parsed);`);
+  assert.equal(run("sceneCtx.lines.filter(r=>r.rumor).length"),3);
+  assert.equal(run("sceneCtx.lines.filter(r=>r.unverified).length"),5);
+  assert.deepEqual(json('Game.sceneItemReviewRows(sceneCtx).map(x=>x.text)'),['搁下扇子。','我想喝茶。','你端起了茶。']);
+  assert.equal(run("plotWitnesses({scene:{parts}}).some(r=>r.text==='已将赏银收讫。')"),false);
+  assert.equal(run("schemeSettlementRows(sceneCtx.lines).some(r=>r.unverified)"),false);
+  run(`Game.saySceneLine({who:'陆嫔',line:'「我也去。」',rumor:true});
+    Game.sayParts([{type:'narr',text:'待办已经妥了。'}],'陆嫔',true)`);
+  assert.equal(run("Game.sceneItemReviewRows(sceneCtx).length"),3);
+});
+
+test('场景调度需要完整实见，传闻、条件片段和委托他人不能当实际进出或换地',()=>{
+  const {run}=meeting();
+  run(`const line="章美人来了。",who='章美人';
+    const sc={entered:who,entryQuote:line,parts:[{type:'say',text:'叨扰了。',who}]};
+    const parts=[{type:'narr',text:line,rumor:true}];
+    const move={actor:'player',where:'梅林外廊',quote:'你随她走到梅林外廊。'};
+    const arrival={type:'narr',text:move.quote};
+    Game.sceneMeta({where:'水榭'},[],true);`);
+  assert.equal(run('sceneEntered({scene:sc,narrative:line},who)'),true);
+  assert.equal(run('sceneEntered({scene:sc,narrative:"别以为"+line},who)'),false);
+  assert.equal(run('sceneEntered({scene:{...sc,parts:[...parts,...sc.parts]}},who)'),false);
+  assert.equal(run('sceneEntered({scene:{...sc,parts:[{...sc.parts[0],rumor:true}]},narrative:line},who)'),false);
+  assert.equal(run('sceneDepartures({departures:[{who,quote:line}]},parts).size'),0);
+  for(const code of ['Game.sceneMeta({where:move.where},[arrival])','Game.sceneMeta({where:move.where,move},[{...arrival,rumor:true}])',
+    'Game.sceneMeta({where:move.where,move},[{...arrival,text:"假使"+arrival.text}])',
+    'Game.sceneMeta({where:move.where,move:{...move,actor:who}},[arrival])']){
+    run(code);assert.equal(run("sceneCtx.meta.where"),'水榭');
+  }
+  run("Game.sceneMeta({where:move.where,move},[arrival])");
+  assert.equal(run('sceneCtx.meta.where'),'梅林外廊');
+});

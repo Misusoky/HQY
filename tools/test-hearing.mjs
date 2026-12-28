@@ -218,7 +218,8 @@ test('跨日和擅自换地不会串进下一轮，同日同行可更新，夜�
     Game.sceneMeta({when:'十二月二十四 戌时',where:'梅林外廊'},[{type:'narr',text:'你步入梅林外廊。'}]);`);
   assert.match(run('Game.sceneContextBlock()'),/酉时｜御花园梅林/);
   assert.doesNotMatch(run('JSON.stringify(calls)'),/次日清晨|本宫住处|梅林外廊/);
-  run(`Game.sceneMeta({when:'十二月二十三 戌时',where:'梅林外廊'},[{type:'narr',text:'你随她走到梅林外廊。'}]);`);
+  run(`Game.sceneMeta({when:'十二月二十三 戌时',where:'梅林外廊',
+    move:{actor:'player',where:'梅林外廊',quote:'你随她走到梅林外廊。'}},[{type:'narr',text:'你随她走到梅林外廊。'}]);`);
   assert.match(run('Game.sceneContextBlock()'),/戌时｜梅林外廊/);
   run(`sceneCtx.chamber=true;sceneCtx.chamberWhere='养心殿';sceneCtx.meta={when:'今夜',where:'养心殿'};
     Game.sceneMeta({when:'三更',where:'本宫住处'},[{type:'narr',text:'你走到本宫住处。'}]);`);

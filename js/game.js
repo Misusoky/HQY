@@ -815,11 +815,14 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
   return majors;
 }
 // 小传只记录本轮可见事实。身份与派系由名册和专账维护，人物被提及不代表在场。
+function sceneSourceFlags(p,closing=false){
+  return {...(p?.rumor?{rumor:true}:{}),...(sceneUnverified(p)?{unverified:true}:{}),...(closing?{closing:true}:{})};
+}
 function dossierRows(p,ctx){
   if(!p||p._exitBlocked)return [];
   if(ctx)return Game.sceneItemReviewRows(ctx).filter(r=>r.type!=='player');
   const rows=Game.sceneParts(p.scene||{})||[];
-  if(!rows.length&&p.scene?.line)rows.push({type:'say',who:p.scene.who,text:p.scene.line});
+  if(!rows.length&&p.scene?.line&&!sceneUnverified(p.scene))rows.push({type:'say',who:p.scene.who,text:p.scene.line});
   if(typeof p.narrative==='string')rows.push({type:'narr',text:p.narrative});
   if(typeof p.haremNews==='string')rows.push({type:'narr',text:p.haremNews,rumor:true});
   return rows.filter(r=>typeof r.text==='string'&&!r.unverified).map(r=>
@@ -1507,17 +1510,6 @@ function plotWitnesses(payload,ctx){
     (r.type==='narr'||r.type==='player'||dialogueWitnessFor(r)&&dialogueActorAvailable(state,canonicalSceneWho(r.who))));
   if(!ctx&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
   return seen;
-}
-function witnessQuoteMatches(r,quote){
-  if(!quote||r.type==='player')return false;
-  if(r.text.trim()===quote)return true;
-  if(r.type!=='narr')return false;
-  // 长正文允许逐字引用一个或多个完整句子，不能剪掉半句中的否定、对象或条件。
-  for(let i=r.text.indexOf(quote);i>=0;i=r.text.indexOf(quote,i+1)){
-    const left=r.text.slice(0,i).trimEnd(),right=r.text.slice(i+quote.length).trimStart();
-    if((!left||/[。！？!?]$/.test(left))&&(!right||/[。！？!?]$/.test(quote)))return true;
-  }
-  return false;
 }
 function plotRequestIndex(ctx,proof,x){
   if(!ctx||ctx.banquet||ctx.pendingWork||ctx.scheme||ctx.intrigue||ctx.rivalry||
@@ -6339,15 +6331,17 @@ const Game={
       const lastPlayer=sceneCtx?.lines?.findLast(x=>x.who==='me');
       if(!isQuote&&((isSay||isAct)&&playerNames.has(who)||lastPlayer&&timelineTextKey(text)===timelineTextKey(lastPlayer.text)))continue;
       const to=addressed?(playerNames.has(p.to.trim())?'player':canonicalSceneWho(p.to)):'';
-      const unverified=p.unverified||(!isSay&&!isAct)||p._inferredSpeech||
+      const unverified=sceneUnverified(sc)||sceneUnverified(p)||p._inferredSpeech||
+        (isSay||isAct)&&p.to!=null&&typeof p.to!=='string'||
+        !isSay&&!isAct&&!isQuote&&!['narr','narration','narrative','旁白'].includes(raw)||
         addressed&&(!to||to===canonicalSceneWho(who))||
-        (!who&&(Array.isArray(sc.speakers)&&sc.speakers.length>1||expanded.some(q=>
+        ((isSay||isAct)&&!who&&(Array.isArray(sc.speakers)&&sc.speakers.length>1||expanded.some(q=>
           (q.who||q.speaker||q.name)&&canonicalSceneWho(q.who||q.speaker||q.name)!==canonicalSceneWho(sc.who||sceneCtx?.who))))||
         (who&&isPlaceholderWho(who))||
         (p.who&&alias&&p.who!==alias&&(!npcTasteKey(state,p.who)||npcTasteKey(state,p.who)!==npcTasteKey(state,alias)));
       // type 由模型结合整段语境判别。不能因句子中有“你”、动作或问号就把旁白改为本人证词。
       if(type==='say'&&!addressed)text=trimNpcSpeech(text);
-      if(text)out.push({type,text,who,...(p.childVoice!=null?{childVoice:p.childVoice}:{}),...(to?{to}:{}),...(['say','act'].includes(type)&&unverified?{unverified:true}:{})});
+      if(text)out.push({type,text,who,...(p.childVoice!=null?{childVoice:p.childVoice}:{}),...(to?{to}:{}),...(p.rumor||sc.rumor?{rumor:true}:{}),...(unverified?{unverified:true}:{})});
     }
     if(!out.length)return null;
     if(!out.some(x=>x.type==='say'||x.type==='quote')){ // parts 只给了动作/旁白、台词却落在 scene.line 上：补一句，别让这轮只剩个动作
@@ -6356,7 +6350,7 @@ const Game={
       if(line){
         const i=out.findIndex(x=>x.type==='narr'); // 台词该在旁白之前，接在动作后面
         out.splice(i<0?out.length:i,0,{type:'say',text:line,who:sc.who||'',
-          ...(!sc.who||sc.speakers?.length>1?{unverified:true}:{})});
+          ...(sc.rumor?{rumor:true}:{}),...(sceneUnverified(sc)||!sc.who||sc.speakers?.length>1?{unverified:true}:{})});
       }
     }
     let spk=sc&&sc.speakers; // 本轮开口的人（模型先定人、再写话）
@@ -6406,7 +6400,7 @@ const Game={
       ctx.departed=ctx.departed.filter(id=>id!==entered);
     }
     const actors=(parts||[]).filter(x=>!x.unverified&&!x.rumor&&['act','say'].includes(x.type)).map(x=>x.who||sc.who);
-    if(!parts?.length&&sc.line)actors.push(sc.who);
+    if(!parts?.length&&sc.line&&!sceneUnverified(sc))actors.push(sc.who);
     this.noteCast(actors);
     if(!payload._exitBlocked)for(const who of actors){
       const id=canonicalSceneWho(who),n=state.npcs?.[id];
@@ -6459,25 +6453,31 @@ const Game={
         }
       }
       // 仅取最终可见的本人台词，在补句号前拼回被动作隔开的半句。
-      const speech=[],evidence=[];
-      const segs=group.filter(p=>p.type==='act'||heirMaySay(state,speaker,p.text,p.childVoice)).map(p=>{
-        if(p.type==='act'){
-          const act=sceneActPronoun(speaker,p);
-          if(act&&!p.unverified&&!closing)evidence.push({type:'act',text:act,...(p.to?{to:p.to}:{})});
-          return {act};
+      const segs=[],lines=[],speech=[];
+      for(const p of group){
+        if(p.type!=='act'&&!heirMaySay(state,speaker,p.text,p.childVoice))continue;
+        const action=p.type==='act';
+        const raw=action?sceneActPronoun(speaker,p):p.to?p.text:
+          trimNpcSpeech(p.text.includes('朕')&&!isEmperorInSave(state,speaker)?
+            sceneNpcSpeech(speaker,p.text):sceneServantSpeech(speaker,p.text),said);
+        const text=action?raw:completeNpcSpeech(raw);
+        if(!text)continue;
+        segs.push(action?{act:text}:{text});
+        // 同人仍合一只气泡。凭据按来源分行，转述前后的可靠发言不可跨句拼接。
+        let line=lines.at(-1);
+        if(!line||sceneUnverified(line)!==sceneUnverified(p)||!!line.rumor!==!!p.rumor){
+          line={who:'npc',name:speaker,text:'',evidence:[],...sceneSourceFlags(p,closing)};
+          lines.push(line);speech.push('');
         }
-        // 结构化台词按原文取证；旧接口仅处理冒用帝王和宫主专称。
-        const t=p.to?p.text:trimNpcSpeech(p.text.includes('朕')&&!isEmperorInSave(state,speaker)?
-          sceneNpcSpeech(speaker,p.text):sceneServantSpeech(speaker,p.text),said);
-        if(t&&!p.unverified&&!closing)speech.push(t);
-        const text=completeNpcSpeech(t);
-        if(text&&!p.unverified&&!closing)evidence.push({type:'say',text,...(p.to?{to:p.to}:{})});
-        return {text};
-      }).filter(seg=>seg.act||seg.text);
+        line.text+=action?'（'+text+'）':text;
+        if(!sceneUnverified(p)&&!closing){
+          if(!action)speech[speech.length-1]+=raw;
+          line.evidence.push({type:p.type,text,...(p.to?{to:p.to}:{})});
+        }
+      }
       if(segs.length){
-        const plain=segs.map(seg=>seg.act?'（'+seg.act+'）':seg.text).join('');
-        this.bubble('npc',speaker,'',segs,[speech.join('')]);
-        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,evidence});
+        this.bubble('npc',speaker,'',segs,speech.filter(Boolean));
+        if(sceneCtx)sceneCtx.lines.push(...lines);
       }
       group=[];groupWho='';
     };
@@ -6496,7 +6496,7 @@ const Game={
         if(sceneCtx)sceneCtx.lines.push({who:'quote',name:p.who||'',text:p.text});
       }else{
         this.bubble('narr','',p.text);
-        if(sceneCtx)sceneCtx.lines.push({who:'narr',text:p.text});
+        if(sceneCtx)sceneCtx.lines.push({who:'narr',text:p.text,...sceneSourceFlags(p,closing)});
       }
     }
     flush();
@@ -6526,10 +6526,10 @@ const Game={
   saySceneLine(sc){
     const raw=sc.who||sc.speaker;
     const speaker=canonicalSceneWho(raw);
-    const trusted=(!raw||!!speaker)&&(!sc.speaker||canonicalSceneWho(sc.speaker)===speaker);
-    this.sayLine(sc.line,speaker,trusted);
+    const trusted=!sceneUnverified(sc)&&(!raw||!!speaker)&&(!sc.speaker||canonicalSceneWho(sc.speaker)===speaker);
+    this.sayLine(sc.line,speaker,trusted,sc);
   },
-  sayLine(text,who,trusted=true){ // 对方本轮话语：引号内为台词，引号外的动作/神态以（）并入同一只对方气泡
+  sayLine(text,who,trusted=true,sc=null){ // 对方本轮话语：引号内为台词，引号外的动作/神态以（）并入同一只对方气泡
     const parts=filterText(text||'').split(/\n+/).map(x=>x.trim()).filter(Boolean);
     const speaker=who||(sceneCtx?sceneCtx.who:'');
     const said=new Set();
@@ -6559,11 +6559,11 @@ const Game={
       if(!hasDialog){ // 整行都是动作神态：仍挂在对方气泡里，不另起旁白框
         const act=segs.map(seg=>String(seg.act).replace(/[。\s]+$/,'')).join('');
         this.bubble('npc',speaker,'',[{act}]);
-        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:'（'+act+'）',evidence:[]});
+        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:'（'+act+'）',evidence:[],...sceneSourceFlags(sc)});
       }else{
         const plain=segs.map(seg=>seg.act!=null?'（'+String(seg.act).replace(/[。\s]+$/,'')+'）':seg.text).join('');
         this.bubble('npc',speaker,'',segs,trusted?undefined:[]);
-        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,
+        if(sceneCtx)sceneCtx.lines.push({who:'npc',name:speaker,text:plain,...sceneSourceFlags(sc),
           evidence:trusted?segs.filter(seg=>seg.text).map(seg=>({type:'say',text:seg.text})):[]});
       }
     }
@@ -6597,9 +6597,8 @@ const Game={
     if(crossesDay)return;
     const fixed=sceneCtx.chamberWhere||(sceneCtx.supplyHearing?prev.where:'');
     const moved=sc.move;
-    const arrived=moved!=null?moved.actor==='player'&&moved.where===where&&typeof moved.quote==='string'&&!!moved.quote.trim()&&
-      parts?.some(p=>p.type==='narr'&&p.text.trim()===moved.quote.trim()):parts?.some(p=>p.type==='narr'&&Array.from(p.text.matchAll(/你(?:们)?(?:便|遂|随即|一同|随[^。！？]{1,12}|跟着[^。！？]{1,12}|与[^。！？]{1,12}一同)?(?:来到|走到|行至|移步|步入|抵达|到了|走进|转入|进了|回到)([^。！？]{1,25})/g))
-      .some(move=>move[1].includes(where)));
+    const arrived=moved!=null&&!sceneUnverified(moved)&&!sceneUnverified(sc)&&moved.actor==='player'&&moved.where===where&&typeof moved.quote==='string'&&!!moved.quote.trim()&&
+      parts?.some(p=>p.type==='narr'&&!sceneUnverified(p)&&p.text.trim()===moved.quote.trim());
     const wc=!!when&&when!==prev.when;
     const pc=!!where&&where!==prev.where&&(fixed?where===fixed:opening||arrived);
     if(!wc&&!pc)return;
@@ -7572,7 +7571,7 @@ const Game={
   },
   dialogueReviewRows(ctx){
     return (ctx?.lines||[]).flatMap(l=>{
-      if(l.unverified||l.closing)return [];
+      if(sceneUnverified(l)||l.closing)return [];
       if(l.who==='me')return [{type:'player',text:l.text,...(l.listener?{listener:l.listener}:{}),...(l.listeners?{listeners:l.listeners}:{})}];
       if(l.who==='narr')return [{type:'narr',text:l.text}];
       if(l.who!=='npc'||!l.name)return [];

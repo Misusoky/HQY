@@ -7992,7 +7992,7 @@ function supplyHearingRoute(sc,action,now,turn){
 }
 function supplyHearingTranscript(lines){
   let seq=0;
-  return (lines||[]).filter(r=>r?.text&&!r.closing&&!r.layoutHelp&&!r.rumor&&['me','npc','quote','narr'].includes(r.who))
+  return (lines||[]).filter(r=>r?.text&&!r.closing&&!r.layoutHelp&&!sceneUnverified(r)&&['me','npc','quote','narr'].includes(r.who))
     .map(r=>({...(r.who==='me'?{line:'L'+(++seq)}:{}),speaker:r.who,name:r.name,text:String(r.text)}));
 }
 function supplyHearingPlayerLines(lines){
@@ -8206,7 +8206,7 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
 }
 function schemeOutcomeText(result){return result==='win'?'对方布置败露':(result==='defuse'?'提前化解':(result==='lose'?'对方得手':(result==='pending'?'暂未了结':result==='shelved'?'未定胜负，暂且搁下':'勉强挡下')))}
 function schemeSettlementRows(lines){
-  return (lines||[]).filter(r=>r&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
+  return (lines||[]).filter(r=>r&&!r.unverified&&!r.closing&&['npc','narr','quote','me'].includes(r.who)&&r.text&&!/^（(?:结束对话|宴罢，起身告退|散席|就此告辞)）$/.test(r.text.trim()));
 }
 const INTRIGUE_GOAL_CHOICES=[
   {title:'给她点难堪',rule:'目标是在有旁人在场时让她失了面子：她确实当众道歉、改口，或因被逼得无话可答而退席。私下发火、脸色难看、普通离开都不算。'},
@@ -20414,14 +20414,27 @@ function sceneEnvoy(p){
     !isServantWho(who)||isConsortNpc(who,state.npcs?.[who])||npcStoryExit(state,who))return null;
   return {from,who};
 }
+// 旁白、动作和旧格式按同一来源标记核对。能显示的转述不等于已经亲见。
+function sceneUnverified(p){return !!(p?.rumor||p?.unverified||p?.verified===false)}
+function witnessQuoteMatches(r,quote){
+  if(!quote||typeof r?.text!=='string'||r.type==='player')return false;
+  if(r.text.trim()===quote)return true;
+  if(r.type!=='narr')return false;
+  // 长正文允许逐字引用一个或多个完整句子，不能剪掉半句中的否定、对象或条件。
+  for(let i=r.text.indexOf(quote);i>=0;i=r.text.indexOf(quote,i+1)){
+    const left=r.text.slice(0,i).trimEnd(),right=r.text.slice(i+quote.length).trimStart();
+    if((!left||/[。！？!?]$/.test(left))&&(!right||/[。！？!?]$/.test(quote)))return true;
+  }
+  return false;
+}
 function sceneEntered(p,who){
   const sc=p?.scene;
-  if(!sc||!who||canonicalSceneWho(sc.entered)!==who||npcStoryExit(state,who))return false;
+  if(!sc||sceneUnverified(sc)||!who||canonicalSceneWho(sc.entered)!==who||npcStoryExit(state,who))return false;
   const parts=Array.isArray(sc.parts)?sc.parts:[];
   const proof=sc.entryQuote;
-  if(typeof proof!=='string'||!proof.trim()||![p.narrative,...parts.filter(x=>x?.type==='narr').map(x=>x.text)]
-    .some(t=>typeof t==='string'&&t.includes(proof)))return false;
-  return parts.some(x=>x?.type==='say'&&!x.unverified&&canonicalSceneWho(x.who)===who&&x.text?.trim())||
+  if(typeof proof!=='string'||!proof.trim()||![p.narrative,...parts.filter(x=>x?.type==='narr'&&!sceneUnverified(x)).map(x=>x.text)]
+    .some(text=>witnessQuoteMatches({type:'narr',text},proof.trim())))return false;
+  return parts.some(x=>x?.type==='say'&&!sceneUnverified(x)&&canonicalSceneWho(x.who)===who&&x.text?.trim())||
     !parts.length&&!!sc.line&&canonicalSceneWho(sc.who)===who;
 }
 function sceneEnvoyBrief(scene){
@@ -20432,12 +20445,12 @@ function sceneEnvoyBrief(scene){
 }
 function sceneDepartures(sc,parts){
   const gone=new Set();
-  if(!Array.isArray(sc?.departures)||!Array.isArray(parts))return gone;
+  if(sceneUnverified(sc)||!Array.isArray(sc?.departures)||!Array.isArray(parts))return gone;
   for(const row of sc.departures){
     const id=canonicalSceneWho(row?.who),proof=row?.quote;
-    if(!id||typeof proof!=='string'||!proof.trim())continue;
-    const at=parts.findIndex(p=>p?.type==='narr'&&p.text?.trim()===proof.trim());
-    if(at<0||parts.slice(at+1).some(p=>['act','say'].includes(p?.type)&&
+    if(!id||sceneUnverified(row)||typeof proof!=='string'||!proof.trim())continue;
+    const at=parts.findIndex(p=>p?.type==='narr'&&!sceneUnverified(p)&&p.text?.trim()===proof.trim());
+    if(at<0||parts.slice(at+1).some(p=>!sceneUnverified(p)&&['act','say'].includes(p?.type)&&
         (canonicalSceneWho(p.who)===id||canonicalSceneWho(p.to)===id)))continue;
     gone.add(id);
   }
