@@ -4204,7 +4204,7 @@ const Game={
     if(!state||sceneCtx?.romance||chamberCurrent()||state.layoutReveal||this._layoutJob||this._askingCase||this.showCourtEnding())return;
     const owner=state,turn=owner.turn;
     const next=()=>settleAtXun(()=>UI.withSceneMotion('ink',()=>{
-      if(state===owner&&state.turn===turn)this.advanceXun();
+      if(state===owner&&state.turn===turn)return this.advanceXun();
     }));
     const trace=typeof RomanceRisk!=='undefined'&&RomanceRisk.forRest(state);
     return trace?RomanceTalk.beforeRest(trace,next):next();

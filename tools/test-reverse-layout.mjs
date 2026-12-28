@@ -18,10 +18,11 @@ function fixture(){
     }
     return els.get(key);
   };
+  // 换旬会等待原案生成，须让真实的超时退出路径可执行。
   const ctx=vm.createContext({navigator:{},location:{search:'',protocol:'file:'},AbortController,console,
     window:{addEventListener(){},scrollTo(){}},document:{addEventListener(){},documentElement:{dataset:{}},
       querySelector:get,getElementById:id=>get('#'+id),querySelectorAll:()=>[]},
-    localStorage:{getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)},setTimeout(){},clearTimeout(){}});
+    localStorage:{getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)},setTimeout,clearTimeout});
   const run=src=>vm.runInContext(src,ctx);
   for(const n of ['content','rules','storage','model','ui','game']){
     const file='js/'+n+'.js';

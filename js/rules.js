@@ -7538,10 +7538,6 @@ function schemeTick(){ // 仅在旬首调用，写入旬首快照后同旬不再
     }
   }
   const grace=(ensurePlotMeta().graceTurn||0)>turn;
-  const rival=!queued.length&&now>=dailySupplyAt(state)&&supplyHost(state);
-  if(!grace&&rival&&!(state.schemes||[]).some(sc=>!sc.done&&sc.supply)&&now>=fanSupplyAvailableAt(state)){
-    if(spawnScheme(state,rival,SCHEME_METHOD_BY_ID.accounts))meta.lastSpawn=now;
-  }
   const busy=!!(pendingResponse()||courtCrisisActive()||(state.schemes||[]).some(sc=>!sc.done&&(sc.supply||sc.mainLine)));
   const gap=LAYOUT_RULES.opening.gap;
   if(!busy&&queued.length)openResponse(queued[0]);
@@ -7553,6 +7549,10 @@ function schemeTick(){ // 仅在旬首调用，写入旬首快照后同旬不再
     }else if(method){
       const sc=spawnScheme(state,factionNpcKey(state,host.who)||host.who,method);
       if(sc){openResponse(sc,host);meta.lastSpawn=now}
+    }else if(now>=dailySupplyAt(state)){
+      // 空档才开份例原案。首案没有冷却，若先占位，会挤掉本应抽取的普通发难。
+      const rival=supplyHost(state);
+      if(rival&&spawnScheme(state,rival,SCHEME_METHOD_BY_ID.accounts))meta.lastSpawn=now;
     }
   }
   if(pendingResponse())meta.lastResponseTurn=turn;
