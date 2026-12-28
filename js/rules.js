@@ -285,31 +285,32 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
     echoTotal:numOrNull(p.echoTotal)||0,// echoTotal=被呼应的总次数（到 ECHO_LEAD_TOTAL 后不再主动提示）
     schemeId:p.schemeId?String(p.schemeId):undefined, // 暗流账的镜像条目：到期/发酵结账交给暗流账，不让台账代结
     factionId:p.factionId?String(p.factionId):undefined, // 派系排期的条目：到期无人应对时由派系账记一笔损失
+    investigation:p.investigation===true?true:p.investigation===false?false:undefined,
     rumor:p.rumor?true:undefined, // 传闻：线索先放着，玩家追查后才占「正在办理」的位置
     seed:p.seed?String(p.seed):undefined, // 故事引子的条目：铺垫/回响的分段提示靠它认
     rivalry:p.rivalry&&typeof p.rivalry==='object'?{a:String(p.rivalry.a||''),b:String(p.rivalry.b||''),sideA:String(p.rivalry.sideA||''),sideB:String(p.rivalry.sideB||''),cause:String(p.rivalry.cause||'')}:undefined // 派系互斗：a/b 两派，sideA/sideB 领袖，玩家可插手
   };
 }
-function plotKeyOf(title){ // 同一件事的不同说法：去掉标点空白后取前 16 字作键，用来认重复条目
-  return String(title||'').replace(/[\s，。、；：！？…—·「」『』“”‘’"'（）()《》\[\]]/g,'').slice(0,16);
+function plotKeyOf(title){ // 旧档仅消去标点和空白，不能把标题开头相同的两件事合并
+  return String(title||'').replace(/[\s，。、；：！？…—·「」『』“”‘’"'（）()《》\[\]]/g,'');
 }
 function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化条目，未提及的保持不变；凡回写即记 touch=本旬
   const list=Array.isArray(base)?base.slice():[];
-  const byId=new Map(list.map(p=>[p.id,p]));
+  const byId=new Map(list.filter(Boolean).map(p=>[String(p.id),p]));
   const arr=Array.isArray(incoming)?incoming:[incoming];
   for(const raw of arr){
-    if(!raw||!raw.id)continue;
-    if(String(raw.id)===DESTINY_PLOT_ID)continue; // 命途条目前端维护，模型回写一律不认
-    const old=byId.get(String(raw.id));
+    if(!raw||typeof raw.id!=='string'||!raw.id.trim()||raw.id!==raw.id.trim()||
+        [DESTINY_PLOT_ID,'__proto__','constructor','prototype'].includes(raw.id))continue;
+    const old=byId.get(raw.id);
+    // 已兑现、作废、已发奖和暗流镜像不可由模型重开，包括同一回包内的第二次更新。
+    if(old&&(old.stage!=='进行中'||old.paid||old.schemeId))continue;
     if(!old){
+      if(raw.stage&&raw.stage!=='进行中'||raw.schemeId||raw.factionId||raw.rivalry||raw.seed||raw.line==='主线')continue;
       const p=sanitizePlot(raw);
       if(p&&p.title){
-        const twin=list.find(x=>x&&x.stage==='进行中'&&!x.schemeId&&!p.schemeId&&!/^暗流/.test(p.title)&&plotKeyOf(x.title)===plotKeyOf(p.title));
-        if(twin){ // 同一件事换个 id 又发一遍：并进原条目，不再另起一条
-          for(const k of ['line','stage','goal','note','next','tie','win','fail'])if(raw[k]!==undefined)twin[k]=sanitizePlot(Object.assign({},twin,{[k]:raw[k]}))[k];
-          twin.touch=nowTurn;twin.staleMiss=0;
-          continue;
-        }
+        // 已有的事必须沿用原 id。换 id 的重报不能推进或领走另一单的奖励。
+        if(list.some(x=>x&&!x.schemeId&&plotKeyOf(x.title)===plotKeyOf(p.title)&&
+          (x.stage==='进行中'||x.goal===p.goal&&x.tie===p.tie)))continue;
         // 起于=建档这一旬；限期只从 dueText 换算，模型给的旬号一律不认
         if(!p.schemeId){
           const r=dueRangeFromText(raw.dueText);
@@ -326,9 +327,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
     // 期限跟着 dueText 走：模型改期限话术才重算，没改就沿用旧旬号；它直接写的数字不作数
     if(!merged.schemeId&&raw.dueText!==undefined&&String(raw.dueText||'')!==String(old.dueText||'')){
       const r=dueRangeFromText(raw.dueText);
-      merged.latest=r?Math.max(r.latest,nowTurn):(raw.latest!=null?Number(raw.latest):old.latest);
-    } else if(merged.schemeId&&raw.latest!==undefined){
-      merged.latest=sanitizePlot(raw).latest; // 暗流钉死的时刻由暗流账写，照收
+      merged.latest=r?Math.max(r.latest,nowTurn):old.latest;
     }
     const p=sanitizePlot(merged);
     if(p){
@@ -5017,7 +5016,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const stale=parked?[]:staleAll;
   const pendStale=parked?[]:pendStaleAll;
   const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
-  const invLedged=ledged.filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
+  const invLedged=ledged.filter(isInvestigationPlot);
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
@@ -5042,7 +5041,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const freshPend=(state.pending||[]).filter(x=>!courtAlreadyShown(x)&&!x.work&&!pendStale.includes(x));
   if(!casualLedger&&freshPend.length)lines.push(`【待续琐事·挂账中】${freshPend.map(x=>pendText(x)).join('；')}。这些已在账上（非剧情）：请在本旬演绎中自然兑现或交代一句进展——办妥的把原文填入 statePatch.pending.remove；有实际进展但还需时日的，用 statePatch.pending.update 按原主题原地写 note、next、必要时 wait（还要等几旬），不要另立一条。`);
   if(pendStale.length)lines.push(`【须处理·琐事发酵】${pendStale.map(x=>pendText(x)).join('；')}。挂账超 ${STALE_PLOT_XUN} 旬未办，同样须在本旬逐一处理：①本旬办掉——演绎中顺手办完，把原文填入 statePatch.pending.remove；②升级为剧情——移除原文，在 statePatch.plots 立为引线；③确有进展仍需时日——用 statePatch.pending.update 按原主题写 note、next，确需等待才写 wait（还要等几旬）。采买、传话、送物、回礼等举手之劳不得以"仍需时日"拖延，本旬办掉；连续 ${STALE_AUTO_EXPIRE} 旬列入仍无变动，前端自动清除。`);
-  const invInPlay=[...due,...overdue,...stale].filter(p=>INVESTIGATION_RE.test(`${p.title||''}${p.goal||''}${p.note||''}${p.next||''}`));
+  const invInPlay=[...due,...overdue,...stale].filter(isInvestigationPlot);
   if(festJoining)lines.push('本旬的主戏就是这场宴：照常开、照常散，不另开别的剧情；到期与发酵的条目不在宴上了结，留待旬首另行处置。');
   if(invInPlay.length)lines.push(`【查证·本场交付】${invInPlay.map(p=>`「${p.title}」`).join('、')} 是查证线：有来历可核的证词、实物或查证结果才推进。受阻写明缘由，不虚构交付、不改 next。`);
   if(mode&&mode.kind==='act')lines.push('本轮依玩家安排逐件回应，按权限与条件写清各自进展、拒绝或受阻。只承接与此有关的暗流、近况或旧约。');
@@ -14410,6 +14409,11 @@ function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.me
 const COLLAPSE_PENALTY=5;    // 昏迷扣体质
 const PLOT_ACTIVE_CAP=5;     // 在途支线/引线/敌对（不含命途、暗流、派系）上限：账满即不许再立新条，先了结旧的
 const BOOKKEEPING_RE=/(?:查|翻|核|对|调|补)(?:[清阅看对翻出抄找一遍]*)(?:旧账|账目|账册|账本|账簿|底档|副册|簿册|领用簿|份例单)|查账|对账|核账|查旧案|账房走水|份例单上的冒领/;
+function isInvestigationPlot(p){
+  if(typeof p?.investigation==='boolean')return p.investigation;
+  // 只供未标分类的历史引线提示，不据此认定玩家行动或派发证据。
+  return INVESTIGATION_RE.test([p?.title,p?.goal,p?.note,p?.next].join(' '));
+}
 const INVESTIGATION_RE=/查账|查旧|旧案|旧档|旧账|旧事|脉案|底档|密信|密函|证物|查证|追查|暗查|探听|经手人/; // 查证类：全档同时只许一条在途
 const STALE_PLOT_XUN=4;      // 无期限在途线悬置 N 旬未推进即"发酵"：旬首强制处理（兑现/改写/作废），不许干挂
 const QUEST_POINTS=10;       // 每兑现一件任务：前端发 10 积分（模型的 points 回写一律不认）

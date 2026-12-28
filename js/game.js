@@ -600,13 +600,14 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     }
     if(k==='inventory.add'){addToInventory(Array.isArray(patch[k])?patch[k]:[patch[k]],{fromModel:true});continue} // 行囊入库（前端合并件数）
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
-      const wasActive={}; // 只认「本来就是进行中、这一轮被模型改成已兑现」的条目：新立的、重复发来的都不算任务完成
-      for(const p of (state.plots||[]))if(p&&p.id)wasActive[p.id]=p.stage==='进行中';
-      const edits=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      state.plots=mergePlots(state.plots,edits.filter(p=>!(state.schemes||[]).some(sc=>sc.id&&(sc.id===p?.id||sc.id===p?.schemeId))),xunSerial(state.time));
+      const wasActive=new Set(activePlots().filter(p=>!p.paid).map(p=>p.id));
+      const edits=[patch[k]].flat().filter(p=>patchRecord(p)&&
+        (p.stage!=='已兑现'&&p.stage!=='已作废'||checkedPlotResults.has(p))&&
+        !(state.schemes||[]).some(sc=>sc.id&&(sc.id===p.id||sc.id===p.schemeId)));
+      state.plots=mergePlots(state.plots,edits,xunSerial(state.time));
       try{checkPlotNotices()}catch(e){console.warn('[任务] 发布提示失败',e)} // 新立的任务：弹窗说明办成条件（排队，空闲才弹）
       const doneNow=[];
-      for(const p of (state.plots||[]))if(p&&p.id&&wasActive[p.id]&&p.stage==='已兑现')doneNow.push({id:p.id,title:p.title||p.id});
+      for(const p of (state.plots||[]))if(p?.id&&p.stage==='已兑现'&&!p.paid&&wasActive.delete(p.id))doneNow.push({id:p.id,title:p.title||p.id});
       if(doneNow.length){ // 任务兑现：前端发积分，翻手为云另补长赐，提示里写明是哪几件
         const base=awardQuestPoints(doneNow.length);
         const bonus=longBuffQuestPoints(doneNow.length,true);
@@ -619,8 +620,9 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
         const p=(state.plots||[]).find(x=>x.id===f.stepPlotId);
         if(!p||p.stage!=='进行中'){
           if(p&&p.stage==='已兑现'&&(f.attitude==='压制'||f.attitude==='敌对')){
-            if(/挫败|败露|化解|无功|自证|洗清|拆穿|驳倒|夺回|翻回|现形|没成|落空/.test(p.note||''))f.esc=0; // 玩家接住了：降温
-            else f.esc=Math.min(2,(Number(f.esc)||0)+1); // 落了地：下一招升级到发难
+            const outcome=edits.find(r=>r.id===p.id&&r.stage==='已兑现')?.outcome;
+            if(outcome==='foiled')f.esc=0;
+            else if(outcome==='landed')f.esc=Math.min(2,(Number(f.esc)||0)+1);
           }
           if(p&&p.stage==='已兑现')npcMemoryAdd(f.leader,`「${p.title}」这一步落了地：${String(p.note||'').slice(0,40)}`);
           factionClearStep(f);
@@ -888,6 +890,8 @@ function guardDialoguePatch(p,ctx){
   for(const key of Object.keys(patch)){
     const [root,prop]=key.split('.');
     // 剧情只准按 id 合并，不能直接改数组下标。收场也不发放本旬养成。
+    // 在办查证线从专用凭据核验实物和证言。自由对白中的秘密仍只认整场复核。
+    if(key==='secrets'&&ctx?.plotId&&!ctx.pendingWork?.order&&activePlots().some(x=>x.id===ctx.plotId&&x.investigation!==false))continue;
     const unsupported=ctx&&!DIALOGUE_FREE_FIELDS.has(key)&&!['relationships','emperor'].includes(root);
     if(unsupported||DIALOGUE_MANAGED_ROOTS.has(root)||root==='plots'&&key!=='plots'||
        root==='rankProg'&&(!ctx?.plotId||key!=='rankProg.merit')||
@@ -1259,8 +1263,74 @@ function keepCourtSettlement(payload){
   }
   if(Array.isArray(payload.changes))payload.changes=payload.changes.filter(t=>!/忌惮|宠爱|帝宠/.test(t));
 }
-function settlementPatch(payload,act=null){
+// 原单、实录和当场结果共同决定是否能推进。有效标记只保存在本轮内存，不能随回包伪造。
+const checkedPlotResults=new WeakSet();
+function plotWitnesses(payload,ctx){
+  const rows=ctx?Game.sceneItemReviewRows(ctx):Game.sceneParts(payload.scene||{})||[];
+  const seen=rows.filter(r=>!r.unverified&&!r.rumor&&['say','act','narr'].includes(r.type)&&typeof r.text==='string');
+  if(!payload._exitBlocked&&typeof payload.narrative==='string')seen.push({type:'narr',text:payload.narrative});
+  return seen;
+}
+function plotChangesFor(payload,ctx,action){
+  const edits=[payload.statePatch.plots].flat(),proof=plotWitnesses(payload,ctx);
+  const words=ctx?(ctx.lines||[]).filter(x=>x.who==='me').map(x=>x.text):[action];
+  const open=activePlots(),known=new Set(state.plots?.map(p=>p?.id));
+  let space=PLOT_ACTIVE_CAP-open.filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId).length;
+  const accepted=[];
+  for(const x of edits){
+    if(!patchRecord(x)||typeof x.id!=='string'||!x.id.trim()||x.id===DESTINY_PLOT_ID||x.schemeId)continue;
+    const old=open.find(p=>p.id===x.id);
+    if(known.has(x.id)&&(!old||old.paid||old.schemeId))continue;
+    const terminal=x.stage==='已兑现'||x.stage==='已作废';
+    if(!old){
+      if(space<=0||terminal||x.factionId||x.rivalry||x.seed||x.line==='主线'||
+        ![x.title,x.next,x.tie].every(t=>typeof t==='string'&&t.trim()))continue;
+      if(x.investigation===true&&(typeof x.request!=='string'||!x.request.trim()||!words.some(t=>typeof t==='string'&&t.includes(x.request))))continue;
+      space--;
+    }
+    const row={id:x.id};
+    for(const key of ['title','goal','win','next','tie','note','fail','dueText','line','stage'])
+      if(typeof x[key]==='string'&&(key!=='line'||x[key]!=='主线'))row[key]=x[key];
+    if(!old)row.investigation=x.investigation===true;
+    if(terminal){
+      const quote=typeof x.evidence==='string'?x.evidence.trim():'';
+      if(!quote||!proof.some(r=>r.text.includes(quote)))continue;
+      if(['foiled','landed'].includes(x.outcome))row.outcome=x.outcome;
+      checkedPlotResults.add(row);
+    }
+    accepted.push(row);
+  }
+  return accepted;
+}
+function settlePlotDiscoveries(payload,ctx,leadIds=[]){
+  const proposals=payload.statePatch?.secrets?.add;
+  if(!Array.isArray(proposals)||payload._exitBlocked)return [];
+  const proof=plotWitnesses(payload,ctx),out=[];
+  for(const x of proposals){
+    if(!x||x.verified!==true||!['document','object','witness'].includes(x.source)||
+        !['把柄','隐私','旧事'].includes(x.kind)||typeof x.quote!=='string'||typeof x.text!=='string')continue;
+    const who=canonicalSceneWho(x.who),text=x.text.trim(),quote=x.quote.trim();
+    const plot=activePlots().find(p=>p.id===x.plotId);
+    if(!who||!text||text.length>80||!quote.includes(text)||!plot||plot.investigation===false||plot.schemeId||plot.paid||
+      (ctx?ctx.plotId!==plot.id:!leadIds.includes(plot.id)))continue;
+    const line=proof.find(r=>r.text.includes(quote)&&(x.source==='witness'?
+      r.type==='say'&&canonicalSceneWho(r.who)===canonicalSceneWho(x.witness||who)&&dialogueActorAvailable(state,canonicalSceneWho(r.who)):
+      ['narr','act'].includes(r.type)));
+    if(!line)continue;
+    const matching=(state.secrets||[]).filter(s=>s.who===who&&s.text===text);
+    if(matching.length>1)continue;
+    const fact=matching[0]||secretAdd(who,text,x.kind);
+    if(!fact||!playerOwnSecret(fact)||fact.learned||fact.used||fact.kind!==x.kind||
+      state.secrets.filter(s=>s.id===fact.id).length!==1||secretLearn(fact.id,{record:false})!==fact)continue;
+    fact.source={plotId:plot.id,kind:x.source,quote:quote.slice(0,300),witness:canonicalSceneWho(line.who)||'',turn:state.turn};
+    const receipt='查实「'+plot.title+'」中的一条'+x.kind;
+    chronicleAdd(receipt);out.push(receipt);
+  }
+  return out;
+}
+function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
+  if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text);
   // 册命窗和已核准的御前原话分别经专用入口落账。日常、后台与普通收场不自行授位。
   if(!sceneCtx?.promotion){
     delete patch['protagonist.rank'];
@@ -1322,15 +1392,6 @@ function finalize(payload,meta){
       payload.statePatch.plots=(Array.isArray(draft)?draft:[draft]).filter(row=>
         !row||existing.has(String(row.id))||!heqinCharterTask({t:row.title,next:row.next||row.goal},state));
     }
-    if(payload.statePatch?.plots&&meta?.choice!=='剧情应对'&&!meta?.opts?._pendingWork){
-      const action=String(meta?.opts?.mode?.text||'');
-      const asked=[action,...(sceneCtx?.lines||[]).filter(line=>line.who==='me').map(line=>line.text)]
-        .some(line=>/(?:我|便|去|先|想|要|打算|请|命)[^。！？]{0,10}(?:查账|查账簿|查旧案|查底档|查簿册|翻账|核账|对账|查份例)/.test(line)||/^(?:查账|查旧案|查底档|核账|对账)/.test(line));
-      const existing=new Set((state.plots||[]).map(plot=>plot.id));
-      if(!asked)payload.statePatch.plots=(Array.isArray(payload.statePatch.plots)?payload.statePatch.plots:[payload.statePatch.plots]).filter(plot=>
-        !plot||existing.has(String(plot.id))||!BOOKKEEPING_RE.test([plot.title,plot.goal,plot.next].join(' '))
-      );
-    }
     const pendingAct=meta?.opts?._pendingWork||
       (meta?.choice==='剧情应对'?sceneCtx?.pendingWork:null);
     if(pendingAct?.finalReply||pendingAct?.activeCheck){
@@ -1346,9 +1407,12 @@ function finalize(payload,meta){
       payload.todo=[];payload.taskUpdates=[];
     }
     const beforePatch=statSnapshot();
-    const majors=applyPatch(settlementPatch(payload,pendingAct),castSetOf(payload));
+    const patch=settlementPatch(payload,pendingAct,meta);
+    const discoveries=!pendingAct?settlePlotDiscoveries(payload,sceneCtx,meta?.opts?.leadIds):[];
+    const majors=applyPatch(patch,castSetOf(payload));
     const free=meta?.choice==='剧情应对'&&dialogueActiveScene(sceneCtx);
     payload.changes=free?statDeltaList(beforePatch):settledPaceChanges(payload.changes,beforePatch);
+    if(discoveries.length)(payload.changes??=[]).push(...discoveries);
     if(meta?.choice==='剧情应对')settleStaffRapport(payload,sceneCtx,beforePatch);
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
     if(meta?.choice==='剧情应对')recordNpcLifeChoice();
@@ -6540,6 +6604,7 @@ const Game={
     if(p.itemOutcome!=='show'&&p.itemOutcome!=='none'){
       for(const k of Object.keys(patch))if(k==='relationships'||k.startsWith('relationships.'))delete patch[k];
     }
+    if(patch.plots)patch.plots=plotChangesFor({...p,statePatch:patch},ctx);
     applyPatch(patch,castSetOf(p));
     applyDossier(p.dossier);
     flushAcquired();
@@ -9517,7 +9582,7 @@ const Game={
     guardDialoguePatch(p,sceneCtx);
     p=stripStandaloneGrowth(p); // 献艺／对弈／问诊只结算关系与任务，不结算才艺与属性成长
     try{
-      applyPatch(p.statePatch||{},castSetOf(p));
+      applyPatch(settlementPatch(p),castSetOf(p));
       applyDossier(p.dossier);
     }catch(e){console.warn('[互动] 结算失败',e)}
     flushAcquired(); // 献艺／问诊当场得的赏赐与回礼当场报
