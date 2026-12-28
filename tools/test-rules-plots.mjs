@@ -255,3 +255,37 @@ test('宫务期限和旬首裁决互认，整月上下旬同场到期，远期�
     assert.match(run("UI.plotRow(items[1],shown)"),fast?/将到期/:/已逾期/);
   }
 });
+
+test('同题异事按原单号保留，同号以终态和已发奖记录为准，损坏的重复旧行不触发补奖',()=>{
+  for(const reverse of [false,true]){
+    const {run,json}=sample();
+    run(`const first=make('A','同日交接'),other={...make('B','同日交接'),goal:'送到太医院'};
+      state.plots=[first,other,{...first,stage:'已兑现',note:'已经核对',touch:7},
+        {...first,stage:'已兑现',paid:true,paidXun:8,note:'已交接'},
+        make('C','不曾相见'),{...make('C','不曾相见'),stage:'已作废'},
+        make('D','尚存虚行'),{...make('D','尚存虚行'),stage:'已兑现'}];
+      if(${reverse})state.plots.reverse();
+      applyPatch({plots:[]});load();load();post([finish('A'),finish('C'),finish('D')]);
+      const list=()=>state.plots.map(p=>[p.id,p.stage,p.paidXun||0]).sort()`);
+    assert.deepEqual(json('list()'),[['A','已兑现',8],['B','进行中',0],['C','已作废',0],['D','已兑现',0]]);
+    assert.equal(run('state.protagonist.points'),0);
+    assert.equal(run("state.plots.find(p=>p.id==='A').note"),'已交接');
+    run("post(finish('B'));load();post(finish('B'))");
+    assert.equal(run('state.protagonist.points'),10);
+  }
+});
+
+test('新立、补缺与改期不得篡改原单，换号重报不占容量，坏阶段不算进展或抢走积分',()=>{
+  const {run,json}=sample();
+  run(`const old={...make('A','书信交接'),win:'当面看过落款',line:'敌对',touch:1};
+    state.plots=[old];
+    const another={...old,id:'B',goal:'请另一位宫人交还书信',investigation:false};
+    post([{...another,id:'C',goal:old.goal,title:'书信 · 交接'},another,
+      {...another,id:'D'}, {...another,id:'F',stage:'假的'},
+      {...old,stage:'已办',next:'凭空推进'}]);load();
+    post(finish('A',{line:'目标',title:'另起一事',goal:'换个目标',tie:'别案',win:'换个条件'}));`);
+  assert.deepEqual(json('state.plots.map(p=>[p.id,p.stage,p.goal])'),[['A','已兑现','查清底细'],['B','进行中','请另一位宫人交还书信']]);
+  assert.deepEqual(json('Object.values((({title,line,tie,next,win})=>({title,line,tie,next,win}))(state.plots[0]))'),
+    ['书信交接','敌对','问安','回禀原委','当面看过落款']);
+  assert.equal(run('state.protagonist.points'),10);
+});

@@ -305,13 +305,21 @@ function sanitizePlot(p){ // 单条台账归一；字段缺失时给默认值（
 function plotKeyOf(title){ // 旧档仅消去标点和空白，不能把标题开头相同的两件事合并
   return String(title||'').replace(/[\s，。、；：！？…—·「」『』“”‘’"'（）()《》\[\]]/g,'');
 }
+function plotEditValid(raw){
+  return !!raw&&typeof raw.id==='string'&&!!raw.id.trim()&&raw.id===raw.id.trim()&&
+    ![DESTINY_PLOT_ID,'__proto__','constructor','prototype'].includes(raw.id)&&
+    (raw.stage===undefined||['进行中','已兑现','已作废'].includes(raw.stage));
+}
+function repeatedPlot(list,p){
+  return list.some(x=>x&&!x.schemeId&&plotKeyOf(x.title)===plotKeyOf(p.title)&&
+    plotKeyOf(x.goal)===plotKeyOf(p.goal)&&plotKeyOf(x.tie)===plotKeyOf(p.tie));
+}
 function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化条目，未提及的保持不变；凡回写即记 touch=本旬
   const list=Array.isArray(base)?base.slice():[];
   const byId=new Map(list.filter(Boolean).map(p=>[String(p.id),p]));
   const arr=Array.isArray(incoming)?incoming:[incoming];
   for(const raw of arr){
-    if(!raw||typeof raw.id!=='string'||!raw.id.trim()||raw.id!==raw.id.trim()||
-        [DESTINY_PLOT_ID,'__proto__','constructor','prototype'].includes(raw.id))continue;
+    if(!plotEditValid(raw))continue;
     const old=byId.get(raw.id);
     // 已兑现、作废、已发奖和暗流镜像不可由模型重开，包括同一回包内的第二次更新。
     if(old&&(old.stage!=='进行中'||old.paid||old.schemeId||old.rivalry))continue;
@@ -320,8 +328,7 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       const p=sanitizePlot(raw);
       if(p&&p.title){
         // 已有的事必须沿用原 id。换 id 的重报不能推进或领走另一单的奖励。
-        if(list.some(x=>x&&!x.schemeId&&plotKeyOf(x.title)===plotKeyOf(p.title)&&
-          (x.stage==='进行中'||x.goal===p.goal&&x.tie===p.tie)))continue;
+        if(repeatedPlot(list,p))continue;
         // 起于=建档这一旬；限期只从 dueText 换算，模型给的旬号一律不认
         if(!p.schemeId){
           const r=dueRangeFromText(raw.dueText);
@@ -334,7 +341,9 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
       continue;
     }
     const merged=Object.assign({},old);
-    for(const k of ['title','line','stage','dueText','goal','note','next','tie','win','fail'])if(raw[k]!==undefined)merged[k]=raw[k];
+    for(const k of ['stage','dueText','note','next','fail'])if(typeof raw[k]==='string')merged[k]=raw[k];
+    // 原单的对象、所系与成功条件可以补缺，不让一次结算改成另一桩事。
+    for(const k of ['title','line','goal','tie','win'])if(!old[k]&&typeof raw[k]==='string')merged[k]=raw[k];
     // 期限跟着 dueText 走：模型改期限话术才重算，没改就沿用旧旬号；它直接写的数字不作数
     if(!merged.schemeId&&raw.dueText!==undefined&&String(raw.dueText||'')!==String(old.dueText||'')){
       const r=dueRangeFromText(raw.dueText);
@@ -349,23 +358,25 @@ function mergePlots(base,incoming,nowTurn){ // 增量回写：模型只给变化
   }
   return list;
 }
-function dedupePlots(s){ // 旧档遗留的重复条目：同一标题、同一状态的，只留先立的那条
+function dedupePlots(s){ // 原单号是旧档唯一可靠的关联键，同题不同单可以各有当事人、期限和专用凭证。
   if(!s||!Array.isArray(s.plots))return 0;
-  const seen=new Map(),out=[];let dropped=0;
-  for(const p of s.plots){
-    if(!p||!p.id){continue}
-    if(String(p.id)===DESTINY_PLOT_ID){out.push(p);continue}
-    const key=plotKeyOf(p.title)+'｜'+p.stage+'｜'+(p.schemeId||'')+'｜'+(p.factionId||'');
-    const twin=seen.get(key);
-    if(!twin){seen.set(key,p);out.push(p);continue}
-    if(p.note&&String(p.note)!==String(twin.note||''))twin.note=((twin.note||'')+'；'+String(p.note)).slice(0,140);
-    if(twin.latest==null&&p.latest!=null)twin.latest=p.latest;
-    dropped++;
+  const seen=new Map();
+  const weight=p=>(p.paid?4:0)+(['已兑现','已作废'].includes(p.stage)?2:0)+(p.stage==='进行中'?1:0);
+  for(const row of s.plots){
+    if(!row||!row.id)continue;
+    const id=String(row.id),old=seen.get(id);
+    row.id=id;
+    if(row.paid&&row.stage==='进行中')row.stage='已兑现';
+    if(!old){seen.set(id,row);continue}
+    // 已领奖、已关闭的记录优先。相同状态取最近一次有进展的版本，缺失的原单信息才由另一份补。
+    const newer=weight(row)>weight(old)||weight(row)===weight(old)&&Number(row.touch||0)>Number(old.touch||0);
+    const keep=newer?row:old,other=newer?old:row;
+    for(const k of ['title','line','goal','tie','win','schemeId','factionId','rivalry','seed','investigation'])
+      if((keep[k]==null||keep[k]==='')&&other[k]!=null)keep[k]=other[k];
+    seen.set(id,keep);
   }
-  if(dropped){
-    s.plots=out;
-    console.info('[台账] 合并重复条目 '+dropped+' 条');
-  }
+  const dropped=s.plots.length-seen.size;
+  if(dropped)s.plots=[...seen.values()];
   return dropped;
 }
 function activeScenePlot(s,id){

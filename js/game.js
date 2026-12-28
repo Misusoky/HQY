@@ -616,23 +616,27 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     }
     if(k==='inventory.add'||k.startsWith('items.'))continue; // 同批剧情账核完再收物
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
-      const wasActive=new Set(activePlots().filter(p=>!p.paid).map(p=>p.id));
+      dedupePlots(state);
+      const wasActive=new Set(activePlots().filter(p=>!p.paid));
       const edits=[patch[k]].flat().filter(p=>patchRecord(p)&&
         (p.stage!=='已兑现'&&p.stage!=='已作废'||checkedPlotResults.has(p))&&
         !(state.schemes||[]).some(sc=>sc.id&&(sc.id===p.id||sc.id===p.schemeId)));
       state.plots=mergePlots(state.plots,edits,xunSerial(state.time));
       try{checkPlotNotices()}catch(e){console.warn('[任务] 发布提示失败',e)} // 新立的任务：弹窗说明办成条件（排队，空闲才弹）
       const doneNow=[];
-      for(const p of (state.plots||[]))if(p?.id&&p.stage==='已兑现'&&!p.paid&&wasActive.delete(p.id))doneNow.push({id:p.id,title:p.title||p.id});
+      for(const p of wasActive){
+        if(p.stage!=='已兑现'||p.paid)continue;
+        const edit=edits.find(x=>x.id===p.id&&x.stage==='已兑现'&&checkedPlotResults.has(x));
+        if(edit)doneNow.push({id:p.id,title:p.title||p.id,plot:p,edit});
+      }
       if(doneNow.length){ // 任务兑现：前端发积分，翻手为云另补长赐，提示里写明是哪几件
         for(const d of doneNow){
-          const edit=edits.find(x=>x.id===d.id&&checkedPlotResults.has(x));
-          const reason=plotMeritReasons.get(edit);
+          const reason=plotMeritReasons.get(d.edit);
           if(reason)addCourtMerit(state,reason,1,{story:true});
         }
         const base=awardQuestPoints(doneNow.length);
         const bonus=longBuffQuestPoints(doneNow.length,true);
-        for(const d of doneNow){const p=(state.plots||[]).find(x=>x.id===d.id);if(p){p.paid=true;p.paidXun=xunSerial(state.time)}}
+        for(const {plot} of doneNow){plot.paid=true;plot.paidXun=xunSerial(state.time)}
         const names=doneNow.slice(0,2).map(d=>`「${d.title}」`).join('、')+(doneNow.length>2?`等 ${doneNow.length} 件`:'');
         toast(`任务完成：${names} +${base} 分${bonus?`（另命途长赐 +${bonus}）`:''}`,3600);
       }
@@ -1396,7 +1400,7 @@ function plotChangesFor(payload,ctx,action,leadIds=[]){
   let space=PLOT_ACTIVE_CAP-open.filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry).length;
   const accepted=[];
   for(const x of edits){
-    if(!patchRecord(x)||typeof x.id!=='string'||!x.id.trim()||x.id===DESTINY_PLOT_ID||x.schemeId)continue;
+    if(!patchRecord(x)||!plotEditValid(x)||x.schemeId||(state.schemes||[]).some(sc=>sc?.id===x.id))continue;
     const old=open.find(p=>p.id===x.id);
     if(known.has(x.id)&&(!old||old.paid||old.schemeId||old.rivalry))continue;
     const terminal=x.stage==='已兑现'||x.stage==='已作废';
@@ -1407,6 +1411,9 @@ function plotChangesFor(payload,ctx,action,leadIds=[]){
       if(space<=0||terminal||x.factionId||x.rivalry||x.seed||x.line==='主线'||
         ![x.title,x.next,x.tie].every(t=>typeof t==='string'&&t.trim()))continue;
       if(x.investigation===true&&(typeof x.request!=='string'||!x.request.trim()||!words.some(t=>typeof t==='string'&&t.includes(x.request))))continue;
+      const proposed=sanitizePlot(x);
+      if(!plotKeyOf(proposed.title)||repeatedPlot(state.plots||[],proposed)||
+        repeatedPlot(accepted.filter(p=>!known.has(p.id)),proposed)||accepted.some(p=>p.id===x.id))continue;
       space--;
     }
     const row={id:x.id};
