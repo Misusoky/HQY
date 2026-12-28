@@ -18,7 +18,8 @@ function fixture(){
   toast=()=>{};UI.flashDeltas=()=>{};UI.renderSheet=()=>{};UI.closeSheet=()=>{};UI.actResult=()=>{};UI.updateStatusbar=()=>{};
   syncActionState=()=>{};advanceSkillWork=()=>({completed:false,work:{title:'琴课',progress:1,need:3}});
   Math.random=()=>0;
-  const step=()=>{const p=xunSerial(state.time);state.turn++;state.time=advanceTime(state.time,fastPace(state));paceRememberDate(state,p)};
+  // 与 Game.finishXun 相同的月界推进器，不能把仍在生效的本月流速当作下月偏好。
+  const step=()=>advanceCourtClock(state);
   const pack=x=>JSON.stringify(x);`);
   return run;
 }

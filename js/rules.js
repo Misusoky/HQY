@@ -74,12 +74,22 @@ function paceSerialAtTurn(s,turn){
 function paceElapsedSince(s,turn){
   return xunSerial(s.time)-paceSerialAtTurn(s,turn);
 }
+// 期限有两种口径。传话等使用可玩回合，孕期、月礼按历法到日；预计轮次都由同一换算给出。
+function paceTurnsUntil(s,serial){
+  const remaining=Math.max(0,serial-xunSerial(s.time));
+  if(!requestedFastPace(s)||!remaining)return remaining;
+  return s.time?.xun==='上旬'?1+Math.ceil((remaining-1)/2):Math.ceil(remaining/2);
+}
+function advanceCourtClock(s){
+  const before=xunSerial(s.time);
+  s.turn=(Number(s.turn)||0)+1;
+  s.time=advanceTime(s.time,requestedFastPace(s));
+  paceRememberDate(s,before);
+}
 function pregnancyTimeLeft(s,p){
   const start=Number(p.startTurn??s.turn)||0;
   const due=Number(p.dueTurn??start+20);
-  const remaining=Math.max(0,due-start-paceElapsedSince(s,start));
-  if(!requestedFastPace(s)||!remaining)return remaining;
-  return s.time?.xun==='上旬'?1+Math.ceil((remaining-1)/2):Math.ceil(remaining/2);
+  return paceTurnsUntil(s,paceSerialAtTurn(s,start)+due-start);
 }
 function displayedXun(t){return t?.fastMonth?'':t?.xun||''}
 function serialTimeText(s){ // 旬号还原成年月旬：给剧情账详情页显示"起于／限期"用
@@ -13569,7 +13579,7 @@ function advancePregnancy(report){
   const turn=Number(state.turn)||0;
   if(!p.confirmed){ // 未验：只报“身子有些不对”，孕月与胎象等太医请脉
     p.month=0;if(p.health!=='不稳')p.health='未验';
-    if(turn>=Number(p.confirmTurn||turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
+    if(turn>=Number(p.confirmTurn??turn)+1)confirmPregnancy(); // 旬首漏弹时兜底（读旧档、异常中断）
     else return;
   }
   const month=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(state,Number(p.confirmTurn??p.startTurn??turn))/2)+1));
@@ -13742,12 +13752,34 @@ function heirFamilyOf(h,create=false){
   if(create){h.growth??={};h.growth.family??={};return h.growth.family}
   return h.growth?.family||{};
 }
+// 旧版御前明令仅记在确实受限的那位皇嗣名下，志向与关目本身不授予或限制探视权。
+function legacyHeirVisitOrder(s){
+  const target=s?.mainLine?.fanScroll?.facts?.noPrivateVisit;
+  if(!target||typeof target!=='string')return;
+  const heirs=(s.heirs||[]).filter(h=>h&&typeof h==='object');
+  const ids=heirs.filter(h=>h.id===target);
+  const matches=ids.length?ids:heirs.filter(h=>h.name===target||h.previousName===target);
+  return matches.length===1?matches[0]:undefined;
+}
+function heirVisitRestricted(s,h){
+  if(!h)return false;
+  if(Object.hasOwn(h,'noPrivateVisit'))return h.noPrivateVisit===true;
+  return !s.heirOrdersMigrated&&legacyHeirVisitOrder(s)===h;
+}
+function migrateHeirOrders(s){
+  if(s.heirOrdersMigrated)return;
+  const h=legacyHeirVisitOrder(s);
+  if(h&&!Object.hasOwn(h,'noPrivateVisit'))h.noPrivateVisit=true;
+  if(s.mainLine?.fanScroll?.facts?.noPrivateVisit)s.heirOrdersMigrated=true;
+}
+function heirPersonalVisitBlock(h,s=state){
+  if(h?.raisedBy&&h.raisedBy!==s.protagonist.name)return '孩子由别宫抚养，暂不能自行带走';
+  return heirVisitRestricted(s,h)?'御前有令，暂不能单独相见':'';
+}
 function heirFamilyAccess(h,kind){
   const a=HEIR_FAMILY_ACTS[kind];
   if(!a||!heirCanLearn(h)||cityTripActive(state))return '眼下不能相见';
-  if(h.raisedBy&&h.raisedBy!==state.protagonist.name)return '孩子由别宫抚养，暂不能自行带走';
-  const locked=state.mainLine?.fanScroll?.facts?.noPrivateVisit;
-  if(locked&&(locked===h.id||locked===h.name))return '御前有令，暂不能单独相见';
+  const block=heirPersonalVisitBlock(h);if(block)return block;
   const age=heirAgeOf(h,state.turn);
   if(age<a.min||a.max!=null&&age>a.max)return '年龄未到';
   if(kind==='garden'&&(courtDetained()||h.health==='病重'||h.health==='卧床'))return '眼下不宜出门';
@@ -13953,11 +13985,27 @@ function isHeirRiteRow(item){return String(item?.id||'').startsWith('heir-rites:
 function heirRiteTitleMatches(s,text){
   return /洗三|满月/.test(text)&&(s?.heirs||[]).some(h=>h?.rites&&heirRiteTitle(h)===text);
 }
+function heirRiteSchedule(s,h){
+  const a=h?.rites;
+  if(!a||a.cancelled||a.monthDone||!Number.isInteger(h.birthTurn)||!s.time)return;
+  // 旧档曾被误关后另行排期的礼仪保留原定回合，不把补办强行提前。
+  if(!Number.isInteger(a.monthSerial)){
+    if(a.monthDue!==h.birthTurn+2||a.washDue!==h.birthTurn+1)return;
+    a.monthSerial=paceSerialAtTurn(s,h.birthTurn)+2;
+  }
+  a.monthDue=Math.max(a.washDue,(s.turn||0)+paceTurnsUntil(s,a.monthSerial));
+}
+function refreshRiteDates(s){
+  for(const h of s?.heirs||[])if(h?.rites&&!h.rites.cancelled&&(!h.rites.washDone||!h.rites.monthDone))syncHeirRitesRow(s,h);
+}
 function syncHeirRitesRow(s,h){
+  heirRiteSchedule(s,h);
   const a=h.rites,id='heir-rites:'+h.id;
   s.pending=s.pending||[];
   const row=s.pending.find(x=>x.id===id);
-  if(a.cancelled||(a.washDone&&a.monthDone)){if(row)s.pending=s.pending.filter(x=>x!==row);return;}
+  const closed=a.cancelled||(a.washDone&&a.monthDone);
+  if(row)s.pending=s.pending.filter(x=>x.id!==id||!closed&&x===row);
+  if(closed)return;
   const wash=!a.washDone, next=wash?'洗三礼':'满月礼', due=wash?a.washDue:a.monthDue;
   const work={
     note:(a.washDone?'洗三礼已行。':'洗三礼：'+turnDateLabel(a.washDue,s)+'。')+
@@ -13970,7 +14018,7 @@ function syncHeirRitesRow(s,h){
 }
 function planHeirRites(s,h,existing={}){
   if(!h?.id||!Number.isInteger(h.birthTurn)||h.rites)return;
-  // 两旬制：出生后的首个游戏节点记洗三，隔一个月（两旬）记满月。
+  // 出生后首个可玩节点记洗三，满月取实际日期。整月快进时两礼可在同一旬首分别记载。
   const now=Number(s.turn)||0;
   const washDue=existing.wash&&!existing.washDone?Math.max(h.birthTurn+1,now+1):h.birthTurn+1;
   const monthDue=existing.month&&!existing.monthDone?Math.max(h.birthTurn+2,(existing.washDone?now: Math.max(now,washDue))+1):h.birthTurn+2;
@@ -14002,6 +14050,7 @@ function tickHeirRites(){
   const now=state.turn||0;
   for(const h of state.heirs||[]){
     const a=h?.rites;if(!a||a.cancelled||(a.washDone&&a.monthDone))continue;
+    heirRiteSchedule(state,h);
     const publish=(kind,note)=>{
       const line='皇嗣'+h.name+'：'+note;
       if(state.npcs?.[h.name])npcLifeIssue(h.name,'皇嗣礼仪/'+kind,line);
@@ -14297,10 +14346,21 @@ function revivePregnancy(s){ // 读档/旧档：补孕月与产期；字段残�
   const st=s||state;
   const p=st.pregnancy;
   if(!p||typeof p!=='object'){st.pregnancy=null;return}
-  p.startTurn=Number.isFinite(Number(p.startTurn))?Number(p.startTurn):(st.turn||0);
-  p.dueTurn=Number.isFinite(Number(p.dueTurn))?Number(p.dueTurn):p.startTurn+20;
-  if(p.confirmed==null)p.confirmed=Number(p.month)>=1; // 旧档已有孕月：视为已请脉报喜
-  p.confirmTurn=Number.isFinite(Number(p.confirmTurn))?Number(p.confirmTurn):(p.startTurn+1);
+  const validTurn=v=>v!=null&&v!==''&&Number.isSafeInteger(Number(v));
+  const now=Number(st.turn)||0;
+  if(p.confirmed==null)p.confirmed=Number(p.month)>=1;
+  // 先用档内日期。仅有孕月的老档按历法回推，不能读一次就从第一个月重新开始。
+  if(validTurn(p.startTurn))p.startTurn=Number(p.startTurn);
+  else if(validTurn(p.confirmTurn))p.startTurn=Number(p.confirmTurn)-1;
+  else if(validTurn(p.dueTurn))p.startTurn=Number(p.dueTurn)-20;
+  else{
+    let at=now;
+    const elapsed=Math.max(0,Math.min(9,(Number(p.month)||1)-1))*2;
+    if(p.confirmed)while(at>now-20&&paceElapsedSince(st,at)<elapsed)at--;
+    p.startTurn=p.confirmed?at-1:now;
+  }
+  p.dueTurn=validTurn(p.dueTurn)?Number(p.dueTurn):p.startTurn+20;
+  p.confirmTurn=validTurn(p.confirmTurn)?Number(p.confirmTurn):p.startTurn+1;
   if(p.confirmed){
     const m=Math.min(10,Math.max(1,Math.floor(paceElapsedSince(st,p.confirmTurn)/2)+1));
     p.month=Math.max(m,Math.min(10,Number(p.month)||1));

@@ -209,6 +209,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   out.pregnancy=s.pregnancy?{month:Number(s.pregnancy.month)||0,health:String(s.pregnancy.health||'平稳'),doctor:String(s.pregnancy.doctor||'').slice(0,20),
     confirmed:!!s.pregnancy.confirmed}:null;
   if(Array.isArray(s.heirs))out.heirs=s.heirs.map(h=>({name:h.name,gender:h.gender,age:heirAgeOf(h,s.turn,s),mother:h.mother,raisedBy:h.raisedBy||undefined,health:h.health,
+    ...((typeof heirVisitRestricted==='function'&&heirVisitRestricted(s,h))?{探视:'御前已令不得单独相见'}:{}),
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条

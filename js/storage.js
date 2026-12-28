@@ -166,6 +166,12 @@ function queueActionAutosave(){
     else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
+function currentXunCheckpoint(){
+  const start=typeof safePoint==='undefined'?null:safePoint;
+  if(!start?.state||!state||state.butterflyEnd||start.state.turn!==state.turn)return;
+  if(start.state.noticeRunId&&state.noticeRunId&&start.state.noticeRunId!==state.noticeRunId)return;
+  return start;
+}
 function saveActionProgress(atStart=false,confirmedAid=false,acceptCurrentOnly=false){
   if(!state?.protagonist)return false;
   if(!atStart){
@@ -175,7 +181,7 @@ function saveActionProgress(atStart=false,confirmedAid=false,acceptCurrentOnly=f
     if(phase!=='FOCUS_SELECT'&&!confirmed)return false;
   }
   // 旬首的当前进度本身就是回退点。此后第一次操作再把独立的旬首快照一起保存。
-  const checkpoint=!atStart&&!state.butterflyEnd&&typeof safePoint!=='undefined'&&safePoint?.state?.turn===state.turn?safePoint:undefined;
+  const checkpoint=atStart?undefined:currentXunCheckpoint();
   let currentWritten=false;
   try{
     const log=state.lastNode||(history.length&&history[history.length-1].log)||'';
@@ -238,7 +244,7 @@ function writeCurrentProgress(write){
   return Achievements.save(write);
 }
 function persistCurrent(){
-  try{writeCurrentProgress(()=>localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history})));return true}
+  try{writeCurrentProgress(()=>localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history,xunStart:currentXunCheckpoint()})));return true}
   catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
 function readSave(data,allowBare=false){
@@ -286,7 +292,7 @@ function restoreSave(p){
 function saveToSlot(i,auto){
   if(!state)return false;
   const log=(history.length&&history[history.length-1].log)||state.lastNode||'';
-  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:auto?undefined:safePoint}));return true}
+  try{localStorage.setItem(auto?SV.auto:SV.manual(i),JSON.stringify({savedAt:Date.now(),turn:state.turn,log,state,history,xunStart:auto?undefined:currentXunCheckpoint()}));return true}
   catch(e){return false}
 }
 function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把本机当前进度复制进手动档
@@ -739,6 +745,13 @@ function normalizeState(s){
   s.pending=s.pending.filter(row=>!dialogueProxyClosed(s,row)&&!dialogueOrderClosed(s,row));
   for(const key of DIALOGUE_PROPOSAL_FIELDS)delete s[key]; // 旧回包中的提议不能在读档时执行
   try{dedupePending(s)}catch(e){console.warn('[待办] 合并同名条目失败',e)} // 同一件事被旧档拆成几条的，读入时并成一条
+  if(s.time.fastMonth===true){
+    s.time.xun='下旬';
+    if(s.fastPace==null)s.fastPace=true;
+  }
+  if(!Array.isArray(s.paceTrail))delete s.paceTrail;
+  else s.paceTrail=s.paceTrail.filter(a=>a&&Number.isSafeInteger(a.turn)&&a.turn<=s.turn&&
+    Number.isSafeInteger(a.serial)&&a.serial<=xunSerial(s.time)&&(a.step===1||a.step===2)).sort((a,b)=>a.turn-b.turn);
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
   if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
     s.energy=ENERGY_MAX;
@@ -859,7 +872,7 @@ function normalizeState(s){
   repairCrabappleStory(s);
   migrateNpcActivity(s.emperor);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
-  revivePregnancy(s); refreshHeirAges(s);
+  revivePregnancy(s);refreshHeirAges(s);migrateHeirOrders(s);
   normalizeChamberNight(s);
   healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];

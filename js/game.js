@@ -3340,6 +3340,7 @@ const Game={
     const h=(state.heirs||[])[i];if(!h)return;
     if(!heirCanLearn(h)){toast('这孩子在别人名下抚养，你管不着',2800);return}
     const act=HEIR_ACTIONS.find(a=>a.k===kind);if(!act)return;
+    if(kind==='bond'&&heirPersonalVisitBlock(h)){toast(heirPersonalVisitBlock(h));return}
     if(heirAgeOf(h,state.turn)<act.min){toast(`${act.label}须 ${act.min} 岁以后再教`,2800);return}
     const before=Math.max(0,Number(h[act.cap])||0);
     if(before>=100){toast(`${h.name}的${act.cap}已至顶`);return}
@@ -3363,9 +3364,12 @@ const Game={
              `你讲《孝经》开篇，${h.name}听得似懂非懂，却记住了“身体发肤”四字，回头念给你听。`],
       rites:[`你让${h.name}学着行礼，${ta}起先嫌繁琐，被你看着做了一遍又一遍，末了那一下福身已像模像样。`,
              `${h.name}在廊下练请安的步子，走急了差点绊着，自己先笑出声，又板起脸重来一回。`],
-      body:[`你让乳母抱${h.name}在院中走圈、踢毽子。${ta}跑得满头是汗，晚饭倒比往日多用半碗。`,
+      body:[`你陪${h.name}在院中走圈、踢毽子。${ta}跑得满头是汗，晚饭倒比往日多用半碗。`,
             `${h.name}在院子里追着雀儿跑，跌了一跤也不哭，爬起来拍掉膝上的土，倒把看护的宫女吓了一跳。`],
-      bond:[`你把${h.name}抱在膝上，说了半个时辰的闲话。${ta}渐渐靠着你不作声，手里还攥着你的袖角。`,
+      bond:heirAgeOf(h,state.turn)>=3?
+        [`你和${h.name}并肩坐在窗下。${ta}问起你小时候的事，听到有趣的地方，忍不住笑起来。`,
+         `晚饭后，你陪${h.name}在廊下坐了一会儿。${ta}说起近日的一桩小事，临走时还回过头来补了两句。`]:
+        [`你把${h.name}抱在膝上，说了半个时辰的闲话。${ta}渐渐靠着你不作声，手里还攥着你的袖角。`,
             `夜里${h.name}不肯睡，你陪着数窗外的更声。${ta}听着听着便沉了下去，手却一直没松。`]
     }[kind]||['半日陪伴，孩子比先前亲近了些。'])[Math.floor(Math.random()*2)];
     const after=h[act.cap]; // 陪伴额外的亲近也计入结果与旬记
@@ -4244,10 +4248,9 @@ const Game={
       feastPublish(lastFeast,'归属','尚仪局接回宴差。');
     }
     if(typeof SocialVisits!=='undefined'){const missed=withDeltas(()=>SocialVisits.expire(state));if(missed.length)toast('本旬失约：'+missed.join('、'),3000)}
-    state.turn=(state.turn||0)+1;state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;const previousSerial=xunSerial(state.time);
-    state.time=advanceTime(state.time,requestedFastPace(state));
+    state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;
+    advanceCourtClock(state);
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
-    paceRememberDate(state,previousSerial);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
     tickNpcSpies();
     servantTick(); // 好感漂移、离心征兆、内库手脚、被别宫收买
@@ -10188,14 +10191,20 @@ const Game={
   /* 设置 */
   setTimePace(on){
     if(!state||phase!=='FOCUS_SELECT')return;
-    state.fastPace=on===true;
-    if(safePoint?.state?.turn===state.turn)safePoint.state.fastPace=state.fastPace;
-    persistCurrent();
+    const checkpoint=currentXunCheckpoint()?.state;
+    const targets=[state,...(checkpoint&&checkpoint!==state?[checkpoint]:[])];
+    const prior=targets.map(s=>s.fastPace);
+    for(const s of targets){s.fastPace=on===true;refreshRiteDates(s)}
+    const saved=saveActionProgress(false,false,true);
+    if(!saved)targets.forEach((s,i)=>{
+      if(prior[i]===undefined)delete s.fastPace;else s.fastPace=prior[i];
+      refreshRiteDates(s);
+    });
     const select=$('#setPace');
-    if(select)select.value=on?'fast':'normal';
+    if(select)select.value=requestedFastPace(state)?'fast':'normal';
     const status=paceStatusText(state),note=$('#paceStatus');
     if(note)note.textContent=status;
-    toast(status);
+    toast(saved?status:'流速未能保存，仍沿用原设置');
   },
   chooseBgm(v){ // 0=关闭；其余为曲目 id（一、二……按 BGM_TRACKS 顺序）
     const id=Number(v)||0,s=loadSettings();
