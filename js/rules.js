@@ -737,7 +737,7 @@ function dedupePending(s=state){
   }
   s.pending=[...all.values()];
 }
-function addPending(text){ // 只登记新事。已有进展以 update 指回原单。
+function addPending(text,knownTo=null){ // 只登记新事。已有进展以 update 指回原单。
   if(!state||!text)return false;
   const data=typeof text==='object'?text:null;
   const t=pendText(text).trim();if(!t)return false;
@@ -752,6 +752,7 @@ function addPending(text){ // 只登记新事。已有进展以 update 指回原
     if(!data&&t!==item.t)pendingRecord(item,{next:t});
   }
   if(!item.id)item.id=nextErrandId(state);
+  if(Array.isArray(knownTo))item.knownTo=knownTo;
   if(data)pendingRecord(item,data);
   state.pending.push(item);
   return true;
@@ -3907,7 +3908,7 @@ function commitCourtMove(move){
   c.trail.push(row);
   hearCourtBeat(c,row,'亲见');
   rememberCourtMove(move,fact);
-  chronicleAdd(fact);
+  chronicleAdd(fact,[]);
   return fact;
 }
 // 旧档已收的私信、证人及身后追查仍按原约走完。
@@ -4933,6 +4934,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
+      ...(Array.isArray(x.knownTo)?{knownTo:x.knownTo.filter(id=>typeof id==='string'&&id)}:{}),
       ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
       ...(normalizeProxyGift(x.proxyGift)?{proxyGift:normalizeProxyGift(x.proxyGift)}:{}),
       ...(x.id?.startsWith?.('faction-talk-')&&normalizeTalkFaction(x.factionTalk)?
@@ -5002,7 +5004,7 @@ function applyPendingPatch(patch){
     if(heirRiteTitleMatches(state,text))continue; // 皇嗣礼仪由日程维护，模型不得补回旧待办。
     if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
     const item=pendingExact(x);
-    if(text&&!dialogueTaskManaged(item)&&!item?.dialogueTask&&!gone.has(item)&&!/当票|赎当|已逾期/.test(text))addPending(x);
+    if(text&&!dialogueTaskManaged(item)&&!item?.dialogueTask&&!gone.has(item)&&!/当票|赎当|已逾期/.test(text))addPending(x,x?.knownTo);
   }
   if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
 }
@@ -5021,10 +5023,10 @@ function stalePending(s=state,exits=storyExitAliases(s)){
   const turn=Number(s.turn)||0;
   return (s.pending||[]).filter(x=>loosePending(x,s)&&!storyExitText(pendText(x),exits)&&turn-(x.touch??turn)>=STALE_PLOT_XUN);
 }
-function matchPending(ctxList){ // 只作检索，不能据字面命中认人、合单、收钱或交物。
+function matchPending(ctxList,who=''){ // 只作检索，不能据字面命中认人、合单、收钱或交物。
   const hints=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
   if(!hints.length||!state)return [];
-  return (state.pending||[]).filter(x=>loosePending(x)&&hints.some(h=>pendText(x).includes(h)));
+  return (state.pending||[]).filter(x=>loosePending(x)&&dialogueKnownPending(x,who)&&hints.some(h=>pendText(x).includes(h)));
 }
 function pendingReference(x){return x.id?{id:x.id,text:pendText(x)}:{text:pendText(x)}}
 function pendingHint(rows){
@@ -9247,7 +9249,7 @@ function startMainLine(id){
   const def=MAIN_LINES[id];
   state.mainLine={id,startAt:xunSerial(state.time)};
   if(state.system){delete state.system.mainQuests;delete state.system.activeQuest}
-  chronicleAdd('入梦时许下「'+def.name+'」之愿。');
+  chronicleAdd('入梦时许下「'+def.name+'」之愿。',[]);
   return true;
 }
 function applyOpeningBuff(id){ // 只在初次定志时给一次，读入旧档不补发。
@@ -10789,11 +10791,15 @@ function dutyAuthorityPrompt(s){
     '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
 }
 function dialogueTaskManaged(x){return !!(hospitalCareRow(x)||feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
-function dialogueKnownPending(row,who){
+function storyAudienceAllows(s,ids,who){
+  if(!Array.isArray(ids))return true;
+  return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
+}
+function dialogueKnownPending(row,who,s=state){
   if(row.spyLeverage||hospitalCareRow(row))return false;
   if(row.proxyGift)return !!who&&[row.proxyGift.payer,row.proxyGift.carrier].includes(who);
   const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.factionTalk?.npc||row.allyVisit||canonicalSceneWho(row.work?.who);
-  return !owner||owner===who;
+  return owner?storyAudienceAllows(s,[owner],who):storyAudienceAllows(s,row.knownTo,who);
 }
 function dialogueTaskRef(ctx,row,allocate=true){
   if(!ctx||!row||!row.id&&!row.t)return;
@@ -10808,7 +10814,8 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const turn=s.turn||0;
   const included=x=>ctx?.errands?.includes(x)||ctx?.taskRefKeys?.includes(pendingKey(x));
   return (s.pending||[]).filter(x=>x?.work||x?.dialogueTask||included(x)&&loosePending(x,s))
-    .filter(x=>!ctx||!peers.size&&!x.dialogueTask&&!x.dialogueGift||[...peers].some(id=>dialogueKnownPending(x,id)))
+    .filter(x=>!ctx||included(x)&&loosePending(x,s)||!peers.size&&!x.dialogueTask&&!x.dialogueGift&&!Array.isArray(x.knownTo)||
+      [...peers].some(id=>dialogueKnownPending(x,id,s)))
     .filter(x=>!isHeirRiteRow(x)&&!hospitalCareRow(x)&&!feastDutyPending(x)&&!x.proxyGift&&!x.spyLeverage&&x.id!==HEQIN_LETTER_ID&&pendingKey(x)!==ctx?.pendingWork?.key)
     .map((x,i)=>({x,i,relevant:peers.has(x.dialogueTask?.npc)||peers.has(x.dialogueGift?.npc)||peers.has(x.allyVisit)||
       peers.has(x.work?.who)||!!included(x),
@@ -11051,8 +11058,8 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
           if(npc)npcMemoryAdd(npc,'「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'已办结')+'。'+proof.quote);
         }
         const courtTopic=!existing.dialogueTask&&!existing.dialogueGift&&courtChronicleTopic(existing);
-        if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,v.result==='failed'?'closed':'done');
-        else chronicleAdd('「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'办结')+'。'+proof.quote,npc?[npc]:undefined);
+        if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,v.result==='failed'?'closed':'done',npc?[npc]:[]);
+        else chronicleAdd('「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'办结')+'。'+proof.quote,npc?[npc]:[]);
         events.push({op:'done',row:existing,topic,result:v.result,...(cancel?{note:'已撤回。'}:{})});
         continue;
       }
@@ -12174,7 +12181,7 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
-function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|约定\/|暗流\/(?:重案征兆|待应对|回音\/))/.test(String(kind||''))}
+function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|家族\/密信|身边异动|约定\/|暗流\/(?:重案征兆|待应对|回音\/))/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   book.news??=[];
@@ -14284,7 +14291,7 @@ function decideHeirLeaf(h,allow){
   const plan={visitor:who+'陪绘叶脉',teacher:'老翰林教写树名',parent:'等你陪贴落叶',alone:'独自压叶'}[role];
   const summary=allow?'你准许'+who+'陪做叶谱。':'你没有准'+who+'陪做叶谱。孩子的打算是'+plan+'。';
   g.leaf={turn:state.turn,by:state.protagonist.name,allow,who,realName:g.realName,teacher:h.teacher.name,role,companion,plan,summary,reply};
-  chronicleAdd(h.name+' · '+summary);
+  chronicleAdd(h.name+' · '+summary,[h.name]);
   return reply+'\n'+summary;
 }
 function heirLeafGain(l){return {alone:1,teacher:3,parent:2,visitor:2}[l.role]}
@@ -16854,7 +16861,7 @@ function tickCustomFamilyContacts(h,turn){
     if(!active||courtDetained()){p.contactInquiryFailed=true;continue}
     p.contactFound=true;p.contactChannel='private';
     if(typeof OutsidePalace!=='undefined')npcMemoryAdd(inquiry.courier,'你托她打听过'+(p.name||p.role)+'的递信门路。');
-    chronicleAdd('你打听到了'+(p.name||p.role)+'的递信门路，可以托人私递家书。');
+    chronicleAdd('你打听到了'+(p.name||p.role)+'的递信门路，可以托人私递家书。',[]);
   }
   if(h.mail?.length)receiveFamilyMail(h,turn);
   if(typeof OutsidePalace!=='undefined')OutsidePalace.greet(h);
@@ -17194,7 +17201,7 @@ function familyAidReceipt(h,turn){
   h.lastAid=text;
   h.mail.push({contact:contact??0,arrived:true,reply:message+'。'});
   h.aidAt=turn+FAMILY_AID_GAP;
-  chronicleAdd(message+'。');
+  chronicleAdd(message+'。',[]);
   return message;
 }
 function tickFamilyHouse(){
@@ -17219,7 +17226,7 @@ function tickFamilyHouse(){
       }
       if(choice.gift)deliverFamilyAid(choice.gift,h);
       if(choice.aidCredit)h.aidCredit=(Number(h.aidCredit)||0)+1;
-      chronicleAdd('家书·'+story.title+'：'+choice.result);
+      chronicleAdd('家书·'+story.title+'：'+choice.result,[]);
       if(record.reply.via==='回信')news.push('家里回了信');
     }else if(!record.reply&&turn===record.letterAt){
       news.push('新家书 · '+story.title);
@@ -17532,7 +17539,8 @@ function chronicleAdd(text,knownTo=null){ // 大事记：持续记录里程碑�
   if(!t)return;
   if(!Array.isArray(state.chronicle)){state.chronicle=[];state.chronicleLegacy=true;} // 旧档首次追加：保留原静态沿革
   const last=state.chronicle[state.chronicle.length-1];
-  if(last&&String(last.text||'')===t)return;
+  if(last&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
+     Array.isArray(knownTo)&&Array.isArray(last.knownTo)&&knownTo.length===last.knownTo.length&&knownTo.every(k=>last.knownTo.includes(k))))return;
   state.chronicle.push({time:fmtTime(),text:t,...(knownTo?{knownTo}:{})});
   if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
 }
@@ -17547,7 +17555,7 @@ function courtChronicleTopic(row){
 function courtChronicleEntry(s,topic){
   return topic&&(s?.chronicle||[]).find(x=>x?.courtTopic===topic.key);
 }
-function rememberCourtScene(s,topic,note,status='seen'){
+function rememberCourtScene(s,topic,note,status='seen',knownTo){
   if(!topic||!s?.time)return false;
   let entries=s.chronicle;
   if(!Array.isArray(entries)){entries=s.chronicle=[];s.chronicleLegacy=true;}
@@ -17558,7 +17566,8 @@ function rememberCourtScene(s,topic,note,status='seen'){
   const label={seen:'已发生',progress:'有进展',done:'已办结',closed:'已结案'}[status];
   if(!label)return false;
   if(index>=0)entries.splice(index,1);
-  entries.push({time,firstTime:old?.firstTime||time,text:'「'+topic.title+'」'+label+'。'+line,courtTopic:topic.key,courtStatus:status,courtNote:line});
+  entries.push({time,firstTime:old?.firstTime||time,text:'「'+topic.title+'」'+label+'。'+line,courtTopic:topic.key,courtStatus:status,courtNote:line,
+    ...((knownTo||old?.knownTo)?{knownTo:knownTo||old.knownTo}:{})});
   if(entries.length>160)s.chronicle=entries.slice(-160);
   return true;
 }
@@ -17576,7 +17585,7 @@ function recallCourtScenes(s){
     const finished=/^(?:已办结|已完成|已作废)$/.test(row.stage||'');
     // Migrate only notes that describe a witnessed event, not plans or next steps.
     if(!finished&&!/(?:奉例|捧册|持册|来问|你答|你当面|合册回去)/.test(note))continue;
-    rememberCourtScene(s,t,note.split('；').filter(Boolean).at(-1),finished?(row.stage==='已作废'?'closed':'done'):'seen');
+    rememberCourtScene(s,t,note.split('；').filter(Boolean).at(-1),finished?(row.stage==='已作废'?'closed':'done'):'seen',row.knownTo);
   }
 }
 function courtAlreadyShown(row,s=state){return !!courtChronicleEntry(s,courtChronicleTopic(row))}
@@ -17669,7 +17678,7 @@ function secretLearn(ref,{record=true}={}){ // 主控掌握一条秘密：按 id
   s.learned=true;
   if(!record)return s;
   toast(`掌握了${s.who}的一条${s.kind}`,3200);
-  chronicleAdd(`掌握了${s.who}的一条${s.kind}`);
+  chronicleAdd(`掌握了${s.who}的一条${s.kind}`,[]);
   return s;
 }
 function secretUse(id,{record=true}={}){

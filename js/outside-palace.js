@@ -351,7 +351,7 @@ const OutsidePalace=(()=>{
     }else{
       delete m.plan;delete m.order;
       // 大事记会随宫中剧情发出，只记实际交割。私信内容留给本人，传闻另附知情边界。
-      if((benefit||receipt)&&m.via==='official'&&r.action!=='introduce')chronicleAdd('你与'+label(p)+'的往来 · '+(benefit||receipt));
+      if((benefit||receipt)&&m.via==='official'&&r.action!=='introduce')chronicleAdd('你与'+label(p)+'的往来 · '+(benefit||receipt),[]);
     }
     return notes;
   }

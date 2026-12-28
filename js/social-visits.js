@@ -114,7 +114,7 @@ const SocialVisits=(()=>{
     const r=sendInvitation(who,kind);
     if(!r)return;
     const booked=r.status==='booked';
-    if(booked)chronicleAdd(name(who)+'应了'+kinds[kind].label+'之约。');
+    if(booked)chronicleAdd(name(who)+'应了'+kinds[kind].label+'之约。',[who]);
     syncActionState();UI.updateStatusbar();UI.closeSheet();
     UI.actResult('相邀 · '+name(who),booked?'回帖已送来，'+name(who)+'愿与你'+kinds[kind].label+'。本旬可在「宫务 · 行事」赴约。':inviteRefusalText(who,kind),[]);
   }
@@ -184,7 +184,7 @@ const SocialVisits=(()=>{
     }
     if(!validVisit(state,r)){r.status='cancelled';persistCurrent();return false}
     r.status=yes?'booked':'declined';
-    chronicleAdd(name(r.who)+(yes?'相邀'+kinds[r.kind].label+'，你应下帖子。':'邀你'+kinds[r.kind].label+'，你婉辞了。'));
+    chronicleAdd(name(r.who)+(yes?'相邀'+kinds[r.kind].label+'，你应下帖子。':'邀你'+kinds[r.kind].label+'，你婉辞了。'),[r.who]);
     syncActionState();
     if(!fromGate){UI.renderSheet('待办详情',r.id,true);toast(yes?'已应约，本旬可赴约':'已回绝帖子')}
     else if(yes)toast('已应约，可在宫务赴约');
@@ -238,7 +238,7 @@ const SocialVisits=(()=>{
       return RomanceTalk.start(r.who,Romance.placeOf(r.kind),r.id);
     }
     if(courtDetained()){toast('禁足期间不能赴约');return}
-    if(!validVisit(state,r)){r.status='cancelled';r.food=[];chronicleAdd(name(r.who)+'临时不能赴约，此约作罢。');syncActionState();UI.renderSheet('待办详情',key,true);return}
+    if(!validVisit(state,r)){r.status='cancelled';r.food=[];chronicleAdd(name(r.who)+'临时不能赴约，此约作罢。',[r.who]);syncActionState();UI.renderSheet('待办详情',key,true);return}
     const dg=disguiseActive(state);if(dg&&(r.who===dg.who||r.who===dg.name)){toast('此时不便与她相见');return}
     const food=prepared(state,r);
     if(r.food.length!==food.length){r.food=food.map(x=>x.key);persistCurrent();UI.renderSheet('待办详情',key,true);toast('行囊中的吃食已有变化，请重新核对');return}
@@ -278,7 +278,7 @@ const SocialVisits=(()=>{
     r.status='attended';
     if(typeof Achievements!=='undefined')Achievements.record(state,'visit',r);
     r.food=[];
-    chronicleAdd('与'+name(r.who)+'赴'+kinds[r.kind].label+'之约。');
+    chronicleAdd('与'+name(r.who)+'赴'+kinds[r.kind].label+'之约。',[r.who]);
     return true;
   }
   function expire(s){
@@ -298,7 +298,7 @@ const SocialVisits=(()=>{
       const proud=/骄矜|傲慢|暴躁|记仇|好胜|多疑|刻薄/.test(String(a));
       const {label,delta}=relAdjust(who,proud?-4:-2);
       const note='失了与'+name(r.who)+'的'+kinds[r.kind].label+'之约：'+(delta?label+(delta>0?' +':' −')+Math.abs(delta):'关系已到界限')+'。';
-      chronicleAdd(note);npcLifeIssue('本宫','约定/失约/'+r.id,note);
+      chronicleAdd(note,[r.who]);npcLifeIssue('本宫','约定/失约/'+r.id,note);
       if(!UI.isEmperorId(who)&&Math.random()<(proud?.7:rankGapToMe(who)>=2?.45:.22))r.rebuke=true;
       missed.push(name(r.who));
     }

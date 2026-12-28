@@ -10,10 +10,6 @@ const HISTORY_NOTES=8;          // 更早的承接看大事记、在办任务和
 const HISTORY_CAP=80;           // 本地最多保留的旬数
 let lastApiStat=null;           // 上次请求的耗时与 token 用量：设置页可见，便于判断慢在输入还是输出
 /* ============================================================ 提示词 */
-function storyAudienceAllows(s,ids,who){
-  if(!Array.isArray(ids))return true;
-  return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
-}
 function biographyKnownTo(s,rows,who){
   if(!Array.isArray(rows))return [];
   return rows.filter(b=>b&&!b.doubt&&!['传闻','听说'].includes(b.src)&&storyAudienceAllows(s,b.knownTo,who));
@@ -28,7 +24,13 @@ function storyRecordKnown(s,row,who){
     if(row.focus==='大婚夜')return false;
     if(row.text===HEQIN_OPENING_FACT&&!isEmperorInSave(s,who))return false;
   }
-  if(!row.knownTo&&(String(row.focus||'').startsWith('子女·')||row.turn===0&&row.focus==='入宫'))return false;
+  if(!row.knownTo){
+    // 旧版历史的固定入口标签，不从自由正文猜测旁观者、当事人或说过的话。
+    const focus=String(row.focus||'');
+    if(row.turn===0&&focus==='入宫'||row.choice==='剧情应对'||row.playerWords?.length||
+       ['子女·','才艺修习·','温习·','墨妙斋·','研读','抄录','吩咐·','办理·','回话·','问进度·'].some(t=>focus.startsWith(t))||
+       ['马球场·骑射','藏书阁寻书'].includes(focus))return false;
+  }
   return true;
 }
 function knownLastNode(s,who){
@@ -247,7 +249,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
-  if(Array.isArray(s.pending))out.pending=s.pending.filter(x=>dialogueKnownPending(x,speaker)).slice(-8).map(x=>{
+  if(Array.isArray(s.pending))out.pending=s.pending.filter(x=>dialogueKnownPending(x,speaker,s)).slice(-8).map(x=>{
     const text=pendText(x);
     if(!text||retired(text))return null;
     const d=x.work||x;

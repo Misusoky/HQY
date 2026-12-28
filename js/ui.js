@@ -2080,10 +2080,9 @@ const UI={
     const warnings=entries.filter(row=>row.kind==='暗流/待应对');
     const severe=entries.filter(row=>row.kind?.startsWith('暗流/重案')||row.kind==='暗流/处分期满');
     const palace=entries.filter(row=>!privateCourtNews(row.kind)&&!severe.includes(row));
-    const introductions=entries.filter(row=>row.kind==='引荐/未见');
-    const promises=entries.filter(row=>row.kind?.startsWith('约定/'));
-    const approaches=entries.filter(row=>row.kind==='派系/来意');
-    const factionReplies=entries.filter(row=>row.kind==='派系/回音');
+    const promises=entries.filter(row=>row.kind?.startsWith('约定/')||row.kind==='派系/回音');
+    const grouped=new Set([...echoes,...spies,...warnings,...severe,...palace,...promises]);
+    const privateNotes=entries.filter(row=>!grouped.has(row));
     const section=(title,body)=>body?`<section class="sec"><div class="sec-cap">${title}</div>${body}</section>`:'';
     const newsClass=row=>row.kind==='六宫/当众'?'journal-public':row.kind?.startsWith('暗流/回音/')?'layout-echo':
       echoes.includes(row)?'court-echo':row.current?(row.kind==='身故'?'court-obituary':'court-bulletin'):
@@ -2103,7 +2102,7 @@ const UI={
       +section('你的言行有了回音',list(echoes))
       +section('宫中二三事',list(palace))
       +section(letters.some(a=>a.record?.outside)?'来信':'家书',letters.map((row,i)=>`<div class="itemrow"><span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(row.title)}</strong><br>${esc(row.record?.outside&&typeof OutsideTalk!=='undefined'?OutsideTalk.status(row.record):row.text||'')}</span><button type="button" class="minibtn" style="flex:none" onclick="Game.openPalaceNewsLetter(${i})">查看</button></div>`).join(''))
-      +section('眼线密报',list(spies))+section('私下递话',list([...approaches,...introductions]))+section('约定回音',list([...promises,...factionReplies])));
+      +section('眼线密报',list(spies))+section('私下递话',list(privateNotes))+section('约定回音',list(promises)));
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },

@@ -129,3 +129,63 @@ test('入宫梦境、玩家自拟身世和入宫后的私约不混入公众经�
   assert.doesNotMatch(messages,/梦中私语辛|迷糊蝶入梦引路|迷糊蝶引路/);
   assert.match(messages,/初封/);
 });
+
+test('自拟独行、未遇和自办事项不自动进旁人的摘要。旧档静态入口标签也不算共同经历',()=>{
+  const {run,json}=court();
+  run(`const text='你在窗下写了乌梅小札。',task={title:'乌梅手抄本',actor:'player',status:'accepted',
+      next:'独自抄完',request:'乌梅',evidence:text};
+    finalize({narrative:text,statePatch:{log:'独自抄了乌梅小札',pending:{add:[task]}},changes:[]},
+      {focus:'吩咐·我想抄乌梅小札',opts:{mode:{kind:'act',text:'我想抄乌梅小札'},freeAction:true}});
+    const own=state.pending.find(x=>x.t===task.title);
+    finalize({narrative:'她不在家，你拈了一朵紫菀。',statePatch:{},visitReception:'away'},
+      {focus:'拜访',opts:{visitId:a}});
+    history.push({focus:'墨妙斋·写字',narrative:'你写了上林赋残卷。'},
+      {focus:'办理·取物',narrative:'你独自取了蕉叶杯。'});
+    reset();`);
+  assert.deepEqual(json('[own.knownTo,state.pending.find(x=>x.t===task.title).knownTo,state.lastNodeKnownTo]'),[[],[],[]]);
+  assert.equal(run('history.some(x=>x.narrative===text)'),true);
+  for(const k of ['a','b','emp'])assert.doesNotMatch(run('view('+k+')'),/乌梅|紫菀|上林赋残卷|蕉叶杯/);
+  assert.deepEqual(json('matchPending(["乌梅"])'),[]);
+  run('state.turn+=STALE_PLOT_XUN');
+  assert.ok(run('dialogueTaskEntries(state,{who:a,errands:stalePending()}).some(x=>x.row.id===own.id)'));
+});
+
+test('陪练人情、约见、密信和旧宫务只按本人的名册记。相同纪事由不同人分别听到时都留存',()=>{
+  const {run,json}=court();
+  run(`addPending('旧琴漆记·陪练人情',[a]);
+    history.push({focus:'才艺修习·琴',narrative:'陪你试过荷叶小琴。',knownTo:[a]});
+    const t={key:'私下回话',title:'茜色暗线案'};
+    rememberCourtScene(state,t,'茜色绣线余三尺','done',[a]);
+    chronicleAdd('竹林小约已办结',[a]);chronicleAdd('竹林小约已办结',[a]);
+    chronicleAdd('竹林小约已办结',[b]);chronicleAdd('家书·元日密信',[]);
+    reset()`);
+  assert.deepEqual(json("state.chronicle.filter(x=>x.text==='竹林小约已办结').map(x=>x.knownTo)"),json('[[a],[b]]'));
+  assert.deepEqual(json('[matchPending(["旧琴漆记"],a).length,matchPending(["旧琴漆记"],b).length]'),[1,0]);
+  for(const k of ['a','b','emp']){
+    const body=run('view('+k+')');
+    for(const detail of ['旧琴漆记','荷叶小琴','茜色绣线'])assert.equal(body.includes(detail),k==='a',k+detail);
+    assert.equal(body.includes('竹林小约'),k!=='emp',k);
+    assert.equal(body.includes('元日密信'),false);
+  }
+});
+
+test('本宫密信与身边异动仍向玩家各提示一次，不作为公报解锁其他角色或散给全宫',()=>{
+  const {run,node}=court();
+  run(`state.npcLife={news:[]};
+    state.npcs[b].known=false;
+    npcLifeIssue('兄长','家族/密信','雁字书信已败露');
+    npcLifeIssue(b,'身边异动/收买','门外拉拢丁香');
+    npcLifeIssue(a,'派系/来意','愿来投靠');
+    npcLifeIssue('本宫','约定/失约/12','今日的约没有去');
+    npcLifeIssue(a,'位份','新位号已晋封');
+    const rows=npcLifeReadyNews();
+    UI.showPalaceNews(rows);npcLifeReadNews(rows);reset()`);
+  const card=node('#palaceNewsBody').innerHTML;
+  for(const detail of ['雁字书信已败露','门外拉拢丁香','愿来投靠','今日的约没有去','新位号已晋封'])
+    assert.equal(card.split(detail).length,2,detail);
+  assert.equal(run('state.npcs[b].known'),false);
+  assert.equal(run('npcLifeReadyNews().length'),0);
+  const text=run('view(emp)');
+  assert.match(text,/新位号已晋封/);
+  assert.doesNotMatch(text,/雁字书信已败露|门外拉拢丁香|愿来投靠|今日的约没有去/);
+});
