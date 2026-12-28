@@ -106,3 +106,17 @@ test('帝名下只有可辨认的妃嫔池错发项会换发。亲历资料、�
   assert.deepEqual(json('[[wrong,heard,other,own,proven].map(y=>!!secretById(state,y.id)),state.secrets.length===count,count>=5]'),
     [[false,true,true,true,true],true,true]);
 });
+
+test('无编号的本人旧见闻只供后台提纲取题，别人的记录和传言不作心事，也不进读心候选',()=>{
+  const {run}=game();
+  run(`state.secrets=[
+      {who:a,text:'生辰帖曾搁在茶壶下。'},
+      {who:a,text:'宫外有人往来。',holder:b},
+      {who:a,text:'她有一封私信。',source:{kind:'传闻'}},
+      {who:a,text:'她曾请过太医。',doubt:true}];
+    const portrait=courtPortrait(a,false,true);`);
+  assert.match(run('portrait'),/牵挂 生辰帖/);
+  assert.doesNotMatch(run('portrait'),/茶壶|宫外|私信|太医/);
+  assert.equal(run('mindSecretFor(state,a)'),null);
+  assert.equal(run('secretLearn(a)'),null);
+});

@@ -1069,12 +1069,10 @@ const COURT_QUESTION_TURN_RULES=[
 ].join('\n');
 
 const COURT_INTEL_ASSESS_RULES=[
-  '额外返回 investigation: {"stepId":"证词编号","status":"open|partial|confirmed|cleared","lines":[{"n":1,"text":"证人实录中的完整原句"}]}。',
-  '按整场正常对话判断玩家实际获知的内容，不匹配玩家用词，不要求证人逐字照抄底本。只判断这个步骤，不能补写事实或决定把柄等级。',
-  'open：问候、推辞、含糊动作、领命要去查、猜测或传闻，lines=[]。不能把「她作势要说」「她低声说了一遍」当成实际说出的内容。',
-  'partial：可靠知情人已经说出可核实的案情，但还缺关键事实；引用实际说出的部分。confirmed：实录合起来证实了底本的关键事实与来源，引用足以支持结果的完整句子，可以跨轮。cleared：仅无罪证的眼线案，明确报告确实查过但没找到凭据，可结案不发把柄。',
-  '玩家的质问、预设选项、动作括号、尚未交出的物件、一句没有案情的「是」均不能当作证据。引文必须来自本人已实际说出口的完整台词，不得引未对玩家公开的事实底本。',
-
+  '同次另报 investigation:{caseId:案号,stepId:证词编号,who:本人键,status:"open|partial|confirmed",lines:[{n:实录号,text:完整原文}]}。本轮本人 say/act 依次续编号，沿用此前实录，不引用玩家、旁白、选项或底本。有引文时最多四行，至少一行来自本轮。不可补造原话。',
+  'open 是闲谈、拒绝、猜测、听说、承诺去查、尚未读到内容或此步已经记证，lines=[]。partial 只证实部分，confirmed 须实际讲清本步关键事实与来源。两者另填 source，亲耳听到原命令用 firsthand，原信已在主控手中且证人当场依信讲明用 document。引本人 say 完整原句，可跨轮。不得把一句应声、复述传言、玩家指控当供词。',
+  '原信实际交接才在 investigation 加 letter:{item:"letter",from:原持有人键,to:新持有人键,stage:"done",effective:true,accepted:true,n,text}，逐字引本人本轮 act，玩家键 player。出示、许诺、条件、拒收不报。主控明确归还时另带 request 逐字引本轮玩家原话。仅交付不算读过，不能代玩家读信；若交付动作中明确呈现了原信关键内容，才可用 source:document、read:true 并引该动作。',
+  '只在顾虑有变化时加 investigation.concern。初次由证人提出用 {stage:"raised",n,text} 引本轮本人 say。玩家明确给出办法或反悔、拒绝用 {stage:"addressed|declined",explicit:true,answer:本轮玩家完整原话}。假设、含糊安慰或换话题均不算。'
 ].join('\n');
 
 const SCENE_TALK_RESULT_RULE='【普通接话】只演当下这一轮。narrative 为空，changes=[]，statePatch={}。结合前文辨明角色、约定、资源和去向。当事人的实际交接或有效决定写 dialogueFacts，已承领和在办事项写 taskUpdates，引本人原话或动作。由游戏核实资源和权限，其他整场数值在收场时结算。';

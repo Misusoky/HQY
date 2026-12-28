@@ -1259,7 +1259,7 @@ const UI={
       const name=privateSpy?'托亲信暗查':esc(dispName(step.who));
       if(r.found.includes(step.id))return `<div class="sheet-note">${privateSpy?'暗查所得':name}：${esc(courtIntelEvidenceText(r,step))}</div>`;
       if(r.closed||r.archived)return '';
-      if(step.id==='letter'&&r.received?.letter)return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
+      if(step.id==='letter'&&courtLetterHeld(r))return `<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.readCourtLetter(this.dataset.id)"><span>查看原信</span><span class="cnt">已到手</span></button>`;
       const ok=!!inquiry;
       const partial=r.partial?.[step.id]||[];
       return (partial.length?`<div class="sheet-note">已问到：${esc(partial.join(' '))}</div>`:'')+`<button class="itemrow" data-id="${escAttr(r.id)}" data-step="${escAttr(step.id)}" onclick="Game.openCourtIntel(this.dataset.id,this.dataset.step)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>${name}${inquiry?.lead?'<br>'+esc(inquiry.lead):''}</span><span class="cnt">${ok?'去查 ›':'暂无法追查'}</span></button>`;

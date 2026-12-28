@@ -2456,15 +2456,17 @@ function courtIntelWitnessParts(sc,speaker){
   if(!sc||!speaker)return [];
   const matches=who=>canonicalSceneWho(who)===speaker;
   const sceneMatches=matches(sc.who);
+  if(sc.who&&!sceneMatches)return [];
   let rows=sc.parts;
   if(typeof rows==='string'){try{rows=JSON.parse(rows)}catch{rows=[]}}
   if(!Array.isArray(rows))rows=rows&&typeof rows==='object'?[rows]:[];
   const author=x=>[x?.who,x?.speaker,x?.name].map(v=>typeof v==='string'?v.trim():'').filter(Boolean);
   const hasOther=rows.some(x=>author(x).some(w=>!matches(w)));
+  if(hasOther||rows.length>4)return [];
   const normalize=(type,text)=>{
     if(typeof text!=='string')return null;
-    const value=filterText(text).trim().replace(type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').slice(0,160).trim();
-    return value?{type,who:speaker,text:value}:null;
+    const value=filterText(text).trim().replace(type==='act'?/^（([\s\S]*)）$/:/$^/,'$1').trim();
+    return value&&value.length<=320?{type,who:speaker,to:'player',text:value}:null;
   };
   const parts=[];
   for(const x of rows){
@@ -2472,12 +2474,14 @@ function courtIntelWitnessParts(sc,speaker){
     const kind=/^(say|dialog|dialogue|npc|speech|character|char|台词|对白)$/.test(type)?'say':
       /^(act|action|gesture|manner|动作|神态|举止)$/.test(type)?'act':'';
     const names=author(x);
-    if(!kind||(names.length?!names.every(matches):!sceneMatches||hasOther))continue;
+    if(!kind||x?.rumor||x?.unverified||x?.to&&!['player','主控','你',state?.protagonist?.name].includes(x.to)||
+      (names.length?!names.every(matches):!sceneMatches||hasOther))continue;
     const part=normalize(kind,[x.text,x.line,x.content,x.dialogue].find(t=>typeof t==='string'&&t.trim()));
     if(part)parts.push(part);
     if(parts.length===4)break;
   }
-  if(parts.length<4&&!parts.some(x=>x.type==='say')&&sceneMatches&&!hasOther){
+  if(parts.length!==rows.length)return [];
+  if(parts.length<4&&!parts.some(x=>x.type==='say')&&sceneMatches){
     const line=normalize('say',sc.line);
     if(line)parts.push(line);
   }

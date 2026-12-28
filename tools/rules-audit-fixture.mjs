@@ -19,6 +19,7 @@ export function fixture(seed=247){
           toggle(x,on=!classes.has(x)){if(on)classes.add(x);else classes.delete(x);return on},contains:x=>classes.has(x)},
         querySelector:selector=>node(id+' '+selector),querySelectorAll:()=>[],addEventListener(){},setAttribute(){},
         remove(){nodes.delete(id)},removeAttribute(){},toggleAttribute(){},focus(){},scrollTo(){},appendChild(){},
+        insertAdjacentHTML(where,html){if(where!=='beforeend')throw Error('缺少插入位置 '+where);this.innerHTML+=html},
         open:false,showModal(){this.open=true},close(){this.open=false}});
     }
     return nodes.get(id);

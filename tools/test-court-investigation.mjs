@@ -19,6 +19,14 @@ function fixture(){
     syncActionState=()=>{};loadSettings=()=>({apiKey:'stub'});
     Game.openScene=(p,local)=>{sceneCtx={who:p.scene.who,round:1,lines:[],...local};phase='EVENT_CHOICE';notes.push(p)};
     function finishCaseSetup(){tickCourtRivalCase();state.turn+=2;tickCourtRivalCase();}
+    // 逐轮接口同时返回查证回执。按各场景手填来源与交接，文字仍单独送入真实的问证入口。
+    function investigationReply(text,{delivered=false,confirmed=false,read=false,at=1,concern}={}){
+      const mark=sceneCtx.investigation,who=sceneCtx.who,source=mark.stepId==='letter'?'document':'firsthand';
+      const line={n:(sceneCtx.courtWitness?.length||0)+at,text};
+      const letter=delivered?{from:who,to:'player',item:'letter',stage:'done',effective:true,accepted:true,...line}:undefined;
+      return {caseId:mark.id,stepId:mark.stepId,who,letter,read,source,concern,
+        status:confirmed?'confirmed':'open',lines:confirmed?[line]:[]};
+    }
   `);
   return run;
 }
@@ -46,23 +54,24 @@ test('从情报去查：只认本人当场交付，两证印证发一次三级�
   const run=fixture();
   run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
     var data=courtIntelById('rival-court-case'),step=data.steps[0],requests=[];
-    const payload=(who,statement,verdict,type='say')=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text:statement}]},testimony:verdict,
+    const payload=(who,statement,verdict,type='say',facts)=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text:statement}]},testimony:verdict,
+      investigation:investigationReply(statement,facts),
       options:[{text:'这封信能否让我带走？'},{text:'我不会当众供出你。'}]});
     callModel=async(msg)=>{requests.push(JSON.parse(msg));return payload(step.who,'我须先问问主意。',{id:step.id,quote:step.quote})};
   `);
   await run("Game.requestCourtIntel('你见过那封信吗？')");
   assert.equal(run('data.found.length'),0);
   assert.equal(run('spyLeverageRows().length'),0);
-  run('callModel=async()=>payload(data.steps[1].who,step.quote,{id:step.id,quote:step.quote},step.type)');
+  run('callModel=async()=>payload(data.steps[1].who,step.quote,{id:step.id,quote:step.quote},step.type,{confirmed:true,delivered:true,read:true})');
   await run("Game.requestCourtIntel('愿闻其详。')");
   assert.equal(run('data.found.length'),0);
-  run('callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote},step.type)');
+  run('callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote},step.type,{confirmed:true,delivered:true,read:true})');
   await run("Game.requestCourtIntel('愿闻其详。')");
   assert.equal(run('data.found.length'),1);
   assert.equal(run('spyLeverageRows().length'),0);
   run(`state=JSON.parse(JSON.stringify(state));phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','order');
     data=courtIntelById('rival-court-case');step=data.steps[1];
-    callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote});`);
+    callModel=async()=>payload(step.who,step.quote,{id:step.id,quote:step.quote},'say',{confirmed:true});`);
   await run("Game.requestCourtIntel('她亲口同你说了什么？')");
   assert.equal(run('spyLeverageRows()[0].spyLeverage.level'),3);
   assert.match(run('UI.sheetLeverageDetail(spyLeverageRows()[0].id)'),/三级把柄/);
@@ -108,18 +117,19 @@ test('试玩原话回归：交信与稍后读到的内容可以分开，不必�
   const run=fixture();
   run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
     var row=courtIntelRows()[0],step=row.steps[0];
-    const respond=(type,text,who=step.who)=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text}]},options:[]});
+    const respond=(type,text,facts,who=step.who)=>JSON.stringify({narrative:'',scene:{parts:[{type,who,text}]},
+      investigation:investigationReply(text,facts),options:[]});
     callModel=async()=>respond('say','明日我再把原信递到你手里。');`);
   await run("Game.requestCourtIntel('先看看信？')");
   assert.equal(run('row.received?.letter'),undefined);
-  run(`callModel=async()=>respond('act','她从袖中抽出原信，递到你手里。');`);
+  run(`callModel=async()=>respond('act','她从袖中抽出原信，递到你手里。',{delivered:true});`);
   await run("Game.requestCourtIntel('不写递信人的名字。')");
   assert.equal(run('row.received.letter'),true);
   assert.equal(run('row.found.length'),0);
   run(`callModel=async()=>respond('say','听说'+dispName(row.suspect)+'以她身边人的去留相逼，要她单独赴约。');`);
   await run("Game.requestCourtIntel('里头说的是什么？')");
   assert.equal(run('row.found.length'),0);
-  run(`callModel=async()=>respond('say',dispName(row.suspect)+'以她身边人的去留相逼，要她单独赴约。');`);
+  run(`callModel=async()=>respond('say',dispName(row.suspect)+'以她身边人的去留相逼，要她单独赴约。',{confirmed:true});`);
   await run("Game.requestCourtIntel('那是听来的，还是这封信写的？')");
   assert.equal(run('row.found[0]'),'letter');
   assert.equal(run('spyLeverageRows().length'),0);
@@ -162,9 +172,11 @@ test('调查顾虑：只说一次，明确回应或拒绝会成为后续轮次�
   const run=fixture();
   run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
     var row=courtIntelRows()[0],step=row.steps[0],inputs=[];
-    const say=text=>JSON.stringify({narrative:'',scene:{parts:[{type:'say',who:step.who,text}]},options:[]});
+    const say=(text,concern)=>JSON.stringify({narrative:'',scene:{parts:[{type:'say',who:step.who,text}]},
+      investigation:investigationReply(text,{concern}),options:[]});
     const worry='信里的称呼一查就会查到递信的人。';
-    callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say(worry)};
+    callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say(worry,inputs.length===1?{stage:'raised',n:1,text:worry}:
+      {stage:'addressed',explicit:true,answer:'递信的人我不会追究。'})};
   `);
   await run("Game.requestCourtIntel('你肯把原信借我吗？')");
   assert.equal(run('row.concerns.letter.stage'),'raised');
@@ -172,7 +184,7 @@ test('调查顾虑：只说一次，明确回应或拒绝会成为后续轮次�
   assert.equal(run('row.concerns.letter.stage'),'addressed');
   assert.match(run('inputs.at(-1).顾虑.玩家原话'),/不.*追究/);
   assert.equal(run('notes.flat().filter(x=>x?.text===worry).length'),1);
-  run("callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say('我今日住在西院。')};");
+  run("callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say('我今日住在西院。',inputs.length===4?{stage:'declined',explicit:true,answer:'我改主意了，不能答应隐去递信人的姓名。'}:undefined)};");
   await run("Game.requestCourtIntel('你现在住哪？')");
   assert.equal(run('inputs.at(-1).顾虑.状态'),'玩家已经给出处理方式');
   assert.ok(run("notes.flat().some(x=>x?.text==='我今日住在西院。')"));
@@ -290,12 +302,12 @@ test('原信分两段动作交付：情报卡出现已到手；读信后落档�
  run(`finishCaseSetup();phase='FOCUS_SELECT';Game.openCourtIntel('rival-court-case','letter');
    var row=courtIntelRows()[0],step=row.steps[0],stored='';
    persistCurrent=()=>{stored=JSON.stringify(state)};
-   const payload=(a,b)=>JSON.stringify({narrative:'',scene:{who:step.who,
+   const payload=(a,b,delivered)=>JSON.stringify({narrative:'',investigation:investigationReply(b,{delivered,at:2}),scene:{who:step.who,
      parts:[{type:'act',text:a},{type:'act',text:b}]},options:[]});
    callModel=async()=>payload('从匣中抽出一封折好的旧信','只许你看看，她把信放回匣里，走到你面前。');`);
  await run("Game.requestCourtIntel('可否借我？')");
  assert.equal(run('row.received?.letter'),undefined);
- run(`callModel=async()=>payload('从匣中抽出一封折好的旧信','折好后将它轻轻推至你面前。');`);
+ run(`callModel=async()=>payload('从匣中抽出一封折好的旧信','折好后将它轻轻推至你面前。',true);`);
  await run("Game.requestCourtIntel('读过便还你。')");
  assert.match(run("UI.sheetCourtIntel(row.id)"),/查看原信.*已到手/);
  assert.equal(run('row.found.length'),0);
