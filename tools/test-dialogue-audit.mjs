@@ -1942,3 +1942,14 @@ test('来礼复核错引赠主事后确认，补核按实际玩家行纠正而�
   assert.equal(correction.recheck[0].answerLine,'L3');
   assert.equal(correction.playerReplyLines.find(x=>x.npc==='方嫔').lines[0].line,'L2');
 });
+test('旁白递物补核必须选同轮赠主实际行，第三人见证不能冒充赠主',async()=>{
+  const f=fixture();
+  f.s.npcs.方嫔.inventory=[{name:'桂花糕',count:2}];
+  const hand={...incoming,line:'L2',answerLine:'L3',actorLine:'L2'};
+  await f.audit([say('这个给你。'),{who:'narr',text:'方嫔递来桂花糕。'},player('我收下。')],{itemTransfers:[hand]},
+    {more:[{itemTransfers:[{...hand,actorLine:'L1'}]}]});
+  assert.equal(f.s.inventory[0].count,1);
+  const correction=f.run('requests.at(-1)');
+  assert.equal(correction.narrationWitnesses[0].witnesses[0].line,'L1');
+  assert.equal(correction.recheck[0].actorLine,'L2');
+});
