@@ -767,6 +767,7 @@ function normalizeState(s){
   if(!Array.isArray(s.schemes))s.schemes=[];
   archiveDestinyCases(s);
   normalizeLayoutBook(s);
+  repairCourtIntel(s);
   migrateSpyLeverages(s);
   s.pending=normalizePending(s.pending,s.turn);
   pruneSettledResponseAidTasks(s);

@@ -8514,7 +8514,7 @@ const Game={
   },
   shelveCourtIntel(id){
     const row=courtIntelById(id);
-    if(!row||row.closed||phase!=='FOCUS_SELECT'||courtIntelObservation(row))return;
+    if(!courtIntelShape(row)||row.closed||phase!=='FOCUS_SELECT'||courtIntelObservation(row))return;
     row.archived=!row.archived;
     syncActionState();
     UI.sheetBack();
@@ -8539,6 +8539,7 @@ const Game={
     status.textContent='正在整理查证结果……';
     UI.openNativePopup(dialog);
     const live=()=>state===owner&&runEpoch===epoch&&phase==='RESOLVING'&&dialog.open;
+    const match=()=>courtIntelById(row.id)===row&&row.spyInvestigation===result&&row.closed;
     const inkAction=storyInk('story');
     const request=JSON.stringify({对象:dispName(row.suspect),情报:row.report,经办人:result.contact,判定:result.outcome,已核材料:result.facts});
     let raw=null,accepted=false;
@@ -8547,13 +8548,18 @@ const Game={
         {role:'system',content:'为古风宫廷游戏写一段暗查后的调查结果，约80至160字，直接以旁白叙述。按已定判定和已核材料写：leverage 为查出可用把柄，cleared 为查清但不足以作为把柄，unproven 为未查实。尚未核实的传闻仍为传闻。只使用提供的人物、材料和结论，不增添新的事实、证据、处置或数值。返回 JSON 对象，outcome 原样复制判定，story 写完整结果。'},
         {role:'user',content:request}
       ]});
-      if(live()){result.story=parseSpyInvestigation(raw,result.outcome);accepted=true;}
-    }catch(e){}
+      if(live()&&match()){result.story=parseSpyInvestigation(raw,result.outcome);accepted=true;}
+    }catch(e){
+      if(!live())return; // 已查结并落盘，叙述失败仍可显示同一判定和原证。
+      status.textContent='本次未取得完整叙述，按已查结果列示。';
+    }
     if(!live())return;
-    phase='FOCUS_SELECT';syncActionState();
+    phase='FOCUS_SELECT';
+    if(!match()){UI.closeNativePopup(dialog);toast('这份案卷已有变化，请重开情报查看');return}
+    syncActionState();
     if(saveActionProgress()&&accepted&&inkAction)void settleTrialInk(inkAction,raw);
     title.textContent='查证结果';story.textContent=result.story;effect.textContent=result.summary;
-    status.textContent='查证成算 '+result.chance+'%';story.hidden=false;effect.hidden=false;done.hidden=false;
+    status.textContent=(accepted?'':status.textContent)+'查证成算 '+result.chance+'%';story.hidden=false;effect.hidden=false;done.hidden=false;
     UI.updateStatusbar();
   },
   finishSpyInvestigation(){
@@ -8563,7 +8569,8 @@ const Game={
   openCourtIntel(id,stepId){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const row=courtIntelById(id);
-    if(row?.source==='spy')return this.resolveSpyIntel(row);
+    if(!courtIntelBasis(row)){toast('案卷不全，无法追查');return}
+    if(row.source==='spy')return this.resolveSpyIntel(row);
     const step=courtIntelInquiry(row,row?.steps.find(x=>x.id===stepId));
     if(!row||!step||row.closed||row.archived||row.found.includes(stepId)){toast('这条线索暂时无法追查');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
@@ -8578,11 +8585,12 @@ const Game={
     const inScene=id==null&&phase==='EVENT_CHOICE';
     const mark=inScene?sceneCtx?.investigation:null;
     const row=courtIntelById(inScene?mark?.id:id),step=row?.steps.find(x=>x.id==='letter');
-    if(!step||!row.received?.letter||row.found.includes(step.id)||(inScene?mark?.stepId!=='letter':phase!=='FOCUS_SELECT'))return;
+    if(!currentCourtIntel(row,step)||row.received?.letter!==true||
+      (inScene?mark?.stepId!=='letter'||step.who!==sceneCtx.who:phase!=='FOCUS_SELECT'))return;
     const text=courtIntelEvidenceText(row,step).replace(/^她把原信交到你手上，信里写明/,'原信写明：');
     if(inScene){this.bubble('narr','',text);this.recordLine('narr',text);}
 
-    verifyCourtTestimony(row,step,null,null,true);
+    if(!verifyCourtTestimony(row,step,null,null,true))return;
     const reward=grantCourtLeverage(row);
     const note=reward?'获得'+['','一','二','三'][row.level]+'级把柄 · '+row.title+'（布局 → 把柄）':'证据已记 · 还可追查另一条线索';
     syncActionState();persistCurrent();

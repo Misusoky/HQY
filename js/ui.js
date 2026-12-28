@@ -1232,7 +1232,7 @@ const UI={
       ${closedCases.map(sc=>`<button class="itemrow" data-id="${escAttr(sc.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>份例账上的栽赃</span><span class="cnt">第 ${xunNoOf(sc.resolvedTurn)} 旬结案</span><span class="go">详情 ›</span></button>`).join('')}</details>`:'';
   },
   courtIntelHtml(){
-    const rows=courtIntelRows().filter(r=>!courtIntelObservation(r)).reverse();
+    const rows=courtIntelRows().filter(r=>courtIntelById(r.id)===r&&courtIntelShape(r)&&!courtIntelObservation(r)).reverse();
     const active=rows.filter(r=>!r.closed&&!r.archived),archived=rows.filter(r=>r.closed||r.archived);
     const render=r=>`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="UI.goSheet('情报详情',this.dataset.id)">
         <span style="flex:1;min-width:0;overflow-wrap:anywhere"><strong>${esc(r.title)}</strong><br>${esc(r.report)}</span>
@@ -1243,14 +1243,16 @@ const UI={
   },
   sheetCourtIntel(id){
     const r=courtIntelById(id),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回情报</button>';
-    if(!r)return back+'<div class="sheet-note">情报已不在册。</div>';
+    if(!r||!courtIntelShape(r))return back+'<div class="sheet-note">情报已不在册或凭据不全。</div>';
     if(courtIntelObservation(r))return back+`<div class="sec"><div class="nd-nm">${esc(dispName(r.suspect))} · 眼线见闻</div><div class="sheet-note">${esc(r.report)}</div><div class="sheet-note">仅供知悉，没有可追查的线索。</div></div>`;
+    const archive=r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`;
+    if(!courtIntelBasis(r))return back+'<div class="sec"><div class="nd-nm">'+esc(r.title)+'</div><div class="sheet-note">'+esc(r.report)+'</div><p>旧案凭据不全，暂无法查实。</p></div>'+archive;
     if(r.source==='spy'&&(r.spyInvestigation||!r.closed)){
       const result=r.spyInvestigation,ok=!!courtIntelInquiry(r,r.steps.find(step=>!r.found.includes(step.id)));
       return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
         <div class="sec spy-direct-intel">${result?`<div class="sec-cap">查证结果</div><div class="sheet-note">${esc(result.story)}</div><div class="sheet-note">${esc(result.summary)}</div>`:
         r.archived?'':`<div class="sheet-note">查证成算 ${SPY_INVESTIGATION_CHANCE}% · 查实后有机会获得把柄</div><button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.openCourtIntel(this.dataset.id)" ${!ok||phase!=='FOCUS_SELECT'?'disabled':''}><span>去查</span><span class="cnt">›</span></button>`}</div>
-        ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
+        ${archive}`;
     }
     const steps=r.steps.map(step=>{
       const inquiry=courtIntelInquiry(r,step),privateSpy=r.source==='spy';
@@ -1265,7 +1267,7 @@ const UI={
     return back+`<div class="sec"><div class="nd-nm">${esc(r.title)}</div><div class="sheet-note">${esc(r.report)}</div></div>
       <div class="sec"><div class="sec-cap">追查进展</div>${steps}${r.closed?'<div class="sheet-note">'+(r.awarded?'已取得把柄。':'已查结，未形成把柄。')+'</div>':''}</div>
       ${r.seatRuling?`<p class="sheet-note">${esc(r.seatRuling)}</p>`:canReviewSeats(r)?`<button class="itemrow" data-id="${escAttr(r.id)}" onclick="Game.ruleOnSeats(this.dataset.id)">复原席签 · 撤经手资格</button>`:''}
-      ${r.closed?'':`<button type="button" class="btn btn-line" data-id="${escAttr(r.id)}" onclick="Game.shelveCourtIntel(this.dataset.id)">${r.archived?'恢复追查':'先不查 · 归档'}</button>`}`;
+      ${archive}`;
   },
   gongLeveragesHtml(){
     const items=spyLeverageRows().filter(x=>x?.id&&spyLeverageByKey(pendingKey(x))===x).sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));

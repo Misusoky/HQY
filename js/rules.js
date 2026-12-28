@@ -823,19 +823,77 @@ const COURT_LEVERAGE_GOALS={
   2:'让掌事者以查实的过失为据，正式撤去她的差事或支持',
   3:'将重案交给有权处置的人，由其依证作出正式裁断'
 };
-function courtIntelRows(s=state){return Array.isArray(s.courtIntel)?s.courtIntel:[]}
-function courtIntelById(id,s=state){return courtIntelRows(s).find(x=>x.id===id)}
+function courtIntelRows(s=state){
+  return Array.isArray(s?.courtIntel)?s.courtIntel.filter(x=>typeof x?.id==='string'&&x.id.trim()):[];
+}
+function courtIntelById(id,s=state){
+  const matches=courtIntelRows(s).filter(row=>row.id===id);
+  return matches.length===1?matches[0]:undefined;
+}
+function courtIntelShape(row){
+  if(!row||!Array.isArray(row.found)||!Array.isArray(row.steps))return false;
+  const ids=new Set();
+  for(const step of row.steps){
+    if(typeof step?.id!=='string'||!step.id.trim()||ids.has(step.id)||typeof step.quote!=='string'||!step.quote.trim())return false;
+    ids.add(step.id);
+  }
+  return row.found.every(id=>ids.has(id))&&new Set(row.found).size===row.found.length;
+}
+// 暗查与公开问证各有一套实际原单，编号重叠或缺件的旧记录仅供回忆。
+function courtIntelBasis(row,s=state){
+  if(!courtIntelShape(row)||!row.steps.length||courtIntelById(row.id,s)!==row||typeof row.suspect!=='string'||!row.suspect)return false;
+  if(row.source==='spy'){
+    return [0,1,2].includes(row.level)&&row.steps.length===(row.level===2?2:1)&&row.steps[0].id==='answer'&&
+      (row.level!==2||row.steps[1].id==='corroborate');
+  }
+  if(row.source!=='public'||row.id!=='rival-court-case'||row.level!==3||row.steps.length!==2)return false;
+  const letter=row.steps.find(x=>x.id==='letter'),order=row.steps.find(x=>x.id==='order');
+  return letter?.type==='act'&&!!letter.who&&!!order?.who&&letter.who!==order.who&&
+    [letter,order].every(x=>typeof x.who==='string'&&x.who!==row.suspect);
+}
+function currentCourtIntel(row,step,s=state){
+  if(!courtIntelBasis(row,s)||row.archived||row.closed||row.awarded||row.spyInvestigation)return false;
+  const original=row.steps.find(x=>x.id===step?.id);
+  if(!original||row.found.includes(step.id))return false;
+  return original===step||row.source==='spy'&&step.quote===courtSpyIntelQuote(original)&&
+    step.who===courtIntelInquiry(row,original,s)?.who;
+}
+function intelVerified(row,s=state){
+  return row?.closed===true&&!row.archived&&courtIntelBasis(row,s)&&!!row.level&&
+    (!row.spyInvestigation||row.spyInvestigation.outcome==='leverage')&&row.steps.every(step=>row.found.includes(step.id));
+}
 function addCourtIntel(row){
-  if(courtIntelById(row.id))return null;
-  (state.courtIntel??=[]).push({...row,found:[],createdTurn:state.turn||0});
-  return courtIntelById(row.id);
+  if(typeof row?.id!=='string'||!row.id.trim()||courtIntelRows().some(x=>x.id===row.id))return null;
+  const record={...row,found:[],createdTurn:state.turn||0};
+  if(!courtIntelShape(record))return null;
+  if(!Array.isArray(state.courtIntel))state.courtIntel=[];
+  state.courtIntel.push(record);
+  return record;
+}
+function repairCourtIntel(s){
+  for(const row of courtIntelRows(s)){
+    if(!Array.isArray(row.found))row.found=[];
+    row.found=[...new Set(row.found)];
+    if(!courtIntelBasis(row,s))continue;
+    const id='verified-'+row.id;
+    const held=spyLeverageRows(s).some(x=>x?.id===id&&x.spyLeverage?.npc===row.suspect&&x.spyLeverage.level===row.level&&!x.spyLeverage.forgery);
+    const settled=layoutReceipt(s,'布局-'+id);
+    if(row.spyInvestigation||row.awarded||held||settled?.target===row.suspect)row.closed=true;
+    if(intelVerified(row,s)&&(held||settled?.target===row.suspect))row.awarded=true;
+    if(row.closed||!row.partial)continue;
+    for(const step of row.steps){
+      const notes=row.partial[step.id];
+      if(!Array.isArray(notes)||row.partialWitness?.[step.id]!==step.who||row.found.includes(step.id))delete row.partial[step.id];
+      else row.partial[step.id]=notes.filter(x=>typeof x==='string'&&x.trim()).slice(-4);
+    }
+  }
 }
 const SPY_NO_SPECIFIC_PROOF='暂时没有找到能把这件事坐实的人证或凭据。';
 function courtIntelObservation(row){
   // 旧版直接把见闻转成的情报只配了这一句通用回话。保留原文和历史查结，不再把旧卡当任务。
   const step=row?.steps?.[0];
   return row?.source==='spy'&&!row.level&&!row.closed&&!row.found?.length&&row.steps?.length===1&&
-    !step.lead&&[SPY_NO_SPECIFIC_PROOF,'你问的这桩事，我没有别的话可证实。'].includes(step.quote);
+    !!step&&!step.lead&&[SPY_NO_SPECIFIC_PROOF,'你问的这桩事，我没有别的话可证实。'].includes(step.quote);
 }
 function recordSpyIntel(id,text,authored=null){
   if(!spyLeverageDue(state,id)||typeof text!=='string'||!text.trim()||
@@ -846,15 +904,17 @@ function recordSpyIntel(id,text,authored=null){
   const steps=[{id:'answer',lead:authored.lead,quote:authored.quote}];
   if(authored?.level===2)steps.push({id:'corroborate',quote:'验收那份差事的人认了交接单，说那宫人当天并无过错；改成失职的字不是她写的。'});
   const row=addCourtIntel({id:'intel-'+id+'-'+turn,title:dispName(id)+' · '+(authored?.kind||'眼线情报'),report,source:'spy',suspect:id,
-    level:Math.min(2,authored?.level||0),steps});
+    subject:authored.kind,level:Math.min(2,authored?.level||0),steps});
   if(row){spy.lastIntel=turn;spy.intelFact=report}
   return row;
 }
 // 暗查只接触自己的经办人或已定的第三方证人，绝不约见被查人。
 function courtIntelInquiry(row,step,s=state){
-  if(!row||!step||courtIntelObservation(row))return null;
+  if(!row||!step||!Array.isArray(row.steps)||!row.steps.includes(step)||courtIntelObservation(row))return null;
+  if(row.source==='spy'&&(!courtIntelBasis(row,s)||!s.npcs?.[row.suspect]||npcStoryExit(s,row.suspect)))return null;
   if(row.source!=='spy'){
-    return step.who!==row.suspect&&npcLifeEligible(step.who,s.npcs?.[step.who])?step:null;
+    return step.who!==row.suspect&&npcLifeEligible(step.who,s.npcs?.[step.who],s)&&
+      !npcLifeRestricted(s.npcs[step.who],s)&&!courtDetained(s)?step:null;
   }
   const contact=servantRows(s).filter(({id,n})=>id!==row.suspect&&!npcStoryExit(s,id,n))
     .sort((a,b)=>Number(servantHasJob(b.sv,'贴身'))-Number(servantHasJob(a.sv,'贴身'))||servantAffinity(b.id,s)-servantAffinity(a.id,s))[0];
@@ -4091,7 +4151,7 @@ function courtIntelProgress(row,step,parts){
   return '';
 }
 function verifyCourtTestimony(row,step,report,spoken,contextual=false){
-  if(!row||!step||row.closed||row.found.includes(step.id))return false;
+  if(!currentCourtIntel(row,step))return false;
   if(!contextual&&(report?.id!==step.id||typeof spoken!=='string'||report.quote!==step.quote||spoken!==step.quote))return false;
   row.found.push(step.id);
   if(row.steps.every(x=>row.found.includes(x.id)))row.closed=true;
@@ -4125,7 +4185,9 @@ function courtIntelEvidenceText(row,step){
 }
 const SPY_INVESTIGATION_CHANCE=65;
 function settleSpyInvestigation(row){
-  if(!row||row.source!=='spy'||row.closed||row.archived||row.spyInvestigation||courtIntelObservation(row))return null;
+  if(!courtIntelBasis(row)||row.source!=='spy'||row.closed||row.archived||row.awarded||row.spyInvestigation||courtIntelObservation(row))return null;
+  const id='verified-'+row.id;
+  if(spyLeverageRows().some(x=>x?.id===id)||layoutReceipt(state,'布局-'+id))return null;
   const contact=courtIntelInquiry(row,row.steps.find(step=>!row.found.includes(step.id)));
   if(!contact)return null;
   const chance=SPY_INVESTIGATION_CHANCE;
@@ -4144,10 +4206,11 @@ function settleSpyInvestigation(row){
   return row.spyInvestigation={outcome,chance,roll,contact:name,facts,summary,story,turn:state.turn||0};
 }
 function grantCourtLeverage(row){
-  if(!row?.closed||row.awarded||!row.level||!row.steps.every(step=>row.found.includes(step.id)))return null;
-  const id='verified-'+row.id,fact=row.steps.map(x=>(row.source==='spy'?'暗查所得：':dispName(x.who)+(x.type==='act'?'交证：':'作证：'))+courtIntelEvidenceText(row,x)).join('');
+  if(!intelVerified(row)||row.awarded||!state.npcs?.[row.suspect]||npcStoryExit(state,row.suspect))return null;
+  const id='verified-'+row.id,fact=row.steps.map(x=>(row.source==='spy'?'暗查所得：':dispName(x.who)+(x.type==='act'?'交证：':'作证：'))+courtIntelEvidenceText(row,x)).join('').slice(0,400);
   const turn=state.turn||0;
-  const item={id,t:row.title,createdTurn:turn,touch:turn,evidence:verifiedLayoutEvidence(row),spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
+  if(spyLeverageRows().some(x=>x?.id===id)||layoutReceipt(state,'布局-'+id))return null;
+  const item={id,t:row.title,createdTurn:turn,touch:turn,intelId:row.id,evidence:verifiedLayoutEvidence(row),spyLeverage:{npc:row.suspect,fact,goal:COURT_LEVERAGE_GOALS[row.level],level:row.level}};
   (state.spyLeverages??=[]).push(item);
   row.awarded=true;
   return item;
@@ -4838,6 +4901,13 @@ function leverageSecret(s,item){
   return matching.length===1&&usableSecret(s,matching[0])?matching[0]:null;
 }
 function realLeverageOrigin(s,item){
+  const ref=typeof item?.id==='string'&&item.id.startsWith('verified-')?item.id.slice(9):'';
+  const bound=ref&&courtIntelRows(s).some(r=>r.id===ref&&(r.suspect||r.source));
+  if(item?.intelId||bound){
+    const row=courtIntelById(item.intelId||ref,s);
+    return !!row?.awarded&&intelVerified(row,s)&&item.id==='verified-'+row.id&&item.spyLeverage?.npc===row.suspect&&
+      item.spyLeverage?.level===row.level&&!item.spyLeverage?.forgery;
+  }
   if(item?.discoverySource!=='读心笺')return !String(item?.discoveryKey||'').startsWith('mind:');
   const sec=leverageSecret(s,item);
   if(sec)return sec.learned===true&&!sec.used&&!sec.layoutReceipt;
@@ -4919,10 +4989,12 @@ function migrateSpyLeverages(s){
     const id=typeof raw.id==='string'&&raw.id?raw.id:'spy-leverage-'+lead.npc+'-'+turn;
     if(seen.has(id))continue;
     seen.add(id);
-    const verified=id.startsWith('verified-')&&courtIntelRows(s).find(x=>x.id===id.slice(9)&&x.closed&&x.awarded);
+    const report=id.startsWith('verified-')&&courtIntelById(id.slice(9),s);
+    const verified=report?.closed&&report.awarded&&(!report.suspect||report.suspect===lead.npc)&&courtIntelShape(report)?report:null;
     const evidence=Array.isArray(raw.evidence)?leverageEvidenceRows(raw):verified?verifiedLayoutEvidence(verified):
       raw.discoverySource==='御花园偶得'?[{title:'御花园亲见',text:lead.fact}]:[];
     const item={...raw,id,t:pendText(raw)||'把柄·'+lead.npc,createdTurn:turn,spyLeverage:lead,evidence};
+    if(verified&&intelVerified(verified,s)&&!item.intelId)item.intelId=verified.id;
     const sec=leverageSecret(s,item),receipt=layoutReceipt(s,'布局-'+id);
     if(sec&&receipt?.target===lead.npc&&receipt.leverage===lead.fact){
       sec.used=true;sec.layoutReceipt=receipt.id;
@@ -21294,7 +21366,8 @@ function feastBrief(){
 // 只受理原有眼线案中有原册及引座人口供的那一件，伪造把柄不算。
 function verifiedSeatCase(row){
   const original=COURT_INTEL_TRIVIAL.find(x=>x.kind==='宴席');
-  return row?.source==='spy'&&row.closed&&row.awarded&&!row.seatRuling&&row.report?.startsWith(original.report)&&
+  return row?.source==='spy'&&intelVerified(row)&&row.awarded&&!row.seatRuling&&
+    (row.subject?row.subject===original.kind:row.report?.startsWith(original.report))&&
     row.steps.some(s=>s.id==='answer'&&s.quote===original.quote&&row.found.includes(s.id))&&
     feastAvailable(row.suspect);
 }
