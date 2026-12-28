@@ -967,3 +967,67 @@ test('宫门审阅族中请托时关窗、换信、换人或换门路都不能�
     assert.equal(run("$('#familyNotice').open===true"),false,edit);
   }
 });
+
+test('原信、代递侍女、亲眷身份与约定事项在两次跨旬交割时都须对得上',()=>{
+  for(const edit of ["m(0).text='别的原信'","p(0).identity='同名异人'","state.npcs.春桃.realName='同名新调来的人'",
+    "m(0).plan.text='声称已捎十两'","m(0).agreed=m(0).plan.action='silver'","m(0).sent--"]){
+    const {run}=game();
+    run("post(O.context(0,'secret','errand'),{outcome:'done',action:'news'});"+edit+";reload();step();step()");
+    assert.equal(run('m(0).stage'),'undelivered',edit);
+    assert.equal(run('state.protagonist.silver'),11,edit);
+    assert.equal(run('O.known(state)'),undefined,edit);
+  }
+  const {run}=game();
+  run("post(O.context(0,'secret','errand'),{outcome:'waiting',text:'我再问一问。',finish:{outcome:'done',action:'silver',text:'已捎去五两。',memory:'母亲替你捎来五两。'}});step();m(0).plan.text='改口';reload();step()");
+  assert.equal(run('m(0).stage'),'undelivered');
+  assert.equal(run('state.protagonist.silver'),11);
+});
+
+test('固定家书私递按最初的收信人和经手人交割，普通旧家书兼容，同一原信只捎银一次',async()=>{
+  for(const [edit,expected] of [["p(0).status='已故'",11],["m(0).contact=1",11],["state.npcs.春桃.realName='新来者'",11],
+    ["m(0).text='另一次委托'",11],["m(0).request='gift'",11],["courier=false",11],
+    ["delete m(0).order;delete m(0).bind;delete m(0).route;delete m(0).courier",41],["",41]]){
+    const {run}=scene();
+    await run("plain();compose(0,'能否替我备些银子','silver');Game.sendFamilyMail()");
+    assert.equal(run('h().mail[0].request'),'silver');
+    run(edit+";h().mail.push({...m(0)});reload();step();reload();step()");
+    assert.equal(run('state.protagonist.silver'),expected,edit);
+    assert.equal(run("state.inventory.some(it=>it.name==='封缄毒药')"),false,edit);
+    assert.equal(run('h().mail.filter(m=>m.request&&!m.rejected).length'),expected===41?1:0,edit);
+  }
+});
+
+test('无效转寄人不能单凭名字托带，普通请托和求援共用在办记录与六旬间隔',async()=>{
+  const {run}=scene();
+  run("plain();courier=false;h().courier='查无此人'");
+  assert.ok(run("familyMailBlocked('secret','silver',0)"));
+  run('h().courier=p(0).name;p(1).name=p(0).name');
+  assert.ok(run("familyMailBlocked('secret','silver',0)"));
+  run("courier=true;h().resolved={turn:state.turn,text:'家中已回话'}");
+  await run("compose(0,'家里能否捎银','silver');Game.sendFamilyMail()");
+  assert.equal(run("askFamilyAid()"),false);
+  run("step()");
+  assert.equal(run("askFamilyAid()"),false);
+  assert.match(run("familyMailBlocked('secret','gift',1)"),/六旬/);
+  assert.equal(run("familyMailBlocked('secret','letter',1)"),'');
+  run("state.turn+=5");
+  assert.equal(run('askFamilyAid()'),true);
+  assert.match(run("familyMailBlocked('secret','gift',1)"),/在办/);
+  assert.equal(run("O.context(1,'secret','errand').options.length"),0);
+  run('step()');
+  assert.equal(run('state.protagonist.silver'),71);
+  assert.match(run("familyMailBlocked('secret','silver',1)"),/六旬/);
+});
+
+test('托亲眷寻谱校验本人和实际书价，已买到或亲眷身故原数退回，旧单不能变为赠银',()=>{
+  for(const edit of ["p(0).status='已故'","p(0).name='新名'","libState(state).owned.push(book.id)","h().request.aid.silver=1000"]){
+    const {run}=scene();
+    run("plain();h().story=0;h().resolved={turn:state.turn,text:'家中已回话'};state.protagonist.silver=200;const book=familyContactBook(0)");
+    assert.equal(run("askFamilyAid(0)"),true);
+    assert.equal(run('state.protagonist.silver'),run('200-book.copy'));
+    run(edit+";reload();step();reload();step()");
+    assert.equal(run('state.protagonist.silver'),edit.includes('1000')?run('200-book.copy'):200,edit);
+    assert.equal(run('libState(state).owned.filter(x=>x===book.id).length'),edit.startsWith('p(0)')?0:1,edit);
+    assert.equal(run('h().request'),undefined);
+  }
+});

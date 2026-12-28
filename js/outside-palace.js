@@ -62,19 +62,11 @@ const OutsidePalace=(()=>{
   }
   function intermediary(h,id){
     if(typeof Romance!=='undefined'&&Romance.isId(id))return;
-    if(!isFriend(id)&&!h.customFamilyV&&!h.secret&&h.courier)
-      return h.people.find(p=>p.name===h.courier&&p.status!=='已故');
+    if(!isFriend(id))return familyKinCourier(h);
   }
-  function privateRoute(h,id){
-    const via=intermediary(h,id);
-    if(via)return {kin:via.name};
-    const maid=familyInquiryCourier();
-    return maid?{maid}:null;
-  }
+  function privateRoute(h,id){return familyPrivateRoute(h,!isFriend(id)&&!(typeof Romance!=='undefined'&&Romance.isId(id)))}
   function courierValid(h,id,route){
-    if(route?.kin)return route.kin===intermediary(h,id)?.name;
-    return !!route?.maid&&activePersonalMaids().some(({id,sv})=>id===route.maid&&sv.status!=='已遣出'&&
-      !servantMoleActive(id,state)&&servantEffectiveLoyalty(id,state)>=SERVANT_BOND.privateMail);
+    return familyRouteValid(h,route,!isFriend(id)&&!(typeof Romance!=='undefined'&&Romance.isId(id)));
   }
   function reach(h,id){
     const p=person(h,id);
@@ -84,11 +76,7 @@ const OutsidePalace=(()=>{
     if(h.customFamilyV===1)return customFamilyContact(p);
     return p.status==='已故'?'dead':h.backgroundOnly?'closed':'known';
   }
-  function canAid(h){
-    if(h.request||turn()<h.aidAt||turn()<h.outsideAidAt)return false;
-    return !h.mail.some(m=>m.request&&m.request!=='letter'&&!m.rejected&&
-      (!m.arrived||m.stage==='waiting'||turn()-m.sent<FAMILY_AID_GAP));
-  }
+  const canAid=familyAidAvailable;
   function blocked(id,via,request,replyTo=''){
     const h=state?.familyHouse,p=person(h,id);
     if(!p||!state?.protagonist||!mode(request)||!['official','secret'].includes(via))return '找不到这封信的收信人。';
@@ -195,7 +183,7 @@ const OutsidePalace=(()=>{
     const options=helpOptions(h,id,p,canWork);
     const link=canWork&&via==='secret'?introduction(state,id):null;
     if(link)options.push('introduce');
-    return {id,who:tag(id),via,request,city,face,route,bind:binding(p),options,answer,link,
+    return {id,who:tag(id),via,request,city,face,route,bind:binding(p),recipient:familyRecipient(p),options,answer,link,
       turn:turn(),ledgerFor:options.includes('ledger')?openLedger(state).id:undefined,
       canWait:!!(options.length&&bond(p)>=familiar&&(!face||route&&(!city||p.mailAllowed))),
       canAsk:request==='letter'&&!answer&&canAsk(h,p)&&(!city||p.mailAllowed),
@@ -313,7 +301,7 @@ const OutsidePalace=(()=>{
     let seq=h.mail.length;
     const prefix='outside-'+turn()+'-';
     while(h.mail.some(m=>m.id===prefix+seq))seq++;
-    const m={outside:1,id:prefix+seq,contact:c.id,bind:c.bind,text,
+    const m={outside:1,id:prefix+seq,contact:c.id,bind:c.bind,recipient:c.recipient,text,
       via:c.via,request:c.request==='errand'?'errand':'letter',sent:turn(),due:turn()+1};
     h.mail.push(m);
     return m;
@@ -334,6 +322,9 @@ const OutsidePalace=(()=>{
     remember(p,a.title+' · '+receipt);
     return receipt;
   }
+  // 只在待办中保存原信和允许的一次交割，回话或退回即清除。旧信仍走逐项复核。
+  const orderOf=m=>JSON.stringify([m.id,m.contact,m.bind,m.recipient,m.text,m.sent,m.due,m.via,m.route,
+    m.request,m.replyTo,m.enclosed,m.agreed,m.ledgerFor,m.link,m.plan,m.stage,m.received]);
   function applyResult(m,p,r,q=null){
     const h=state.familyHouse,notes=[];
     const receipt=answerRequest(q,p,r.answer);
@@ -356,9 +347,9 @@ const OutsidePalace=(()=>{
     m.read=m.via==='face'&&m.sent===turn();m.notified=m.read;
     if(r.finish){
       m.plan=r.finish;m.due=turn()+1;m.request='errand';
-      m.progress=r.text;
+      m.progress=r.text;m.order=orderOf(m);
     }else{
-      delete m.plan;
+      delete m.plan;delete m.order;
       // 大事记会随宫中剧情发出，只记实际交割。私信内容留给本人，传闻另附知情边界。
       if((benefit||receipt)&&m.via==='official'&&r.action!=='introduce')chronicleAdd('你与'+label(p)+'的往来 · '+(benefit||receipt));
     }
@@ -366,7 +357,7 @@ const OutsidePalace=(()=>{
   }
   // 异步回报抵达时，重新核对本人、原信和当下仍有权办的事项。
   function stillAllowed(c,r){
-    if(c.turn!==turn()||c.bind!==binding(c.p))return false;
+    if(c.turn!==turn()||c.bind!==binding(c.p)||c.recipient!==familyRecipient(c.p))return false;
     const now=context(c.id,c.via,c.request,c.p,c.answer?.id);
     if(now.answer!==c.answer||r.ask&&!now.canAsk||r.finish&&!now.canWait)return false;
     const action=r.finish?.action||r.action;
@@ -396,13 +387,14 @@ const OutsidePalace=(()=>{
     if(c.request==='errand')m.agreed=(r.finish||r).action;
     if(m.agreed==='ledger')m.ledgerFor=c.ledgerFor;
     if(m.agreed==='introduce')m.link=c.link;
-    m.plan=r;
+    m.plan=r;m.order=orderOf(m);
     return m;
   }
   function readPlan(h,m,p,q){
     // 读档后的续信不再询问模型，也不能把随意写入的补丁当作已获准交割。
     const final=m.stage==='waiting',r=m.plan;
-    if(!r||r.rejected||!['official','secret','face'].includes(m.via)||m.via==='face'&&!final||
+    if(!r||r.rejected||m.order!=null&&m.order!==orderOf(m)||m.recipient!=null&&m.recipient!==familyRecipient(p)||
+      m.due!==(final?m.received:m.sent)+1||!['official','secret','face'].includes(m.via)||m.via==='face'&&!final||
       !['letter','errand'].includes(m.request)||final&&(!m.arrived||!['done','failed','refused'].includes(r.outcome))||
       m.enclosed!=null&&(m.enclosed!==5||q?.ask.kind!=='funds')||
       m.replyTo&&(!q||q.bind!==m.bind||!activeAsk(q))||!Number.isInteger(m.sent)||m.due<=m.sent)return null;
@@ -438,7 +430,7 @@ const OutsidePalace=(()=>{
         m.reply+='随信的五两已退还给你。';
       }
       m.arrived=true;m.received=turn();m.notified=false;m.read=false;
-      delete m.plan;delete m.enclosed;
+      delete m.plan;delete m.enclosed;delete m.order;
       return;
     }
     applyResult(m,p,r,q);

@@ -3332,10 +3332,11 @@ const UI={
       `<div class="itemrow"><span>${entry.record===h.followup&&turn<entry.record.letterAt?'下一封家书':esc(entry.story.title)}</span>
         <span class="cnt">${turn<entry.record.letterAt?due(entry.record.letterAt)+'送达':'待前信办结'}</span></div>`).join('');
     const aidCost=familyAidCost(h);
-    const aidAt=Math.max(h.aidAt||0,h.outsideAidAt||0);
+    const aidAt=familyAidDate(h);
     const kin=h.people.map((p,i)=>`<button type="button" class="itemrow" onclick="UI.goSheet('亲眷详情',${i})">
       <span>${esc(p.role)} <em>${esc(p.name)}</em></span><span class="cnt">${esc(talk?.tag(i,visit?'当面说话':'')||'')}</span><span class="go">详情 ›</span></button>`).join('');
     const aidStatus=h.request?`<div class="itemrow"><span>${h.request.contact==null?'已寄信求援':'托亲眷寻谱'}</span><span class="cnt">${due(h.request.due)}送达</span></div>`:
+      familyAidPending(h)?'<div class="sheet-note">已有一件请托在办，等这桩事有了回音再求援。</div>':
       turn<aidAt?`<div class="itemrow"><span>下次可求援</span><span class="cnt">${due(aidAt)}</span></div>`:
       action(familyAid(h).label+(aidCost?' · '+aidCost+' 精力':' · 免精力'),"Game.familyAction('aid')",
         phase!=='FOCUS_SELECT'||!familyActionAllowed(false)||state.energy<aidCost);
@@ -3368,7 +3369,7 @@ const UI={
     const request=h.request?.contact===index?h.request:null;
     const book=h.resolved?familyContactBook(index,h):null;
     const talk=typeof OutsideTalk!=='undefined'&&!h.secret?OutsideTalk:null;
-    const canSeek=book&&!h.request&&(state.turn||0)>=Math.max(h.aidAt||0,h.outsideAidAt||0)&&phase==='FOCUS_SELECT'&&familyActionAllowed(false)&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
+    const canSeek=book&&familyAidAvailable(h)&&phase==='FOCUS_SELECT'&&familyActionAllowed(false)&&state.energy>=familyAidCost(h)&&Number(state.protagonist.silver||0)>=book.copy;
     const mail=talk?talk.archive(index):h.mail.filter(m=>m.contact===index).slice().reverse().map(m=>`<div class="sec">
       <div class="sec-cap">${m.rejected?'退回':m.arrived?'家中回信':'等回信'}${m.via==='secret'?' · 私递':m.via==='official'?' · 按章':''}</div>
       ${!m.rejected&&!m.arrived&&m.due!=null?row('预计回信',familyReplyLabel(m.due)):''}

@@ -3689,10 +3689,8 @@ const Game={
     }
     const lastCheck=familyMailBlocked(via,request,contact);
     if(lastCheck){$('#familyComposeStatus').textContent=lastCheck;return}
-    const secret=heqinSecret(state),custom=state.familyHouse.customFamilyV===1;
-    state.familyHouse.mail.push({contact,text,via,request,sent:turn,due:turn+(request==='sister'?3:1),rejected,
-      ...(secret?{heqin:true,courier:heqinCourier(state)}:custom&&via==='secret'?{courier:familyInquiryCourier()}:{})});
-    if(secret)persistCurrent();
+    if(!postFamilyMail(contact,text,via,request,rejected))return;
+    if(heqinSecret(state))persistCurrent();
     this.finishFamilyMail(contact,via,rejected);
   },
   finishFamilyMail(contact,via,rejected){
