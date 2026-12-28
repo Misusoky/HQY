@@ -2260,12 +2260,15 @@ function dialogueCastGuard(s,ctx){
     return {w,id,ref:s.npcs?.[id]};
   });
   const p=s.protagonist,king=seats.some(r=>isEmperorInSave(s,r.id)),emperor=king&&s.world?.emperor;
-  const record=()=>JSON.stringify([s.location,s.outsidePalace,s.time,ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,
+  const aidVisit=()=>ctx.visitId&&responseVisitorFor(s,ctx);
+  const visitor=aidVisit(),sc=visitor&&pendingResponse(s),order=sc?.response;
+  const record=()=>JSON.stringify([visitor&&[sc.id,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,
     p?.name,p?.rank,p?.rankEpithet,p?.dead,p?.alive,s.world?.residence,
     king&&[emperor?.name,emperor?.dead,s.emperor?.absence,s.emperor?.dead],
     seats.map(({id,ref:n})=>n&&[n.name,n.realName,n.rank,n.rankEpithet,n.residence,n.servant?.status,npcStoryExit(s,id,n)])]);
   const start=record();
-  return ()=>s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
+  return ()=>visitor===aidVisit()&&(!visitor||pendingResponse(s)===sc&&sc.response===order)&&
+    s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
     s.npcs?.[id]===ref&&courtNpcKey(s,w)===id)&&record()===start;
 }
 const dialogueAudits=new WeakMap();
@@ -4691,13 +4694,7 @@ const Game={
     syncActionState(false);saveActionProgress();UI.updateStatusbar();
     UI.renderSheet('宫务',null,true);
   },
-  responseVisitor(){
-    const ctx=sceneCtx,sc=pendingResponse();
-    if(!ctx||ctx.envoy||!sc||sc.firedTurn!==state.turn||!responseDamage(state,sc)||ctx.scheme||ctx.intrigue||ctx.banquet||ctx.investigation||
-      ctx.supplyHearing||ctx.chamber||disguiseActive(state))return '';
-    const id=factionNpcKey(state,ctx.visitId);
-    return id&&sameSchemeActor(state,id,ctx.who)&&!npcStoryExit(state,id)?id:'';
-  },
+  responseVisitor(){return responseVisitorFor(state,sceneCtx)},
   async askCaseHelp(id){
     if(phase!=='EVENT_CHOICE'||this._askingCase)return;
     const who=this.responseVisitor(),sc=pendingResponse(),ctx=sceneCtx,owner=state,epoch=runEpoch;
@@ -4739,7 +4736,7 @@ const Game={
     }
     this.bubble('npc',a.id,a.speech);
     ctx.lines.push({who:'npc',name:a.name,text:a.speech,layoutHelp:sc.id});
-    this.bubble('sys','',a.role+' · 应对成算 '+odds.counter+'%'+(a.delta?'（+'+a.delta+' 个百分点）':a.points?'（成算已到上限）':'（未变）'));
+    this.bubble('sys','',responseAidNote(a,sc,owner));
     this.renderSceneOpts(ctx.lastOptions);
     if(draft&&$('#chatInput'))$('#chatInput').value=draft;
   },

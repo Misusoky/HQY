@@ -7089,18 +7089,56 @@ function responseAidOffer(s,sc,who){
     tier===2?'这件事，'+self+'愿意出面作保。':tier===1?'这份申辩，'+self+'来替你递上去。':self+'替你递句话。';
   return {id,name:npcLifeName(id,s),points,role,speech};
 }
+function responseVisitorFor(s,ctx,sc=pendingResponse(s)){
+  if(!ctx||ctx.envoy||!sc||sc.firedTurn!==s.turn||!responseDamage(s,sc)||ctx.scheme||ctx.intrigue||ctx.banquet||
+    ctx.investigation||ctx.supplyHearing||ctx.chamber||ctx.night||ctx.incense?.remaining>0||disguiseActive(s))return '';
+  const id=factionNpcKey(s,ctx.visitId);
+  return id&&sameSchemeActor(s,id,ctx.who)&&(!ctx.wantWho||sameSchemeActor(s,id,ctx.wantWho))&&
+    !ctx.departed?.some(w=>sameSchemeActor(s,id,w))&&dialogueActorAvailable(s,id)?id:'';
+}
+function responseAidAvailable(s,sc,who){
+  if(!sc||sc!==pendingResponse(s)||sc.firedTurn!==s.turn||!responseDamage(s,sc)||
+    responseOdds(sc,s).aid>=LAYOUT_RULES.aidLimit)return null;
+  return responseAidOffer(s,sc,who);
+}
 function askResponseAid(s,sc,who){
-  if(!sc||sc!==pendingResponse(s)||sc.firedTurn!==s.turn||!responseDamage(s,sc))return null;
-  const before=responseOdds(sc,s);
-  if(before.aid>=LAYOUT_RULES.aidLimit)return null;
-  const a=responseAidOffer(s,sc,who);
+  const a=responseAidAvailable(s,sc,who);
   if(!a)return null;
+  const before=responseOdds(sc,s);
   sc.response.aid.push(a);
   const promise=PalaceBonds.promise(s,a.id,'player');
   if(promise)promise.used=sc.id;
   if(a.points&&sc.response.identified)a.opposed=sc.who;
   a.delta=responseOdds(sc,s).counter-before.counter;
   return a;
+}
+function responseAidNote(a,sc,s){
+  return a.role+' · 应对成算 '+responseOdds(sc,s).counter+'%'+(a.delta?'（+'+a.delta+' 个百分点）':a.points?'（成算已到上限）':'');
+}
+// 只给眼前人已经可以谈的案由和她自己的立场。原案及隐名递状人不随对白发出。
+function dialogueAidOptions(s,ctx,npc){
+  if(!npc||responseVisitorFor(s,ctx)!==npc)return;
+  const sc=pendingResponse(s),prior=responseAidRows(sc,s).find(x=>sameSchemeActor(s,x.id,npc));
+  const offer=prior||responseAidAvailable(s,sc,npc);
+  if(!offer)return;
+  return {ref:'A'+s.turn,title:RESPONSE_CASES[sc.response.kind].title,reply:offer.role,asked:!!prior};
+}
+function settleDialogueAid(s,ctx,f,rows){
+  const npc=f.npc,option=dialogueAidOptions(s,ctx,npc);
+  if(!option||option.asked||f.ref!==option.ref||f.action!==option.reply||f.effective!==true||f.confirmed===false||
+      f.stage!==(option.reply==='婉拒'?'refused':'done')||f.source!=='say')return '';
+  const i=dialogueIndex(f.line),basis=dialogueIndex(f.basis),part=f.part??1,r=rows[i];
+  if(basis<0||i<=basis||!Number.isInteger(part)||part<1||!dialoguePlayerLine(rows,f.basis,npc)||
+      !dialogueWitnessFor(r)||r.type!=='say'||courtNpcKey(s,r.who)!==npc||!r.text||r.text!==f.quote)return '';
+  const sc=pendingResponse(s),aid=askResponseAid(s,sc,npc);
+  if(!aid)return '';
+  // 保留她实际说过的答话。跨轮只核对本次申请的分项，不吞掉一起承领的别件差事。
+  aid.speech=r.text;aid.dialogue=true;
+  (ctx.aidClaims??=[]).push({npc,part,basis,line:i});
+  const action='求助·'+aid.name;
+  logXunAction(action);
+  dialogueReceipt(s,{kind:'caseAid',npc,stage:f.stage},'你为「'+option.title+'」向'+aid.name+'求助，对方'+aid.role+'。');
+  return action+' · '+option.title+' · '+responseAidNote(aid,sc,s);
 }
 function layoutSearchChance(s,first){
   return first?100:leverageEvidenceChance(wisdomOf(s));
@@ -10042,6 +10080,8 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
   const bonds=review?bondTalkOptions(s,ctx,npc):undefined;
   const roles={npc,bonds,rapport:dialogueRapportMode(s,ctx,npc)||undefined,faction:dialogueFactionOptions(s,npc)||undefined,
     visit:typeof SocialVisits!=='undefined'?SocialVisits.dialogueOptions(npc)||undefined:undefined};
+  const caseAid=dialogueAidOptions(s,ctx,npc);
+  if(caseAid)roles.caseAid=caseAid;
   const lesson=currentDialogueLesson(s,ctx,npc);
   if(lesson)roles.lesson=lesson.skill;
   const known=(Array.isArray(s.secrets)?s.secrets:[]).filter(x=>x?.who===npc&&x.learned&&!x.used&&!x.layoutReceipt&&usableSecret(s,x));
@@ -10075,12 +10115,13 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
     .map(x=>({item:x.name,count:x.count}));
   return roles;
 }
-const DIALOGUE_FACT_SCHEMA='dialogueFacts 数组逐件填写 npc:本人在册键、target:实际对象或主控 player、kind:silver/rank/office/matter/introduction/visit/faction/item/taste/display/life/charter/court/courtTip/counsel/bond/handoff/secret/rapport/activity/rumor/teach、stage:proposed提议/promised承诺/working办理中/done已完成或生效/refused拒绝/withdrawn撤回/failed失败/returned实际退回。涉及同一原授权的多项按原顺序分别加 part，跨轮保持不变。按各类约定填写可用的阶段和证据。';
+const DIALOGUE_FACT_SCHEMA='dialogueFacts 数组逐件填写 npc:本人在册键、target:实际对象或主控 player、kind:silver/rank/office/matter/introduction/visit/faction/item/taste/display/life/charter/caseAid/court/courtTip/counsel/bond/handoff/secret/rapport/activity/rumor/teach、stage:proposed提议/promised承诺/working办理中/done已完成或生效/refused拒绝/withdrawn撤回/failed失败/returned实际退回。涉及同一原授权的多项按原顺序分别加 part，跨轮保持不变。按各类约定填写可用的阶段和证据。';
 // 只在已有行号的实录复核中给出专门行动的证据格式。角色范围也取自这同一场实录。
 const DIALOGUE_DECISION_RULES='逐件连读发起、授权、条件、应答、履行与改口，以最后有效决定为准。同一目标跨轮沿用原单和先前明确的金额、物件及去向，不要求接手人复述。问价、提议、假设、玩笑、转述、条件未成、单方要求与已结旧事均不算承领或交付。区分否认旧事和另一次独立给付。接手后追问、迟疑或道谢不等于退还。';
 function dialogueRoleRules(roles){
   const has=field=>roles.some(r=>r[field]);
   return '专门行动也逐件填 dialogueFacts，须 effective:true 表示该阶段已实际成立，npc 为有权本人，line 引本人行，basis 引此前玩家授权行。只用 roles 所列身份和实际状态，以下事项不得复写为普通差事或另改补丁。'+
+    (has('caseAid')?'本旬被指控的同一案只报 kind:caseAid，ref 复制本人 caseAid.ref。须玩家确实就此案向本人求助（basis、part）且随后本人当面明确表态（line）。action 复制符合本人实话的 reply，同意用 stage:done，婉拒用 refused，均须 effective:true。听说、试探、撤回、转述、含糊、已问过或答非所求不报。本项不另立 taskUpdates，独立的其他委托照常逐件办。':'')+
     (has('lesson')?'仅限 roles.lesson 对应的已付费求师。玩家当面回应后，原师傅亲口确认条件已满足并准许现在入门，才报 kind:teach、action:admit、skill:照抄 lesson、target:player、stage:done、value:5至10整数。试问、考较未过、口头答应日后再说不算入门，不另建重复差事。':'')+
     (has('rapport')?'只在 roles.rapport 所示的偶遇或宫人拜访有独立于礼物、钱款和办差的一问一答时，按整场最后关系报 kind:rapport、action:照抄 rapport、stage:done、independent:true、result:cordial/neutral/strained，basis 是主控真实交谈行、line 是本人随后说话行。只交物、受赏、复命、问候、道别、单方示好均不报融洽。':'')+
     'stopped 为本场已关闭的原授权。尚未立单、未交付的普通差事、请示或打听被拒绝或撤回用 dialogueFacts:{kind:"matter",npc:原承办人,scope:原类型,stage:refused或withdrawn,effective:true,basis:原授权行,line:拒绝或撤回行,part:原分项}。已有待办必须另引原 T 单。已办、已收到或已在途不按撤回冲销。'+
@@ -10109,6 +10150,7 @@ function dialogueFactPrompt(s,ctx,review=false){
     '银钱不作实物、礼约或普通待办。玩家用 player，现银'+dialogueSilverBalance(s,'player')+'两为私账。主控出银逐笔填 payments，amount 按最终实际数以两计至多两位小数，target 为受益人，gift 区分赏赠与办事。status 用 paid 本人实收、held 经手人已持款代递（另填 carrier 和复命 wait 旬数）、pending 尚未交、refused 拒收或 withdrawn 撤回。仅另行实付加 fresh:true。受款后另作打算不算代递。来款或原银实退用 dialogueFacts.silver，填 payer、target、amount、handed:true。在途进展引原 deliveryId。'+
     '尚无交割的决定用 matter。差事用 taskUpdates，迁令用 residenceMove。缺钱、缺物、越权照实说明，不替专门流程宣告结果，不以 statePatch、changes 或记忆重复结算。'+
     (roles?.rank?'帝亲定且有资格，正式下旨才报 rank 的 done、decreed:true 与位号，不能凭许诺晋降。御前引荐只限 introductions，须帝明确应允。':'')+
+    (roles?.caseAid?'若玩家就 caseAid.title 向本人求助，按本人现有立场 reply 自然表态并填 dialogueCheck:action。没有明说就不主动提，不擅说幕后人或认定办成。asked 为真时只承接已有答复。此事不另立差事。':'')+
     (roles?.office?'掌宴只派本席主副手，不能授宫权。':'')+
     (roles?.visit?'正式邀约须本旬有期有事，是否成约待游戏核准。':'')+
     (roles?' 本人可办范围 roles：'+JSON.stringify(roles):'')+
@@ -10861,6 +10903,9 @@ function settleDialogueRoles(s,p,ctx,rows){
         const {fact,next,wait,observed}=f.step;
         ctx.lifeDecision.step={fact,next,wait,observed};
       }
+    }else if(f.kind==='caseAid'){
+      const text=settleDialogueAid(s,ctx,f,rows);
+      if(text)events.push({op:'receipt',text});
     }else if(f.kind==='bond'){
       const text=settleBondTalk(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
@@ -11215,9 +11260,11 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(duty?.actor&&v.op==='update'&&actor!==duty.actor){dialogueTrace('task-owner');continue}
     const next=invitation?'亲自答复入系邀请':step||existing?.work?.next||(actor==='npc'?topic:'');
     if(v.op==='add'){
-      if(v.caseId||v.schemeId||v.kind==='aid'||v.special||v.proxyGift||v.transferId||v.returnId||
+      if(v.caseId||v.schemeId||['aid','caseAid'].includes(v.kind)||v.special||v.proxyGift||v.transferId||v.returnId||
+        actor==='npc'&&ctx?.aidClaims?.some(a=>a.npc===npc&&a.part===(v.part??1)&&
+          (v.basis?a.basis===dialogueIndex(v.basis):a.line===dialogueIndex(v.line)))||
         actor==='npc'&&(s.schemes||[]).some(sc=>sc.firedTurn===turn&&sc.response&&responseAidRows(sc,s)
-          .some(a=>a.points>0&&sameSchemeActor(s,a.id,npc)&&a.speech===proof.quote))){
+          .some(a=>!a.dialogue&&a.points>0&&sameSchemeActor(s,a.id,npc)&&a.speech===proof.quote))){
         dialogueTrace('task-case');continue;
       }
       if(actor==='npc'&&dialogueStopped(ctx,'matter',npc,v.basis,v.part)){dialogueTrace('task-withdrawn');continue}

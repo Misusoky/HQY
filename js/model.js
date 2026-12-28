@@ -1072,6 +1072,7 @@ function parseDialogueReview(raw,fields,rows=[],proposals=[]){
     const who=v.npc||rows[dialogueIndex(v.line)]?.who,part=v.part??1;
     if(v.kind==='activity'||v.kind==='rumor')return [v.kind,who,v.line,part];
     if(v.kind==='secret')return [v.kind,who,v.id||v.line,part];
+    if(v.kind==='caseAid')return [v.kind,who,v.ref];
     if(v.kind==='bond')return [v.kind,who,dialogueIndex(v.basis)];
     if(v.kind==='taste')return [v.kind,who,v.target,v.topic];
     if(v.kind==='teach'||v.kind==='rapport')return [v.kind,who];
