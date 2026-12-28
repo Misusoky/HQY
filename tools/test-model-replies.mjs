@@ -364,6 +364,7 @@ test('妙言是贴着按钮的非模态菜单，重试放在输入框里面',()=
   assert.deepEqual(options.map(m=>m[2]),['润色','拟一句']);
   assert.deepEqual(options.filter(m=>m[1].includes('miao-highlight')).map(m=>m[2]),['拟一句']);
   assert.match(markup,/内容[\s\S]*选择NPC/);
+  assert.match(markup,/内容、态度均不选时，将根据当前对话自由拟句。/);
   assert.deepEqual([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].map(x=>x[1]),['近况','随便聊聊','追问','反驳','告退']);
   assert.deepEqual([...markup.matchAll(/data-miao-style="([^"]+)"/g)].map(x=>x[1]),['恭敬','冷淡','亲昵','阴阳']);
   assert.match(markup,/<div class="chat-compose"><textarea[^]*?<\/textarea><button id="chatMiaoRetry"[^]*?<\/button><\/div><button type="button" class="go btn btn-paper"/);

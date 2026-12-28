@@ -1572,6 +1572,7 @@ function miaoyanMenuHtml(ctx){
     '<select id="chatMiaoNpc" class="chat-tool miao-npc-select" aria-label="选择NPC" aria-pressed="'+(pick.topic==='NPC')+'" onchange="Game.pickMiaoyanNpc(this.value)"><option value="">选择NPC</option>'+
     people.map(p=>'<option value="'+escAttr(p.id)+'" '+(p.id===person?'selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>'+topic+'</div></div>'+
     '<div class="miao-attitudes"><div class="miao-section-label">态度 <small>可不选</small></div><div class="miao-attitude-grid">'+menu+'</div></div>'+
+    '<div class="miao-note">内容、态度均不选时，将根据当前对话自由拟句。</div>'+
     '<div class="miao-actions"><button type="button" class="chat-tool" onclick="Game.makeMiaoyan(\'润色\')">润色</button><button type="button" class="chat-tool miao-highlight" onclick="Game.makeMiaoyan(\'拟一句\')">拟一句</button></div></div>';
 }
 function strategyDraft(ctx,style,visitor){
