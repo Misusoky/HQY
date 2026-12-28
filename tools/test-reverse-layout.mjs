@@ -11,13 +11,15 @@ function fixture(){
     if(!els.has(key)){
       const cl=new Set();
       els.set(key,{style:{},open:false,innerHTML:'',textContent:'',isConnected:true,focus(){},
+        setAttribute(name,value){this[name]=String(value)},
+        toggleAttribute(name,on){if(on)this[name]='';else delete this[name]},
         showModal(){this.open=true},close(){this.open=false},
         classList:{add:x=>cl.add(x),remove:x=>cl.delete(x),contains:x=>cl.has(x)}});
     }
     return els.get(key);
   };
   const ctx=vm.createContext({navigator:{},location:{search:'',protocol:'file:'},AbortController,console,
-    window:{addEventListener(){}},document:{addEventListener(){},documentElement:{dataset:{}},
+    window:{addEventListener(){},scrollTo(){}},document:{addEventListener(){},documentElement:{dataset:{}},
       querySelector:get,getElementById:id=>get('#'+id),querySelectorAll:()=>[]},
     localStorage:{getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)},setTimeout(){},clearTimeout(){}});
   const run=src=>vm.runInContext(src,ctx);

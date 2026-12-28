@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 const source=path=>readFileSync(new URL('../'+path,import.meta.url));
 const ctx=vm.createContext({document:{getElementById:()=>null}});
+vm.runInContext(source('js/content.js').toString(),ctx);
 vm.runInContext(source('js/rules.js').toString(),ctx);
 vm.runInContext(source('js/room-pan.js').toString(),ctx);
 const run=expression=>vm.runInContext(expression,ctx);

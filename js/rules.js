@@ -12101,7 +12101,7 @@ function npcLifeRankReview(){
     const a=n.lifeArc,i=rankScoreOf(n.rank);
     if(!a)continue;
     const offenses=new Set((a.censures||[]).filter(entry=>turn-entry.turn<=12).map(entry=>entry.arc));
-    if(a.lastCensure!==turn||offenses.size<(i>=ADDRESS_HIGH_INDEX?3:2)||i===0)continue;
+    if(a.lastCensure!==turn||offenses.size<(addressIsHighRank(n.rank)?3:2)||i===0)continue;
     const lower=RANK_ORDER.slice(0,i).filter(title=>RANK_GRADE[title]!==RANK_GRADE[RANK_ORDER[i]]).at(-1);
     if(lower){npcLifeSetRank(id,lower,'降');a.censures=[];a.credits=[]}
   }

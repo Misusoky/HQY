@@ -6,11 +6,11 @@ import vm from 'node:vm';
 function fixture() {
   const boxes=new Map();
   const get=id=>{if(!boxes.has(id))boxes.set(id,{classList:{add(){},remove(){}},innerHTML:''});return boxes.get(id)};
-  const cx=vm.createContext({window:{addEventListener(){}},document:{addEventListener(){},querySelector:get},navigator:{},
+  const cx=vm.createContext({window:{addEventListener(){}},document:{documentElement:{dataset:{}},addEventListener(){},querySelector:get},navigator:{},
     location:{protocol:'file:',search:''},localStorage:{getItem(){}},setTimeout(){},setInterval(){},clearTimeout(){},
     MAX_OUTPUT_TOKENS:400, $:get, configuredApi:s=>s, UI:{isEmperorId:id=>id==='皇帝',markHtml:x=>x,updateStatusbar(){},closeSheet(){}}, console, calls:[], AbortController,
   });
-  for(const path of ['js/content.js','js/rules.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
+  for(const path of ['js/content.js','js/rules.js','js/storage.js','js/game.js'])vm.runInContext(readFileSync(path,'utf8'),cx,{filename:path});
   const run=s=>vm.runInContext(s,cx);
   const requestScene=run('Game.requestScene');
   run(`state={turn:5,time:{},inventory:[],npcs:{管事:{name:'管事'},王贵妃:{name:'王贵妃'},席间内侍:{name:'席间内侍'}},schemes:[{id:'case1',who:'管事',clueAt:4,fireAt:5,supply:{ledger:true,witness:true,order:true}}]};
