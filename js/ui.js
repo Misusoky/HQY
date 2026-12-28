@@ -1637,28 +1637,25 @@ const UI={
   sheetLibrary(){
     const L=libState();
     const formulas=HIDDEN_FORMULAS.filter(hiddenFormulaKnown);
-    const energy=Math.round(state.energy??0);
-    const silver=Number(state.protagonist&&state.protagonist.silver)||0;
-    const skills=(state.protagonist&&state.protagonist.skills)||{};
+    const active=phase==='FOCUS_SELECT',energy=Number(state.energy)||0;
     const searched=L.lastSearchTurn===state.turn;
-    const readDone=L.lastReadTurn===state.turn;
     const unseen=libUnseenBooks(L).length;
     const classicsVisible=LIB_CLASSICS.filter(book=>L.classicsRevealed.includes(book.id));
     const tierQ=t=>['','q-rough','q-fine','q-rare'][t]||'q-normal';
-    const mini=(label,onclick,dis,on)=>`<button class="minibtn${on?' on':''}"${dis?' disabled':''} onclick="${onclick}">${label}</button>`;
+    const mini=(label,onclick,dis,on)=>`<button class="minibtn${on?' on':''}"${!active||dis?' disabled':''} onclick="${onclick}">${label}</button>`;
     const classics=`<details class="libgroup"${libOpen['经史子集']?' open':''} ontoggle="UI.libToggle('经史子集',this.open)">
       <summary><span class="lg-name">经史子集</span><span class="lg-count">${classicsVisible.length} 部</span><span class="lg-meta">已读 ${L.classicsRead.length}</span></summary>
       ${classicsVisible.length?classicsVisible.map(book=>{
         const read=L.classicsRead.includes(book.id);
         return `<div class="librow"><span class="lr-name">${esc(book.name)} <span class="qbadge q-normal">${esc(book.category)}</span></span>
           <span class="lr-state">${read?'已读':'阁内研读 · 慧心 +'+paceDelta(LIB_CLASSIC_WISDOM)}</span>
-          <span class="lr-act">${mini(read?'已读':`研读 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||readDone||energy<LIB_CLASSIC_COST)}</span>
+          <span class="lr-act">${mini(read?'已读':`研读 · 精力 −${LIB_CLASSIC_COST}`,`Game.libReadClassic('${book.id}')`,read||libraryReadingIssue(state,L))}</span>
           <span class="lr-desc">${esc(book.desc)}</span></div>`;
       }).join(''):'<div class="sheet-note">尚未翻见经史子集。</div>'}</details>`;
     const held=[];
     if(L.borrowed){const b=libBook(L.borrowed);if(b)held.push({b,tag:'借阅中 · 旬末归还'})}
     const heldHtml=held.length?`<div class="sec"><div class="sec-cap">手头谱册</div>`+held.map(({b,tag})=>
-      `<div class="librow"><span class="lr-name">${esc(b.name)} <span class="qbadge ${tierQ(b.tier)}">${esc(LIB_TIERS[b.tier])}</span></span><span class="lr-state">${esc(tag)} · 涉「${esc(b.skill)}」</span><span class="lr-act">${mini('提前归还','Game.libReturn()')}</span></div>`
+      `<div class="librow"><span class="lr-name">${esc(b.name)} <span class="qbadge ${tierQ(b.tier)}">${esc(LIB_TIERS[b.tier])}</span></span><span class="lr-state">${esc(tag)} · 涉「${esc(b.skill)}」</span><span class="lr-act">${mini('提前归还',`Game.libReturn('${b.id}')`)}</span></div>`
     ).join('')+`</div>`:'';
     const groups={};
     for(const id of L.revealed){const b=libBook(id);if(b)(groups[b.skill]=groups[b.skill]||[]).push(b)}
@@ -1671,21 +1668,17 @@ const UI={
       const inHand=books.filter(b=>L.borrowed===b.id||L.owned.includes(b.id)).length;
       const open=!!libOpen[k];
       const rows=books.map(b=>{
-        const owned=L.owned.includes(b.id);
-        const learned=skillKeyIn(skills,b.skill),lv=learned?Number(skills[learned])||0:0;
-        const readable=b.tier===3||owned||L.borrowed===b.id;
-        const readGain=!learned?`入门 ${['','3—5','4—7','5—8'][b.tier]}`:(lv>=100&&b.tier===3?'过百 +1':null);
+        const {owned,borrowed,rare,key,value,read,intro,advanced,borrow,copy}=libraryBookPlan(state,L,b);
+        const gain=intro?'入门 '+intro.map(n=>paceDelta(n)).join('—'):advanced?'过百 +'+paceDelta(1):'';
         const acts=[];
-        if(b.tier<3&&!owned){
-          if(L.borrowed===b.id)acts.push(mini('提前归还','Game.libReturn()'));
-          else{
-            acts.push(mini('借阅',`Game.libBorrow('${b.id}')`,!!L.borrowed,L.borrowed===b.id));
-            acts.push(mini(`抄录 ${b.copy}两`,`Game.libCopy('${b.id}')`,silver<(b.copy||0)));
-          }
+        if(borrowed)acts.push(mini('提前归还',`Game.libReturn('${b.id}')`));
+        if(!rare&&!owned){
+          if(!borrowed)acts.push(mini('借阅',`Game.libBorrow('${b.id}')`,borrow));
+          acts.push(mini(`抄录 ${b.copy} 两 · 精力 −${LIB_COPY_COST}`,`Game.libCopy('${b.id}')`,copy));
         }
-        if(readGain)acts.push(mini(`研读 −10（${readGain}）`,`Game.libRead('${b.id}')`,readDone||energy<10||!readable));
-        const status=b.tier===3?'阁内研读':owned?'已抄录':L.borrowed===b.id?'在你手中':'在架';
-        const hint=(!acts.length&&learned&&lv>0&&lv<100)?(b.tier===3?'已入门：过百后可在阁内研读再进益':'已入门：持谱临习：蒙学 +3—4／进阶 +5—7（未过百）'):'';
+        if(gain)acts.push(mini(`研读 −${LIB_READ_COST}（${gain}）`,`Game.libRead('${b.id}')`,read));
+        const status=rare?'阁内研读':owned?'已入藏书':borrowed?'在你手中':'在架';
+        const hint=key&&value<100?(rare?'本艺过百后可研读':'持谱回住处临习'):'';
         return `<div class="librow">
           <span class="lr-name">${esc(b.name)} <span class="qbadge ${tierQ(b.tier)}">${esc(LIB_TIERS[b.tier])}</span></span>
           <span class="lr-state">${esc(status)}</span>
@@ -1697,11 +1690,11 @@ const UI={
         <summary><span class="lg-name">${esc(k)}</span><span class="lg-count">${books.length} 部</span><span class="lg-meta">${inHand?`在手/已抄 ${inHand}`:''}</span></summary>
         ${rows}</details>`;
     }).join('');
-    return `<div class="sheet-note" style="margin-top:2px">可借一册（旬末还）或抄录；孤本只可在阁内研读。临帖自动用手头最好的一册。百点前，6 两蒙学 +3—4，16 两进阶 +5—7；过百后仍是进阶得点更多。</div>
+    return `<div class="sheet-note" style="margin-top:2px">可借一册（旬末还）或抄录；孤本只可在阁内研读。临帖自动用手头最好的一册。百点前，6 两蒙学 +${paceDelta(3)}—${paceDelta(4)}，16 两进阶 +${paceDelta(5)}—${paceDelta(7)}。</div>
       <div class="sec"><div class="sec-cap">寻书</div>
         <div class="librow" style="border-bottom:0;padding-top:0">
-          <span class="lr-state">寻书每旬一次 · 精力 −5　研读每旬一次 · 精力 −10</span>
-          <span class="lr-act">${mini(searched?'本旬已寻过':'翻阅书目','Game.libSearch()',searched||energy<5)}</span>
+          <span class="lr-state">寻书每旬一次 · 精力 −${LIB_SEARCH_COST}　研读每旬一次 · 精力 −${LIB_READ_COST}</span>
+          <span class="lr-act">${mini(searched?'本旬已寻过':'翻阅书目','Game.libSearch()',searched||energy<LIB_SEARCH_COST||!unseen)}</span>
         </div>
         <div class="sheet-note" style="margin:0">${unseen>0?`尚有 ${unseen} 部未翻见。`:'书目已翻遍。'}</div>
       </div>
@@ -1721,7 +1714,6 @@ const UI={
     const energy=Math.round(state.energy??0);
     const silver=Number(p.silver)||0;
     const sel=studioSel;
-    const skill=studioSkillOf(state,sel.type);
     const skillName=sel.type==='字'?'书':'画';
     const typeRow=(t,label)=>{
       const skill=studioSkillOf(state,t),name=t==='字'?'书':'画';
@@ -1744,16 +1736,8 @@ const UI={
       return this.effortPick(v,sel.energy,energy<v,'studioEnergy',label);
     }).join('');
     const paper=studioPaper(sel.paper);
-    const lackQuota=paper.id==='li'&&left<=0;
-    const lackSilver=silver<paper.cost;
-    const lackEnergy=energy<sel.energy;
-    const locked=!skill.key;
-    const canGo=!locked&&!lackQuota&&!lackSilver&&!lackEnergy;
-    let why='';
-    if(locked)why=`「${skillName}」尚未入门——先向熟识之人求师，或到藏书阁寻帖。`;
-    else if(lackQuota)why='本旬份例纸墨已用尽，若要再写画，须自备佳纸好墨。';
-    else if(lackSilver)why=`银两不足：${paper.name}需 ${paper.cost} 两。`;
-    else if(lackEnergy)why=`精力不足：本幅须耗 ${sel.energy} 点。`;
+    const why=phase!=='FOCUS_SELECT'?'请先结束当前应对':studioPlan(state,sel).error||'';
+    const canGo=!why;
     const title=String(sel.title||'');
     return `<div class="studio-entry">
       <section aria-label="写字或作画">
@@ -2188,6 +2172,7 @@ const UI={
     Game.cancelMindRead?.();
     Game._targetPick=null;
     Game._workshopDraft?.abort();
+    if($('#sheetTitle')?.textContent==='墨妙斋')studioResult=null;
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
     if(state?.layoutReveal&&phase==='FOCUS_SELECT'&&!Game._layoutJob){

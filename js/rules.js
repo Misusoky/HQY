@@ -15403,7 +15403,8 @@ const LIB_CLASSICS=[
   {id:'zhuangzi',name:'庄子',category:'子',desc:'故事读来荒唐，合上书却觉得方才所执未必有理。'},
   {id:'chuci',name:'楚辞',category:'集',desc:'香草美人写得分明，寄的心事却不肯明说。'}
 ];
-const LIB_CLASSIC_COST=10, LIB_CLASSIC_WISDOM=1;
+const LIB_SEARCH_COST=5,LIB_COPY_COST=10,LIB_READ_COST=10,LIB_CLASSIC_COST=LIB_READ_COST,LIB_CLASSIC_WISDOM=1;
+const LIB_INTRO_RANGE=[null,[3,5],[4,7],[5,8]];
 function libBook(id){return LIB_BOOKS.find(b=>b.id===id)||null}
 const HIDDEN_FORMULAS=[
   {id:'incense',title:'《幽篆残页》',skill:'香',threshold:60,material:'夜纹砂',price:24,
@@ -15551,21 +15552,23 @@ function libState(s){ // 藏书阁账目：幂等建账，旧档首次进入时�
   s=s||state;
   s.library=s.library&&typeof s.library==='object'&&!Array.isArray(s.library)?s.library:{};
   const L=s.library;
-  L.present=Array.isArray(L.present)?L.present:[];
+  const validBooks=ids=>[...new Set(Array.isArray(ids)?ids.filter(libBook):[])];
+  L.present=validBooks(L.present);
   if(!L.present.length){
     const pick=(arr,n)=>arr.slice().sort(()=>Math.random()-.5).slice(0,n).map(b=>b.id);
     L.present=LIB_BOOKS.filter(b=>b.tier===1).map(b=>b.id)
       .concat(pick(LIB_BOOKS.filter(b=>b.tier===2),6),pick(LIB_BOOKS.filter(b=>b.tier===3),2));
   }
   for(const b of LIB_BOOKS)if(b.skill==='烹饪'&&!L.present.includes(b.id))L.present.push(b.id);
-  L.revealed=Array.isArray(L.revealed)?L.revealed:[];
-  L.owned=Array.isArray(L.owned)?L.owned:[];
+  L.owned=validBooks(L.owned);
+  if(!L.present.includes(L.borrowed)||libBook(L.borrowed)?.tier===3)L.borrowed=null;
+  // 自藏含家书捎来的书，即使不在这局随机书架上也应看得见。只有书架上的孤本能在阁内研读。
+  L.revealed=validBooks([...validBooks(L.revealed),...L.owned,L.borrowed])
+    .filter(id=>L.present.includes(id)||L.owned.includes(id));
   L.classicsRead=Array.isArray(L.classicsRead)?[...new Set(L.classicsRead.filter(id=>LIB_CLASSICS.some(b=>b.id===id)))]:[];
   // 先前已读的经典视为已翻见，保留成绩，不要求旧档重解锁。
   L.classicsRevealed=[...new Set([...(Array.isArray(L.classicsRevealed)?L.classicsRevealed:[]),...L.classicsRead])]
     .filter(id=>LIB_CLASSICS.some(book=>book.id===id));
-  if(typeof L.borrowed!=='string')L.borrowed=null;
-  if(L.borrowed&&!L.present.includes(L.borrowed))L.borrowed=null;
   if('desk' in L)delete L.desk; // 旧档的「案头」已并入「手头有书」：抄录到手即可修习，不再单设案头
   if(typeof L.lastSearchTurn!=='number')L.lastSearchTurn=-1;
   if(typeof L.lastReadTurn!=='number')L.lastReadTurn=-1;
@@ -15580,9 +15583,26 @@ function libHeldBook(s,k){ // 手头有 k 艺谱册（借阅中或已抄录）�
   let best=null;
   for(const id of [L.borrowed,...L.owned]){
     const b=id&&libBook(id);
-    if(b&&b.skill===k&&(!best||b.tier>best.tier))best=b;
+    if(b&&b.tier<3&&b.skill===k&&(!best||b.tier>best.tier))best=b;
   }
   return best;
+}
+function libraryReadingIssue(s,L){
+  if(L.lastReadTurn===s.turn)return '本旬已研读过了';
+  if(!(Number(s.energy)>=LIB_READ_COST))return '精力不足，读不进去';
+  return '';
+}
+function libraryBookPlan(s,L,b){
+  const p=s.protagonist,id=b.id,rare=b.tier===3;
+  const owned=L.owned.includes(id),borrowed=L.borrowed===id,shelf=L.present.includes(id)&&L.revealed.includes(id);
+  const key=skillKeyIn(p.skills,b.skill),value=key?Number(p.skills[key])||0:0;
+  const unavailable=rare?'孤本只在阁内研读':owned?'此册已在你藏书中':!shelf?'先寻到此书':'';
+  const borrow=unavailable||(borrowed?'此册正在你手中':L.borrowed?'先归还手上的书再借别的':'');
+  const copy=unavailable||(!(Number(p.silver)>=b.copy)?'银两不够抄录之资':!(Number(s.energy)>=LIB_COPY_COST)?'精力不足，抄不动了':'');
+  const intro=!key&&LIB_INTRO_RANGE[b.tier],advanced=rare&&key&&value>=100;
+  const read=libraryReadingIssue(s,L)||((rare?!shelf:!owned&&!borrowed)?(rare?'先寻到此孤本':'先把书借到手或抄录下来'):
+    key&&!advanced?(value<100?'此艺已入门，持谱修习方能进益':'过百以后只可研读孤本'):'');
+  return {key,value,owned,borrowed,rare,borrow,copy,read,intro,advanced};
 }
 function talentBookExtra(){ // 才华过百：每次凭书修习额外 +1，每旬至多 4 点
   const at=(state&&state.protagonist&&state.protagonist.attributes)||{};
@@ -17022,8 +17042,9 @@ function familyAidText(aid){
 function deliverFamilyAid(aid,house){
   if(aid.silver)state.protagonist.silver=(Number(state.protagonist.silver)||0)+aid.silver;
   if(aid.book){
-    const owned=libState(state).owned;
-    if(!owned.includes(aid.book))owned.push(aid.book);
+    const L=libState(state);
+    if(!L.owned.includes(aid.book))L.owned.push(aid.book);
+    if(!L.revealed.includes(aid.book))L.revealed.push(aid.book);
   }
   if(aid.gift)addToInventory([{name:aid.gift,src:'家里捎来',note:'亲眷相赠',usable:false,pawnable:true}]);
   if(aid.lead)house.lead=true;
@@ -20448,9 +20469,10 @@ function studioState(s){ // 墨妙斋账目：幂等建账，份例按旬归零
   s=s||state;if(!s)return null;
   const st=(s.studio&&typeof s.studio==='object'&&!Array.isArray(s.studio))?s.studio:{};
   s.studio=st;
-  if(typeof st.turn!=='number')st.turn=-1;
-  if(st.turn!==s.turn){st.turn=s.turn;st.made=0}
-  if(typeof st.made!=='number'||st.made<0)st.made=0;
+  // made 记录已用份例。旧档本旬的合计不追溯退款；新作自备纸墨不再占份例。
+  if(st.turn==null||Number(st.turn)!==s.turn)st.made=0;
+  st.turn=s.turn;
+  st.made=Number.isSafeInteger(Number(st.made))&&Number(st.made)>0?Number(st.made):0;
   if(!Array.isArray(st.works))st.works=[];
   st.lastItem=st.lastItem&&typeof st.lastItem==='object'?st.lastItem:null;
   return st;
@@ -20459,6 +20481,18 @@ function studioSkillOf(s,type){ // 写字看「书」，作画看「画」；未
   const sk=(s&&s.protagonist&&s.protagonist.skills)||{};
   const key=skillKeyIn(sk,type==='画'?'画':'书');
   return {key:key||null,value:key?(Number(sk[key])||0):null};
+}
+function studioPlan(s,opt){
+  const {type,form,energy}=opt,book=studioState(s);
+  const paper=STUDIO_PAPERS.find(row=>row.id===opt.paper);
+  if(!paper||!['字','画'].includes(type)||!STUDIO_FORMS[type].some(row=>row.id===form)||!STUDIO_ENERGIES.includes(energy))
+    return {error:'请重新选择体式、纸张和精力'};
+  const skill=studioSkillOf(s,type);
+  if(!skill.key||!Number.isFinite(skill.value))return {error:`「${type==='画'?'画':'书'}」尚未入门，先求师或到藏书阁寻帖。`};
+  if(paper.id==='li'&&book.made>=STUDIO_QUOTA)return {error:'本旬份例纸墨已用尽，若要再写画，须自备佳纸好墨。'};
+  if(paper.cost&&!(Number(s.protagonist.silver)>=paper.cost))return {error:`银两不足，${paper.name}需 ${paper.cost} 两。`};
+  if(!(Number(s.energy)>=energy))return {error:`精力不足，本幅须耗 ${energy} 点。`};
+  return {paper,book,skill,type,energy};
 }
 function studioQualityOf(score,skill){ // 分数定档，造诣封顶：未至20最多寻常，20—49精巧，50—79珍品，80以上才可能绝品
   const tier=score>=86?'绝品':score>=66?'珍品':score>=46?'精巧':score>=26?'寻常':'粗陋';
@@ -20534,7 +20568,8 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
   return {item,type,form,paper,energy,title,skill,quality,
     flavor:studioFlavor(type,quality,paper),score:Math.round(score)};
 }
-let studioSel={type:'字',form:'kai',paper:'li',energy:20,title:''};
+function studioSelection(){return {type:'字',form:'kai',paper:'li',energy:20,title:''}}
+let studioSel=studioSelection();
 let studioResult=null;
 
 /* ============================================================ 市集采买

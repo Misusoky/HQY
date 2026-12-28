@@ -46,8 +46,15 @@ let safePoint=null;
 let runEpoch=0;
 function cloneGameData(x){return x==null?null:JSON.parse(JSON.stringify(x))}
 function abortedError(){const e=new Error('已中止本次生成');e.name='AbortError';return e}
+function resetWorkshopDrafts(){
+  selSkill=studioResult=craftResult=cookResult=null;
+  libOpen={};studioSel=studioSelection();
+  craftSel={mats:{},energy:20,inspiration:'',kind:null};
+  kitSel={mats:{},energy:20,inspiration:'',mode:'self',maidId:''};
+}
 function cancelInFlight(){
   runEpoch++;
+  resetWorkshopDrafts();
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   Game.cancelMindRead();Game._targetPick=null;
   Game._familyRequest?.cancel();
@@ -2538,6 +2545,7 @@ const Game={
   /* 强制引导：只能点当前高亮的按钮，打开后只能退出，然后继续下一页 */
   /* 进入主界面 */
   enterMain(skipNotices=false){
+    resetWorkshopDrafts();
     UI._focusDraft=null;
     UI.npcDetailOpen.clear();
     bagPane='work';bagPaneTouched=false;
@@ -10171,8 +10179,8 @@ const Game={
     if(L.lastSearchTurn===state.turn){toast('本旬已翻过书目了，下旬再来');return}
     const pool=libUnseenBooks(L);
     if(!pool.length){toast('阁中书目你已尽数翻见');return}
-    if((state.energy??0)<5){toast('精力不足，先歇一歇');return}
-    state.energy=Math.max(0,Math.round(state.energy-5));
+    if(!(Number(state.energy)>=LIB_SEARCH_COST)){toast('精力不足，先歇一歇');return}
+    ensureXunBook();state.energy-=LIB_SEARCH_COST;
     L.lastSearchTurn=state.turn;
     const b=pool[Math.floor(Math.random()*pool.length)],classic=!!b.category;
     (classic?L.classicsRevealed:L.revealed).push(b.id);
@@ -10180,82 +10188,75 @@ const Game={
       `你在书架间翻检良久，尘灰簌簌，终于抽出一册${b.name}——${b.desc}`,
       `管书的女官捧来一函，解开缠绳，是${b.name}。${b.desc}`,
       `你从架顶够下一册${b.name}，扉页有前人圈点。${b.desc}`
-    ][Math.floor(Math.random()*3)]+(classic?' 此册只在阁内研读。':' 书仍留在阁中：可借阅持归、花银抄录，或在阁内研读。');
+    ][Math.floor(Math.random()*3)]+(classic||b.tier===3?' 此册只在阁内研读。':' 书仍留在阁中，可借阅持归或花银抄录。');
     history.push({turn:state.turn,focus:'藏书阁寻书',choice:'',narrative:flavor,log:`寻得${b.name}`});
     logXunAction('藏书阁寻书','book');
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁',null,true);
-    UI.actResult('藏书阁寻书',flavor,classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
-      [`寻得 ${b.name}（${b.cat}·${LIB_TIERS[b.tier]}）`,'书在阁中：下一步可借阅／抄录／研读']);
+    const changes=classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
+      [`寻得 ${b.name}（${b.cat}·${LIB_TIERS[b.tier]}）`,b.tier===3?'孤本只在阁内研读':'可借阅或抄录后研读'];
+    UI.actResult('藏书阁寻书',flavor,[`精力 −${LIB_SEARCH_COST}`,...changes]);
   },
-  libBorrow(id){ // 借阅：蒙学、进阶可借一册，旬末自动归还
-    if(!state||!state.protagonist){toast('尚未开局');return}
+  libBorrow(id){
+    if(!state?.protagonist||phase!=='FOCUS_SELECT')return;
     const L=libState(),b=libBook(id);
     if(!b)return;
-    if(b.tier===3){toast('孤本珍贵，不可外借，只可在阁内研读');return}
-    if(L.owned.includes(id)){toast('此册你已抄得，不必再借');return}
-    if(L.borrowed===id){toast('此册正在你手中');return}
-    if(L.borrowed){const c=libBook(L.borrowed);toast(`先还了${c?c.name:'书'}再借别的`);return}
-    if(!L.revealed.includes(id)||!L.present.includes(id)){toast('先寻到此书');return}
+    const issue=libraryBookPlan(state,L,b).borrow;
+    if(issue){toast(issue);return}
     L.borrowed=id;syncActionState();UI.renderSheet('藏书阁');
   },
-  libReturn(){ // 提前归还
-    const L=libState();if(!L.borrowed)return;
-    const b=libBook(L.borrowed);L.borrowed=null;
-    syncActionState();toast(`${b?b.name:'书册'}已归还藏书阁`);UI.renderSheet('藏书阁');
+  libReturn(id=state?.library?.borrowed){
+    if(!state?.protagonist||phase!=='FOCUS_SELECT')return;
+    const L=libState();if(!id||L.borrowed!==id)return;
+    const b=libBook(id);L.borrowed=null;
+    syncActionState();toast(`${b.name}已归还藏书阁`);UI.renderSheet('藏书阁');
   },
-  libCopy(id){ // 抄录：花银两与10精力，把借阅中或在架的谱册抄成自己的
-    if(!state||!state.protagonist){toast('尚未开局');return}
-    if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
+  libCopy(id){
+    if(!state?.protagonist||phase!=='FOCUS_SELECT')return;
     const L=libState(),b=libBook(id);
-    if(!b||b.tier===3)return;
-    if(L.owned.includes(id)){toast('此册已在你藏书中');return}
-    if(!L.revealed.includes(id)){toast('先寻到此书');return}
-    const p=state.protagonist,cost=b.copy||0;
-    if((Number(p.silver)||0)<cost){toast('银两不够抄录之资');return}
-    if((state.energy??0)<10){toast('精力不足，抄不动了');return}
-    p.silver=Math.max(0,roundSilver((Number(p.silver)||0)-cost));
-    state.energy=Math.max(0,Math.round(state.energy-10));
+    if(!b)return;
+    const issue=libraryBookPlan(state,L,b).copy;
+    if(issue){toast(issue);return}
+    const p=state.protagonist,cost=b.copy;
+    ensureXunBook();
+    p.silver=roundSilver(p.silver-cost);
+    state.energy-=LIB_COPY_COST;
     L.owned.push(id);
     const flavor=`你研墨铺纸，把${b.name}逐字逐页抄了下来。灯花爆了又剪，抄毕甩甩手腕——这册书往后就是你的了。`;
     history.push({turn:state.turn,focus:`抄录${b.name}`,choice:'',narrative:flavor,log:`抄录${b.name} · ${cost}两`});
     logXunAction(`抄录${b.name}`);
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁');
-    UI.actResult('抄录书册',flavor,[`${b.name} 已入藏书`,`银两 −${cost}`]);
+    UI.actResult('抄录书册',flavor,[`${b.name} 已入藏书`,`银两 −${cost}`,`精力 −${LIB_COPY_COST}`]);
   },
   libReadClassic(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const book=LIB_CLASSICS.find(b=>b.id===id),L=libState();
-    if(!book||!L.classicsRevealed.includes(id)||L.classicsRead.includes(id)||L.lastReadTurn===state.turn||state.energy<LIB_CLASSIC_COST)return;
+    if(!book||!L.classicsRevealed.includes(id)||L.classicsRead.includes(id)||libraryReadingIssue(state,L))return;
     ensureXunBook();
     state.energy-=LIB_CLASSIC_COST;
     L.classicsRead.push(id);L.lastReadTurn=state.turn;
     const gain=addWisdom(state,paceDelta(LIB_CLASSIC_WISDOM));
     logXunAction('阅览《'+book.name+'》');
     syncActionState();UI.updateStatusbar();UI.renderSheet('藏书阁',null,true);
-    UI.actResult('研读 · '+book.name,book.desc,gain?[`慧心 +${gain}`]:[]);
+    UI.actResult('研读 · '+book.name,book.desc,[`精力 −${LIB_CLASSIC_COST}`,...(gain?[`慧心 +${gain}`]:[])]);
   },
   libRead(id){ // 研读：耗10精力，每旬一次。未习→依书册入门；过百→唯孤本研读+1；已习未过百→书只助修习
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const L=libState(),b=libBook(id);
     if(!b)return;
-    if(L.lastReadTurn===state.turn){toast('本旬已研读过了');return}
-    const held=b.tier===3?L.present.includes(id):(L.owned.includes(id)||L.borrowed===id);
-    if(!held){toast(b.tier===3?'孤本只在阁中，须亲临研读':'先把书借到手或抄录下来');return}
+    const {key,value:v,intro,read}=libraryBookPlan(state,L,b);
+    if(read){toast(read);return}
+    ensureXunBook();
     const p=state.protagonist;
-    p.skills=p.skills||{};
-    const key=skillKeyIn(p.skills,b.skill),v=key?Number(p.skills[key])||0:0;
-    if(key&&v>0&&v<100){toast('此艺你已入门，进益在修习——持此谱册修习，进益取高档');return}
-    if(key&&v>=100&&b.tier!==3){toast('寻常书册已教不了你什么；过百之后，只有孤本值得一读');return}
-    if((state.energy??0)<10){toast('精力不足，读不进去');return}
-    state.energy=Math.max(0,Math.round(state.energy-10));
+    p.skills??={};
+    state.energy-=LIB_READ_COST;
     L.lastReadTurn=state.turn;
     const skillName=CR_SKILLNAME[b.skill]||b.skill;
     let flavor,deltas;
     if(!key){ // 依书入门：蒙学3—5、进阶4—7、孤本5—8
-      const lo=b.tier===1?3:b.tier===2?4:5,hi=b.tier===1?5:b.tier===2?7:8;
+      const [lo,hi]=intro;
       const val=paceDelta(lo+Math.floor(Math.random()*(hi-lo+1)));
       p.skills[skillName]=val;
       p.skillNotes=((p.skillNotes||'')+`${p.skillNotes?'；':''}${skillName}依${b.name}入门`).slice(0,120);
@@ -10274,7 +10275,7 @@ const Game={
     logXunAction(`研读${b.name}`);
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁');
-    UI.actResult('研读',flavor,deltas);
+    UI.actResult('研读',flavor,[`精力 −${LIB_READ_COST}`,...deltas]);
   },
   /* 墨妙斋：写字作画（本地即时结算，不走模型） */
   studioPick(type){
@@ -10298,28 +10299,26 @@ const Game={
     if(!state||!state.protagonist){toast('尚未开局');return}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.collapse();return}
-    const type=studioSel.type==='画'?'画':'字';
-    const skill=studioSkillOf(state,type);
-    if(!skill.key){toast(`你还未习${type==='画'?'丹青':'书法'}——先修习、求师或往藏书阁寻书`);return}
-    const paper=studioPaper(studioSel.paper), stu=studioState();
-    if(paper.id==='li'&&stu.made>=STUDIO_QUOTA){toast('本旬份例纸墨已用尽，若要再写画，须自备佳纸');return}
-    if((state.energy??0)<studioSel.energy){toast('精力不足，先歇一歇');return}
-    const p=state.protagonist, cost=paper.cost;
-    if(cost>(Number(p.silver)||0)){toast(`银两不足：${paper.name}需 ${cost} 两`);return}
+    if(studioResult)return;
+    const plan=studioPlan(state,studioSel);
+    if(plan.error){toast(plan.error);return}
+    const {type,paper,energy,book:stu,skill}=plan,p=state.protagonist,cost=paper.cost;
+    const res=studioMake(state,studioSel),added=[];
     ensureXunBook();
-    if(cost>0)p.silver=roundSilver((Number(p.silver)||0)-cost);
-    state.energy=Math.max(0,Math.round((state.energy??0)-studioSel.energy));
-    stu.made=(Number(stu.made)||0)+1;
-    const res=studioMake(state,{type,form:studioSel.form,paper:paper.id,energy:studioSel.energy,title:studioSel.title});
-    addToInventory([res.item]);
+    addToInventory([res.item],{added});
+    if(added.length!==1){toast('作品未能入囊，未耗纸墨和精力');return}
+    res.item=added[0];
+    studioResult=res;
+    if(cost>0)p.silver=roundSilver(Number(p.silver)-cost);
+    else stu.made++;
+    state.energy-=energy;
     const before=skill.value, gain=Math.min(SKILL_MAX-before,paceDelta(before<100?1:(Math.random()<0.4?1:0)));
     if(gain>0){p.skills[skill.key]=Math.min(SKILL_MAX,before+gain)}
     res.wisdomGain=recordWisdomPractice(state,skill.key,before,p.skills[skill.key]);
     res.gain=gain;res.skillName=skill.key;res.silverCost=cost;
-    stu.works.push({turn:state.turn,name:res.item.name,quality:res.item.quality,type});
+    stu.works.push({turn:state.turn,name:res.item.name,quality:res.item.quality,type,paper:paper.id});
     if(stu.works.length>30)stu.works=stu.works.slice(-30);
     stu.lastItem={turn:state.turn,name:res.item.name,quality:res.item.quality,type,traits:res.item.traits};
-    studioResult=res;
     const focus=type==='字'?'墨妙斋·写字':'墨妙斋·作画';
     history.push({turn:state.turn,focus,choice:'',narrative:res.flavor,log:`${res.item.name}（${res.item.quality}）`});
     logXunAction(focus,'painting');
