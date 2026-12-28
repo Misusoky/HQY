@@ -5721,7 +5721,11 @@ const Game={
     const book=courtOrderBook(state,writing);
     const planTask=opts?._lifeOpening?courtPlanRequest('旬首'):book?.plan?.prompt;
     msg+=courtCueBrief(visitCue,true)+courtOrderPrompt(book);
-    if(canLookTalk&&!visitCue)msg+='\n【会面寒暄】仅当开场只是随意寒暄、适合品评陈设时，写 scene.lookSmallTalk=true，让前端有机会接一句品评。开场仍须能独立成立。若有人已引出具体话题、透露近况、打听、质问、托事或等主控作答，省略此字段。不要代写品评问题或接话选项。';
+    const host=canonicalSceneWho(opts?.hostGuest);
+    const work=host&&host===lookGuest&&opts?.displayGuest&&canLookTalk&&!visitCue&&!guestScent&&
+      !(state.xunBook?.turn===state.turn&&state.xunBook.displayOffered)?displayVisitWork(host):null;
+    const reception=host?{who:host,actor:state.npcs?.[host],where:this.homeLocation()||'本宫住处',work,guestScent}:null;
+    msg+=displayVisitBrief(work);
     // 本旬有没有可能出戏：没有就不发场景契约（省掉最大一块规则），并锁死“不许自己加戏”
     const noScene=!!(opts?._pendingWork?.finalReply||opts?._pendingWork?.activeCheck)||!bigEvent&&!sceneLike&&!(opts&&opts.forceScene);
     const reqKind=noScene?'routine':'event';
@@ -5776,9 +5780,6 @@ const Game={
         }
         p.scene.state='ongoing';
       }
-      const lookSmallTalk=canLookTalk&&p.scene?.lookSmallTalk===true&&!p.scene.npcLifeMeeting&&!p.scene.npcActivity;
-      p._displayGuest=lookSmallTalk&&!guestScent?(opts?.displayGuest||null):null;
-      p._craftGuestScent=p.hasEvent&&p.scene?guestScent:null;
       if(reqKind==='routine'){p.hasEvent=false;p.options=[];delete p.scene;} // 无戏的旬：模型自己加的戏一律不认（前端已裁定本旬无剧情）
       $('#mapview').classList.remove('on'); // 目的地行动落定即收起宫城图（加载层 z-60 本就叠在图上）
       $('#cityview').classList.remove('on');
@@ -5912,7 +5913,7 @@ const Game={
         paidLessons.set(p,opts.lesson);
       if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){
         if(adj.fest)p._fest=adj.fest;
-        bookSceneAgenda(p,plotPlan,adj,focus);
+        bookSceneAgenda(p,plotPlan,adj,focus).reception=reception;
         this.showIncident(p,{atHome:!!opts?.hostGuest});
       } // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
@@ -6748,14 +6749,7 @@ const Game={
     this.sceneDepart(sc,parts);
     this.openingTastes(sc);
     if(p._incense)this.showIncenseOutcome(p._incense);
-    const scentWhere=String(sc.where||'').trim(),homeScent=this.homeLocation();
-    const homeVisit=!!scentWhere&&(scentWhere===homeScent||!!homeScent&&scentWhere.includes(homeScent)||
-      /^(?:本宫|主控|你的)(?:住处|殿|内室|宫)/.test(scentWhere));
-    if(homeVisit&&consumeCraftGuestScent(p._craftGuestScent,sceneCtx.who)){
-      this.bubble('sys','','待客香 · 已用于这次接见');
-      syncActionState();
-    }
-    if(!sceneCtx.heirFamily)this.openDisplayTalk(p._displayGuest,sc.where);
+    this.receiveGuest(p,agenda);
     if(p._courtMove){sceneCtx.courtMove=true;sceneCtx.courtCaseId=p._courtCaseId}
     if(p._courtCue&&!['refused','away','waiting'].includes(p.visitReception)&&sceneCtx.who===p._courtCue.row.tip.who){
       this.hearCourtVisit(p._courtCue,0);
@@ -6851,45 +6845,47 @@ const Game={
       text:fact,quote:fact,scope:'ordinary',stage:'done',firsthand:true}:null);
     if(this.openingNews(sceneCtx,rows,report,'activity',meeting))syncActionState();
   },
-  openDisplayTalk(guest,where){
-    if(!guest||sceneCtx.scheme||sceneCtx.banquet)return;
-    const who=canonicalSceneWho(guest);
-    if(!who||who!==sceneCtx.who||!isConsortNpc(who,state.npcs?.[who]))return;
-    const place=String(where||'').trim();
-    const residence=state.world?.residence||this.homeLocation();
-    const inside=place===residence||/^(?:本宫|主控|你的)住处/.test(place)||
-      (residence&&place.startsWith(residence)&&/^[\s·、]*(?:内|暖阁|窗前)/.test(place.slice(residence.length)));
-    if(place&&!inside)return;
+  receiveGuest(p,agenda){
+    const visit=agenda?.reception,sc=p.scene,ctx=sceneCtx;
+    if(!visit||!ctx||agenda.owner!==state||agenda.turn!==state.turn||ctx.envoy||ctx.heirFamily||
+      p._exitBlocked||visit.actor!==state.npcs?.[visit.who]||ctx.who!==visit.who||npcStoryExit(state,visit.who)||
+      sc?.where!==visit.where||visit.where!==(this.homeLocation()||'本宫住处')||this._gardenMeetMissed(p,visit.who))return;
+    if(consumeCraftGuestScent(visit.guestScent,visit.who)){
+      this.bubble('sys','','待客香 · 已用于这次接见');
+      syncActionState();
+      return;
+    }
+    if(!visit.work||ctx.scheme||ctx.banquet||agenda.plots?.length)return;
     const book=ensureXunBook();
     if(book.displayOffered)return;
-    const talk=displayVisitTalk(who);
+    const talk=displayVisitTalk(visit.work,sc);
     if(!talk)return;
+    if(ctx.lines.some(l=>l.who==='npc'&&l.name===talk.who&&l.text===talk.topic))return;
     book.displayOffered=true;
-    sceneCtx.displayTalk=talk;
-    this.showLookTalk(talk,`${dispName(who)}留意到你陈设的${talk.name}。`);
-  },
-  showLookTalk(talk,notice){
+    ctx.displayTalk=talk;
+    const notice=`${dispName(talk.who)}留意到你陈设的${talk.name}。`;
     this.bubble('sys','',notice);
     this.recordLine('sys',notice);
-    this.bubble('npc',talk.who,talk.topic+'？');
-    sceneCtx.lines.push({who:'npc',name:talk.who,text:talk.topic+'？'});
+    this.bubble('npc',talk.who,talk.topic);
+    ctx.lines.push({who:'npc',name:talk.who,text:talk.topic,evidence:[{type:'say',text:talk.topic,to:'player'}]});
+    talk.minBasis=this.sceneItemReviewRows(ctx).length;
     syncActionState();
   },
   settleLookTalk(payload){
-    if(!sceneCtx||sceneCtx.lookPaid||disguiseActive(state))return;
-    const talks=[sceneCtx.displayTalk].filter(t=>t?.answered&&!relIsHatred(t.who));
-    const talk=talks.sort((a,b)=>b.bonus-a.bonus)[0];
-    if(!talk)return;
-    sceneCtx.lookPaid=true;
-    const before=relValueOf(talk.who)||0;
-    const gain=Math.min(paceDelta(talk.bonus),100-before);
+    const talk=sceneCtx?.displayTalk;
+    if(!talk?.answered||sceneCtx.lookPaid||payload._exitBlocked||disguiseActive(state)||!npcLifeEligible(talk.who)||
+      relIsHatred(talk.who)||talk.turn!=null&&talk.turn!==state.turn||![1,2].includes(talk.bonus))return;
+    const book=ensureXunBook();
+    if(book.displayPaid)return;
+    sceneCtx.lookPaid=book.displayPaid=true;
+    const before=relNumOf(talk.who)??0;
+    const gain=Math.min(paceDelta(talk.bonus),relLimit(state,talk.who)-before);
     if(gain<=0)return;
     withDeltas(()=>relSetNum(talk.who,before+gain));
     syncSkillIntel(state);
-    const source='陈设';
-    const line=`${source} · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
+    const line=`陈设 · ${talk.name} · ${dispName(talk.who)}好感 +${gain}`;
     this.bubble('sys','',line);
-    payload.changes=(Array.isArray(payload.changes)?payload.changes:[]).concat(line);
+    recordCardNote(payload,line);
   },
   renderSceneOpts(options){
     phase='EVENT_CHOICE';
@@ -9642,7 +9638,7 @@ const Game={
   toggleDisplay(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const it=(state.inventory||[])[i],kind=displayKind(it);
-    if(!kind)return;
+    if(!kind||!Keepsakes.canMove(state,it))return;
     if(it.displayed)delete it.displayed;
     else{
       for(const other of state.inventory)if(other?.displayed&&displayKind(other)===kind)delete other.displayed;

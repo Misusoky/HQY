@@ -72,7 +72,7 @@ const UI={
   },
   sheetRoomDisplay(kind){
     const guard=this.stockButtons();
-    const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it));
+    const list=(state.inventory||[]).map((it,i)=>({it,i})).filter(({it})=>displayKind(it)&&Keepsakes.canMove(state,it));
     if(!Object.hasOwn(DISPLAY_SKILLS,kind))return '<button type="button" class="backbtn" onclick="UI.sheetBack()">◀ 返回装潢</button>'+Object.keys(DISPLAY_SKILLS).map(k=>{
       const current=list.find(({it})=>it.displayed&&displayKind(it)===k)?.it;
       return `<button class="itemrow" onclick="UI.renderSheet('陈设住处','${k}')"><span>${k}</span><span class="cnt">${esc(current?.name||'未陈设')}</span><span class="go">›</span></button>`;
@@ -2958,7 +2958,7 @@ const UI={
       <div class="itemrow"><span>御赐</span><span class="cnt">${esc(origin||it.note)}</span></div>
       ${canDress?'<p>专属发式 · '+esc(gift.style)+'。'+esc(gift.look)+'</p>':''}
       ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
-    const display=displayKind(it);
+    const display=displayKind(it)&&Keepsakes.canMove(state,it);
     const isFood=itemKindOf(it)==='food';
     const cat=SHOP_CATALOG[it.name]||{};
     const sellable=pawnAllowed(it.displayed?{...it,displayed:false}:it)&&Keepsakes.canMove(state,it);

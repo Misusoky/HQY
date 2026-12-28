@@ -10889,8 +10889,10 @@ function settleDialogueRoles(s,p,ctx,rows){
       if(pref)events.push({op:'taste',pref});
     }else if(f.kind==='display'){
       const talk=ctx.displayTalk;
+      const i=dialogueIndex(f.line),j=dialogueIndex(f.basis),r=rows[i];
       if(talk&&!ctx.lookPaid&&f.stage==='done'&&talk.name===f.item&&talk.who===f.npc&&
-        f.source==='say'&&dialoguePlayerLine(rows,f.basis,f.npc))talk.answered=true;
+        f.source==='say'&&i>j&&j>=(talk.minBasis??0)&&r?.type==='say'&&canonicalSceneWho(r.who)===f.npc&&
+        (!r.to||r.to==='player')&&dialoguePlayerLine(rows,f.basis,f.npc))talk.answered=true;
     }else if(f.kind==='charter'){
       const text=settleDialogueCharter(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
@@ -16009,13 +16011,13 @@ function normalizeDisplays(s){
   for(const it of s.inventory||[]){
     if(!it?.displayed)continue;
     const kind=displayKind(it);
-    if(!kind||filled.has(kind))delete it.displayed;
+    if(!kind||filled.has(kind)||it.pieceId&&!Keepsakes.canMove(s,it))delete it.displayed;
     else filled.add(kind);
   }
 }
-function displayVisitTalk(who){
-  if(disguiseActive(state)||relIsHatred(who))return null;
-  const displays=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it))
+function displayVisitWork(who){
+  if(disguiseActive(state)||!npcLifeEligible(who)||relIsHatred(who))return null;
+  const displays=(state.inventory||[]).filter(it=>it?.displayed&&displayKind(it)&&Keepsakes.canMove(state,it))
     .map(it=>{
       const kind=displayKind(it);
       return {it,kind,quality:Math.max(0,WORK_QUALITIES.indexOf(it.quality)),skill:npcSkillValue(who,DISPLAY_SKILLS[kind])};
@@ -16023,10 +16025,25 @@ function displayVisitTalk(who){
     .filter(row=>row.skill>=30)
     .sort((a,b)=>b.quality-a.quality||b.skill-a.skill);
   const work=displays[0];
-  if(!work||Math.random()>=[0.15,0.30,0.50,0.70,0.85][work.quality])return null;
-  const topic={绣作:'这几处针脚是怎么收的',书法:'这一笔为何在此处收锋',画作:'这一处留白可有什么讲究'}[work.kind];
-  const reply={绣作:'（取下绣作）我给你瞧瞧这里的针脚。',书法:'（指着字幅）这一笔的收锋，我临了几遍才定下来。',画作:'（指着画）这里留些空，远处的景反倒更分明。'}[work.kind];
-  return {who,name:work.it.name,topic,reply,bonus:work.quality>=3?2:1};
+  if(!work)return null;
+  return {...work,who,name:work.it.name,chance:[0.15,0.30,0.50,0.70,0.85][work.quality],bonus:work.quality>=3?2:1};
+}
+function displayVisitBrief(work){
+  if(!work)return '';
+  const {who,name,kind,it}=work;
+  return '\n【住处陈设】仅在来客本人随意寒暄、没有正事、近况或提问等你回答时，可就眼前这件作品'+
+    JSON.stringify({who,item:name,kind,quality:it.quality,traits:it.traits})+
+    '，依本人眼光、礼数与性情另拟一句自然的品评或请教。填 scene.lookSmallTalk=true，scene.displayComment={who,item,text:本人原话}。'+
+    '由程序决定是否展示，不写入 parts 或旁白，不据此续写、代答或加好感。其余情况省略。';
+}
+function displayVisitTalk(work,sc){
+  const v=sc?.displayComment;
+  if(!work||sc?.lookSmallTalk!==true||sc.npcLifeMeeting||sc.npcActivity||sc.npcRumor||sc.disclosures?.length||sc.openingClaim||sceneUnverified(sc)||
+    !v||sceneUnverified(v)||v.item!==work.name||canonicalSceneWho(v.who)!==work.who||typeof v.text!=='string'||!v.text.trim())return;
+  const now=displayVisitWork(work.who);
+  if(!now||now.it!==work.it||now.name!==work.name||now.kind!==work.kind||now.quality!==work.quality||
+    Math.random()>=now.chance)return;
+  return {turn:state.turn,who:now.who,name:now.name,topic:v.text.trim(),bonus:now.bonus};
 }
 /* 琴、歌、舞、棋、医术的成品不占行囊：作为曲目／唱段／舞段／棋谱／医案收进才艺面板，供温习与对人施用 */
 const PIECE_SKILLS={琴:'曲',歌:'唱段',舞:'舞段',棋:'棋谱',医术:'医案'};
@@ -19444,14 +19461,19 @@ function practiceScentDiscount(mode,s=state){
   return Object.values(QUIET_SCENT_DISCOUNT).includes(value)?value:2;
 }
 function craftGuestScent(guest,s=state){
-  const scent=s?.craft?.guestScent,n=s?.npcs?.[guest];
-  if(!scent||!guest||!n||npcStoryExit(s,guest,n))return null;
+  const scent=s?.craft?.guestScent;
+  if(!scent||!guest)return null;
+  guest=courtNpcKey(s,guest);
+  const n=s?.npcs?.[guest];
+  if(!guest||!n&&!isEmperorInSave(s,guest)||npcStoryExit(s,guest,n))return null;
   const TONES=['清淡','温甜','沉木'];
   const tone=Number(scent.tone)%TONES.length||0, preferred=marketHash('喜'+guest)%TONES.length;
   return {...scent,guest,toneName:TONES[tone],likes:tone===preferred};
 }
 function consumeCraftGuestScent(scent,who,s=state){
-  if(!scent||!sameNpcName(who,scent.guest)||s?.craft?.guestScent?.id!==scent.id||npcStoryExit(s,scent.guest))return false;
+  const current=s?.craft?.guestScent;
+  if(!scent?.id||courtNpcKey(s,who)!==scent.guest||current?.id!==scent.id||current.name!==scent.name||
+    current.tone!==scent.tone||npcStoryExit(s,scent.guest))return false;
   delete s.craft.guestScent;return true;
 }
 const HOSPITAL_PULSE_FEE=5;

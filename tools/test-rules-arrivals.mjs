@@ -327,3 +327,103 @@ test('漏写事件标志不能夹带别宫妃嫔、已离宫或仍在禁足的�
   }
   assert.match(run("wrong(peer)"),/相见人物/);
 });
+
+function salon(){
+  const f=opening();
+  f.run(`state.relationships[guest]={type:'好感',value:45};
+    const work={name:'疏梅',src:'墨妙斋',crafted:true,workType:'画',count:1,displayed:true,quality:'珍品'};
+    state.inventory=[work];n.skills={画:60};
+    const word='我看那一枝折得紧，仿佛是风吹的。你画时也有风么？';
+    const response=()=>{const p=packet();p.scene.lookSmallTalk=true;
+      p.scene.displayComment={who:guest,item:work.name,text:word};return p};
+    const light=()=>state.craft={guestScent:{name:'待客香一炉',tone:2,id:'S15'}};
+    const displayStatus=()=>[!!sceneCtx?.displayTalk,!!state.xunBook?.displayOffered,!!state.xunBook?.displayPaid,
+      relNumOf(guest),bubbles.filter(x=>x[2]===word).length,!!state.craft?.guestScent];
+    const react=(patch={})=>{
+      const lines=sceneCtx.lines;
+      lines.push({who:'me',text:'那日窗外风大，花枝正是这样弯的。',listener:guest},
+        {who:'npc',name:guest,text:'难怪看着真切。'});
+      const rows=Game.sceneItemReviewRows(sceneCtx);
+      const fact={kind:'display',npc:guest,item:work.name,stage:'done',source:'say',effective:true,
+        line:'L'+rows.length,basis:'L'+(rows.length-1),...patch};
+      settleDialogueRoles(state,{dialogueFacts:[fact]},sceneCtx,rows);
+    };
+    const result={};const settle=()=>Game.settleLookTalk(result);`);
+  return f;
+}
+test('本人来访时由同次开场拟陈设品评，保留原话，回答后按当月只结一次。回档和重开本旬不重给',async()=>{
+  for(const [fast,before,after] of [[false,45,47],[true,45,49],[true,99,100],[false,100,100]]){
+    const {run,json}=salon();
+    run(`state.time.fastMonth=${fast};state.relationships[guest].value=${before};results.push(response())`);
+    await run('Game._xunStartPop()');
+    assert.deepEqual(json('errors'),[]);
+    assert.match(run('calls[0][0]'),/【住处陈设】.*疏梅.*displayComment/);
+    assert.equal(run('calls.length'),1);
+    run('Math.random=()=>0.69;Game.incidentGo()');
+    assert.deepEqual(json('displayStatus()'),[true,true,false,before,1,false]);
+    assert.equal(run('Game.sceneItemReviewRows(sceneCtx).at(-1).text'),run('word'));
+    run(`settle();react({basis:'L1'});react({item:'春山'});react({source:'act'});settle()`);
+    assert.equal(run('relNumOf(guest)'),before);
+    run('react();settle();settle()');
+    assert.deepEqual(json('displayStatus()'),[true,true,true,after,1,false]);
+    assert.equal(run('result.changes?.length||0'),before===after?0:1);
+    if(before!==after)assert.ok(run('result.changes[0]').endsWith('+'+(after-before)));
+    run('state=normalizeState(JSON.parse(JSON.stringify(state)));delete sceneCtx.lookPaid;settle()');
+    assert.equal(run('relNumOf(guest)'),after);
+  }
+});
+
+test('无作品、技艺不足、已有正事、错人错物、同名替换、未命中和退场不追加品评或结算',async()=>{
+  for(const [start,after,asked=true] of [
+    ['state.inventory=[]','',false],['n.skills.画=29','',false],['p.scene.npcActivity={who:peer}',''],
+    ['p.scene.displayComment.who=peer',''],['p.scene.displayComment.item="梅"',''],['p.scene.lookSmallTalk=false',''],
+    ['p.scene.displayComment.text=p.scene.parts[0].text',''],['p.scene.displayComment.rumor=true',''],
+    ['','state.inventory=[{...work}]'],['','delete work.displayed'],['','Math.random=()=>0.7']
+  ]){
+    const {run,json}=salon(),why=start+' '+after;
+    await run(`const p=response();${start};results.push(p);Game._xunStartPop()`);
+    assert.deepEqual(json('errors'),[],why);
+    assert.equal(run('calls[0][0].includes("【住处陈设】")'),asked,why);
+    run(`Math.random=()=>0;${after};Game.incidentGo();react();settle()`);
+    assert.deepEqual(json('displayStatus()'),[false,false,false,45,0,false],why);
+  }
+  const {run,json}=salon();
+  await run('results.push(response());Game._xunStartPop()');
+  run('Math.random=()=>0;Game.incidentGo();react();n.dead=true;settle()');
+  assert.deepEqual(json('displayStatus()'),[true,true,false,45,1,false]);
+});
+
+test('登门与帝至核销同一炉待客香。取消、地点不符、其他来客及强塞陈设字段不消费',async()=>{
+  for(const invalid of ['', 'p.scene.where="别院"', 'p.scene.who=peer;p.scene.parts[0].who=peer']){
+    const {run,json}=salon();
+    await run(`light();const p=response();${invalid};results.push(p);Game._xunStartPop()`);
+    assert.match(run('calls[0][0]'),/【待客香】/);
+    assert.doesNotMatch(run('calls[0][0]'),/【住处陈设】/);
+    assert.equal(run('!!state.craft.guestScent'),true);
+    if(!invalid)run('Game.incidentGo()');
+    assert.deepEqual(json('displayStatus()'),[false,false,false,45,0,!!invalid]);
+  }
+  const {run}=imperial();
+  run(`state.craft={guestScent:{name:'兰香',id:'1',tone:0}};
+    const real=state.world.emperor.name;const offered=craftGuestScent(real);`);
+  assert.equal(run('offered?.guest'),run('ruler'));
+  assert.equal(run("consumeCraftGuestScent(offered,'皇帝')"),true);
+  assert.equal(run("consumeCraftGuestScent(offered,real)"),false);
+});
+
+test('开场原话进入真实对白复核，玩家和当事人接话后才可获得本旬陈设回执',async()=>{
+  const {run,json}=salon();
+  await run('results.push(response());Game._xunStartPop()');
+  run(`Math.random=()=>0;Game.incidentGo();
+    sceneCtx.lines.push({who:'me',listener:guest,text:'我在花树底下画的，那天风很大。'},
+      {who:'npc',name:guest,text:'这就难怪了，瞧那满纸的风。'});
+    const ctx=sceneCtx,rows=Game.sceneItemReviewRows(ctx),items=Game.sceneItemCandidates(ctx,rows);
+    const primary={dialogueCheck:'action',statePatch:{}},orders=dialogueTaskEntries(state,ctx);
+    results.push({dialogueFacts:[{kind:'display',stage:'done',effective:true,item:work.name,
+      basis:'L'+(rows.length-1),line:'L'+rows.length}],taskUpdates:[],dialogueGifts:[],itemTransfers:[]});`);
+  await run('Game.reviewDialogue(primary,ctx,rows,orders,items,false)');
+  assert.equal(run('calls[1][1].expect'),'dialogueReview');
+  assert.ok(run('JSON.stringify(calls[1][1].messages).includes(word)'));
+  run("Game.dialogueTaskResult(primary,orders,'',ctx,{review:rows});settle()");
+  assert.deepEqual(json('displayStatus()'),[true,true,true,47,1,false]);
+});
