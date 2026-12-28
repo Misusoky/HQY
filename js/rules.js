@@ -14846,6 +14846,19 @@ function mealMenuIndex(){return Math.floor((Number(state&&state.turn)||0)/3+600)
 function mealMenu(){return MEAL_MENUS[mealMenuIndex()]}
 function mealLeft(){return Math.max(0,MEAL_LIMIT_PER_XUN-(Number(state&&state.mealCount)||0))}
 const COLLAPSE_PENALTY=5;    // 昏迷扣体质
+function collapsePending(s){
+  return !!s&&s.collapseAt===(s.turn||0)&&s.energy===0;
+}
+function settleCollapse(s){
+  if(!s?.protagonist||!(s.energy<0))return null;
+  s.energy=0;
+  if(collapsePending(s))return null;
+  const at=s.protagonist.attributes??={};
+  const before=Number.isFinite(Number(at.体质))?clamp01_100(Number(at.体质)):50;
+  at.体质=clamp01_100(before-COLLAPSE_PENALTY);
+  s.collapseAt=s.turn||0;
+  return before-at.体质;
+}
 const PLOT_ACTIVE_CAP=5;     // 在途支线/引线/敌对（不含命途、暗流、派系）上限：账满即不许再立新条，先了结旧的
 const BOOKKEEPING_RE=/(?:查|翻|核|对|调|补)(?:[清阅看对翻出抄找一遍]*)(?:旧账|账目|账册|账本|账簿|底档|副册|簿册|领用簿|份例单)|查账|对账|核账|查旧案|账房走水|份例单上的冒领/;
 function isInvestigationPlot(p){
@@ -20497,13 +20510,13 @@ function marketCarryStock(rows,previous){
       price:Number.isFinite(old.price)?old.price:row.price};
   });
 }
-async function marketGenerate(ym){
-  if(abortCtrl)throw new Error('已有请求正在进行，稍候再采买');
+async function marketGenerate(ym,signal){
+  if(abortCtrl&&!abortCtrl.signal?.aborted)throw new Error('已有请求正在进行，稍候再采买');
   const s=state,t=s.time||{};
   const input={time:fmtTime(t),season:marketSeason(t.month)};
   const msg='请只生成本月五件吃食与小玩意。输入：'+JSON.stringify(input);
   const raw=await callModel(msg,{messages:[{role:'system',content:MARKET_SYSTEM},{role:'user',content:msg}],
-    maxTokens:800,noRetry:true,expect:'market'});
+    maxTokens:800,noRetry:true,expect:'market',signal});
   if(state!==s||marketKey()!==ym)throw new Error('采买期间存档或月份改变，货单未落地');
   const {p}=parseModelObject(raw);
   return marketNormalize(p.items,ym,s.protagonist?.name||'');

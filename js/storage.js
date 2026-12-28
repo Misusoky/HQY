@@ -169,14 +169,14 @@ function queueActionAutosave(){
 function currentXunCheckpoint(){
   const start=typeof safePoint==='undefined'?null:safePoint;
   if(!start?.state||!state||state.butterflyEnd||start.state.turn!==state.turn)return;
-  if(start.state.noticeRunId&&state.noticeRunId&&start.state.noticeRunId!==state.noticeRunId)return;
+  if(!sameSaveRun(start.state,state))return;
   return start;
 }
 function saveActionProgress(atStart=false,confirmedAid=false,acceptCurrentOnly=false){
   if(!state?.protagonist)return false;
   if(!atStart){
     if(typeof phase==='undefined')return false;
-    const confirmed=confirmedAid===true&&phase==='EVENT_CHOICE'||confirmedAid==='dialogueClosed'&&phase==='RESOLVING'||
+    const confirmed=phase==='COLLAPSED'&&collapsePending(state)||confirmedAid===true&&phase==='EVENT_CHOICE'||confirmedAid==='dialogueClosed'&&phase==='RESOLVING'||
       confirmedAid==='chamber'&&chamberCurrent()&&['CHAMBER','EVENT_CHOICE','RESOLVING'].includes(phase);
     if(phase!=='FOCUS_SELECT'&&!confirmed)return false;
   }
@@ -264,7 +264,7 @@ function readSave(data,allowBare=false){
       if(JSON.stringify(start.state.courtTable)!==JSON.stringify(s.courtTable))throw Error('旬首位份表不一致');
     }
   }
-  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
+  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&sameSaveRun(s,start.state)&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
 }
 function releaseFittingItems(s){
   if(typeof Wardrobe!=='undefined')Wardrobe.restore(s);
@@ -337,23 +337,27 @@ function ensureNpcRealNames(s){ // 幂等：已有本名不动，缺的按名讳
     n.realName=npcRealName(n,used)||n.name||id;
   }
 }
-function sameNpcArchive(a,b){ // 只从同一局的自动/手动档回捞人物，不串到别的主控存档
+function sameSaveRun(a,b){ // 有局号用局号。无局号的旧档沿用主角、帝名与朝代。
   const ap=a&&a.protagonist||{},bp=b&&b.protagonist||{},aw=a&&a.world||{},bw=b&&b.world||{};
-  if(!ap.name||ap.name!==bp.name)return false;
+  if(!a||!b||ap.name!==bp.name)return false;
+  if(a.noticeRunId||b.noticeRunId)return !!a.noticeRunId&&a.noticeRunId===b.noticeRunId;
   const ae=aw.emperor&&aw.emperor.name,be=bw.emperor&&bw.emperor.name;
   return (!ae||!be||ae===be)&&(!aw.dynasty||!bw.dynasty||aw.dynasty===bw.dynasty);
 }
+function sameNpcArchive(a,b){return !!a?.protagonist?.name&&sameSaveRun(a,b)}
 function recoveredNpcShell(name,rank,known){
   return {known:known!==false,metAt:'旧档恢复',name,realName:'',rank:rank||'',faction:'',age:null,
     profile:{traits:[],biography:[],impressions:{},recent:[],depth:'听说'},hidden:{}};
 }
 function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回捞同局快照，再按世界账本补最小档案
-  let best=null,bestN=0;
+  let best=null,bestN=0,bestTurn=-1;
   for(const key of [SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)]){
     try{
       const raw=JSON.parse(localStorage.getItem(key)||'null'),cs=raw&&raw.state,cn=cs&&cs.npcs;
       if(!sameNpcArchive(s,cs)||!cn||typeof cn!=='object'||Array.isArray(cn))continue;
-      const n=Object.keys(cn).length;if(n>bestN){best=cn;bestN=n}
+      const turn=Number.isInteger(cs.turn)?cs.turn:0,n=Object.keys(cn).length;
+      if(turn>(s.turn||0)||!n)continue; // 后续旬的生死、身份和见闻不能倒灌进旧进度
+      if(turn>bestTurn||turn===bestTurn&&n>bestN){best=cn;bestN=n;bestTurn=turn}
     }catch(e){console.warn('[人物档案] 回捞快照失败',key,e)}
   }
   if(bestN){s.npcs=JSON.parse(JSON.stringify(best));return bestN}
@@ -764,11 +768,13 @@ function normalizeState(s){
   else s.paceTrail=s.paceTrail.filter(a=>a&&Number.isSafeInteger(a.turn)&&a.turn<=s.turn&&
     Number.isSafeInteger(a.serial)&&a.serial<=xunSerial(s.time)&&(a.step===1||a.step===2)).sort((a,b)=>a.turn-b.turn);
   if(s.time.xun==='中旬')s.time.xun='下旬'; // 旧三旬制存档归入两旬制
-  if(typeof s.energy!=='number'||!(s.energy>=0)){ // 旧档（无精力字段）：turn 由「已完成旬数」转为「当前旬号」
+  if(!Object.hasOwn(s,'energy')){ // 无精力字段的早期版本才做一次旧旬号换算
     s.energy=ENERGY_MAX;
     s.turn=(typeof s.turn==='number'?s.turn:0)+1;
   }
-  s.energy=Math.min(ENERGY_MAX,Math.round(s.energy));
+  const energy=Number(s.energy);
+  s.energy=!Number.isFinite(energy)?0:energy<0?energy:Math.min(ENERGY_MAX,Math.round(energy));
+  if(s.collapseAt!==(s.turn||0)||s.energy>0)delete s.collapseAt;
   if(typeof s.mealCount!=='number'||!(s.mealCount>=0))s.mealCount=0; // 本旬已传膳次数（每旬至多三次）
   libState(s); // 藏书阁账目：旧档首次编目上架，缺项补齐
   studioState(s); // 墨妙斋账目：旧档/新档补份例纸墨与作品记录
@@ -847,6 +853,7 @@ function normalizeState(s){
     at['忌惮']=clamp01_100((a>0&&b>0)?(a+b)/2:((a>0?a:(b>0?b:0))));
   }
   delete at['心机'];delete at['野心'];
+  if(s.energy<0)settleCollapse(s);
   sanitizeAttrs(at); // 交际／手段撤除，威望并入忌惮，孕率＝体质一半
   ensureFactions(s); // 等主控忌惮归一后，再按成员数值重算派系实力
   // 行囊迁移：旧分类 items → 统一 inventory（名/件数/备注/可否典卖）

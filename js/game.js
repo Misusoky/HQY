@@ -2,7 +2,7 @@
 
 /* ============================================================ 全局运行时 */
 let state=null,history=[];
-let phase='START';           // FOCUS_SELECT|NARRATING|EVENT_CHOICE|RESOLVING|TURN_END|PROFILE
+let phase='START';           // FOCUS_SELECT|NARRATING|EVENT_CHOICE|RESOLVING|COLLAPSED|TURN_END|PROFILE
 let currentEvent=null;       // {options:[]}
 let lastRequest=null;        // 当前可重试的请求，重试时取走，防止连点重复发送
 let impView={};              // 读心笺窥见缓存：{npcId:{text,turn}}；仅存本次会话不落档，每次窥见按次消耗、即时生成
@@ -51,6 +51,7 @@ function cancelInFlight(){
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   Game.cancelMindRead();Game._targetPick=null;
   Game._familyRequest?.cancel();
+  Game.cancelMarket();
   sceneCtx?.heirFamily?.controller?.abort();
   Game._nightRequest?.controller.abort();Game._nightRequest=null;
   if(typeof OutsideTalk!=='undefined')OutsideTalk.reset();
@@ -1848,7 +1849,7 @@ const Game={
     safePoint=cur?.xunStart||cloneGameData({state,history});
     const opening=state.tutorialOpening;
     this.enterMain(!!opening);
-    if(state.butterflyEnd||state.heqinFinale)return;
+    if(state.butterflyEnd||state.heqinFinale||collapsePending(state))return;
     if(opening?.phase==='heqin')this._heqinRender();
     else if(opening?.phase==='story'||opening?.phase==='heqin-destiny'){
       if(MAIN_LINE_IDS.includes(state.mainLine?.id))return this._dreamChoose(state.mainLine.id);
@@ -2352,6 +2353,7 @@ const Game={
     if(state.layoutReveal){this.revealLayoutResult(layoutReceipt(state,state.layoutReveal.id));return}
     if(this.showHeqinFinale())return;
     if(chamberCurrent()){this.resumeChamber(chamberCurrent());return}
+    if(collapsePending(state)){this.collapse();return}
     if(!skipNotices&&cityTripActive(state)){this.openCity();return}
     if(!skipNotices&&state.xunDawn?.kind==='me'){
       Game._dawnPending=true;
@@ -3259,7 +3261,6 @@ const Game={
     syncActionState();UI.updateStatusbar();
     if($('#sheet')&&$('#sheet').classList.contains('on'))UI.renderSheet('马球场'); // 面板还开着：先把骑射/根基的新数刷新，再看结果
     UI.actResult('马球场 · 学骑射',flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   renameHeir(i){
     if(phase!=='FOCUS_SELECT'||!renameHeirOnce(state.heirs?.[i]))return;
@@ -3464,7 +3465,6 @@ const Game={
     syncActionState();UI.updateStatusbar();
     if($('#sheet')?.classList.contains('on'))UI.renderSheet($('#sheetTitle').textContent==='子女详情'?'子女详情':'子女');
     UI.actResult('庭院 · '+act.label,flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   setHeirTeacher(i,kind){ // 择师：束脩一次付清；此后同课多加一成
     const h=(state.heirs||[])[i],t=HEIR_TEACHERS[kind];
@@ -4372,6 +4372,7 @@ const Game={
       feastPublish(lastFeast,'归属','尚仪局接回宴差。');
     }
     if(typeof SocialVisits!=='undefined'){const missed=withDeltas(()=>SocialVisits.expire(state));if(missed.length)toast('本旬失约：'+missed.join('、'),3000)}
+    delete state.collapseAt;
     state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;
     advanceCourtClock(state);
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
@@ -4999,25 +5000,29 @@ const Game={
     $('#promoteModal').classList.remove('on');
     syncActionState();UI.updateStatusbar();
   },
-  collapse(){ // 精力跌到 0 以下：当场昏迷，扣体质，弹窗确认后强制进入下一旬
+  collapse(){
+    if(!state||!(state.energy<0||collapsePending(state)))return;
+    const loss=settleCollapse(state);
+    phase='COLLAPSED';
     this.endCityTrip();
     this.leavePlace();
-    $('#mapview').classList.remove('on'); // 从宫城图直接触发时也兜底收起
-    $('#cityview').classList.remove('on');
-    state.energy=0; // 存档不落负数：晕倒即止，醒来另起一旬
-    const at=state.protagonist.attributes||(state.protagonist.attributes={});
-    at.体质=clamp01_100((Number(at.体质)||50)-COLLAPSE_PENALTY);
-    UI.pushCard(`<article class="turncard tc-collapse"><div class="card-head"><div><div class="card-focus"><b>精力透支 · 当场昏迷</b></div></div>${UI.seal()}</div>
-      <div class="card-body">这一旬排得太满，你眼前一黑，栽倒在榻前。宫人七手八脚将人抬回寝殿，太医令静养——体质 −${COLLAPSE_PENALTY}，本旬戛然而止。</div></article>`);
-    toast('昏迷：体质-'+COLLAPSE_PENALTY);
+    $('#mapview').classList.remove('on');$('#cityview').classList.remove('on');
+    if(loss!=null){
+      UI.pushCard(`<article class="turncard tc-collapse"><div class="card-head"><div><div class="card-focus"><b>精力透支 · 当场昏迷</b></div></div>${UI.seal()}</div>
+        <div class="card-body">这一旬排得太满，你眼前一黑，栽倒在榻前。宫人七手八脚将人抬回寝殿，太医令静养——体质 −${loss}，本旬戛然而止。</div></article>`);
+      toast('昏迷：体质-'+loss);
+    }
     UI.updateStatusbar();
-    syncActionState();
+    syncActionState(false);
+    if(loss!=null)saveActionProgress();
     $('#chatview').classList.remove('on');$('#actModal').classList.remove('on');
     $('#collapseModal').classList.add('on');
   },
-  collapseConfirm(){ // 昏迷弹窗确认：醒来已是下一旬
+  collapseConfirm(){
+    if(phase!=='COLLAPSED'||!collapsePending(state))return;
     $('#collapseModal').classList.remove('on');
-    this.nextTurn();
+    phase='FOCUS_SELECT';
+    return this.nextTurn();
   },
   openMeal(){ // 传膳：打开本旬膳单（每三旬一换，每旬至多三次，本地即时结算）
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -8965,6 +8970,13 @@ const Game={
     syncActionState();UI.renderSheet('商品详情',i);UI.updateStatusbar();
   },
   /* 市集采买 */
+  cancelMarket(){
+    const draw=this._marketRequest;
+    if(!draw)return;
+    this._marketRequest=null;
+    draw.controller.abort();
+    UI.hideBusy();
+  },
   async openMarket(){
     if(!state||!state.protagonist){toast('尚未开局');return;}
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return;}
@@ -8978,18 +8990,19 @@ const Game={
       UI.openSheet('采买');return;
     }
     if(this._marketRequest)return;
-    const s=state, epoch=runEpoch, old=s.market?.ym===ym?s.market.items:null, draw={};
+    if(abortCtrl&&!abortCtrl.signal?.aborted){toast('已有请求正在进行，稍候再采买');return}
+    const s=state,epoch=runEpoch,turn=state.turn,old=s.market?.ym===ym?s.market.items:null,draw={controller:new AbortController()};
     this._marketRequest=draw;
-    UI.showBusy('宫人采买中','正去取本月手作料，并打听有哪些新鲜吃食和玩意儿……',true);
+    UI.showBusy('宫人采买中','正去取本月手作料，并打听有哪些新鲜吃食和玩意儿……<br><button type="button" class="btn btn-line" onclick="Game.cancelMarket()">取消采买</button>',true);
     let rows=null,fallback=false;
-    try{rows=await marketGenerate(ym);}
+    try{rows=await marketGenerate(ym,draw.controller.signal);}
     catch(e){
       if(e.name==='AbortError')return;
       fallback=true;rows=marketFallback(ym,s.protagonist?.name);
     }finally{
       if(this._marketRequest===draw){this._marketRequest=null;if(state===s&&runEpoch===epoch)UI.hideBusy();}
     }
-    if(state!==s||runEpoch!==epoch||marketKey()!==ym||!rows)return;
+    if(draw.controller.signal.aborted||state!==s||runEpoch!==epoch||s.turn!==turn||phase!=='FOCUS_SELECT'||marketKey()!==ym||!rows)return;
     state.market={ym,version:MARKET_VERSION,items:marketCarryStock(rows,old)};
     syncActionState();
     if(fallback)toast('手作料已到。新鲜货暂没回音，这月先摆常备货。',3400);
@@ -9519,7 +9532,6 @@ const Game={
     logXunAction(`才艺修习·${k}`,mode==='teacher'&&!accepted?'':'practice');
     syncActionState();UI.updateStatusbar();
     UI.actResult('才艺修习 · '+k,flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   festPerform(k,pieceId,note){return withDeltas(()=>this._festPerform(k,pieceId,note))},
   _festPerform(k,pieceId,note){ // 节宴献艺：本地掷定成色与赏罚，不调模型；歌舞可指定已成曲目
@@ -9606,7 +9618,6 @@ const Game={
       return;
     }
     UI.actResult('节宴献艺 · '+perfName,flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   practicePiece(id){ // 温习旧曲：只精熟这一件，不会再起新功课
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -9649,7 +9660,6 @@ const Game={
     logXunAction(`温习·${pc.name}`);
     syncActionState();UI.updateStatusbar();
     UI.actResult(`温习 · ${pc.name}`,flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   performPiece(id){ // 才艺面板的施用入口：歌舞献艺、棋对弈、医术施治
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -9856,7 +9866,6 @@ const Game={
     UI.renderSheet('藏书阁',null,true);
     UI.actResult('藏书阁寻书',flavor,classic?[`翻见《${b.name}》 · 经史子集`, '已解锁阁内研读']:
       [`寻得 ${b.name}（${b.cat}·${LIB_TIERS[b.tier]}）`,'书在阁中：下一步可借阅／抄录／研读']);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   libBorrow(id){ // 借阅：蒙学、进阶可借一册，旬末自动归还
     if(!state||!state.protagonist){toast('尚未开局');return}
@@ -9893,7 +9902,6 @@ const Game={
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁');
     UI.actResult('抄录书册',flavor,[`${b.name} 已入藏书`,`银两 −${cost}`]);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   libReadClassic(id){
     if(!state||phase!=='FOCUS_SELECT')return;
@@ -9946,7 +9954,6 @@ const Game={
     syncActionState();UI.updateStatusbar();
     UI.renderSheet('藏书阁');
     UI.actResult('研读',flavor,deltas);
-    if(state.energy<0)setTimeout(()=>this.collapse(),600);
   },
   /* 墨妙斋：写字作画（本地即时结算，不走模型） */
   studioPick(type){

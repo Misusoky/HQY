@@ -5,7 +5,7 @@ import vm from 'node:vm';
 function fixture(){
   const dialog=new EventTarget(),quote={};
   const get=id=>id==='#cityPurchaseConfirm'?dialog:id==='#cityPurchaseQuote'?quote:({classList:{add(){},remove(){},toggle(){}}});
-  const c=vm.createContext({document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},window:{addEventListener(){}},
+  const c=vm.createContext({AbortController,document:{addEventListener(){},documentElement:{dataset:{}},querySelector:get},window:{addEventListener(){}},
     navigator:{},location:{search:''},localStorage:{getItem:()=>null},setTimeout(){},clearTimeout(){},console});
   for(const n of ['content','rules','storage','model','ui','game'])vm.runInContext(readFileSync('js/'+n+'.js','utf8'),c);
   const run=code=>vm.runInContext(code,c);
