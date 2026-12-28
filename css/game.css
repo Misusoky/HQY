@@ -2695,6 +2695,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 .scrim{transition:opacity var(--popup-out) var(--popup-ease)}
 .scrim.on{transition-duration:var(--popup-in)}
 .chat-opts .miao-panel{
+  max-height:var(--menu-room,calc(100dvh - 160px));overflow-y:auto;overscroll-behavior:contain;
   transform:translateY(16px);
   transition:opacity var(--popup-duration) var(--popup-ease),
     transform var(--popup-duration) var(--popup-ease),visibility 0s var(--popup-out);
