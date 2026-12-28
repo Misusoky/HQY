@@ -66,7 +66,12 @@ test('和亲存档不再出现专属弑君入口，普通夜召及旧结局回�
     var h=state.familyHouse;h.people[0].affection=56;h.lastSecretReply=25;
     var emp=emperorRelKeyIn(state);state.relationships[emp].value=101;
     state.inventory.push({name:HEQIN_SECRET_ITEM,heqinRelic:true,count:2});
-    UI.markHtml=x=>x;UI.dawnReport({kind:'me',turn:25,where:'养心殿'})`);
+    // 历史记档不能开启当夜夜召。先验旧入口，再走真实的传召与案卷绑定。
+    UI.markHtml=x=>x;UI.dawnReport({kind:'me',turn:25,where:'养心殿'});
+    var pastButtons=$('#dawnOps').innerHTML;
+    state.nightForce=state.turn;var night=resolveNight(state.turn);Game.resumeChamber(night)`);
+  assert.doesNotMatch(run('pastButtons'),/入帐相见|弑君/);
+  assert.equal(run('chamberAvailable(night)&&Game._chamberReport===night'),true);
   assert.match(run("$('#dawnOps').innerHTML"),/入帐相见/);
   assert.doesNotMatch(run("$('#dawnOps').innerHTML"),/弑君/);
   assert.equal(run("typeof Game.resolveHeqinFinale"),'undefined');

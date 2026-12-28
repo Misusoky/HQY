@@ -1672,6 +1672,20 @@ function settlementPatch(payload,act=null,meta=null){
   delete patch.plots;
   return patch;
 }
+// 整场摘要只交给听全场的人。退场和换人后，各自听过的原句另有逐句记录。
+function sceneRecordAudience(ctx){
+  const spoken=(ctx?.lines||[]).filter(l=>l.who==='me'&&!l.closing&&!l.layoutHelp);
+  if(!spoken.length)return [];
+  const ids=Array.isArray(spoken[0].listeners)?spoken[0].listeners:[spoken[0].listener];
+  const words=ctx.lines.filter(row=>!row.closing&&!row.layoutHelp&&['me','npc','quote'].includes(row.who));
+  return [...new Set(ids.filter(id=>id&&spoken.every(row=>dialogueAddressedTo({...row,type:'player'},id))&&
+    sceneLinesForListener(words,id).length===words.length))];
+}
+function recordLastNode(text,knownTo){
+  state.lastNode=text;
+  if(knownTo)state.lastNodeKnownTo=knownTo;
+  else delete state.lastNodeKnownTo;
+}
 function finalize(payload,meta){
   {
     // 争执的输赢只认本场双方实际听到的行动与当面回应。其它交割仍走对白原单。
@@ -1747,10 +1761,6 @@ function finalize(payload,meta){
     }else if(pendingAct&&!payload.hasEvent){
       Game.settlePendingResult(payload,pendingAct);
     }
-    if(!payload.hasEvent&&!sceneCtx&&state?.openingRoute?.id==='heqin'){
-      const submitted=heqinObserveCharter(state,payload.narrative,[],pendingAct);
-      if(submitted)heqinClearSubmittedCharter(state);
-    }
     if(rivalry&&meta.choice==='剧情应对'&&sceneCtx&&Game._sceneBookings.get(sceneCtx)?.adj===meta.adj&&!payload._exitBlocked){
       const receipt=withDeltas(()=>applyIntervention(rivalry,payload.rivalryResult,Game.sceneItemReviewRows(sceneCtx)));
       Game.bubble('sys','',receipt||'本场没有核实双方的结果，未结算这桩争执。');
@@ -1774,16 +1784,13 @@ function finalize(payload,meta){
     try{applyDossier(payload.dossier)}catch(e){console.warn('[dossier] 人物档案回写失败',e)} // 单条人物档案出错不拖垮整旬结算
     const intelChanged=syncSkillIntel(state); // 交好到相熟：补记已知才艺
     const summary=String((payload.statePatch&&payload.statePatch.log)||'').trim();
+    const knownTo=free?sceneRecordAudience(sceneCtx):awaitsChoice?[canonicalSceneWho(payload.scene?.who)].filter(Boolean):
+      pendingAct?.order?.npc?[pendingAct.order.npc]:null;
     if(majors.length||!free&&isMajorTurn(payload.statePatch,payload)){ // 大事记：晋升/降位/孕事/生死/派系/重大宫斗等里程碑
       const t=summary||(Array.isArray(payload.changes)?payload.changes.slice(0,3).join('；'):'');
-      if(t)chronicleAdd(t,free?[canonicalSceneWho(sceneCtx.who)].filter(Boolean):undefined);
+      if(t)chronicleAdd(t,knownTo);
     }
-    state.lastNode=summary||`${fmtTime()} · ${meta.focus||meta.choice||'本旬行事'}`; // 自动档摘要用这句，不沿用开局的旧节点
-    // 一份整场摘要可能同时包含不相干的私约。只给从头到尾都听到的当事人，逐句回忆另按听者保留。
-    const spoken=free?(sceneCtx.lines||[]).filter(l=>l.who==='me'&&!l.closing&&!l.layoutHelp):[];
-    const knownTo=free&&spoken.length?
-      [...new Set((meta.playerWords||[]).map(l=>l.who).filter(id=>id&&spoken.every(row=>
-        dialogueAddressedTo({...row,type:'player'},id))))]:null;
+    recordLastNode(summary||`${fmtTime()} · ${meta.focus||meta.choice||'本旬行事'}`,knownTo);
     history.push({turn:state.turn,focus:meta.focus||'',choice:meta.choice||'',narrative:filterText(payload.narrative),log:summary,...(knownTo?{knownTo}:{}),...(meta.playerWords?.length?{playerWords:meta.playerWords}:{})});
     if(history.length>HISTORY_CAP)history.splice(0,history.length-HISTORY_CAP);
     try{
@@ -2312,8 +2319,9 @@ const Game={
       route.prologueSeen=true;
       if(state.nextStep==='就雁国家书与帝开口')state.nextStep='';
       (state.recentConfirmedFacts??=[]).push(HEQIN_OPENING_FACT);
-      chronicleAdd(HEQIN_OPENING_FACT);
-      history.push({turn:state.turn,focus:'大婚夜',narrative:HEQIN_OPENING_TEXT,log:HEQIN_OPENING_FACT});
+      chronicleAdd(HEQIN_OPENING_FACT,[emperorKey()]);
+      // 玩家读到的信中原文和出逃消息仅留在本地，皇帝只记亲见的部分。
+      history.push({turn:state.turn,focus:'大婚夜',knownTo:[],narrative:HEQIN_OPENING_TEXT,log:HEQIN_OPENING_FACT});
       applyEmperorPatch('memories',{type:'共历',text:HEQIN_OPENING_FACT});
     }
     state.tutorialOpening={phase:'heqin-destiny'};
@@ -2495,7 +2503,7 @@ const Game={
       return;
     }
     const buff=applyOpeningBuff(id);
-    if(buff)chronicleAdd(buff);
+    if(buff)chronicleAdd(buff,[]);
     toast('入宫之志 · '+MAIN_LINES[id].name+'·'+MAIN_LINES[id].sub+(buff?'；'+buff.replace(/^开局之赐：/,''):''),4200);
     this._afterOpening();
   },
@@ -2532,7 +2540,7 @@ const Game={
         state.butterflyGreetingHandled=true;
         state.noticeRunId=(globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2));
         state.tutorialOpening={phase:'story',pages:built.storyPages||[]}; // 开场未读完便刷新时，仍回到剧情
-        history=[{turn:0,focus:'入宫',choice:'',narrative:built.text,log:state.lastNode+'，迷糊蝶引路'}];
+        history=[{turn:0,focus:'入宫',knownTo:[],choice:'',narrative:built.text,log:state.lastNode+'，迷糊蝶引路'}];
         Game._openingStoryPages=built.storyPages||[];
         UI.hideBusy();
         UI.updateStatusbar();
@@ -3728,7 +3736,7 @@ const Game={
     const deltas=[`${act.cap} +${after-before}（${before} → ${after}）`,`精力 −${cost}`];
     if(kind==='study'&&/早慧|爱读书/.test(tr))deltas.push('性子本就爱读书，学得比别家孩子快');
     if(kind==='body'&&/体弱/.test(tr))deltas.push('底子弱，只能一点点来');
-    history.push({turn:state.turn,focus:'子女·'+act.label,choice:'',narrative:flavor,log:`${h.name} ${act.cap} +${after-before}`});
+    history.push({turn:state.turn,focus:'子女·'+act.label,knownTo:[h.name],choice:'',narrative:flavor,log:`${h.name} ${act.cap} +${after-before}`});
     syncActionState();UI.updateStatusbar();
     if($('#sheet')?.classList.contains('on'))UI.renderSheet($('#sheetTitle').textContent==='子女详情'?'子女详情':'子女');
     UI.actResult('庭院 · '+act.label,flavor,deltas);
@@ -5599,7 +5607,6 @@ const Game={
       }
       p._visitId=opts?.visitId||'';
       p._pendingWork=(opts&&opts._pendingWork)||null;
-      if(!p.hasEvent&&p._pendingWork)this.settlePendingResult(p); // 待办当场办完／给了回话：不进对话也要落账
       if(opts&&opts.mode&&opts.mode.returnHome){ // 出宫是一日往来：结算后地点归回本宫住处
         const hm=Game.homeLocation();if(hm)state.location=hm;
 
@@ -9968,7 +9975,7 @@ const Game={
     const tierText={great:'大放异彩',good:'得体',plain:'平平',fail:'失手'}[tier];
     const perfName=pc?pc.name:k;
     history.push({turn:state.turn,focus:`节宴献艺·${perfName}`,choice:'',narrative:flavor,log:`${fest.name}献${perfName}：${tierText}`+(prize?'，御赐'+prize.name:'')});
-    state.lastNode=`节宴献艺·${perfName}（${tierText}）`; // 留给下一旬的模型承接席间余波
+    recordLastNode(`节宴献艺·${perfName}（${tierText}）`); // 留给下一旬的模型承接席间余波
     logXunAction(`节宴献艺·${perfName}`);
     if(tier==='great')chronicleAdd(`节宴献艺：${fest.name}上${perfName}得彩`);
     syncActionState();UI.updateStatusbar();
@@ -10195,7 +10202,7 @@ const Game={
     if(kind==='incense')this.showIncenseOutcome(perf.incense);
     const head=[kind==='incense'?'':label,result,perfName,ch.join('；')].filter(Boolean).join(' · ');
     if(head)this.bubble('sys','',head);
-    state.lastNode=[label,result,perfName].filter(Boolean).join('·');
+    recordLastNode([label,result,perfName].filter(Boolean).join('·'),[canonicalSceneWho(sceneCtx.wantWho||sceneCtx.who)].filter(Boolean));
     logXunAction(state.lastNode);
     syncActionState();UI.updateStatusbar();
   },

@@ -10,7 +10,31 @@ const HISTORY_NOTES=8;          // 更早的承接看大事记、在办任务和
 const HISTORY_CAP=80;           // 本地最多保留的旬数
 let lastApiStat=null;           // 上次请求的耗时与 token 用量：设置页可见，便于判断慢在输入还是输出
 /* ============================================================ 提示词 */
-function npcFocusIds(msg,s,exits=storyExitAliases(s)){ // 本场到场者和指令点到的人优先，旧事只补空位。
+function storyAudienceAllows(s,ids,who){
+  if(!Array.isArray(ids))return true;
+  return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
+}
+function storyRecordKnown(s,row,who){
+  if(!row||!storyAudienceAllows(s,row.knownTo,who)||retiredHeqinRecord(s,row))return false;
+  // 无知情范围的旧版固定纪事，继续在本地展示，不作角色共同经历。
+  if(!row.knownTo&&typeof row.text==='string'&&(row.text===s?.mainLine?.openingBuff||
+    row.text.endsWith('；迷糊蝶引路，入梦相问。')||heqinSecret(s)&&row.text.endsWith('；大婚之夜，帝携雁国家书而来。')&&!isEmperorInSave(s,who)))return false;
+  // 旧档大婚夜整篇包含主控心事，帝的亲见另有共历。亲子私语也不随近旬历史公开。
+  if(heqinSecret(s)){
+    if(row.focus==='大婚夜')return false;
+    if(row.text===HEQIN_OPENING_FACT&&!isEmperorInSave(s,who))return false;
+  }
+  if(!row.knownTo&&(String(row.focus||'').startsWith('子女·')||row.turn===0&&row.focus==='入宫'))return false;
+  return true;
+}
+function knownLastNode(s,who){
+  if(!s?.lastNode||retiredHeqinRecord(s,s.lastNode))return;
+  if(Array.isArray(s.lastNodeKnownTo))return storyAudienceAllows(s,s.lastNodeKnownTo,who)?s.lastNode:undefined;
+  // 旧档写完私事后还可能练过才艺，最后一条历史未必就是自动档摘要。
+  const row=typeof history!=='undefined'&&Array.isArray(history)?history.findLast(h=>h?.log===s.lastNode):null;
+  if(!row||storyRecordKnown(s,row,who))return s.lastNode;
+}
+function npcFocusIds(msg,s,exits=storyExitAliases(s),speaker=dialogueFocus()){ // 本场到场者和指令点到的人优先，旧事只补空位。
   const focus=new Set(),names=new Map();
   for(const [id,n] of Object.entries(s?.npcs||{})){
     if(!n||exits.has(id)||npcStoryExit(s,id,n))continue;
@@ -32,7 +56,8 @@ function npcFocusIds(msg,s,exits=storyExitAliases(s)){ // 本场到场者和指�
   };
   mentions(String(msg||''));
   const last=typeof history!=='undefined'&&Array.isArray(history)?history.at(-1):null;
-  mentions([s?.lastNode,last?.narrative,last?.log].join('\n'));
+  mentions(knownLastNode(s,speaker)||'');
+  if(storyRecordKnown(s,last,speaker))mentions([last.narrative,last.log].join('\n'));
   return focus;
 }
 // 不截断玩家点名的旧物与在办凭证。近物只补足窗口，相关物件按原先顺序列出。
@@ -70,7 +95,7 @@ function openingDialogueFocus(request){
 }
 function playerKnownChronicle(s,who=dialogueFocus()){
   const unread=new Set((s?.npcLife?.news||[]).map(r=>timelineTextKey(r?.text)).filter(Boolean));
-  return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>(!Array.isArray(row?.knownTo)||row.knownTo.includes(who))&&!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
+  return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>storyRecordKnown(s,row,who)&&!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
 }
 const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意。回忆与近况仅是备用谈资，普通相见可以从眼前寒暄、共同兴趣开始，不必自陈近况或提出请托；话题有了自然由头才引入一件。';
 function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
@@ -79,12 +104,11 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   const retain=rows=>recall?rows.filter(recall.keep):rows;
   const out={};
   if(typeof OutsidePalace!=='undefined'&&s.familyHouse?.outsideHints?.length)out.outsideNews=OutsidePalace.known(s);
-  for(const k of ['time','location','lastNode','energy','world','protagonist']){
+  for(const k of ['time','location','energy','world','protagonist']){
     if(s[k]!==undefined)out[k]=s[k];
   }
-  // 同场私语的摘要也须沿用历史上的知情范围，不能由自动档的上一个节点绕过。
-  const last=typeof history!=='undefined'&&Array.isArray(history)?history.at(-1):null;
-  if(last?.log===out.lastNode&&Array.isArray(last?.knownTo)&&!last.knownTo.includes(speaker))delete out.lastNode;
+  const lastNode=knownLastNode(s,speaker);
+  if(lastNode)out.lastNode=lastNode;
   if(s.palaceOffice){
     // 联署人留档的本名只供复核本人，不能作为旁人知情的依据。
     const {name,staffing,suspended,delegated}=s.palaceOffice;
@@ -126,6 +150,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
       delete out.topGrant;
       if(out.rankProg)out.rankProg.lastRank=out.protagonist.rank;
     }
+    if(heqinSecret(s))out.protagonist.family='雁国遗族，父母殁于国破';
     delete out.protagonist.avatar;
     delete out.protagonist.appearance;
     delete out.protagonist.wardrobeFabrics;
@@ -135,7 +160,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   const text=String(focusMsg||'');
   if(Array.isArray(s.inventory)){
     const livePlots=new Set((s.plots||[]).filter(p=>p.stage==='进行中').map(p=>p.id));
-    const items=promptItems(s.inventory.filter(it=>!it?.pieceId),text,12,it=>it.equipped===true||
+    const items=promptItems(s.inventory.filter(it=>!it?.pieceId&&!it?.heqinRelic),text,12,it=>it.equipped===true||
       (it.plotId&&(livePlots.has(it.plotId)||text.includes(it.plotId))));
     if(items.length<s.inventory.length)out.inventoryOmitted=s.inventory.length-items.length;
     out.inventory=items.map(it=>{
@@ -207,7 +232,8 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   // 承宠与子嗣：只带最近六夜与孕事/皇嗣简档，夜账细节留在前端
   if(s.bedchamber&&typeof s.bedchamber==='object'){
     const b=s.bedchamber;
-    out.bedchamber={last:b.last||null,log:Array.isArray(b.log)?b.log.slice(-6).map(x=>({turn:x.turn,time:x.time,kind:x.kind,who:x.who,rank:x.rank||'',note:String(x.note||'').slice(0,40),favor:x.favor||0,intent:x.intent||'',paid:!!x.paid})):[]};
+    const entry=x=>({turn:x.turn,time:x.time,kind:x.kind,who:x.who,rank:x.rank||'',note:nightRecordText(x)});
+    out.bedchamber={last:b.last?entry(b.last):null,log:Array.isArray(b.log)?b.log.filter(Boolean).slice(-6).map(entry):[]};
   }
   out.pregnancy=!s.pregnancy?null:!pregnancyDiagnosed(s)?{confirmed:false,month:0,health:'未验'}:{
     month:Number(s.pregnancy.month)||1,health:String(s.pregnancy.health||'平稳'),confirmed:true,
@@ -227,7 +253,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   if(Array.isArray(s.chronicle))out.chronicle=retain(playerKnownChronicle(s,speaker)).slice(-3).map(e=>({time:e.time,text:String(e.text||'').slice(0,100)}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
-    const npcs={},focus=npcFocusIds(focusMsg,s,exits);
+    const npcs={},focus=npcFocusIds(focusMsg,s,exits,speaker);
     if(speaker)focus.add(speaker);
     const goalOf=(id,n)=>n.lifeArc?.rev||isEmperorInSave(s,id)?'':String(npcCurrentAim(s,id)).slice(0,100);
     for(const id in s.npcs){
@@ -296,7 +322,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus()){ // 只压
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
     out.servants=servantRows(s).map(({id,n})=>servantSummary(id,n,s));
   }
-  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(s.recentConfirmedFacts).slice(-12);
+  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(storyFactsKnownTo(s,speaker)).slice(-12);
   return out;
 }
 /* 提示词按回合类型裁剪：本旬不可能出戏的回合，不带场景契约、帝线、派系、暗流、手作那些用不上的规则。
@@ -351,10 +377,19 @@ const HEQIN_ROUTE_PROMPT=[
   '妃位是和约与礼制，不等于恩宠、信任、亲密或臣服。皇帝在人前以礼相待，私下可欣赏、怀疑、试探或守约；只随见闻、行动、性情与已发生的相处逐步发展，不能替主控决定感情。',
   '承接大婚夜怎样处理雁国家书及实际承诺，不得重演开场、替帝补出未许的诺。家书与国书只是这条路线的背景；只有玩家主动提到、眼前确有新来信或本场正在处理它时才接；不得凭空改和约、灭雁国、改写位份或替主控表态。',
 ].join('\n');
-function heqinRouteBrief(s){
+function heqinRouteBrief(s,speaker=null){
   const r=s?.openingRoute;
   if(r?.id!=='heqin')return '';
-  if(heqinSecret(s))return '\n\n【专属剧情·雁国遗孤】'+(s.protagonist?.name||'闻人令仪')+'为亡国公主，雁国已灭，父母均死于国破，唯兄长'+(s.familyHouse?.people?.find(x=>x.role==='兄长')?.name||'')+'流亡。她未曾选秀，初封'+(r.title||HEQIN_TITLE)+'；当前称谓与宫邸查存档。大婚夜递来的是母亲生前最后一封信。雁国王室已不存在，旧档中的和约、公开家书章程、活亲眷来信与探亲不再沿用，不能把这类旧事重新发成任务。兄长联络只有玩家知道；除非玩家主动说出或游戏已记入败露，不得让别人知道去向或密信内容，也不让兄长进宫。\n她与皇帝隔着国仇家恨：你可写对方在此情势中的亲近或戒心，不能套用选秀新人一味求宠，也不替主控决定恨、爱、原谅或复仇。未有新事不主动提家书。帝宠在这条线可至120；私信均由游戏结算，不得自行写成已发生或回写状态。';
+  if(heqinSecret(s)){
+    const overview=speaker===null;
+    const brother=overview?'，唯兄长'+(s.familyHouse?.people?.find(x=>x.role==='兄长')?.name||'')+'流亡':'';
+    const letter=overview?'大婚夜递来的是母亲生前最后一封信。兄长联络只有玩家知道，不得让别人知道去向或密信内容。':
+      r.prologueSeen&&isEmperorInSave(s,speaker)?HEQIN_OPENING_FACT:'';
+    return '\n\n【专属剧情·雁国遗孤】'+(s.protagonist?.name||'闻人令仪')+'为亡国公主，雁国已灭，父母均死于国破'+brother+
+      '。她未曾选秀，初封'+(r.title||HEQIN_TITLE)+'；当前称谓与宫邸查存档。'+letter+
+      '旧和约、公开家书章程、活亲眷来信与探亲均已停用。私信由游戏结算，不透露亲眷秘密，不凭空安排入宫，不主动提家书。'+
+      '她与皇帝隔着国仇家恨，亲近与戒心随经历变化，不替主控决定恨、爱、原谅或复仇。帝宠可至120。';
+  }
   const reply=heqinOpeningReply(r);
   const charter=r.letterRulesSubmitted;
   if(charter)return '\n\n'+HEQIN_ROUTE_PROMPT+'\n【已确认旧事｜不可重发】雁国家书递送章程已经呈交'+
@@ -369,8 +404,7 @@ function scenePlayerWordBrief(s,who){
 }
 function chronicleContinuity(s,focus='',who='',recall=null){
   const all=playerKnownChronicle(s,canonicalSceneWho(who)||dialogueFocus());
-  const entries=recall?all.filter(recall.keep):all;
-  const log=heqinSecret(s)?entries.filter(e=>!heqinCharterTask(e?.text||e,s)&&!/(?:雁国议和|两国和约|母亲的信，径送)/.test(String(e?.text||e))):entries;
+  const log=recall?all.filter(recall.keep):all;
   const tokens=[who,...String(focus||'').slice(0,600).match(/家书|章程|入系|议和|份例|结盟|晋位|子女|冷宫|证词|探亲/g)||[]].filter(w=>w&&w.length>=2);
   const seen=new Set(),related=[],major=[];
   for(const e of log.slice().reverse()){
@@ -423,7 +457,7 @@ function openingState(s,msg,kind,recall=null,speaker=dialogueFocus()){
   }
   if(!['appointment','banquet'].includes(kind))return out;
   // 不在场者仅留身份，避免将陌生人的私事、近期暗账和整本行囊带上桌。
-  const ids=npcFocusIds(msg,s);
+  const ids=npcFocusIds(msg,s,storyExitAliases(s),speaker);
   if(speaker)ids.add(speaker);
   for(const [id,n] of Object.entries(out.npcs||{})){
     if(ids.has(id)||isEmperorInSave(s,id))continue;
@@ -442,7 +476,7 @@ function buildSystem(focusMsg,kind,recall=null,speaker=dialogueFocus()){
   const compact=openingState(state,focusMsg,kind,recall,speaker);
   const sisterId=state.familyHouse?.sister;
   const imperial=kind!=='routine'&&emperorOpening({openingWho:speaker});
-  const sys=buildStaticSystem(kind)+(kind==='routine'?'':'\n'+SCENE_COMMON_GROUND)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state)+chronicleContinuity(state,focusMsg,speaker,recall)
+  const sys=buildStaticSystem(kind)+(kind==='routine'?'':'\n'+SCENE_COMMON_GROUND)+(imperial?'':'\n'+NO_DIALOGUE_TICS)+heqinRouteBrief(state,speaker)+chronicleContinuity(state,focusMsg,speaker,recall)
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
     +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall)
@@ -523,7 +557,7 @@ function chamberSystem(n,morning=false){
     previous:prior?{time:prior.time,record:prior.kind==='me'?'敬事房记有侍寝':'仅相伴，分寝安置'}:undefined,
     mood:n.mood,events:n.events.slice(-30),distance:n.distance,offer:n.offer,outcome:n.outcome,
     allowed:morning?[]:chamberChoices(n,state,true),lastOpening:n.phase==='summons'?e.lastNightLine:undefined};
-  return [EMPEROR_TALK_STYLE,EMPEROR_SCENE_ROMANCE,emperorPortraitBrief(),emperorMoodBrief(),heqinRouteBrief(state),
+  return [EMPEROR_TALK_STYLE,EMPEROR_SCENE_ROMANCE,emperorPortraitBrief(),emperorMoodBrief(),heqinRouteBrief(state,emperorKey()),
     morning?CHAMBER_MORNING_RULES:CHAMBER_NIGHT_RULES,
     '【本场信息】',JSON.stringify(context)].filter(Boolean).join('\n');
 }
@@ -597,7 +631,7 @@ function buildMessages(userMsg,opts){
   const speaker=openingDialogueFocus(opts);
   const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall,speaker)}];
   if(!noHistory){
-    const window=history.filter(h=>!Array.isArray(h.knownTo)||h.knownTo.includes(speaker)).slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
+    const window=history.filter(h=>storyRecordKnown(state,h,speaker)).slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
     const past=recall?window.filter(h=>[h.log,h.narrative,h.focus,h.choice].every(recall.keep)):window;
     const recent=past.slice(-HISTORY_FULL_TURNS),old=past.slice(0,-HISTORY_FULL_TURNS);
     if(old.length){ // 更早的旬合并成一段摘要，避免几十条 messages 反复携带
@@ -605,9 +639,7 @@ function buildMessages(userMsg,opts){
     }
     for(const h of recent){
       msgs.push({role:'user',content:`第${xunNoOf(h.turn)}旬：玩家生活重心「${String(h.focus||'').slice(0,120)}」${h.choice?`；突发事件应对「${String(h.choice).slice(0,240)}」`:''}`});
-      // 身世原稿在专门的资料层给出。放进助手对白会把性格和愿望误作已经发生的事。
-      const summary=h.turn===0&&h.focus==='入宫'&&state.protagonist?.familyBackstory;
-      msgs.push({role:'assistant',content:String(summary?(h.log||'入宫'):h.narrative||'').slice(0,NARRATIVE_LIMIT)});
+      msgs.push({role:'assistant',content:String(h.narrative||'').slice(0,NARRATIVE_LIMIT)});
     }
   }
   // 后台人选不参与当前场景的焦点判定，不因这一步扩大人物档案。
@@ -667,7 +699,7 @@ function buildSettleSystem(){
 function buildSettleMessages(userMsg,planTask=''){
   if(sceneCtx?.night)return [{role:'system',content:buildSettleSystem()},{role:'user',content:String(userMsg)}];
   const emperorScene=emperorOpening();
-  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state)+chronicleContinuity(state,userMsg,dialogueFocus())
+  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state,dialogueFocus())+chronicleContinuity(state,userMsg,dialogueFocus())
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(compactState(state,userMsg))+(dialogueFocus()||!sceneCtx?secretsBrief():'')
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES
@@ -816,7 +848,7 @@ function buildSceneSystem(who,interaction=false,choice){
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
-    recentFacts:(state.recentConfirmedFacts||[]).filter(x=>keep(x)).slice(-8),
+    recentFacts:storyFactsKnownTo(state,who).filter(x=>keep(x)).slice(-8),
     visibleActivity:sceneReplyArchive(state,canonicalSceneWho(who)||who,recall),
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
@@ -835,7 +867,7 @@ function buildSceneSystem(who,interaction=false,choice){
       npcMemories:(!isEmp&&n.memories&&n.memories.length)?prior(n.memories).slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       衣饰:Keepsakes.context(state,[who,...(sceneCtx?.cast||[])]),
-      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>(!Array.isArray(h?.knownTo)||h.knownTo.includes(canonicalSceneWho(who)))&&keep(h?.log||h?.focus)).slice(-5):[])
+      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>storyRecordKnown(state,h,canonicalSceneWho(who))&&keep(h?.log||h?.focus)).slice(-5):[])
         .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
       emperor:isEmp?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
@@ -846,7 +878,7 @@ function buildSceneSystem(who,interaction=false,choice){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   const social=emperorSocialScene(who);
-  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+sceneSkillTestRule())+heqinRouteBrief(state)+chronicleContinuity(state,'',who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
+  return sceneRules(social)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+sceneSkillTestRule())+heqinRouteBrief(state,who)+chronicleContinuity(state,'',who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall)+'\n\n【本场信息】\n'+JSON.stringify(payload)+dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall)+NPC_RUMOR_RECORD_RULES
     +layoutWitnessBrief(state,who,recall)+scenePlayerWordBrief(state,who)+bondContext
     +(payload.consortIdentities?.length?'\n'+SCENE_IDENTITY_RULE:'')
     +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
