@@ -10989,7 +10989,7 @@ function storyRecordKnown(s,row,who){
     const focus=String(row.focus||'');
     if(row.turn===0&&focus==='入宫'||row.choice==='剧情应对'||row.playerWords?.length||
        ['子女·','才艺修习·','温习·','墨妙斋·','研读','抄录','吩咐·','办理·','回话·','问进度·'].some(t=>focus.startsWith(t))||
-       ['马球场·骑射','藏书阁寻书'].includes(focus))return false;
+       ['马球场·骑射','藏书阁寻书','曲水亭·飞花令'].includes(focus))return false;
   }
   return true;
 }

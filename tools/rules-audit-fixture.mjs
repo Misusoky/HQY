@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const entry=readFileSync('index.html','utf8');
 const scripts=[...entry.matchAll(/<script src="js\/([\w-]+)\.js\?/g)].map(m=>m[1]);
 const logic=new Set(['content','rules','family-origins','outside-palace','wardrobe','social-visits','storage','model',
-  'ui','outside-talk','forbidden-romance','romance-risk','romance-model','romance-talk','life-endings',
+  'ui','poetry-meet','courtyard-planting','outside-talk','forbidden-romance','romance-risk','romance-model','romance-talk','life-endings',
   'butterfly-chronicle','life-ending-ui','life-card','achievements','game']);
 const code=scripts.filter(n=>logic.has(n)).map(n=>new vm.Script(readFileSync('js/'+n+'.js','utf8'),{filename:'js/'+n+'.js'}));
 

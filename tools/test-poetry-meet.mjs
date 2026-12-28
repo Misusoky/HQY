@@ -19,9 +19,13 @@ function fixture(){
     courtDetained:()=>false,esc:x=>String(x).replace(/</g,'&lt;'),
     dispName:id=>id,avatarHtml:(id,cls)=>'<span class="'+cls+'" data-avatar="'+id+'"></span>',isConsortNpc:()=>true,mlFanActiveOf:()=>true,npcLifeRestricted:()=>false,
     history:[],syncActionState:()=>notices.push('saved'),withDeltas:f=>f(),
-    logXunAction:()=>{},addToInventory:rows=>save.inventory.push(...rows),
+    logXunAction:()=>{},addToInventory:(rows,{added})=>{save.inventory.push(...rows);added.push(...rows)},
     relNumOf:id=>save.relationships[id],relSetNum:(id,n)=>{save.relationships[id]=n}
   });
+  // 席面仍使用轻量 DOM，关系、流速和心愿采用与游戏相同的函数。
+  const fixtureData={...c};
+  for(const path of ['js/content.js','js/rules.js'])vm.runInContext(files(path),c);
+  Object.assign(c,fixtureData);
   vm.runInContext(files('js/poetry-meet.js'),c);
   const evalIn=(s)=>vm.runInContext(s,c);
   const answer=(v)=>{document.getElementById('poetryAnswer').value=v;return evalIn('PoetryMeet.submit()')};
