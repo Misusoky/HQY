@@ -1975,3 +1975,17 @@ test('玩家跨轮转赠信物，原赠主与现收件人不混淆，实际收�
   assert.equal(f.s.keepsakeBook.records[0].owner,'沈美人');
   assert.equal(f.s.keepsakeBook.records[0].origin.npc,'方嫔');
 });
+test('退还原信物必须真实退回且玩家接回，保留赠主和唯一身份',async()=>{
+  const f=fixture('沈美人');
+  f.run(`const piece={name:'玉佩',count:1,kind:'首饰',pawnable:true,usable:false};Keepsakes.receive(state,piece,{npc:'方嫔'});state.inventory.push(piece)`);
+  await f.audit([player('玉佩赠你。','沈美人'),say('我收下了。','沈美人')],{playerItemTransfers:[{recipient:'沈美人',item:'玉佩',id:'I1',count:1,gift:true,status:'accepted',line:'L1',answerLine:'L2'}]});
+  assert.equal(f.s.inventory.length,0);
+  const ret=f.s.dialogueReceipts.find(x=>x.kind==='item'&&x.stage==='done');
+  f.run('reload()');
+  const back={returnId:ret.transferId,npc:'沈美人',item:'玉佩',count:1,handed:true,line:'L1',actionLine:'L2',answerLine:'L3'};
+  await f.audit([say('还给你。','沈美人'),{who:'narr',text:'沈美人把玉佩递来。'},player('我接回原物。','沈美人')],{returnedItems:[back]},{end:true});
+  assert.equal(f.s.inventory.length,1);
+  assert.equal(f.s.inventory[0].pieceId,'K1');
+  assert.equal(f.s.keepsakeBook.records[0].origin.npc,'方嫔');
+  assert.equal(f.s.keepsakeBook.records[0].owner,'player');
+});
