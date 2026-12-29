@@ -278,7 +278,12 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
 
       if(speaker!==id){
         delete c.memories;delete c.inventory;delete c.silver;
-      }else if(Array.isArray(n.memories))c.memories=retain(n.memories).slice(-4);
+      }else if(Array.isArray(n.memories))c.memories=retain(n.memories).slice(-4).map(m=>{
+        // 核验动机的原句及凭证只留在本地，本人仍沿用原先的回忆短句。
+        if(!m?.origin)return m;
+        const {origin,grievance,...note}=m;
+        return note;
+      });
       if(kin)c.familyKin=kin;
       delete c.lifeArc;delete c.favorBasis;delete c.activityByXun;delete c.activityV1;
       delete c.secretFormulaEffects;delete c.formulaVitality;delete c.formulaVitalityMax;
@@ -703,7 +708,7 @@ function buildSettleMessages(userMsg,planTask=''){
       !agenda?.plots.some(x=>x.id===p.id)&&activeScenePlot(state,p.id)===p).map(p=>({id:p.id,title:p.title}));
     if(candidates.length)summary.备查原单=candidates;
   }
-  return [{role:'system',content:buildSettleSystem()+heqinRouteBrief(state,dialogueFocus())+chronicleContinuity(state,userMsg,dialogueFocus())
+  return [{role:'system',content:buildSettleSystem()+memoryConflictPrompt(sceneCtx)+heqinRouteBrief(state,dialogueFocus())+chronicleContinuity(state,userMsg,dialogueFocus())
       +'\n\n## 当前存档（动态进度的唯一依据）\n\n'+JSON.stringify(summary)+(dialogueFocus()||!sceneCtx?secretsBrief():'')
       +dowagerContinuityBrief(state)
       +NPC_RUMOR_RECORD_RULES

@@ -607,7 +607,11 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
           const note=value.trim().slice(0,120);
           if(k==='emperorStory'&&isConsortNpc(id,n))n.emperorStory=note;
           else if(k==='npcArc'&&!n.lifeArc?.rev)n.arc=note;
-          else if(k==='npcMemory'||k==='servantNote'&&ownServants.has(id)&&relInCast(id,castSet))npcMemoryAdd(id,note);
+          else if(k==='npcMemory'){
+            const bases=courtMemoryBasis.get(source);
+            if(!bases||w===id&&bases.has(id))npcMemoryAdd(id,note,bases?.get(id));
+          }
+          else if(k==='servantNote'&&ownServants.has(id)&&relInCast(id,castSet))npcMemoryAdd(id,note);
         }
         seen.add(id);
       }
@@ -1959,12 +1963,13 @@ function storyErrands(patch,payload,meta){
   if(rows.remove.length||rows.update.length||rows.add.length)patch.pending=rows;
 }
 // 普通回包不能代替派系、暗账或御前记录。人物自己的话只给本人留痕，帝宠必须另有本次亲见的事由。
-const courtFavorBasis=new WeakMap();
-function reviewCourtRecords(patch,p,ctx,act){
+const courtFavorBasis=new WeakMap(),courtMemoryBasis=new WeakMap();
+function reviewCourtRecords(patch,p,ctx,act,closing=false){
   delete patch.factions;
   const fields=['npcMemory','servantNote','npcArc','emperorStory','emperorFavor'];
   if(!fields.some(k=>patch[k]))return;
-  const lines=dossierRows(p,ctx),favor=new Map();
+  const lines=dossierRows(p,ctx),favor=new Map(),memories=new Map();
+  let pairs;
   for(const key of fields){
     const raw=patch[key];delete patch[key];
     if(!patchRecord(raw)||act||p._exitBlocked||p.hasEvent&&!ctx||ctx?.heirFamily||ctx?.chamber||
@@ -1990,12 +1995,21 @@ function reviewCourtRecords(patch,p,ctx,act){
             canonicalSceneWho(r.who)===id&&r.text.trim()===line))continue;
         if(key==='servantNote'&&!servingHere(id)||key==='npcArc'&&(!isConsortNpc(id,n)||n.lifeArc?.rev))continue;
         final[id]=line;
+        if(key==='npcMemory')memories.set(id,{owner:state,person:n,turn:state.turn,reply:line});
+        const g=entry?.grievance;
+        if(closing&&key==='npcMemory'&&g?.target==='player'&&typeof g.topic==='string'&&Object.hasOwn(COURT_CONFLICT_TOPICS,g.topic)&&
+            typeof g.cause==='string'&&g.cause.trim()){
+          pairs??=memoryExchanges(ctx);
+          const matches=pairs.filter(x=>x.id===id&&x.reply===line&&x.cause===g.cause.trim());
+          if(matches.length===1)Object.assign(memories.get(id),{cause:g.cause.trim(),topic:g.topic});
+        }
       }
       seen.add(id);
     }
     if(seen.size)patch[key]=final;
   }
   if(favor.size)courtFavorBasis.set(patch,favor);
+  if(memories.size)courtMemoryBasis.set(patch,memories);
 }
 // 选中原单的回话只由 applyPendingOutcome 结账。亲自办理时，另保留当场核过的独立交谈反应。
 function selectedErrandPatch(payload,act,meta){
@@ -2023,7 +2037,7 @@ function settlementPatch(payload,act=null,meta=null){
   const patch={...(payload.statePatch||{})};
   if(patch.plots)patch.plots=plotChangesFor(payload,sceneCtx,meta?.opts?.mode?.text,meta?.opts?.leadIds,meta?.plotPlan);
   for(const key of ['rankProg','rankProg.merit','rankPush','rankBlock','rankBreak','rankBreakNote'])delete patch[key];
-  reviewCourtRecords(patch,payload,sceneCtx,act);
+  reviewCourtRecords(patch,payload,sceneCtx,act,meta?.choice==='剧情应对');
   guardImperialSettlement(patch,payload,sceneCtx,meta);
   reviewRankEvent(payload,sceneCtx,meta,patch);
   if(sceneCtx?.skillTests?.length)guardSkillPatch(patch,true);

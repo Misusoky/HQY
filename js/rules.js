@@ -7122,6 +7122,59 @@ function layoutOccasion(s,id,prior,grudge){
     return {type:'得召',ref:'audience:'+night.turn,kind:prior.purpose==='favor'?'steal':null};
   return null;
 }
+// 与本场收尾共用一条原话链。动机由主持人明确标注，普通记忆不推定成仇。
+const COURT_CONFLICT_TOPICS=Object.freeze({
+  份银:'allotment',书信:'rumor',宫物:'frame',御前召见:'steal',两宫来往:'divide',药食:'medicine',
+  席次:'seat',曲乐:'music',当值:'duty',礼序:'precedence',候见:'dismissal',其他:null
+});
+function memoryExchanges(ctx){
+  if(!ctx?.lines?.length||ctx.night||ctx.chamber||ctx.scheme||ctx.rivalry||ctx.intrigue||ctx.supplyHearing||
+     ctx.investigation||ctx.heirFamily||ctx.pendingWork||typeof Game==='undefined'||!Game.sceneItemReviewRows)return [];
+  const pairs=[];
+  let claim;
+  const lines=ctx.proofEnd==null?ctx.lines:ctx.lines.slice(0,ctx.proofEnd);
+  for(const line of lines){
+    // 即使这句不能作证，也不可跨过它去绑定更早的玩家原话。
+    if(line.who==='me')claim=null;
+    for(const row of Game.sceneItemReviewRows({lines:[line]})){
+      if(row.type==='player'){claim=row;continue}
+      if(!claim||!dialogueWitnessFor(row)||!row.who)continue;
+      const id=canonicalSceneWho(row.who),n=id&&state.npcs?.[id];
+      if(!n||!isConsortNpc(id,n)||!dialogueAddressedTo(claim,id)||!dialogueActorAvailable(state,id))continue;
+      const cause=String(claim.text||'').trim(),reply=String(row.text||'').trim();
+      if(cause&&reply&&cause.length<=500&&reply.length<=160)pairs.push({id,n,cause,reply});
+    }
+  }
+  return pairs;
+}
+function memoryConflictPrompt(ctx){
+  if(!memoryExchanges(ctx).length)return '';
+  return '\n仅当妃嫔因玩家本场当面言行确实结怨且到收场仍未化解，npcMemory 中她的值改为'+
+    '{quote:她当场对玩家的完整回应,grievance:{target:"player",cause:她听到的上一条玩家完整原话,topic:"'+
+    Object.keys(COURT_CONFLICT_TOPICS).join('|')+'"}}。选一项事由。询问、假设、回忆、引述、劝和或单纯拒绝不算。';
+}
+function memoryConflictRef(id,turn,cause,reply){
+  return 'exchange:'+turn+':'+hashStr(JSON.stringify([id,cause,reply]));
+}
+function witnessedConflict(s,id,m){
+  const g=m?.grievance;
+  if(!g||m.origin!=='exchange'||!Number.isInteger(m.turn)||g.who!==id||g.target!=='player'||
+    typeof g.topic!=='string'||!Object.hasOwn(COURT_CONFLICT_TOPICS,g.topic)||typeof g.cause!=='string'||
+    !g.cause.trim()||g.cause.length>500||typeof g.reply!=='string'||!g.reply.trim()||g.reply.length>160||
+    m.text!==g.reply.slice(0,80)||g.ref!==memoryConflictRef(id,m.turn,g.cause,g.reply))return null;
+  return {type:'旧怨',ref:g.ref,kind:COURT_CONFLICT_TOPICS[g.topic]||undefined,
+    context:g.topic==='其他'?undefined:'你与她先前曾为'+g.topic+'起过争执。'};
+}
+function legacyGrievance(m){
+  // 仅兼容无日期、无来源的旧叙事条目。带旬名的历次对白或专账摘录都不是这种记录。
+  if(!m||m.origin||m.grievance||m.xun||m.source||m.rumor||m.unverified||typeof m.text!=='string')return null;
+  const text=m.text.trim();
+  if(!/^(?:主控|你)(?:在第\d+旬)?(?:当面|曾)?(?:(?:驳斥|斥责|得罪|揭穿|背弃|为难|栽赃)了[^，。；？！「」]{1,60}|(?:和|与)她为[^，。；？！「」]{1,32}起过争执)。?$/.test(text))return null;
+  const kind=responseKind(text);
+  const topic={allotment:'银钱账目',rumor:'往来书信',frame:'宫物',steal:'御前的事',divide:'两宫来往',medicine:'药食调养'}[kind];
+  return {type:'旧怨',ref:'grudge:'+hashStr(m.text),kind,
+    context:topic&&text.startsWith('主控')?'你和她先前曾为'+topic+'起过争执。':undefined};
+}
 function responseSource(s,who){
   const actor=factionNpcKey(s,who)||who,n=s.npcs?.[actor],turn=Number(s.turn)||0;
   const matches=id=>id&&sameSchemeActor(s,actor,id);
@@ -7155,24 +7208,21 @@ function responseSource(s,who){
     kind:responseKind(behind.leverage)||null};
   const court=courtResponseSource(s,actor);
   if(court&&fresh(court.ref))return court;
-  const clash=(s.plots||[]).findLast(p=>p&&!p.schemeId&&p.stage==='进行中'&&(p.line==='敌对'||p.esc)&&
-    (matches(p.actor)||matches(p.who)||[actor,n?.name,n?.realName].some(a=>a&&String(p.title||'').includes(a))));
+  // 标题中的人可能是证人、受害者或被谈论的人。只接本身有负责人、仍可办的具名争端。
+  const clash=activePlots(s).findLast(p=>!p.schemeId&&!p.rumor&&!p.rivalry&&!p.factionId&&p.id&&
+    !plotPastGrace(s,p)&&(p.line==='敌对'||p.esc)&&matches(p.actor||p.who));
   if(clash){
-    const ref='plot:'+(clash.id||clash.title)+':'+hashStr([clash.note,clash.next].join('|'));
-    if(fresh(ref))return {type:'争端',id:clash.id,ref,kind:responseKind([clash.title,clash.note].join(' ')),
-      context:String(clash.title||'').slice(0,60)};
+    const ref='plot:'+clash.id;
+    if(fresh(ref)&&!previous.some(sc=>sc.response.source?.type==='争端'&&sc.response.source.id===clash.id))
+      return {type:'争端',id:clash.id,ref,context:String(clash.title||'').slice(0,60)};
   }
-  // 记忆只提供一次由头。旧档没有时间的记忆可以承接一次，已结的案子本身不再生出同一桩恩怨。
-  const memory=(n?.memories||[]).findLast(m=>m&&(m.turn==null||recent(m.turn))&&
-    /得罪|结怨|斥责|陷害|揭穿|翻脸|背弃|争执|驳斥|受辱|扣下|为难|栽赃/.test(m.text));
-  if(memory){
-    const ref='grudge:'+hashStr(memory.text),kind=responseKind(memory.text);
-    if(fresh(ref)&&(!previous.length||memory.turn!=null&&memory.turn>previous.at(-1).firedTurn)){
-      // 私人记忆可作动机，只有主控亲历的冲突主题可以重提，不能复述整条记忆。
-      const topic={allotment:'银钱账目',rumor:'往来书信',frame:'宫物',steal:'御前的事',divide:'两宫来往',medicine:'药食调养'}[kind];
-      const context=topic&&/主控/.test(memory.text)?'你和她先前曾为'+topic+'起过争执。':undefined;
-      return {type:'旧怨',ref,kind,context};
-    }
+  // 一场冲突最多提供一个由头，绝不把原话当作把柄或公报。
+  const memories=Array.isArray(n?.memories)?n.memories:[];
+  for(let i=memories.length-1;i>=0;i--){
+    const m=memories[i];
+    if(!m||m.turn!=null&&!recent(m.turn)||previous.length&&!(m.turn>previous.at(-1).firedTurn))continue;
+    const source=witnessedConflict(s,actor,m)||legacyGrievance(m);
+    if(source&&fresh(source.ref))return source;
   }
   return null;
 }
@@ -18930,13 +18980,22 @@ function trackedCourtTopic(s,row){
   return courtChronicleEntry(s,topic)?topic:null;
 }
 function courtAlreadyShown(row,s=state){return !!trackedCourtTopic(s,row)}
-function npcMemoryAdd(who,text){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
+function npcMemoryAdd(who,text,conflict=null){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
   if(!state||!who||!text)return;
   const n=(state.npcs||{})[who];
   if(!n)return; // 只记在册人物
   if(!Array.isArray(n.memories))n.memories=[];
-  const entry={turn:state.turn,xun:fmtTime(),text:String(text).slice(0,80)};
-  if(n.memories.some(m=>m&&m.text===entry.text))return; // 同款不重复
+  const entry={turn:state.turn,xun:fmtTime(),text:String(text).slice(0,80),origin:'record'};
+  if(conflict&&(conflict.owner!==state||conflict.turn!==state.turn||conflict.person!==n||
+      conflict.reply.slice(0,120)!==text))return;
+  if(conflict?.cause){
+    const {cause,reply,topic}=conflict,ref=memoryConflictRef(who,state.turn,cause,reply);
+    if(n.memories.some(m=>m?.grievance?.ref===ref))return;
+    entry.origin='exchange';
+    entry.grievance={who,target:'player',cause,reply,topic,ref};
+    const same=n.memories.find(m=>m?.turn===entry.turn&&m.origin==='record'&&m.text===entry.text);
+    if(same){Object.assign(same,entry);return}
+  }else if(n.memories.some(m=>m&&m.text===entry.text))return;
   n.memories.push(entry);
   if(n.memories.length>10)n.memories=n.memories.slice(-10);
 }
