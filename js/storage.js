@@ -950,6 +950,7 @@ function normalizeState(s){
   normalizeChamberNight(s);
   healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];
+  recallCourtScenes(s);
   dedupePlots(s); // 同号记录只保留一个终态。
   repairPlotTimes(s);
   for(const f of s.factions||[])if(f?.stepPlotId&&!s.plots.some(p=>p.id===f.stepPlotId&&

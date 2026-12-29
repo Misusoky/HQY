@@ -1454,6 +1454,7 @@ const UI={
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic||need?.invalid;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${esc(status)}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
+      ${item.legacyCourtNote?`<div class="sec"><div class="sec-cap">旧档备注 · 待核</div><div class="sheet-note">${esc(item.legacyCourtNote)}</div></div>`:''}
       ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}

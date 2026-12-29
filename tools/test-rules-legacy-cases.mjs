@@ -163,3 +163,73 @@ test('屏上原单已撤或落入旧关目时，关卡不写新发任务和已�
   assert.deepEqual(json("[Game._questOpen,palaceNoticeReceipts(state),state.chronicle.filter(x=>/花册撤|改道旧章/.test(x.text))]"),
     [false,[],[]]);
 });
+
+test('剧情草案、假设、否认与计划不按备注关键词升格为宫务纪事，也不阻止原单排期',()=>{
+  const {run,json}=legacy();
+  run(`reload();
+    const plans=['若太监持册来问，你打算作何回答？','宫人尚未捧册来问；并没有你当面答允一事。',
+      '你答什么由你自己定。','传闻说她会奉例查问。','约明日合册回去。'];
+    state.pending=plans.map((note,i)=>({id:'p'+i,t:'听雨轩彩线账亏空'+i,touch:0,
+      createdTurn:1,next:'等你查明缘由',note}));
+    state.plots=plans.map((note,i)=>({id:'q'+i,title:'库房领用短缺'+i,line:'引线',stage:'进行中',
+      touch:0,goal:'请当事人分说',note}));
+    reload();const once=adjudicatePlots(true);const twice=adjudicatePlots(true);reload();`);
+  assert.deepEqual(json('state.chronicle.filter(e=>e.courtTopic)'),[]);
+  assert.deepEqual(json('state.pending.map(x=>x.note)'),json('plans'));
+  assert.deepEqual(json('[once.pendStale.length,twice.pendStale.length,plotSchedule(state,state.plots).stale.length]'),[5,5,5]);
+  assert.doesNotMatch(run("chronicleContinuity(state,'听雨轩')"),/你答|合册|持册|奉例|你当面/);
+});
+
+test('旧档连续备注只迁一次，展示原文供主动复核，不给任何人物充当共历或证据',async()=>{
+  const {run,json}=legacy();
+  run(`const separate='若有人来问；你答什么都可以。',title='回廊临水的芍药';
+    state.pending=[{t:title,note:separate,touch:1,next:'问花房何日移栽'},{t:'孤本清点',note:'日后再看',touch:1}];
+    delete state.courtNotesV2;reload();reload();adjudicatePlots(true);
+    const key=pendingKey(state.pending[0]);`);
+  assert.deepEqual(json('state.chronicle.filter(e=>e.courtTopic).map(e=>[e.courtStatus,e.knownTo])'),[['legacy',[]]]);
+  assert.deepEqual(json('[state.pending[0].legacyCourtNote,stalePending().map(pendText)]'),[run('separate'),['孤本清点']]);
+  assert.match(run("UI.sheetPendingDetail(key)"),/旧档备注 · 待核.*若有人来问.*立为正在办理/s);
+  assert.doesNotMatch(run("JSON.stringify(compactState(state,'',null,a))+chronicleContinuity(state,title,a)"),/若有人来问|你答什么|旧档留有备注/);
+  run("UI.renderSheet=()=>{}");
+  await run("Game.pendingAction(key)");
+  assert.equal(run("pendingByKey(key).work.next"),'问花房何日移栽');
+  assert.match(run("UI.sheetPendingDetail(key)"),/旧档备注 · 待核.*前往办理/s);
+  run(`const topic=courtChronicleTopic(pendingByKey(key));
+    rememberCourtScene(state,topic,'花房已来人接手。','progress',[b]);reload()`);
+  assert.deepEqual(json('state.chronicle.filter(e=>e.courtTopic).map(e=>[e.courtStatus,e.knownTo])'),json("[['progress',[b]]]"));
+  assert.match(run("chronicleContinuity(state,title,b)"),/花房已来人/);
+  assert.doesNotMatch(run("chronicleContinuity(state,title,a)"),/花房已来人/);
+  assert.ok(run('pendingByKey(key).legacyCourtNote===separate'));
+  assert.deepEqual(json('assets()'),json('before'));
+});
+
+test('同题两人两案和同编号的另外一类记录分别追踪，重提旧案不再阻止新事',()=>{
+  const {run,json}=legacy();
+  run(`reload();const one={id:'a',t:'旧账重核',touch:1},two={...one,id:'b'};
+    const plot={id:'a',title:one.t,line:'引线',stage:'进行中',touch:1};
+    state.pending=[one,two];state.plots=[plot];
+    const speech=courtTopicForScene(state,'旧账重核现在如何了？');
+    const wrote=rememberCourtScene(state,courtChronicleTopic(one),'第一人退回原簿','failed',[a]);
+    const again=rememberCourtScene(state,courtChronicleTopic(one),'误重报为成功','done',[a]);
+    const beforeReload=[one,two,plot].map(row=>courtAlreadyShown(row));reload()`);
+  assert.deepEqual(json('[speech,wrote,again,beforeReload]'),[null,true,false,[true,false,false]]);
+  assert.deepEqual(json('[stalePending().map(x=>x.id),plotSchedule(state,state.plots).stale.map(x=>x.id)]'),[['b'],['a']]);
+  assert.match(run('UI.sheetChronicle()'),/旧账重核」未成。第一人退回原簿/);
+  assert.doesNotMatch(run('UI.sheetChronicle()'),/误重报为成功/);
+  run(`state.chronicle.push({courtTopic:'青石井回报',text:'「青石井回报」已发生。',courtStatus:'seen'});
+    const oldRow={t:'青石井回报'};`);
+  assert.deepEqual(json("[courtAlreadyShown(oldRow),courtAlreadyShown({...oldRow,id:'新原单'}),courtAlreadyShown({t:'青石井·回报'})]"),[true,false,false]);
+});
+
+test('普通原单沿用实际办结回执，同人同题同一句答复按不同原单各记一次',()=>{
+  const {run,json}=legacy();
+  run(`reload();
+    const ids=['pending-A','pending-B'],title='两处同题的勘误',proof='两处的誊抄本都送到了。';
+    state.pending=ids.map(id=>({id,t:title,work:{note:'',next:'交还誊本',who:a,due:null}}));
+    const settle=id=>Game.applyPendingOutcome({key:id,text:title,cost:20},
+      {narrative:proof,pendingOutcome:{status:'done',success:true,completionEvidence:proof}});
+    settle(ids[0]);settle(ids[0]);settle(ids[1]);settle(ids[1]);reload()`);
+  assert.deepEqual(json('[state.pending.length,state.energy]'),[0,60]);
+  assert.deepEqual(json("state.chronicle.filter(e=>e.text.includes(title)).map(e=>[e.orderId,e.knownTo,e.text])"),
+    json("ids.map(id=>[id,[a],'「'+title+'」办结。'+proof])"));
+});

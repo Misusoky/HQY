@@ -3581,12 +3581,13 @@ function settledCourtContext(s,focus=''){
     for(const w of words)muted.add(w);
   }
   for(const p of s.plots||[]){
+    if(retiredDestinyId(p?.id)||p?.stage==='已归档')continue;
     const keys=terms([p?.title]);
     if(p?.stage==='进行中')for(const key of keys)open.add(key);
     else if(p?.stage==='已兑现')for(const key of keys)muted.add(key);
   }
   for(const e of s.chronicle||[]){
-    if(!e?.courtTopic||!['done','closed'].includes(e.courtStatus))continue;
+    if(!e?.courtTopic||!['done','closed','cancelled','failed'].includes(e.courtStatus))continue;
     const keys=terms([String(e.text||'').match(/「([^」]+)」/)?.[1]]);
     for(const key of keys)muted.add(key);
     if(mentions(keys))askedConclusions.add(e);
@@ -5495,6 +5496,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       }}:{}),
       ...(Number.isInteger(x.staleCheckedTurn)?{staleCheckedTurn:x.staleCheckedTurn}:{}),
       ...(x.note?{note:String(x.note).slice(0,120)}:{}),
+      ...(typeof x.legacyCourtNote==='string'&&x.legacyCourtNote?{legacyCourtNote:x.legacyCourtNote.slice(0,120)}:{}),
       ...(x.next?{next:String(x.next).slice(0,90)}:{}),
       ...(normalizePendingDelivery(x.delivery)!==undefined?{delivery:normalizePendingDelivery(x.delivery)}:{}),
       ...(x.work&&typeof x.work==='object'?{work:{
@@ -11982,9 +11984,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
           s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:existing.id,topic,npc,turn,stage:v.stage}].slice(-20);
           if(npc)npcMemoryAdd(npc,'「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'已办结')+'。'+proof.quote);
         }
-        const courtTopic=!existing.dialogueTask&&!existing.dialogueGift&&courtChronicleTopic(existing);
-        if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,v.result==='failed'?'closed':'done',npc?[npc]:[]);
-        else chronicleAdd('「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'办结')+'。'+proof.quote,npc?[npc]:[]);
+        const courtTopic=!existing.dialogueTask&&!existing.dialogueGift&&trackedCourtTopic(s,existing);
+        if(courtTopic)rememberCourtScene(s,courtTopic,proof.quote,cancel?'cancelled':v.result==='failed'?'failed':'done',npc?[npc]:[]);
+        else chronicleAdd('「'+topic+'」'+(cancel?'已撤回':v.result==='failed'?'未成':'办结')+'。'+proof.quote,npc?[npc]:[],null,existing.id);
         events.push({op:'done',row:existing,topic,result:v.result,...(cancel?{note:'已撤回。'}:{})});
         continue;
       }
@@ -12020,7 +12022,6 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(v.op==='add')dialogueTrace('task-created',{stored:s.pending.includes(row),due:due==null?null:due-turn});
     if(postpone)dialogueTrace('task-rescheduled',{changed:priorDue!==due});
     npcMemoryAdd(npc,'「'+topic+'」'+(postpone?'已改期至'+turnDateLabel(due,s):v.op==='add'?(actor==='npc'?'已应下':'主控已承诺'):'办理中')+'。'+proof.quote);
-    if(v.op==='update'&&!row.dialogueTask)rememberCourtScene(s,courtChronicleTopic(row),proof.quote,'progress');
     events.push({op:v.op,row,topic});
   }
   return events;
@@ -12081,7 +12082,7 @@ function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
   if(s===state){
     npcMemoryAdd(id,note);
     // 名册记录最终归属。私下协商和回信的原话不随结果公开。
-    chronicleAdd('「'+pendText(row)+'」'+(result==='failed'?'未成':'办结')+'。'+note,[id]);
+    chronicleAdd('「'+pendText(row)+'」'+(result==='failed'?'未成':'办结')+'。'+note,[id],null,row.id);
     if(letter){ // 试玩旧档可能已有同旬的「到日未表态」提醒；真正的来信覆盖它。
       const book=npcLifeBook(s),key=[s.turn||0,id,'派系/回音'].join('/');
       book.news=(book.news||[]).filter(x=>x.id!==key||!/到了约定回话的日子/.test(x.text));
@@ -16236,7 +16237,6 @@ function settleCollapse(s){
   return before-at.体质;
 }
 const PLOT_ACTIVE_CAP=5;     // 在途支线/引线/敌对（不含命途、暗流、派系）上限：账满即不许再立新条，先了结旧的
-const BOOKKEEPING_RE=/(?:查|翻|核|对|调|补)(?:[清阅看对翻出抄找一遍]*)(?:旧账|账目|账册|账本|账簿|底档|副册|簿册|领用簿|份例单)|查账|对账|核账|查旧案|账房走水|份例单上的冒领/;
 function isInvestigationPlot(p){
   if(typeof p?.investigation==='boolean')return p.investigation;
   // 只供未标分类的历史引线提示，不据此认定玩家行动或派发证据。
@@ -18807,39 +18807,48 @@ function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]
 function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1
 function xunNo(){return xunNoOf(state&&state.turn)}
 function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${displayedXun(t)}`}
-function chronicleAdd(text,knownTo=null,pendingBulletin=null){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
+function chronicleAdd(text,knownTo=null,pendingBulletin=null,orderId=null){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
   if(!state||!text)return;
   const t=chronicleText(text);
   if(!t)return;
   if(!Array.isArray(state.chronicle))state.chronicle=[];
   const last=state.chronicle[state.chronicle.length-1];
-  if(last&&(!last.pendingBulletin||last.pendingBulletin===pendingBulletin)&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
+  if(last&&(!orderId||last.orderId===orderId)&&(!last.pendingBulletin||last.pendingBulletin===pendingBulletin)&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
      Array.isArray(knownTo)&&Array.isArray(last.knownTo)&&knownTo.length===last.knownTo.length&&knownTo.every(k=>last.knownTo.includes(k))))return;
-  const row={time:fmtTime(),text:t,...(knownTo?{knownTo}:{}),...(pendingBulletin?{pendingBulletin}:{})};
+  const row={time:fmtTime(),text:t,...(knownTo?{knownTo}:{}),...(pendingBulletin?{pendingBulletin}:{}),...(orderId?{orderId}:{})};
   state.chronicle.push(row);
   if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
   return row;
 }
-// 宫务纪事只记玩家已经遇见的具体事项，不把关键词当成新的剧情触发器。
+// 宫务纪事绑定原单。新委托、专案及物件流转各有自己的回执，不再从题名推断案情。
 function courtChronicleTopic(row){
-  if(!row||row.rumor||row.schemeId||row.spyLeverage||row.proxyGift||row.dialogueTask||row.dialogueGift||row.id?.startsWith?.('errand-'))return null;
+  if(!row||row.rumor||row.factionId||row.schemeId||row.rivalry||retiredDestinyId(row.id)||
+     row.dialogueTask||dialogueTaskManaged(row)||row.id?.startsWith?.('errand-'))return null;
   const title=String(row.title||pendText(row)||'').trim().slice(0,80);
-  if(!title||title.length<6||!(BOOKKEEPING_RE.test(title)||/(?:彩线|绢帛|份例|领用|库房|账房|月例|俸银).{0,12}(?:账|亏空|短缺|核查|冒领)/.test(title)))return null;
-  const key=title.replace(/[《》「」『』\s：:·、，。！？]/g,'');
-  return {key,title};
+  if(!title)return null;
+  const kind=row.title&&!row.t&&(row.line||row.stage)?'plot':'pending';
+  const key=JSON.stringify([kind,pendingIdentity(row)]);
+  // 旧纪事没有编号时，须同时对上完整原题和当时的索引。绝不用它覆盖有编号的新单。
+  const legacy=!row.id&&kind==='pending'?title.replace(/[《》「」『』\s：:·、，。！？]/g,''):'';
+  return {key,title,legacy};
 }
 function courtChronicleEntry(s,topic){
-  return topic&&(s?.chronicle||[]).find(x=>x?.courtTopic===topic.key);
+  if(!topic)return null;
+  const rows=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const entry=rows.find(x=>x?.courtTopic===topic.key);
+  if(entry||!topic.legacy)return entry;
+  const old=rows.filter(x=>x?.courtTopic===topic.legacy&&x?.text?.startsWith?.('「'+topic.title+'」'));
+  return old.length===1?old[0]:null;
 }
 function rememberCourtScene(s,topic,note,status='seen',knownTo){
   if(!topic||!s?.time)return false;
   let entries=s.chronicle;
   if(!Array.isArray(entries))entries=s.chronicle=[];
-  const index=entries.findIndex(e=>e?.courtTopic===topic.key);
-  const old=entries[index],line=String(note||'').replace(/\s+/g,' ').trim().slice(0,120);
-  if(old&&(status==='seen'||old.courtStatus==='done'||old.courtStatus==='closed'||(old.courtStatus===status&&old.courtNote===line)))return false;
+  const old=courtChronicleEntry(s,topic),index=old?entries.indexOf(old):-1;
+  const line=String(note||'').replace(/\s+/g,' ').trim().slice(0,120);
+  if(old&&(status==='seen'||['done','closed','cancelled','failed'].includes(old.courtStatus)||(old.courtStatus===status&&old.courtNote===line)))return false;
   const time=fmtTime(s.time);
-  const label={seen:'已发生',progress:'有进展',done:'已办结',closed:'已结案'}[status];
+  const label={legacy:'旧档留有备注，进展待核',seen:'已发生',progress:'有进展',done:'已办结',closed:'已结案',cancelled:'已撤回',failed:'未成'}[status];
   if(!label)return false;
   if(index>=0)entries.splice(index,1);
   entries.push({time,firstTime:old?.firstTime||time,text:'「'+topic.title+'」'+label+'。'+line,courtTopic:topic.key,courtStatus:status,courtNote:line,
@@ -18855,16 +18864,26 @@ function courtTopicForScene(s,visible){ // 旧纪事只按唯一完整题名查�
   return null;
 }
 function recallCourtScenes(s){
-  for(const row of [...(s.pending||[]),...(s.plots||[])]){
-    const t=courtChronicleTopic(row),note=String(row.work?.note||row.note||'');
-    if(!t||courtChronicleEntry(s,t)||!note)continue;
-    const finished=/^(?:已办结|已完成|已作废)$/.test(row.stage||'');
-    // Migrate only notes that describe a witnessed event, not plans or next steps.
-    if(!finished&&!/(?:奉例|捧册|持册|来问|你答|你当面|合册回去)/.test(note))continue;
-    rememberCourtScene(s,t,note.split('；').filter(Boolean).at(-1),finished?(row.stage==='已作废'?'closed':'done'):'seen',row.knownTo);
+  if(!s||s.courtNotesV2)return;
+  s.courtNotesV2=true;
+  // 早期无编号卡用 mergePendingNote 的分隔符连续写备注，并单列 next。
+  // 只迁移这种存储格式，不判定备注叙述了什么。原文留给玩家核对，仍可主动办理。
+  for(const row of s.pending||[]){
+    if(!row||row.id||row.createdTurn!=null||row.work||row.scope||row.delivery||
+       typeof row.note!=='string'||!row.next||row.note.split('；').filter(x=>x.trim()).length<2)continue;
+    if(s.heirs?.some(h=>h?.name&&heirRiteTitle(h)===pendText(row)))continue;
+    const topic=courtChronicleTopic(row);
+    if(!topic||courtChronicleEntry(s,topic))continue;
+    row.legacyCourtNote=row.note;
+    delete row.note;
+    rememberCourtScene(s,topic,'','legacy',[]);
   }
 }
-function courtAlreadyShown(row,s=state){return !!courtChronicleEntry(s,courtChronicleTopic(row))}
+function trackedCourtTopic(s,row){
+  const topic=courtChronicleTopic(row);
+  return courtChronicleEntry(s,topic)?topic:null;
+}
+function courtAlreadyShown(row,s=state){return !!trackedCourtTopic(s,row)}
 function npcMemoryAdd(who,text){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
   if(!state||!who||!text)return;
   const n=(state.npcs||{})[who];

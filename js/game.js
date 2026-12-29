@@ -9722,7 +9722,7 @@ const Game={
     }
     const audience=[order?.npc||canonicalSceneWho(item.work?.who)].filter(Boolean);
     if(act.activeCheck&&result.status==='progress'){
-      if(!order)rememberCourtScene(state,courtChronicleTopic(item),result.note,'progress',audience);
+      if(!order)rememberCourtScene(state,trackedCourtTopic(state,item),result.note,'progress',audience);
       pendingRecord(item,{note:result.note});errandReceipt(payload,act,'有进展',result.note);
       return;
     }
@@ -9789,9 +9789,9 @@ const Game={
       state.pending=state.pending.filter(x=>x!==item);
       if(item.dialogueTask)rememberDialogueTaskClose(state,item,success,note);
       const receipt=errandReceipt(payload,act,success?'办结':'未成',note);
-      const topic=!order&&courtChronicleTopic(item);
-      if(topic)rememberCourtScene(state,topic,note,(act.finalReply||act.activeCheck)&&!success?'closed':'done',audience);
-      else chronicleAdd(receipt,audience);
+      const topic=!order&&trackedCourtTopic(state,item);
+      if(topic)rememberCourtScene(state,topic,note,success?'done':'failed',audience);
+      else chronicleAdd(receipt,audience,null,item.id);
     }else{
       if(!outcomeKnown)return;
       const waiting=result.status==='waiting';
@@ -9799,7 +9799,7 @@ const Game={
         // 另托他人需有独立承领。原单的进度不能重写承办人。
         pendingRecord(item,{note});return;
       }
-      if(outcomeKnown&&!order)rememberCourtScene(state,courtChronicleTopic(item),note,'progress',audience);
+      if(outcomeKnown&&!order)rememberCourtScene(state,trackedCourtTopic(state,item),note,'progress',audience);
       pendingRecord(item,{status:waiting?'waiting':'progress',note,
         next:next||(waiting?'届时听取回话。':'继续追问结果。'),
         wait:waiting&&Number.isInteger(result.wait)&&result.wait>=1&&result.wait<=3?result.wait:undefined,
