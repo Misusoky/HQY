@@ -622,13 +622,13 @@ function buildMessages(userMsg,opts){
   const msgs=[{role:'system',content:buildSystem(userMsg,kind,recall,speaker,opts?.plotIds)}];
   if(!noHistory){
     const window=history.filter(h=>storyRecordKnown(state,h,speaker)).slice(-HISTORY_FULL_TURNS-HISTORY_NOTES);
-    const past=recall?window.filter(h=>[h.log,storyRecordNarrative(h),h.focus,h.choice].every(recall.keep)):window;
+    const past=recall?window.filter(h=>[h.log,storyRecordNarrative(h),storyRecordFocus(h),h.choice].every(recall.keep)):window;
     const recent=past.slice(-HISTORY_FULL_TURNS),old=past.slice(0,-HISTORY_FULL_TURNS);
     if(old.length){ // 更早的旬合并成一段摘要，避免几十条 messages 反复携带
       msgs.push({role:'user',content:'既往旬摘要（供承接，不必复述）：\n'+old.map(h=>`第${xunNoOf(h.turn)}旬：${String(h.log||'(平静的一旬)').slice(0,100)}`).join('\n')});
     }
     for(const h of recent){
-      msgs.push({role:'user',content:`第${xunNoOf(h.turn)}旬：玩家生活重心「${String(h.focus||'').slice(0,120)}」${h.choice?`；突发事件应对「${String(h.choice).slice(0,240)}」`:''}`});
+      msgs.push({role:'user',content:`第${xunNoOf(h.turn)}旬：玩家生活重心「${storyRecordFocus(h).slice(0,120)}」${h.choice?`；突发事件应对「${String(h.choice).slice(0,240)}」`:''}`});
       msgs.push({role:'assistant',content:storyRecordNarrative(h).slice(0,NARRATIVE_LIMIT)});
     }
   }
@@ -868,8 +868,8 @@ function buildSceneSystem(who,interaction=false,choice){
       npcMemories:(!isEmp&&n.memories&&n.memories.length)?prior(n.memories).slice(-4).map(m=>`${m.xun||''}：${String(m.text||'').slice(0,50)}`):null, // 眼前这人的旧账：可翻、可接、可别重提
       leverage:(!isEmp&&secretsKnownOf(who).some(s=>!s.used))?secretsKnownOf(who).filter(s=>!s.used).map(s=>`${s.id}（${s.kind}）：${s.text.slice(0,50)}`):null, // 主控握着她的把柄：可用、可换、可别空手吵架
       衣饰:Keepsakes.context(state,[who,...(sceneCtx?.cast||[])]),
-      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>storyRecordKnown(state,h,canonicalSceneWho(who))&&keep(h?.log||h?.focus)).slice(-5):[])
-        .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||h.focus))||'').slice(0,50)}`).filter(s=>s.length>4),
+      recentTurns:(typeof history!=='undefined'&&Array.isArray(history)?history.filter(h=>storyRecordKnown(state,h,canonicalSceneWho(who))&&keep(h?.log||storyRecordFocus(h))).slice(-5):[])
+        .map(h=>`${h&&h.turn!=null?`第${xunNoOf(h.turn)}旬`:'近旬'}：${String((h&&(h.log||storyRecordFocus(h)))||'').slice(0,50)}`).filter(s=>s.length>4),
       emperor:isEmp?{
         memories:emperorRecall(em).map(m=>`${m.xun||''}·${m.type}：${String(m.text||'').slice(0,90)}${m.open?'（未了）':''}`),
         hisState:String(em.hisState||'').slice(0,60)||null,

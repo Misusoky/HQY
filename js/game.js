@@ -1502,6 +1502,34 @@ function openingPlotPlan(s,opts,adj){
     '。这些是待核对的候选，重名、同物或同地不算承接。按本次来意演，无关可略。如开场，scene.plotIds 只列确实涉及的 id，按主次排，等玩家回应再结算。':'';
   return {refs,required,direct,brief,leadIds:opts?.leadIds};
 }
+// 只把玩家本人完整交代过、且指定听者在开场亲自回应的一件事接入逐句实录。
+// “想去看看”“若他开口再谈”等留在本场来意里，不当成当面授权，也不进入人物记忆。
+function actionMeetingBook(s,input){
+  if(!input)return null;
+  const persons=new Map();
+  for(const id of Object.keys(s.npcs||{}))if(dialogueKnownActor(s,id))
+    persons.set(id,courtPeopleGuard(s,[id]));
+  const stock=new Map((s.inventory||[]).filter(it=>heldItemVisible(s,it)&&dialogueTransferable(it))
+    .map(it=>[it,sceneStockMark(it)]));
+  return {input,persons,stock,owner:s,turn:s.turn};
+}
+function actionMeetingPresent(book,id){
+  const present=book?.persons.get(id);
+  return !!present&&book.owner===state&&book.turn===state.turn&&present()&&dialogueKnownActor(state,id)&&!courtInPeril(id);
+}
+function actionMeetingLine(book,scene,parts,ctx){
+  if(!book||book.recorded||!dialogueActiveScene(ctx)||ctx.envoy||ctx.banquet||scene?.state!=='ongoing')return;
+  const v=scene.orderHeard;
+  if(!v||sceneUnverified(scene)||sceneUnverified(v)||v.request!==book.input||!['say','act'].includes(v.kind)||typeof v.reply!=='string'||!v.reply.trim())return;
+  const id=canonicalSceneWho(v.listener);
+  if(!id||id!==ctx.who||!ctx.cast?.includes(id)||!actionMeetingPresent(book,id))return;
+  const response=(parts||[]).find(row=>dialogueWitnessFor(row)&&!sceneUnverified(row)&&canonicalSceneWho(row.who||scene.who)===id);
+  if(!response||response.text?.trim()!==v.reply.trim())return;
+  book.recorded=true;
+  const line={who:'me',text:v.kind==='act'?'（'+book.input+'）':book.input,listener:id,openingAction:true};
+  openingActions.set(line,book);
+  return line;
+}
 function bookSceneAgenda(p,plan,adj,focus){
   const claims=Array.isArray(p.scene?.plotIds)?p.scene.plotIds:[p.scene?.plotId];
   const plots=[...new Set([plan.required,...claims.map(id=>plan.refs.find(r=>r.id===id))])]
@@ -1937,6 +1965,7 @@ function sceneRecordAudience(ctx){
 }
 function turnRecordAudience(meta,payload,act,awaitsChoice){
   if(meta?.choice==='剧情应对')return sceneRecordAudience(sceneCtx);
+  if(meta?.opts?.freeAction)return []; // 行事原题可能含未说出口的计划，人物只保留亲见实录。
   if(meta?.opts?.passPetition)return [meta.opts.passPetition.who];
   if(awaitsChoice)return [canonicalSceneWho(payload.scene?.who)].filter(Boolean);
   if(act)return [pendingWorkTickets.get(act)?.id||act.order?.npc].filter(Boolean);
@@ -2039,7 +2068,7 @@ function finalize(payload,meta){
       posted.major?payload.changes.slice(0,3).join('；')||majors.join('；'):'';
     const summary=receipt||(typeof payload.statePatch?.log==='string'?payload.statePatch.log.trim().slice(0,200):'');
     if(posted.major&&receipt)chronicleAdd(receipt,knownTo);
-    recordLastNode(summary||`${fmtTime()} · ${meta.focus||meta.choice||'本旬行事'}`,knownTo);
+    recordLastNode(summary||`${fmtTime()} · ${storyRecordFocus(meta)||meta.choice||'本旬行事'}`,knownTo);
     history.push({turn:state.turn,focus:meta.focus||'',choice:meta.choice||'',narrative:filterText(payload.narrative),log:summary,
       ...(pendingAct&&!awaitsChoice?{receiptOnly:true}:{}),...(knownTo?{knownTo}:{}),...(meta.playerWords?.length?{playerWords:meta.playerWords}:{})});
     if(history.length>HISTORY_CAP)history.splice(0,history.length-HISTORY_CAP);
@@ -5946,6 +5975,7 @@ const Game={
       !bigEvent&&!opts?._schemePop&&!opts?.leadIds?.length&&!opts?.pendTexts?.length;
     const visitCue=shareNews&&canLookTalk&&opts?.visitId?(priorityCue||(!lifeMeeting?courtPrivateCue(lookGuest,'',true):null)):null;
     const writing=opts?.freeAction&&!bigEvent?opts.mode.text:'';
+    const meetingBook=actionMeetingBook(state,writing);
     const book=courtOrderBook(state,writing);
     const planTask=opts?._lifeOpening?courtPlanRequest('旬首'):book?.plan?.prompt;
     msg+=courtCueBrief(visitCue,true)+courtOrderPrompt(book);
@@ -6150,6 +6180,7 @@ const Game={
         const agenda=bookSceneAgenda(p,plotPlan,adj,focus);
         agenda.reception=reception;
         if(effort)agenda.effort=effort.label;
+        if(meetingBook)agenda.meetingBook=meetingBook;
         this.showIncident(p,{atHome:!!opts?.hostGuest});
       } // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
@@ -6490,7 +6521,7 @@ const Game={
     return wrap;
   },
   openingTastes(sc){
-    // 开场没有玩家行，不发额外请求。仅以已显示的本人台词、原分类和本人的披露记录核对。
+    // 开场不发额外请求。仅以已显示的本人台词、原分类和本人的披露记录核对。
     if(!dialogueActiveScene(sceneCtx)||!Array.isArray(sc?.disclosures))return;
     const rows=this.sceneItemReviewRows(sceneCtx);
     const facts=sc.disclosures.filter(f=>f?.kind==='taste'&&f.quote&&typeof f.quote==='string'&&
@@ -6985,6 +7016,15 @@ const Game={
     const body=$('#chatBody');body.innerHTML='';
     this.sceneMeta(sc,parts,true);
     if(p.narrative){this.sayNarrative(p.narrative,!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
+    const book=agenda?.meetingBook;
+    if(book&&!sceneCtx.envoy&&dialogueActiveScene(sceneCtx)&&!sceneCtx.banquet){
+      book.contact=sceneCtx.who;
+      const line=actionMeetingLine(book,sc,parts,sceneCtx);
+      if(line){
+        this.bubble('me','',line.text,this.playerSegs(line.text));
+        sceneCtx.lines.push(line);
+      }
+    }
     if(parts){this.sayParts(parts);p._narrShown=true} // 新协议：API 已按语义分好旁白与台词，直接渲染
     else if(!p._visitNarrativeOnly){const opening=sc.line?filterText(sc.line):this.chatLead(p);this.sayLine(opening)} // 旧输出兜底：按引号拆
     this.sceneDepart(sc,parts);
@@ -7326,13 +7366,15 @@ const Game={
         .map(l=>({...draftDialogueRow(l),人物:role&&l.name===ctx.who?role.name:l.name,
           听者:privateScene?undefined:sceneLineAudience(l),动作:typeof l.act==='string'?l.act:undefined,
           原话:String(l.text||'').slice(0,420)}));
+      const plan=style==='拟一句'&&!privateScene&&this._sceneBookings.get(ctx)?.meetingBook;
+      const privateAim=plan&&!plan.recorded&&plan.contact===listenerId&&actionMeetingPresent(plan,listenerId)?plan.input:undefined;
       const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic||undefined:undefined,
         内容要求:style==='拟一句'?(MIAOYAN_TOPICS[pick.topic]||'由当前真实对话和场景自由择取自然的一句接话：有待回应的问题就接住它，否则顺势推进或聊些贴合当下的话；不要预设固定话题。'):undefined,谈及人物:person?.name,
         态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
         说话对象:speaker,实际听者位份:listenerRank,称谓:miaoyanAddress(listenerId),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,时辰:ctx.meta?.when,
         已离场:ctx.departed?.length?ctx.departed.map(id=>npcLifeName(id,state)):undefined,
         本场来意:role?(ctx.romance.session.visit?'已约好赴约':'你自行到此与对方照面，并非奉召或执行差事。'):ctx.ordinaryVisit?'寻常拜访，依实际谈话接续。':undefined,
-        本场对话:dialogue,
+        本场对话:dialogue,未出口的来意:privateAim?'只供拟稿理解，未向对方说明。不替我作决定或透露秘密。'+privateAim:undefined,
         已知近况:!privateScene&&style==='拟一句'&&pick.topic==='近况'?sceneReplyArchive(state,listenerId).map(r=>({来源:r.source,内容:r.text})):undefined,
         私下往来:role?{身份:role.rank,关系:Romance.labels[role.stage],当场差事:ctx.romance.session.duty,
           分寸:role.boundary?'已有明确界限，不能擅自撤回、发展关系或安排亲近。':'不代为承诺、应邀、赠礼或认定对方心意，只拟本人台词。'}:undefined,
@@ -7885,6 +7927,11 @@ const Game={
     sceneCtx.skillVerdict='【已判考较】'+tests.map(t=>t.skill+' '+t.val+' 对 '+t.dc+'，'+(t.win?'成功':'失利')).join('；')+
       '。照判定演实际反应和后果，不翻盘、不重判、不自行增减修为。';
   },
+  privateActionBrief(speaker){
+    const book=this._sceneBookings.get(sceneCtx)?.meetingBook;
+    if(!book||book.recorded||speaker!==book.contact||!actionMeetingPresent(book,speaker))return '';
+    return '\n【仅主持人可知的来意】'+JSON.stringify(book.input)+'。只承接场合。未当面提及的事，对方不知，不代说、不算交付或授权。';
+  },
   sceneContextBlock({currentChoice,currentAction,review=false,includeHistory=true}={}){ // 帝在场的长谈保留更长原话，其他场景继续用短窗口
     if(!sceneCtx)return '';
     const withEmperor=emperorInScene();
@@ -7901,8 +7948,8 @@ const Game={
       const name=l.who==='me'?'玩家':l.who==='npc'?(l.name||sceneCtx.who):l.who==='quote'?'转述'+(l.name?'·'+l.name:''):'旁白';
       const to=sceneLineAudience(l);
       const target=to&&to!=='player'?'→'+(Array.isArray(to)?to.join('、'):to):'';
-      const label=l.layoutHelp?'已结算求助 · ':sceneUnverified(l)?'转述或待核 · ':'';
-      return `${label}${name}${target}：${String(l.text||'').slice(0,withEmperor?180:110)}`;
+      const label=l.openingAction?'开场已当面交代 · ':l.layoutHelp?'已结算求助 · ':sceneUnverified(l)?'转述或待核 · ':'';
+      return `${label}${name}${target}：${String(l.text||'').slice(0,withEmperor||l.openingAction?180:110)}`;
     }).join('\n');
     const led=review||rows.length===recorded.length?(sceneCtx.ledger||[]).slice(-12):[];
     const here=[sceneCtx.meta?.when,sceneCtx.meta?.where].filter(Boolean).join('｜');
@@ -7914,6 +7961,7 @@ const Game={
           ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
           :intrigueGoalRule(sceneCtx.intrigue.goal,sceneCtx.intrigue.goalKind))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +leverageBrief
+      +(!review?this.privateActionBrief(speaker):'')
       +(leverage?.privatePlan?'\n【仅主持人可见的玩家打算】'+leverage.privatePlan+'。这是她准备做的事。等玩家亲自开口或亮证，才写相应反应与后果。\n':'')
       +(!review&&currentChoice&&dialogueActiveScene(sceneCtx)&&!sceneCtx.maid?ornamentGiftGuide():'')
       +(sceneCtx.departed?.length?'\n【已离场】'+sceneCtx.departed.join('、')+'，不知此后谈话。':'')
@@ -7927,7 +7975,15 @@ const Game={
   dialogueReviewRows(ctx){
     return (ctx?.lines||[]).flatMap(l=>{
       if(sceneUnverified(l)||l.closing)return [];
-      if(l.who==='me')return [{type:'player',text:l.text,...(l.listener?{listener:l.listener}:{}),...(l.listeners?{listeners:l.listeners}:{})}];
+      if(l.who==='me'){
+        const row={type:'player',text:l.text,...(l.listener?{listener:l.listener}:{}),...(l.listeners?{listeners:l.listeners}:{})};
+        if(l.openingAction){
+          const book=openingActions.get(l);
+          if(!actionMeetingPresent(book,l.listener))return [];
+          openingActions.set(row,book);
+        }
+        return [row];
+      }
       if(l.who==='narr')return [{type:'narr',text:l.text}];
       if(l.who!=='npc'||!l.name)return [];
       // 按实际上屏的可靠分段取证。旧行没有 evidence 时才按原显示格式还原。
@@ -8827,6 +8883,7 @@ const Game={
 依需选择：
 【普通交代】若只是独自办事、派人去办、递话、查账、领料、写家书、抄经、整理妆奁等不必长时间当面周旋的事：hasEvent=false，完整结算；正文写清谁去办、怎么办、办到什么程度、最终成没成，办不成要写卡在哪一步。
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 为空数组），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
+交付给具体人、请人转交或等待本人答复须当面详演。若整段原文已是当面对同一个在册人说的话或做的事，且开场时本人直接回应，另写 scene.orderHeard={kind:"say或act",listener:听者键,request:完整原文,reply:本人第一句回应或动作原文}。只去见人、打算、假设、有未说出口的内容或涉及多个听者均不填，留给玩家自己开口。不得把私下打算写进正文。
 普通交代以本次实际结果为准，当面详演按完整对白和最终选择结算。询问、闲谈、暂缓、被拒或扑空可以没有数值变化，说明真实进展即可。不得为交差编造代价、欠情、泄密、暗流或待办。已有专账的事不再用 statePatch 结算一次。${subjNote}${pendHint}`;
     UI.closeSheet();
     UI._focusDraft=null;

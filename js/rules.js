@@ -10569,8 +10569,12 @@ function dialogueSelection(selections,index,recipient){
   const group=selections?.filter(v=>(v.line?dialogueIndex(v.line):v.basis)===index);
   return group?.find(v=>v.who===recipient)||group?.[0];
 }
+// 开场原文和复核所用行共用当时在手的实物记录，不能用后来入囊的同名替身。
+const openingActions=new WeakMap();
 function validOutgoingItem(ctx,rows,v,item,recipient,facts){
   const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
+  const opening=openingActions.get(rows[j]);
+  if(opening&&opening.stock.get(item)!==sceneStockMark(item))return false;
   if(v.sender!=='player'||v.action!=='handover'||v.item!==item.name||!recipient||
      canonicalSceneWho(v.recipient)!==recipient||v.npc!=null&&canonicalSceneWho(v.npc)!==recipient||
      !dialoguePlayerLine(rows,v.basis,recipient)||j>=i||!dialogueWitnessFor(rows[i])||
@@ -11278,6 +11282,10 @@ function storyRecordKnown(s,row,who){
   return true;
 }
 // 原文留给玩家。专门办理的实务只用已经核对的经手回执承接，不能再读出一笔未入账的交付。
+function storyRecordFocus(row){
+  const title=String(row?.focus||'');
+  return title.startsWith('吩咐·')?'宫务·行事':title;
+}
 function storyRecordNarrative(row){
   return String(row?.receiptOnly?row.log||'':row?.narrative||'');
 }
