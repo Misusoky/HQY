@@ -1411,6 +1411,11 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.answerFactionApproach(true)">接纳入系</button><button class="btn btn-line" onclick="Game.answerFactionApproach(false)">婉拒</button></div>`;
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
+    if(item.unverifiedOrder){
+      const drop=item.unverifiedOrder.proxyGift?'':`<button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button>`;
+      return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div>
+        <div class="sheet-note">原单信息无法核实，请对照较早的存档检查物品、件数和去向。未动用银物或精力。</div></div>${drop}`;
+    }
     if(hospitalCareRow(item))return this.sheetHospital();
     if(feastDutyPending(item))return back+`<div class="sec"><div class="sec-cap">${esc(item.t)}</div><p class="sheet-note">宫务 · 宴席，散席时核验。</p></div>`;
     if(isHeirRiteRow(item))return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">按日程行礼</div></div>

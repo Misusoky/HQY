@@ -609,9 +609,19 @@ function normalizePendingDelivery(raw){
   if(!name&&!kind)return undefined;
   return {...(name?{name}:{kind}),...(count>1?{count}:{})};
 }
+// 送礼的原约本身就指定了原物、数量和收礼人。交物栏可省略，不能另换货或拆单。
+function giftDeliveryMatches(gift,raw){
+  if(!dialogueQuantity(gift)||typeof gift.item!=='string'||!gift.item.trim())return false;
+  if(raw===undefined)return true;
+  const delivery=normalizePendingDelivery(raw);
+  return !!delivery&&!delivery.invalid&&delivery.name===gift.item&&
+    (raw.quantity===undefined&&raw.count===undefined||dialogueQuantity(raw)===dialogueQuantity(gift));
+}
 function pendingDeliveryOf(item){
   if(!item)return null;
-  const data=item.work||item;
+  if(item.unverifiedOrder)return {invalid:true};
+  const data=item.work||item,gift=item.dialogueGift;
+  if(gift?.direction==='give')return giftDeliveryMatches(gift,data.delivery)?{name:gift.item}:{invalid:true};
   const specified=normalizePendingDelivery(data.delivery);
   // 新单交清时显式写 false。另约日子提交且还欠原物的单据仍须验物。旧档只记回话日，不能由此追收。
   if(data.due!=null&&(!item.id?.startsWith?.('errand-')||!specified||!ordinaryPending(item)))return null;
@@ -650,7 +660,8 @@ function pendingLedgerRow(item,s=state,stale=false){
   const date=Number.isInteger(due)?turnDateLabel(due,s):undefined;
   const title=care?'孕中保养':sceneNameNow(pendText(item),s);
   let status;
-  if(care)status='太医请脉';
+  if(item.unverifiedOrder)status='原单待核';
+  else if(care)status='太医请脉';
   else if(!item.work)status=stale?'久未办':'待立为在办';
   else if(item.dialogueGift?.direction==='receive'){
     if(item.dialogueGift.stage==='arrived')status='待收礼';
@@ -5108,6 +5119,7 @@ function dialogueTransferable(it,count=1){
 function normalizeProxyGift(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
   const {carrier,target,item}=value;
+  if(value.amount!=null&&item!=null)return null;
   const handlers=Array.isArray(value.handlers)?[...new Set(value.handlers.filter(id=>typeof id==='string'&&id&&id!==carrier&&id.length<=60))]:[];
   const history=handlers.length?{handlers}:{};
   if(value.amount!=null){
@@ -5136,6 +5148,16 @@ function dialogueGiftRecord(npc,direction,item,stage='promised',count=1){
   return {npc,direction,item,...(!giving?{catalogue:1}:{}),...(count>1?{count}:{}),sender:giving?'player':npc,target:giving?npc:'player',
     stage:!giving&&stage==='arrived'?'arrived':'promised'};
 }
+function normalizeGiftOrder(row){
+  const g=row.dialogueGift;
+  if(!row.id?.startsWith?.('dialogue-gift-')||!['give','receive'].includes(g?.direction)||
+    typeof g.npc!=='string'||!g.npc.trim()||g.npc==='player'||typeof g.item!=='string'||!g.item.trim()||
+    g.item!==g.item.trim()||g.item.length>46||!dialogueQuantity(g))return null;
+  if(g.direction==='give'&&!giftDeliveryMatches(g,(row.work||row).delivery))return null;
+  const name=g.direction==='receive'&&!g.catalogue&&LEGACY_GIFT_STOCK.get(g.item)||g.item;
+  const order=dialogueGiftRecord(g.npc,g.direction,name,g.stage,dialogueQuantity(g));
+  return (g.sender==null||g.sender===order.sender)&&(g.target==null||g.target===order.target)?order:null;
+}
 function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
   const rows=new Map();
   for(const x of Array.isArray(arr)?arr:[]){
@@ -5143,18 +5165,25 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     // 原单号优先，允许同一个题名下有多位承办人。标题不能与别人的单号碰撞。
     const rowKey=pendingIdentity(x);
     if(!t||rows.has(rowKey)&&(rows.get(rowKey).work||!x.work))continue;
+    const proxyGift=x.proxyGift!=null&&normalizeProxyGift(x.proxyGift);
+    const dialogueGift=x.dialogueGift!=null&&normalizeGiftOrder(x);
+    // 有冲突的交割保留本地原件以供恢复。不得把它当一件普通差事发给其他人或由文字补齐。
+    if(x.unverifiedOrder||x.proxyGift!=null&&!proxyGift||x.dialogueGift!=null&&!dialogueGift||
+       (proxyGift||dialogueGift)&&(x.dialogueTask||x.factionTalk||proxyGift&&dialogueGift)){
+      rows.set(rowKey,{t,...(typeof x.id==='string'&&x.id?{id:x.id}:{}),knownTo:[],unverifiedOrder:x.unverifiedOrder||x});
+      continue;
+    }
     rows.set(rowKey,typeof x==='string'?{t,touch:turn-STALE_PLOT_XUN,staleMiss:0}:{
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
       ...(Array.isArray(x.knownTo)?{knownTo:x.knownTo.filter(id=>typeof id==='string'&&id)}:{}),
       ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
-      ...(normalizeProxyGift(x.proxyGift)?{proxyGift:normalizeProxyGift(x.proxyGift)}:{}),
+      ...(proxyGift?{proxyGift}:{}),
       ...(x.id?.startsWith?.('faction-talk-')&&normalizeTalkFaction(x.factionTalk)?
         {factionTalk:normalizeTalkFaction(x.factionTalk)}:{}),
       ...(typeof x.allyVisit==='string'&&x.id?.startsWith?.('ally-visit-')&&Number.isInteger(x.work?.due)?{allyVisit:x.allyVisit}:{}),
-      ...(x.id?.startsWith?.('dialogue-gift-')&&['give','receive'].includes(x.dialogueGift?.direction)&&typeof x.dialogueGift.npc==='string'&&typeof x.dialogueGift.item==='string'?
-        {dialogueGift:dialogueGiftRecord(x.dialogueGift.npc,x.dialogueGift.direction,(x.dialogueGift.direction==='receive'&&!x.dialogueGift.catalogue&&LEGACY_GIFT_STOCK.get(x.dialogueGift.item)||x.dialogueGift.item).slice(0,46),x.dialogueGift.stage,dialogueQuantity(x.dialogueGift))}:{}),
+      ...(dialogueGift?{dialogueGift}:{}),
       ...(['player','npc'].includes(x.dialogueTask?.actor)&&typeof x.dialogueTask.npc==='string'?{dialogueTask:{
         actor:x.dialogueTask.actor,npc:x.dialogueTask.npc,
         ...(typeof x.dialogueTask.target==='string'?{target:x.dialogueTask.target}:{}),
@@ -11125,7 +11154,7 @@ function dutyAuthorityPrompt(s){
   return '【办理权限】你当前位份为'+s.protagonist.rank+'，'+(residenceAuthority(s,'player')?'有权安置低位在册妃嫔。':'无权直接命人迁宫。')+
     '份例核查权限：'+(auditAuthority(s)||'无')+'，不据此取得迁宫或任免权。正式赐居只能由帝、在位太后或皇后授权。册命须帝裁，宫权授受以专门流程实际结果为准。宫人无权代决。无有效授权时明确说明尚不能办，不演出已传令执行、准备就绪或办成，不把请示当作批准。旧单和传述不是授权。';
 }
-function dialogueTaskManaged(x){return !!(hospitalCareRow(x)||feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
+function dialogueTaskManaged(x){return !!(x?.unverifiedOrder||hospitalCareRow(x)||feastDutyPending(x)||isHeirRiteRow(x)||x?.proxyGift||x?.allyVisit||x?.dialogueGift||x?.factionTalk||x?.spyLeverage||x?.id===HEQIN_LETTER_ID)}
 function storyAudienceAllows(s,ids,who){
   if(!Array.isArray(ids))return true;
   return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
@@ -11158,7 +11187,7 @@ function storyRecordNarrative(row){
   return String(row?.receiptOnly?row.log||'':row?.narrative||'');
 }
 function dialogueKnownPending(row,who,s=state){
-  if(row.spyLeverage||hospitalCareRow(row))return false;
+  if(row.unverifiedOrder||row.spyLeverage||hospitalCareRow(row))return false;
   if(row.proxyGift)return !!who&&[row.proxyGift.payer,row.proxyGift.carrier].includes(who);
   const owner=row.dialogueTask?.npc||row.dialogueGift?.npc||row.factionTalk?.npc||row.allyVisit||canonicalSceneWho(row.work?.who);
   return owner?storyAudienceAllows(s,[owner],who):storyAudienceAllows(s,row.knownTo,who);

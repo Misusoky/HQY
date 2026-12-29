@@ -1402,20 +1402,23 @@ function errandWorkGuide(act){
   const ticket=pendingWorkTickets.get(act),id=ticket?.item?.id||act.key;
   return '\n【原事项】pendingOutcome.id 原样填写 '+JSON.stringify(id)+'，只处理此单。办结、确认收物必须附 completionEvidence，逐字引本次结果的完整一句，若是会面填当事人本人已演出的 line 行号。不能代另一人签收。';
 }
-function dialogueWorkGuide(order,scene=false){
+function dialogueWorkGuide(order,scene=false,delivery=null){
   if(!order)return '';
   return '\n【仅办理这张原单】'+JSON.stringify(order)+'。在 pendingOutcome 中逐项复制上述身份和数量，另填 status、success，'+
     (scene?'line 对应本人已演出的 say/act 行号，不能用收场新写的话。':'completionEvidence 填正文中确实呈现的承办人或当事人本次答复原文。')+
+    (delivery?'原单交物为 '+JSON.stringify({item:delivery.it?.name,count:delivery.count??1})+'，整份收下才报 accepted:true，逐项抄 item、count。':'')+
     (order.draftOnly?'原单只准准备草稿、名单或报价，只核准备结果，不能代发或动用银物。':'')+
     '当前只说所选事项本身的具体结果。承领原话可能同时列了多个任务，其他事项与已撤回事项均不自动算已办；不补写无关的行走、请示、递话或交割。请示完成只证明已按原委办取得答复，未获准或失败照实写明，不得越权颁令、改档或改变当事人。递交物品仅在本人实际收下原物时填 accepted:true。';
 }
-function verifiedDialogueOutcome(item,out,story,rows){
+function verifiedDialogueOutcome(item,out,story,rows,delivery=null){
   const order=dialogueWorkOrder(item);
   if(!order)return out;
   if(!errandFlagsValid(out)||!Object.entries(order).every(([key,value])=>(out[key]??null)===value)||
      !dialogueActorAvailable(state,order.npc)||!['progress','waiting','done'].includes(out.status)||
      out.status==='done'&&typeof out.success!=='boolean'||out.status!=='done'&&(out.success===true||out.accepted===true)||
-     out.accepted===true&&out.success!==true||
+     out.accepted===true&&(out.success!==true||!delivery||out.item!==delivery.it?.name||
+       out.count!==(delivery.count??1)||dialogueQuantity(out)!==out.count)||
+     order.scope==='gift'&&(!order.count||dialogueQuantity(out)!==order.count)||
      out.goalReached!=null&&out.goalReached!==(out.status==='done'&&out.success===true))return null;
   let quote='';
   if(rows){
@@ -9080,6 +9083,7 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);
     if(!item)return;
+    if(item.unverifiedOrder){toast('原单信息无法核实，未办理。');return}
     if(hospitalCareRow(item)){UI.goSheet('太医院');return}
     if(feastDutyPending(item))return;
     if(isHeirRiteRow(item)){toast('皇嗣礼仪按日程办理，无须听回话。');return;}
@@ -9254,7 +9258,7 @@ const Game={
   dropPending(key){ // 玩家自己把待办移出账：不假装办过，也不改数值
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=pendingByKey(key);if(!item||isHeirRiteRow(item)||hospitalCareRow(item))return;
-    if(item.proxyGift){toast('尚在代送，先听复命再了结。',2600);return;}
+    if(item.proxyGift||item.unverifiedOrder?.proxyGift){toast('尚在代送，先听复命再了结。',2600);return;}
     if(item.dialogueTask?.effect||item.allyVisit||item.dialogueGift?.direction==='receive'){toast('对方已应允，等回音即可。');return;}
     state.pending=(state.pending||[]).filter(x=>x!==item);
     syncActionState();UI.closeSheet();
@@ -9274,7 +9278,8 @@ const Game={
   },
   applyPendingOutcome(act,payload){
     const item=pendingByKey(act.key);
-    if(!item||!item.work||!pendingWorkLive(act)||item.dialogueTask&&!dialogueActorAvailable(state,item.dialogueTask.npc)){
+    if(!item||!item.work||!pendingWorkLive(act)||item.dialogueTask&&!dialogueActorAvailable(state,item.dialogueTask.npc)||
+       !act.delivery&&pendingWorkStep(item).need){
       const miss=unresolvedErrand('原单、经手人、精力或物品已变');
       if(payload){payload.pendingOutcome=miss;errandReceipt(payload,act,'未核实',miss.note)}
       if(sceneCtx)this.bubble('sys','',miss.note);else toast(miss.note);
@@ -9289,7 +9294,7 @@ const Game={
       payload.pendingOutcome=result;
     }
     if(order&&!act.finalReply&&!act.activeCheck){
-      result=verifiedDialogueOutcome(item,result,payload.narrative,played?this.sceneItemReviewRows(sceneCtx):null);
+      result=verifiedDialogueOutcome(item,result,payload.narrative,played?this.sceneItemReviewRows(sceneCtx):null,act.delivery);
       if(!result)result={unresolved:true,note:'这次没有核实原单的实际结果，物品和精力未扣，原单保留。'};
       payload.pendingOutcome=result;
     }
