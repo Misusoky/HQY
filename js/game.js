@@ -5487,7 +5487,7 @@ const Game={
     }
     // 同一旬只显示一次；后来才产生的琐事仍在各自入口，未读的可留到下旬简报。
     if(!palaceNoticesActive()||book.briefingReadTurn===turn)return false;
-    const rows=npcLifeReadyNews(),letters=familyArrivals();
+    const rows=npcLifeNewsPreview(),letters=familyArrivals();
     if(!rows.length&&!letters.length&&!night)return false;
     this._shownPalaceNews={owner:state,turn,rows,letters,night};
     UI.showPalaceNews(rows,letters,night);

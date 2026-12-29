@@ -463,6 +463,14 @@ function normalizePalaceBonds(s){
   s.npcLife.bonds=clean;
 }
 // 续写只存已核收的句子。请求、原始回包和笔墨凭单都不进档，读档也不重算人物交情。
+// 部分通知的署名是本人、家人或经办处。它们从来不是可拜访的 NPC。
+function storedNpcNotice(s,row){
+  if(typeof row?.who!=='string'||!row.who||row.kind!=null&&typeof row.kind!=='string'||typeof row.text!=='string'||
+     !row.text||!Number.isSafeInteger(row.release)||row.release<0)return false;
+  return Object.hasOwn(s.npcs,row.who)||row.who==='本宫'||row.kind?.startsWith('宫权/')||
+    row.who==='兄长'&&row.kind==='家族/密信'||row.who==='司衣坊'&&row.kind?.startsWith('制衣/')||
+    row.kind?.startsWith('约定/子女/')&&Array.isArray(s.heirs)&&s.heirs.some(h=>h?.name===row.who);
+}
 function normalizeNpcJournals(s,book){
   const valid=n=>Number.isSafeInteger(n)&&n>=0;
   const turn=s.turn||0;
@@ -484,7 +492,8 @@ function normalizeNpcJournals(s,book){
     }
     book.counsels=safe;
     book.news=book.news.filter(row=>{
-      if(!row.kind?.startsWith('递话/'))return true;
+      // 御前提点、翻牌等同属递话，只有按序号产生的劝说回音才指向 counsels。
+      if(!/^递话\/\d+$/.test(row.kind))return true;
       const target=index.get(row.counsel);
       if(target==null||safe[target].who!==row.who)return false;
       row.counsel=target;
@@ -738,7 +747,7 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
-      book.news=Array.isArray(book.news)?book.news.filter(row=>row&&(s.npcs[row.who]||row.kind?.startsWith('宫权/')||row.who==='本宫'&&row.kind?.startsWith('暗流/'))&&typeof row.text==='string'&&Number.isInteger(row.release)):[];
+      book.news=Array.isArray(book.news)?book.news.filter(row=>storedNpcNotice(s,row)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
       normalizeCourtBook(s,book);
       normalizeNpcJournals(s,book);

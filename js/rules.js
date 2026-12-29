@@ -12674,7 +12674,7 @@ function npcLifeFixedResults(id){
   return (state.npcLife?.fixedResults||[]).filter(row=>row.npc===id).slice(-3)
     .map(row=>npcLifeFixed(row.story)?.endings[row.ending]).filter(Boolean);
 }
-function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|家族\/密信|身边异动|约定\/|暗流\/(?:重案征兆|待应对|回音\/))/.test(String(kind||''))}
+function privateCourtNews(kind){return /^(?:递话\/|眼线\/|派系\/|引荐\/未见|家族\/密信|身边异动|身子近况|护身\/|制衣\/|约定\/|暗流\/(?:重案(?:征兆|内应|发作)|待应对|回音\/))/.test(String(kind||''))}
 function npcLifeIssue(who,kind,text,related){
   const book=npcLifeBook();
   book.news??=[];
@@ -12690,26 +12690,40 @@ function npcLifeBulletin(who,story,ending){
   const text=story?.bulletins?.[ending];
   return text?text.replaceAll('{who}',npcLifeName(who)):'';
 }
+function npcLifeNoticeDue(row){
+  return row&&row.release<=(state.turn||0)&&(row.journalTurn==null||journalNewsSource(row));
+}
+function npcLifeDisplayNews(row){
+  // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
+  if(row.kind==='眼线/把柄')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*(?:待办|把柄)/g,'布局 · 把柄')};
+  if(row.kind==='眼线/情报'){
+    const passive=courtIntelRows().find(card=>card.suspect===row.who&&courtIntelObservation(card)&&card.report&&row.text?.includes(card.report));
+    if(passive)return {...row,kind:'眼线/见闻',text:dispName(row.who)+'：'+passive.report};
+    return {...row,text:row.text.replace(/宫务\s*[·・→]\s*情报/g,'布局 · 情报')};
+  }
+  if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
+  const story=npcLifeFixed(row.kind.slice(3));
+  if(!story?.bulletins)return row;
+  const ending=Object.keys(story.bulletins).find(key=>row.text.endsWith(story.endingObservations?.[key]||story.endings[key]));
+  const text=npcLifeBulletin(row.who,story,ending);
+  return text?{...row,text}:row;
+}
 function npcLifeReadyNews(){
-  return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)&&
-    (row.journalTurn==null||journalNewsSource(row))).map(row=>{
-    // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
-    if(row.kind==='眼线/把柄')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*(?:待办|把柄)/g,'布局 · 把柄')};
-    if(row.kind==='眼线/情报'){
-      const passive=courtIntelRows().find(card=>card.suspect===row.who&&courtIntelObservation(card)&&card.report&&row.text?.includes(card.report));
-      if(passive)return {...row,kind:'眼线/见闻',text:dispName(row.who)+'：'+passive.report};
-      return {...row,text:row.text.replace(/宫务\s*[·・→]\s*情报/g,'布局 · 情报')};
-    }
-    if(!row.kind?.startsWith('暗流/')||!row.text?.startsWith('说起'))return row;
-    const story=npcLifeFixed(row.kind.slice(3));
-    if(!story?.bulletins)return row;
-    const ending=Object.keys(story.bulletins).find(key=>row.text.endsWith(story.endingObservations?.[key]||story.endings[key]));
-    const text=npcLifeBulletin(row.who,story,ending);
-    return text?{...row,text}:row;
-  });
+  return (state.npcLife?.news||[]).filter(npcLifeNoticeDue).map(npcLifeDisplayNews);
+}
+// 只在显示时留副本。待点「记下了」时，公报可能已经订正，不能替玩家读了新稿。
+function npcLifeNewsPreview(){
+  return npcLifeReadyNews().map(row=>({...row}));
 }
 function npcLifeReadNews(entries){
-  for(const row of entries){
+  const book=npcLifeBook(),accepted=new Set();
+  if(!Array.isArray(entries)||!Array.isArray(book.news))return;
+  for(const raw of book.news){
+    if(!npcLifeNoticeDue(raw))continue;
+    const row=npcLifeDisplayNews(raw);
+    if(!entries.some(e=>e&&e.id===row.id&&e.who===row.who&&e.kind===row.kind&&
+      e.release===row.release&&e.text===row.text))continue;
+    accepted.add(raw);
     if(row.kind?.startsWith('递话/')){hearCourtCounsel(row);continue}
     if(row.kind==='六宫/当众'){hearJournalNews(row);continue}
     if(privateCourtNews(row.kind))continue;
@@ -12728,8 +12742,7 @@ function npcLifeReadNews(entries){
     if(row.related&&state.npcs[row.related]?.known===false)unlockNpc(row.related,'听说');
     recordNpcActivity(row.who,row.text,'宫中公报',row.serial??npcActivitySerial(row.time)??xunSerial(state.time));
   }
-  const book=npcLifeBook(),ids=new Set(entries.map(row=>row.id));
-  book.news=book.news.filter(row=>!ids.has(row.id));
+  book.news=book.news.filter(row=>!accepted.has(row));
 }
 function npcLifePrompt(){
   const book=npcLifeBook();
