@@ -282,3 +282,61 @@ test('旧迁居指向第三人时，复核与答复之间任一处同键换人�
     assert.deepEqual(payments,point==='check'?[]:[receipt(0)]);
   }
 });
+
+function mixedReview(){
+  const f=withInk();
+  f.run(`state.turn=6;phase='EVENT_CHOICE';
+    const who='抱琴',payId='proxy-silver-5-1';
+    state.npcs[who]={name:who,rank:'宫女',known:true,servant:{role:'贴身宫女'}};
+    state.servantIds=[who];
+    const duty={t:'去问李太医',id:'dialogue-task-4-2',dialogueTask:{npc:who,scope:'ordinary',actor:'npc',stage:'working'}};
+    const money={id:payId,t:'转送',proxyGift:{payer:'player',carrier:who,target:id,amount:2,gift:true},work:{due:6}};
+    state.pending=[money,duty];state.inventory=[{name:'荷包',count:1,note:'玉扣'}];
+    const lines=[{who:'me',listener:who,text:'原来的钱还我。荷包给你，再替我去问问膳房。'},
+      {who:'npc',name:who,text:'荷包我领了。膳房的事我去办。李太医那里还没有消息。'},
+      {who:'narr',text:'她把两锭银子放回你手上。'}];
+    sceneCtx={who,lines,cast:[who]};const context=sceneCtx;
+    const rows=Game.sceneItemReviewRows(sceneCtx),orders=[{ref:'T1',row:duty}];
+    const items=Game.sceneItemCandidates(sceneCtx,rows),fields=['dialogueFacts','taskUpdates','dialogueGifts','sceneItemTransfers'];
+    const check=()=>reviewDialogueRecord(state,context,rows,orders,items,fields,[]);`);
+  const cash={deliveryId:'proxy-silver-5-1',status:'returned',line:'L3'};
+  const receipt={id:'I1',recipient:'抱琴',item:'荷包',line:'L1',answerLine:'L2',gift:true,status:'accepted',count:1};
+  const original={dialogueFacts:[],dialogueGifts:[],itemTransfers:[],payments:[],deliveryResults:[cash],
+    playerItemTransfers:[{...receipt,answerLine:'L40'}],taskUpdates:[
+      {op:'accept',scope:'inquiry',part:2,nonSilver:true,topic:'问膳房',line:'L2',basis:'L1',effective:true,wait:1},
+      {id:'T1',op:'done',stage:'done',line:'L2'}]};
+  const fixed={itemTransfers:[],playerItemTransfers:[receipt],payments:[],
+    deliveryResults:[{...cash,line:'L2',actionLine:'L3'}],taskClosures:[{id:'T1',stage:'unchanged'}],
+    routes:[{ref:1,kind:'task',effective:true,scope:'inquiry',origin:'L1',part:2}]};
+  return {...f,original,fixed};
+}
+test('四种复核缺口同场只补一次，交物和退款各归原行，另一件差事不随退款终结',async()=>{
+  for(const scenario of ['normal','partial','limit','stale','offline']){
+    const {run,calls,reply,original,fixed,payments}=mixedReview();
+    const result=run('check()');
+    reply(original);await drain();
+    assert.equal(calls.length,2,scenario);
+    const form=calls[1].form,data=JSON.parse(form.messages.at(-1).content);
+    assert.deepEqual(new Set(data.fields),new Set(['deliveryResults','routes','payments','taskClosures','itemTransfers','playerItemTransfers']));
+    assert.equal(form.actionId,calls[0].form.actionId);
+    assert.equal(data.orders[0].narrationLines[0].witnesses[0].line,'L2');
+    assert.equal(data.candidates[0].id,'T1');
+    assert.equal(data.rows.length,3);
+    assert.equal(data.taskOrders[0].topic,'去问李太医');
+    assert.ok(form.max_tokens<=2300);
+    if(scenario==='stale')run('sceneCtx=null');
+    if(scenario==='partial')fixed.playerItemTransfers=[{...fixed.playerItemTransfers[0],answerLine:'L8'}];
+    if(scenario==='limit')fixed.deliveryResults=original.deliveryResults;
+    if(scenario==='offline')calls[1].fail();else reply(fixed);
+    await drain();
+    assert.equal(calls.length,2,scenario);
+    const review=await result;
+    assert.equal(payments.length,0,'复核本身不扣款');
+    if(scenario==='stale'){assert.equal(review.result,undefined);continue}
+    const r=review.result;
+    assert.ok(!r.taskUpdates.some(t=>t.id==='T1'));
+    assert.equal(r.dialogueFacts.filter(x=>x.outcome==='returned').length,Number(!['limit','offline'].includes(scenario)));
+    assert.equal(r.sceneItemTransfers.length,Number(!['partial','offline'].includes(scenario)));
+    assert.ok(r.taskUpdates.some(t=>t.topic==='问膳房'));
+  }
+});
