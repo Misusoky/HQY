@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-514';
+const VERSION = 'hqy-515';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -28,21 +28,21 @@ const ASSETS = [
   './assets/ui/menu-marks/vessel.svg',
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
-  './js/content.js?v=514',
-  './js/rules.js?v=514',
+  './js/content.js?v=515',
+  './js/rules.js?v=515',
   './js/family-origins.js?v=487',
-  './js/outside-palace.js?v=514',
+  './js/outside-palace.js?v=515',
   './js/wardrobe.js?v=467',
   './js/social-visits.js?v=514',
   './js/storage.js?v=514',
   './js/trial.js?v=514',
-  './js/model.js?v=514',
+  './js/model.js?v=515',
   './js/sfx.js?v=216',
   './js/ui.js?v=514',
   './js/outside-talk.js?v=514',
   './js/forbidden-romance.js?v=514',
   './js/romance-risk.js?v=514',
-  './js/romance-model.js?v=514',
+  './js/romance-model.js?v=515',
   './js/romance-talk.js?v=514',
   './js/dev-numbers.js?v=493',
   './css/dev-numbers.css?v=172',
@@ -64,7 +64,7 @@ const ASSETS = [
   './js/studio-practice.js?v=513',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=514',
-  './js/game.js?v=514',
+  './js/game.js?v=515',
   './js/panel-guides.js?v=514',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=514',
