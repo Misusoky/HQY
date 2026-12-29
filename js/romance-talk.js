@@ -306,7 +306,7 @@ const RomanceTalk=(()=>{
   }
   function render(){
     const x=sceneCtx.romance,p=x.session?.p;
-    const req=sceneCtx.miaoyan,canRetry=req&&req.frame===miaoyanFrame(sceneCtx)&&!req.strategy;
+    const req=sceneCtx.miaoyan,canRetry=miaoyanCurrent(req,miaoyanFrame(sceneCtx),false);
     const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const option=(kind,text)=>'<button type="button" class="chat-tool" onclick="RomanceTalk.stage(\''+kind+'\')">'+text+'</button>';
     const menu=p?'<button type="button" id="chatInterTrigger" class="chat-tool gift" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>'+

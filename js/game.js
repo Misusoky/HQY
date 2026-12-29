@@ -2024,7 +2024,7 @@ const MIAOYAN_STYLES=Object.freeze({
   '阴阳':'礼数不失，话里带刺，只针对真实言行，不捏造把柄。'
 });
 const MIAOYAN_TOPICS=Object.freeze({
-  'NPC':'以所选已知人物为谈资，仍然向眼前的说话对象开口。不把所选人物当成在场，不擅定双方认识、关系或经历；未知近况时只写对该人物的询问，不把未发生之事当成听说、看见或已经约定。',
+  'NPC':'以所选已知人物为谈资，同名标号只供辨认，仍然向眼前的说话对象开口。不把所选人物当成在场，不擅定双方认识、关系或经历；未知近况时只写对该人物的询问，不把未发生之事当成听说、看见或已经约定。',
   '近况':'关心眼前之人近日的日常、差事、处境或真实已知近事，找一个具体但未谈透的切口；不凭空认定他刚办过某件事。',
   '随便聊聊':'根据眼前场合、真实来往、玩家性情展开一句自然有趣的新话头，可聊共同兴趣或能从当下实际情境想到的事，不总是客套或重复上一句。',
   '追问':'针对眼前对方刚说的话里尚未解释清楚的一个具体细节，顺势追问原因、条件或后续；不重复已明确回答的问题，也不凭空认定新事实。',
@@ -2056,32 +2056,64 @@ function miaoyanAddress(who){
   const a=sceneAddress(who);
   if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称};
 }
-// 只列已经知晓的人物；选择 NPC 是聊及此人，不是切换在场听者。
-function miaoyanKnownPeople(s){
+// 谈资和听者分开。只把已知姓名和公开身份交给输入区，原件留在本地检查换人。
+function miaoyanDirectory(s){
   const rows=[],npcs=s?.npcs||{},consorts=new Set(palaceConsortIds(s));
-  if(s?.emperor&&!Object.keys(npcs).some(id=>isEmperorInSave(s,id)))rows.push({id:'皇帝',name:'皇帝'});
+  const heirs=(s?.heirs||[]).filter(h=>h?.name),children=new Set(heirs.map(h=>h.name));
+  const keys=new Set(),labels=new Map();
+  const add=(key,name,ref,role='',alias=null)=>{
+    let id=key;
+    for(let i=2;keys.has(id);i++)id=key+'#'+i;
+    keys.add(id);labels.set(name,(labels.get(name)||0)+1);
+    rows.push({id,name,ref,role,alias});
+  };
+  if(s?.emperor&&!s.emperor.dead&&!s.world?.emperor?.dead&&!Object.keys(npcs).some(id=>isEmperorInSave(s,id)))
+    add('皇帝','皇帝',s.world?.emperor||s.emperor);
   for(const [id,n] of Object.entries(npcs)){
-    if(['已故','离宫'].includes(npcStoryExit(s,id,n))||id===s?.protagonist?.name)continue;
-    if(!n?.known&&!n?.servant&&!s?.servantIds?.includes(id)&&!s?.protagonist?.maids?.includes(id)&&
+    if(!n||['已故','离宫'].includes(npcStoryExit(s,id,n))||id===s?.protagonist?.name)continue;
+    if(children.has(id)&&['皇嗣','皇子','皇女','公主'].includes(n.rank))continue;
+    if(!n.known&&!s?.servantIds?.includes(id)&&!s?.protagonist?.maids?.includes(id)&&
       !consorts.has(id)&&!Object.hasOwn(s?.relationships||{},id)&&!palaceStaffInfo(s,id)?.public&&
       !isEmperorInSave(s,id)&&!isDowagerOf(s,id))continue;
-    rows.push({id,name:npcLifeName(id,s)||n.name||id});
+    add(id,npcLifeName(id,s)||n.name||id,n,n.rank?courtLabel(n.rank,id,s):'');
   }
-  for(const h of s?.heirs||[])if(h?.name&&!h.dead&&h.alive!==false&&npcStoryExit(s,h.name)!=='已故')
-    rows.push({id:'heir:'+h.name,name:h.name+' · '+(h.gender||'皇嗣')});
+  for(const h of heirs)if(!heirExit(s,h))
+    add('heir:'+(h.id||h.name),h.name+' · '+(h.gender||'皇嗣'),h,'',npcs[h.name]||null);
   const home=s?.familyHouse;
   if(home){
-    for(const [i,p] of (home.people||[]).entries())if(p&&(p.name||p.role)&&p.status!=='已故'&&!p.dead&&p.alive!==false)
-      rows.push({id:'kin:'+i,name:[p.name,p.role].filter(Boolean).join(' · ')});
+    for(const [i,p] of (home.people||[]).entries())if(p&&(p.name||p.role)&&p.status!=='已故'&&!p.dead&&p.alive!==false&&
+      !(home.customFamilyV===1&&customFamilyContact(p)==='dead'))
+      add('kin:'+i,[p.name,p.role].filter(Boolean).join(' · '),p);
     if(typeof OutsidePalace!=='undefined')for(const id of Object.keys(home.friends||{}).filter(OutsidePalace.isFriend)){
       const p=OutsidePalace.person(home,id);
-      if(p&&!p.dead&&p.alive!==false&&p.status!=='已故')rows.push({id:'outside:'+id,name:[p.name,p.role].filter(Boolean).join(' · ')});
+      if(p&&!p.dead&&p.alive!==false&&p.status!=='已故')add('outside:'+id,[p.name,p.role].filter(Boolean).join(' · '),p);
     }
   }
   if(typeof Romance!=='undefined')for(const id of Romance.directory(s)||[]){
-    const p=Romance.person(s,id);if(p&&!Romance.dead(s,id))rows.push({id,name:p.name+' · '+p.rank});
+    const p=Romance.person(s,id);if(p&&!p.invalid&&!Romance.dead(s,id))add(id,p.name+' · '+p.rank,p);
   }
-  return [...new Map(rows.map(r=>[r.name,r])).values()];
+  const used=new Set();
+  for(const row of rows){
+    const base=labels.get(row.name)>1&&row.role?row.name+' · '+row.role:row.name;
+    row.name=base;
+    for(let i=2;used.has(row.name);i++)row.name=base+'（'+i+'）';
+    used.add(row.name);
+  }
+  return rows;
+}
+function miaoyanKnownPeople(s){
+  return miaoyanDirectory(s).map(({id,name})=>({id,name}));
+}
+function miaoyanSubject(s,id){
+  const find=()=>miaoyanDirectory(s).find(r=>r.id===id);
+  const person=find();
+  if(!person)return null;
+  const {name,role,ref,alias}=person;
+  return {id,name,current:()=>{
+    if(state!==s)return false;
+    const next=find();
+    return !!next&&next.ref===ref&&next.alias===alias&&next.name===name&&next.role===role;
+  }};
 }
 function miaoyanSelection(ctx){
   const frame=miaoyanFrame(ctx);
@@ -2091,8 +2123,8 @@ function miaoyanSelection(ctx){
 }
 function miaoyanMenuHtml(ctx){
   const pick=miaoyanSelection(ctx),people=miaoyanKnownPeople(state);
-  const person=people.some(r=>r.id===pick.npc)?pick.npc:'';
-  if(pick.topic==='NPC'&&!person){pick.topic='';pick.npc=''}
+  if(pick.topic==='NPC'&&!pick.subject?.current())Object.assign(pick,{topic:'',npc:'',subject:null});
+  const person=pick.npc;
   const topic=Object.keys(MIAOYAN_TOPICS).filter(t=>t!=='NPC').map(t=>`<button type="button" data-miao-topic="${t}" class="chat-tool" aria-pressed="${pick.topic===t}" onclick="Game.pickMiaoyanTopic('${t}')">${t}</button>`).join('');
   const menu=Object.keys(MIAOYAN_STYLES).map(t=>`<button type="button" data-miao-style="${t}" class="chat-tool" aria-pressed="${pick.attitude===t}" onclick="Game.pickMiaoyanStyle('${t}')">${t}</button>`).join('');
   return '<button type="button" class="chat-tool gift" id="chatMiaoTrigger" aria-controls="chatMiaoMenu" aria-expanded="false" onclick="Game.openMiaoyan()">妙言</button>'+
@@ -2145,7 +2177,8 @@ function miaoyanListener(ctx){
   const n=state?.npcs?.[id];
   return {id,role,name:role?.name||npcLifeName(id,state)||who,
     rank:role?.rank||(n?.rank?courtLabel(n.rank,id,state):undefined),
-    gone:ctx?.departed?.includes(id)||!!(n&&npcStoryExit(state,id,n))};
+    gone:ctx?.departed?.includes(id)||!!(n&&npcStoryExit(state,id,n))||
+      !!(role&&typeof Romance!=='undefined'&&!Romance.ongoing(state,ctx.romance.session))};
 }
 function miaoyanFrame(ctx){
   const actor=miaoyanListener(ctx),p=state?.protagonist;
@@ -2155,6 +2188,10 @@ function miaoyanFrame(ctx){
     ctx?.intrigue?.key,ctx?.scheme?.id,ctx?.investigation?.id,ctx?.investigation?.stepId,ctx?.supplyHearing?.id,
     ctx?.courtCaseId,ctx?.plotId,ctx?.plotIds,sceneReplyFrame(ctx),
     (ctx?.lines||[]).slice(-24).map(r=>[r.name,sceneLineAudience(r),sceneUnverified(r),r.who,r.text,r.act,r.layoutHelp])]);
+}
+function miaoyanCurrent(req,frame,allowStrategy=true){
+  return !!req&&req.frame===frame&&(!req.strategy||allowStrategy)&&(!req.sameCast||req.sameCast())&&
+    (!req.subject||req.subject.current());
 }
 function miaoyanRetryLabel(req){
   return req?.strategy?'按「'+req.style+'」重新拟一句':req?.style==='润色'?'按原稿重新润色':'换一句';
@@ -6987,8 +7024,8 @@ const Game={
     const strategy=strategyScene(state,sceneCtx,visitor);
     const req=sceneCtx?.miaoyan;
     const draftFrame=miaoyanFrame(sceneCtx),previous=sceneEditors.get(sceneCtx);
-    const draft=previous?.frame===draftFrame?previous.input?.value:undefined;
-    const canRetry=req&&req.frame===draftFrame&&(!req.sameCast||req.sameCast())&&(!req.strategy||strategy);
+    const draft=previous?.frame===draftFrame&&previous.sameCast()?previous.input?.value:undefined;
+    const canRetry=miaoyanCurrent(req,draftFrame,!!strategy);
     const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const entry=strategy?interItem('strategy','锦囊',' id="chatStrategyTrigger" aria-controls="chatStrategyMenu" aria-expanded="false"'):'';
     const actions=(hearing||inquiry?'':interMenu)+entry;
@@ -7008,7 +7045,7 @@ const Game={
     const input=$('#chatInput');
     if(input&&draft!=null)input.value=draft;
     if(previous&&input!==previous.input)req?.controller?.abort();
-    if(sceneCtx)sceneEditors.set(sceneCtx,{frame:draftFrame,input});
+    if(sceneCtx)sceneEditors.set(sceneCtx,{frame:draftFrame,input,sameCast:dialogueCastGuard(state,sceneCtx)});
     this.renderActChip();
   },
   openMiaoyan(){
@@ -7023,7 +7060,7 @@ const Game={
     if(!menu||!trigger)return;
     if(!menu.hidden){this.closeChatMenu(kind);return}
     const req=sceneCtx?.miaoyan;
-    if(kind!=='inter'&&req?.busy&&req.frame===miaoyanFrame(sceneCtx)){
+    if(kind!=='inter'&&req?.busy&&miaoyanCurrent(req,miaoyanFrame(sceneCtx))){
       toast(req.strategy?'正在斟酌锦囊':'正在斟酌妙言');return;
     }
     for(const k of Object.keys(CHAT_MENUS))if(k!==kind)this.closeChatMenu(k,false);
@@ -7078,12 +7115,13 @@ const Game={
   },
   pickMiaoyanTopic(topic){
     if(!sceneCtx||!['近况','随便聊聊','追问','反驳','告退'].includes(topic))return;
-    const pick=miaoyanSelection(sceneCtx);Object.assign(pick,{topic:pick.topic===topic?'':topic,npc:''});this.refreshMiaoyanPick();
+    const pick=miaoyanSelection(sceneCtx);Object.assign(pick,{topic:pick.topic===topic?'':topic,npc:'',subject:null});this.refreshMiaoyanPick();
   },
   pickMiaoyanNpc(id){
     if(!sceneCtx)return;
-    if(id&&!miaoyanKnownPeople(state).some(p=>p.id===id))return;
-    Object.assign(miaoyanSelection(sceneCtx),{topic:id?'NPC':'',npc:id});this.refreshMiaoyanPick();
+    const subject=id?miaoyanSubject(state,id):null;
+    if(id&&!subject)return;
+    Object.assign(miaoyanSelection(sceneCtx),{topic:id?'NPC':'',npc:id,subject});this.refreshMiaoyanPick();
   },
   pickMiaoyanStyle(style){
     if(!sceneCtx||!Object.hasOwn(MIAOYAN_STYLES,style))return;
@@ -7097,8 +7135,8 @@ const Game={
     if(gone||ctx.heirFamily||ctx.outside)return;
     const frame=miaoyanFrame(ctx);
     let req=ctx.miaoyan;
-    if(req?.busy&&req.frame===frame)return;
-    if(!style&&(req?.frame!==frame||req.sameCast&&!req.sameCast()))return;
+    if(req?.busy&&miaoyanCurrent(req,frame))return;
+    if(!style&&!miaoyanCurrent(req,frame))return;
     const selected=style||req.style;
     const strategy=Object.hasOwn(STRATEGY_TIPS,selected);
     const privateScene=!!ctx.romance;
@@ -7118,8 +7156,10 @@ const Game={
       if(style==='润色'&&!original.trim()){this.closeMiaoyan();toast('先写一句，再点润色');return}
       if(style==='润色'&&original.length>(privateScene?500:1500)){this.closeMiaoyan();toast('这段有点长，先选一小段来润色');return}
       const pick=miaoyanSelection(ctx);
-      const person=style==='拟一句'&&pick.topic==='NPC'?miaoyanKnownPeople(state).find(p=>p.id===pick.npc):null;
-      if(style==='拟一句'&&pick.topic==='NPC'&&!person){toast('请先选择人物');return}
+      const person=style==='拟一句'&&pick.topic==='NPC'?pick.subject:null;
+      if(style==='拟一句'&&pick.topic==='NPC'&&!person?.current()){
+        this.pickMiaoyanNpc('');toast('所选人物已有变化，请重新选择。');return;
+      }
       const dialogue=(ctx.lines||[]).filter(l=>['npc','me','narr','quote'].includes(l.who)).slice(-24)
         .map(l=>({...draftDialogueRow(l),人物:role&&l.name===ctx.who?role.name:l.name,
           听者:privateScene?undefined:sceneLineAudience(l),动作:typeof l.act==='string'?l.act:undefined,
@@ -7137,7 +7177,7 @@ const Game={
         '主控来历·玩家原稿':privateScene?normalizeFamilyBackstory(state.protagonist?.familyBackstory):undefined,
         夜话:ctx.night?{时辰:ctx.meta.when,缘由:CHAMBER_REASONS[ctx.night.source],分寸:'仍在寝殿，不写离场。不得代为同意或编造亲近，润色保留原意。'}:undefined,
         原草稿:style==='润色'?original:undefined});
-      req={frame,style,prompt,busy:false,maxChars:style==='润色'?Math.max(1500,Array.from(original.trim()).length+40):1500};
+      req={frame,style,prompt,subject:person,busy:false,maxChars:style==='润色'?Math.max(1500,Array.from(original.trim()).length+40):1500};
     }
     req={...req,busy:false,controller:null,sameCast:dialogueCastGuard(owner,ctx)};
     ctx.miaoyan=req;
@@ -7152,7 +7192,7 @@ const Game={
     req.busy=true;
     const draft=watchDraftEditor(editor),ink={};
     req.controller=draft.controller;
-    const active=()=>state===owner&&sceneCtx===ctx&&phase==='EVENT_CHOICE'&&ctx.miaoyan===req&&req.sameCast()&&miaoyanFrame(ctx)===frame;
+    const active=()=>state===owner&&sceneCtx===ctx&&phase==='EVENT_CHOICE'&&ctx.miaoyan===req&&miaoyanCurrent(req,miaoyanFrame(ctx));
     const current=()=>active()&&!draft.controller?.signal.aborted&&ctx.pendingAct===pending&&$('#chatInput')===editor;
     try{
       const raw=await callModel(req.prompt,{deferInk:ink,signal:req.controller?.signal,expect:'miaoyan',privateLife:privateScene,background:true,noStream:true,noRetry:true,timeoutMs:25000,maxTokens:1000,

@@ -86,3 +86,57 @@ test('旧妙言不能落到字句未变但受话人、可信度或同名人物�
     assert.equal(run('msgs.length'),1,update);
   }
 });
+
+test('谈资按身份键保留同名异人，只合并双重登记的同一皇嗣，不显示已退场皇嗣和无从知晓的宫人',()=>{
+  const {run,json}=chat();
+  run(`state.npcs.药房={name:'青荷',rank:'太医',known:true};
+    state.npcs.绣房={name:'青荷',rank:'宫女',known:true,privatePlan:'藏在绣架下的私信'};
+    state.npcs.绣房乙={name:'青荷',rank:'宫女',known:true};
+    state.npcs.陌生={name:'另宫暗线',rank:'宫女',servant:{role:'maid'},known:false};
+    state.heirs=[{name:'文成',id:'h-one',gender:'皇子'},{name:'昭文',id:'h-two',left:true},
+      {name:'文华',id:'h-three',gender:'皇女',dead:true}];
+    for(const h of state.heirs)state.npcs[h.name]={name:h.name,rank:'皇嗣',known:true};
+    state.familyHouse={people:[{name:'青荷',role:'族姊'}]};
+    const people=miaoyanKnownPeople(state);`);
+  const people=json('people'),duplicates=people.filter(p=>p.name.includes('青荷'));
+  assert.equal(duplicates.length,4);
+  assert.equal(new Set(duplicates.map(p=>p.name)).size,4);
+  assert.equal(people.filter(p=>p.name.includes('文成')).length,1);
+  assert.match(people.find(p=>p.name.includes('文成')).name,/皇子/);
+  assert.ok(duplicates.find(p=>p.id==='药房').name.includes('太医'));
+  assert.equal(people.length,new Set(people.map(p=>p.id)).size);
+  assert.doesNotMatch(JSON.stringify(people)+run('miaoyanMenuHtml(sceneCtx)'),/昭文|文华|另宫暗线|藏在绣架/);
+});
+test('已选谈资改名、换人、去世、出宫、失去可见身份后不能沿用旧稿或重试。收件人始终是当前听者',async()=>{
+  for(const [selector,change] of [["'药房'",'state.npcs.药房={...state.npcs.药房}'],["'药房'",'state.npcs.药房.left=true'],
+    ["'药房'","state.npcs.药房.name='青瑶'"],["'药房'",'state.npcs.药房.dead=true'],
+    ["'药房'","state.npcs.药房.known=false;state.npcs.药房.rank='宫女'"],
+    ["'kin:0'",'state.familyHouse.people[0]={...state.familyHouse.people[0]}'],
+    ["'outside:eastMarket'",'state.familyHouse.friends.eastMarket.status="已故"'],
+    ["who('文成')",'state.heirs[0]={...state.heirs[0]}'],["who('文成')",'state.heirs[0].left=true']]){
+    const {run,node}=chat();
+    run(`state.npcs.药房={name:'青荷',rank:'太医',known:true};
+      state.familyHouse={people:[{name:'青荷',role:'族姊'}],friends:{eastMarket:{name:'绣坊来客',role:'掌柜'}}};
+      state.heirs=[{id:'c',name:'文成',gender:'皇子'}];const who=key=>miaoyanKnownPeople(state).find(p=>p.name.includes(key)).id;
+      Game.pickMiaoyanNpc(${selector})`);
+    const draft=run("Game.makeMiaoyan('拟一句')");
+    assert.equal(run('msgs[0].说话对象'),'陆令仪');
+    assert.ok(run('msgs[0].谈及人物'));
+    run(change+`;answer(JSON.stringify({reply:'又听到一件事。'}))`);await draft;
+    assert.equal(node('#chatInput').value,'一枝白的。',change);
+    assert.equal(node('#chatMiaoRetry').hidden,true,change);
+    run("Game.makeMiaoyan()");
+    assert.equal(run('msgs.length'),1,change);
+  }
+});
+test('先选人物后换档内同键人，需要重新选谈资。无关人事变化不影响拟稿',async()=>{
+  const {run,node}=chat();
+  run(`state.npcs.药房={name:'青荷',rank:'太医',known:true};state.npcs.绣房={name:'青荷',rank:'宫女',known:true};
+    Game.pickMiaoyanNpc('药房');state.npcs.药房={...state.npcs.药房};Game.makeMiaoyan('拟一句')`);
+  assert.equal(run('msgs.length'),0);
+  run("Game.pickMiaoyanNpc('药房')");
+  const task=run("Game.makeMiaoyan('拟一句')");
+  assert.match(run('msgs[0].谈及人物'),/青荷.*太医/);
+  run("state.npcs.秋荷={...state.npcs.秋荷};answer(JSON.stringify({reply:'青荷太医今日当值吗？'}))");await task;
+  assert.equal(node('#chatInput').value,'青荷太医今日当值吗？');
+});
