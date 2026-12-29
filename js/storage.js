@@ -249,6 +249,27 @@ function persistCurrent(){
 function saveHistoryValid(records){
   return Array.isArray(records)&&records.every(h=>h&&typeof h==='object'&&!Array.isArray(h));
 }
+// v381 合成档可能只有月俸说明，没有现银。旧积分只在本人没有余额时接手一次。
+function savedBalances(s){
+  const amount=raw=>{
+    if(raw==null||raw==='')return 0;
+    if(typeof raw==='number')return raw;
+    if(typeof raw==='string'&&/^\d+(?:\.\d+)?$/.test(raw.trim()))return Number(raw);
+    return NaN;
+  };
+  const p=s?.protagonist;
+  const points=amount(p?.points??s?.system?.points);
+  const silver=amount(p?.silver);
+  if(!Number.isSafeInteger(points)||points<0||silver<0||!Number.isSafeInteger(Math.round(silver*100)))return null;
+  return {points,silver};
+}
+function restoreBalances(s){
+  const balances=savedBalances(s);
+  if(!balances)throw Error('存档银两或积分异常，未载入');
+  s.protagonist.silver=roundSilver(balances.silver);
+  s.protagonist.points=balances.points;
+  if(s.system&&typeof s.system==='object')delete s.system.points;
+}
 function readSave(data,allowBare=false){
   if(data?.format==='hqy-court-1'||data?.format==='hqy-court-2'){
     if(!data.courtSave?.state?.courtTable)throw Error('自定义位份表缺失');
@@ -256,6 +277,7 @@ function readSave(data,allowBare=false){
   }
   const s=data?.state??(allowBare?data:null);
   if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
+  if(!savedBalances(s))throw Error('存档银两或积分异常，未载入');
   const records=data.history??[];
   if(!saveHistoryValid(records))throw new Error('存档历史格式异常');
   const start=data.xunStart;
@@ -268,7 +290,7 @@ function readSave(data,allowBare=false){
   }
   return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&
     typeof start.state.protagonist==='object'&&!Array.isArray(start.state.protagonist)&&
-    sameSaveRun(s,start.state)&&saveHistoryValid(start.history)?{state:start.state,history:start.history}:null};
+    sameSaveRun(s,start.state)&&savedBalances(start.state)&&saveHistoryValid(start.history)?{state:start.state,history:start.history}:null};
 }
 function releaseFittingItems(s){
   if(typeof Wardrobe!=='undefined')Wardrobe.restore(s);
@@ -286,6 +308,7 @@ function restoreSave(p,writeCurrent=true){
   // 没有精力字段的旧档会换算旬号。两份各换算一次，迁移后仍须同局同旬。
   const start=p.xunStart;
   if(start?.state&&!Object.hasOwn(start.state,'energy'))normalizeState(start.state);
+  else if(start?.state)restoreBalances(start.state);
   const checkpoint=currentXunCheckpoint(next,start||null);
   releaseFittingItems(checkpoint?.state);
   removeCompletedPlotItems(next);
@@ -727,6 +750,8 @@ function normalizeChamberNight(s){
   if(!chamberOffer(n,s)||last?.who!=='npc'||!last.evidence.some(e=>e.type==='say'&&e.text.trim()&&last.text.includes(e.text)))delete n.offer;
 }
 function normalizeState(s){
+  s.protagonist=s.protagonist||{};
+  restoreBalances(s);
   normalizeLayoutResults(s);
   normalizeTopGrant(s);
   normalizeCourtRankChoice(s);
@@ -869,7 +894,7 @@ function normalizeState(s){
   ensureNpcRealNames(s); // 旧档人物补本名；已有本名不覆盖
   normalizePalaceBonds(s);
   for(const [id,n] of Object.entries(s.npcs))ensureConsortVitality(id,n);
-  s.protagonist=s.protagonist||{};s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
+  s.protagonist.attributes=s.protagonist.attributes||{};s.protagonist.skills=s.protagonist.skills||{};
   s.world=(s.world&&typeof s.world==='object')?s.world:{};
   if(s.world.emperor!=null&&typeof s.world.emperor!=='object')delete s.world.emperor; // 旧档脏数据兜底
   if(s.world.emperor&&s.world.emperor.persona!=null){ // 帝设（玩家亲撰）：统一截断一千字
@@ -880,9 +905,6 @@ function normalizeState(s){
   if(typeof s.protagonist.maids==='string')s.protagonist.maids=s.protagonist.maids.split(/[、,，\s]+/).filter(Boolean);
   if(!Array.isArray(s.protagonist.maids))s.protagonist.maids=[];
   try{ensureServants(s)}catch(e){console.warn('[宫人] 归一失败',e)} // 旧档：配属宫女与掌事迁进宫人账；新档：补齐缺项
-  // 商城、积分小窗与旧档统一读取主控余额。两处都存在时绝不相加。
-  if(s.protagonist.points==null&&Number.isFinite(s.system?.points))s.protagonist.points=s.system.points;
-  if(s.system)delete s.system.points;
   if(s.protagonist.emperorPersona&&!s.world?.emperor?.persona&&s.world?.emperor)
     s.world.emperor.persona=String(s.protagonist.emperorPersona).slice(0,1000);
   delete s.protagonist.emperorPersona;

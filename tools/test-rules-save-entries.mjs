@@ -231,3 +231,42 @@ test('在确认覆盖的窗口里改读另一档，刚完成解析的 JSON 不�
   assert.deepEqual(json('archive()'),['third','third','first','third']);
   assert.equal(run('Game._saveImport'),null);
 });
+
+test('封面、自动、手动与文件导入的现银和积分用同一口径，缺余额不会根据月俸补钱',()=>{
+  for(const entry of entries){
+    const {run,json}=saves();
+    run(`cleanStart();state.protagonist.salary='每月20两，月初份例领取';
+      delete state.protagonist.silver;state.system.points=100;state.protagonist.points=0;
+      const older=record(state);
+      begin('${entry}',older);`);
+    assert.deepEqual(json('[state.protagonist.silver,state.protagonist.points,state.system.points??null]'),[0,0,null],entry);
+    run(`state.protagonist.silver='13.20';delete state.protagonist.points;state.system.points='37';
+      const partial=record(state);begin('${entry}',partial);
+      state.protagonist.silver+=0.1;state.protagonist.points+=4;
+      const after=record(state);begin('${entry}',after);`);
+    assert.deepEqual(json('[state.protagonist.silver,state.protagonist.points,state.system.points??null]'),[13.3,41,null],entry);
+  }
+});
+test('无效余额拒绝覆盖当前及自动档。损坏的旬首余额也不能被带回本旬',()=>{
+  const {run,json}=saves();
+  run(`cleanStart();state.noticeRunId='bal';const player=state.protagonist;
+    player.silver=11.25;player.points=9;const good=record(state);
+    localStorage.setItem(SV.cur,good);localStorage.setItem(SV.auto,good);
+    const bad=(key,value)=>{
+      const data=JSON.parse(good);data.state.protagonist[key]=value;
+      file(JSON.stringify(data)).finish();
+      return state.protagonist===player&&localStorage.getItem(SV.cur)===good&&localStorage.getItem(SV.auto)===good;
+    }`);
+  for(const [key,value] of [['points',1.5],['points',-8],['points',[]],['silver',false],['silver','30两'],
+    ['silver','Infinity'],['silver',{}],['silver',-1],['silver',1e30]]){
+    assert.ok(run('bad('+JSON.stringify(key)+','+JSON.stringify(value)+')'));
+    assert.match(run('notes.at(-1)'),/银两或积分异常/);
+  }
+  assert.equal(run('prompts'),0);
+  run(`const savedStart=JSON.parse(good);savedStart.state.protagonist.points=-22;
+    const payload=JSON.stringify({...JSON.parse(good),xunStart:savedStart});begin('import',payload)`);
+  assert.deepEqual(json('[state.protagonist.points,safePoint.state.protagonist.points,state.protagonist.silver]'),[9,9,11.25]);
+  run(`delete savedStart.state.protagonist.points;savedStart.state.system.points=5;delete savedStart.state.protagonist.silver;
+    const legacyStart=JSON.stringify({...JSON.parse(good),xunStart:savedStart});begin('import',legacyStart)`);
+  assert.deepEqual(json('[state.protagonist.points,safePoint.state.protagonist.points,safePoint.state.protagonist.silver]'),[9,5,0]);
+});
