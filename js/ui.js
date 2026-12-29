@@ -1269,10 +1269,11 @@ const UI={
       ${archive}`;
   },
   gongLeveragesHtml(){
+    const names=leverageChoiceNames(state);
     const items=spyLeverageRows().filter(x=>x?.id&&spyLeverageByKey(pendingKey(x))===x).sort((a,b)=>(b.createdTurn||0)-(a.createdTurn||0));
     const list=items.map(item=>{
       const {npc,goal,level,forgery}=item.spyLeverage;
-      const title=dispName(npc);
+      const title=names.get(npc)||dispName(npc);
       const evidence=leverageEvidenceRows(item);
       const subject=!level&&!evidence.length?item.spyLeverage.fact.slice(0,32):item.t||forgery?.title||'把柄';
       return `<button type="button" class="itemrow" data-key="${escAttr(pendingKey(item))}" onclick="UI.goSheet('把柄详情',this.dataset.key)">
@@ -1284,12 +1285,13 @@ const UI={
   },
   sheetForgeLeverage(){
     const wisdom=wisdomOf(state);
-    const targets=Object.keys(state.npcs||{}).filter(id=>eligibleForgeryTarget(state,id))
+    const names=leverageChoiceNames(state);
+    const targets=[...names.keys()]
       .sort((a,b)=>rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
-    const used=state.lastForgeryTurn===(Number(state.turn)||0);
-    const unavailable=used||!targets.length||wisdom<FORGED_LEVERAGE_TIERS[1].wisdom||state.energy<FORGED_LEVERAGE_TIERS[1].cost;
+    const {used,available}=forgeryTierState(state,1);
+    const unavailable=phase!=='FOCUS_SELECT'||!targets.length||!available;
     const rows=[1,2].map(level=>{
-      const tier=FORGED_LEVERAGE_TIERS[level],locked=wisdom<tier.wisdom,tooTired=state.energy<tier.cost;
+      const tier=forgeryTierState(state,level),{locked,tooTired}=tier;
       const name=level===1?'一级':'二级';
       return `<label class="itemrow"><span><input type="radio" name="forgeTier" value="${level}" required ${unavailable||locked||tooTired?'disabled':''}> ${name}</span>
         <span class="cnt">慧心 ${tier.wisdom} · 精力 −${tier.cost}${locked?' · 未解锁':tooTired?' · 精力不足':''}</span></label>`;
@@ -1299,7 +1301,7 @@ const UI={
         <div class="sec-cap">伪造把柄</div><div class="itemrow"><span>慧心</span><span class="cnt">${wisdom}</span></div>
         <label class="sheet-note" for="forgeTarget">伪造对象</label>
         <div class="leverage-goal-select"><select id="forgeTarget" name="target" class="leverage-goal-choice" required ${unavailable?'disabled':''}>
-          <option value="" disabled selected>选择对象</option>${targets.map(id=>`<option value="${escAttr(id)}">${esc(dispName(id))}</option>`).join('')}</select></div>
+          <option value="" disabled selected>选择对象</option>${targets.map(id=>`<option value="${escAttr(id)}">${esc(names.get(id))}</option>`).join('')}</select></div>
         <fieldset style="border:0;margin:0;padding:0;min-width:0"><legend class="sheet-note">把柄等级</legend>${rows}</fieldset>
         <div id="forgeDraftFields" hidden>
         <label class="sheet-note" for="forgeText">把柄内容</label>
@@ -1335,7 +1337,7 @@ const UI={
     this._leverageDraft={owner:state,key,id:selected.id,text:input.value,ally:selected.ally,effect:selected.effect};
     hint.textContent=layoutOdds(item)+'%';
   },
-  leverageGoalHtml(item,key){
+  leverageGoalHtml(item,key,names=leverageChoiceNames(state)){
     const goal=item.spyLeverage.goal,partner=layoutPartner(state,item);
     const draft=this._leverageDraft?.owner===state&&this._leverageDraft.key===key?this._leverageDraft:null;
     const id=draft?.id||'';
@@ -1354,7 +1356,7 @@ const UI={
       <label class="sheet-note" id="layoutAllyLabel" ${id==='bond'?'':'hidden'}>离间谁
         <span class="leverage-goal-select"><select id="layoutAlly" class="leverage-goal-choice" data-key="${escAttr(key)}" onchange="UI.updateLeverageGoal(this.dataset.key)">
           <option value="">${allies.length?'选择同派或已知盟友':'尚无合适人选'}</option>
-          ${allies.map(k=>`<option value="${escAttr(k)}" ${draft?.ally===k?'selected':''}>${esc(npcLifeName(k))}</option>`).join('')}
+          ${allies.map(k=>`<option value="${escAttr(k)}" ${draft?.ally===k?'selected':''}>${esc(names.get(k)||npcLifeName(k))}</option>`).join('')}
         </select></span>
       </label>
       <div id="intrigueCustom" ${needsText?'':'hidden'}><input id="intrigueGoal" class="inp" aria-label="写明布局目的" maxlength="48"
@@ -1392,10 +1394,10 @@ const UI={
   sheetLeverageDetail(key){
     const item=spyLeverageByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回把柄</button>';
     if(!item)return back+'<div class="sheet-note">这条把柄已不在册。</div>';
-      const {npc,fact,level,forgery}=item.spyLeverage;
-      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+dispName(npc))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
+      const {npc,fact,level,forgery}=item.spyLeverage,names=leverageChoiceNames(state);
+      return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+(names.get(npc)||dispName(npc)))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
         <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是你掌握的见闻，不等于已经当众查实。'}</div></div>
-        ${this.leverageGoalHtml(item,key)}
+        ${this.leverageGoalHtml(item,key,names)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
         <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} data-key="${escAttr(key)}" onclick="Game.settleLeverageNow(this.dataset.key,UI.pendingIntrigueGoal())">布局</button></div>
@@ -2174,6 +2176,7 @@ const UI={
     if(Game._shiftItem)Game.closeShiftCharm();
     Game._targetPick=null;
     Game._workshopDraft?.abort();
+    Game.cancelForgeryDraft?.();
     if($('#sheetTitle')?.textContent==='墨妙斋')studioResult=null;
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
@@ -2194,7 +2197,10 @@ const UI={
       if($('#sheet').classList.contains('on'))this.closeSheet();
       return LifeEndingUI.open();
     }
-    if(typeof Game!=='undefined')Game._workshopDraft?.abort();
+    if(typeof Game!=='undefined'){
+      Game._workshopDraft?.abort();
+      Game.cancelForgeryDraft?.();
+    }
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
     if(name==='局面')name='大事记';
     const title=$('#sheetTitle'),B=$('#sheetBody');
@@ -2225,7 +2231,10 @@ const UI={
     else if(name==='差事安排')B.innerHTML=this.sheetDutyCouncil(param);
     else if(name==='待办详情')B.innerHTML=this.sheetPendingDetail(param);
     else if(name==='情报详情')B.innerHTML=this.sheetCourtIntel(param);
-    else if(name==='伪造把柄')B.innerHTML=this.sheetForgeLeverage();
+    else if(name==='伪造把柄'){
+      B.innerHTML=this.sheetForgeLeverage();
+      Game.bindForgeryForm?.($('#forgeLeverageForm'));
+    }
     else if(name==='把柄详情')B.innerHTML=this.sheetLeverageDetail(param);
     else if(name==='提交待办物品')B.innerHTML=this.sheetPendingDelivery(param);
     else if(name==='暗流重案')B.innerHTML=this.sheetCourtCrisis();

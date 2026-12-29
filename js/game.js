@@ -66,7 +66,7 @@ function cancelInFlight(){
   if(typeof Achievements!=='undefined')Achievements.clearNotice?.();
   resetSessionNotes();
   Game._targetPick=null;
-  Game._forgedLeverageDraft?.controller?.abort();Game._forgedLeverageDraft=null;
+  Game.cancelForgeryDraft();
   if(Game._visitGate){
     Game._visitGate=null;
     document.getElementById?.('visitGateModal')?.classList.remove('on');
@@ -2218,11 +2218,11 @@ function miaoyanAddress(who){
 function miaoyanDirectory(s){
   const rows=[],npcs=s?.npcs||{},consorts=new Set(palaceConsortIds(s));
   const heirs=(s?.heirs||[]).filter(h=>h?.name),children=new Set(heirs.map(h=>h.name));
-  const keys=new Set(),labels=new Map();
+  const keys=new Set();
   const add=(key,name,ref,role='',alias=null)=>{
     let id=key;
     for(let i=2;keys.has(id);i++)id=key+'#'+i;
-    keys.add(id);labels.set(name,(labels.get(name)||0)+1);
+    keys.add(id);
     rows.push({id,name,ref,role,alias});
   };
   if(s?.emperor&&!s.emperor.dead&&!s.world?.emperor?.dead&&!Object.keys(npcs).some(id=>isEmperorInSave(s,id)))
@@ -2250,14 +2250,7 @@ function miaoyanDirectory(s){
   if(typeof Romance!=='undefined')for(const id of Romance.directory(s)||[]){
     const p=Romance.person(s,id);if(p&&!p.invalid&&!Romance.dead(s,id))add(id,p.name+' · '+p.rank,p);
   }
-  const used=new Set();
-  for(const row of rows){
-    const base=labels.get(row.name)>1&&row.role?row.name+' · '+row.role:row.name;
-    row.name=base;
-    for(let i=2;used.has(row.name);i++)row.name=base+'（'+i+'）';
-    used.add(row.name);
-  }
-  return rows;
+  return distinguishPersonNames(rows);
 }
 function miaoyanKnownPeople(s){
   return miaoyanDirectory(s).map(({id,name})=>({id,name}));
@@ -9193,6 +9186,32 @@ const Game={
       if(e.name!=='AbortError')this.handleCallErr(e);
     }
   },
+  _forgeryForms:new WeakMap(),
+  bindForgeryForm(form){
+    if(!form||!state)return;
+    const targets=new Map(Object.entries(state.npcs||{}).filter(([id])=>eligibleForgeryTarget(state,id))
+      .map(([id,n])=>[id,{n,title:dispName(id),rank:n.rank,person:n.realName}]));
+    const record={owner:state,turn:state.turn,epoch:runEpoch,targets};
+    this._forgeryForms.set(form,record);
+    return record;
+  },
+  forgeryFormCurrent(form,npc){
+    if(!state||phase!=='FOCUS_SELECT'||!form?.isConnected||$('#forgeLeverageForm')!==form||
+       !$('#sheet')?.classList.contains('on'))return false;
+    const record=this._forgeryForms.get(form)||this.bindForgeryForm(form);
+    if(record.owner!==state||record.turn!==state.turn||record.epoch!==runEpoch||record.submitted)return false;
+    if(!npc)return true;
+    const target=record.targets.get(npc),n=state.npcs?.[npc];
+    return !!n&&target?.n===n&&target.title===dispName(npc)&&target.rank===n.rank&&target.person===n.realName;
+  },
+  cancelForgeryDraft(form){
+    const draft=this._forgedLeverageDraft;
+    if(!draft||form&&draft.form!==form)return;
+    this._forgedLeverageDraft=null;draft.controller?.abort();
+    const button=draft.form.querySelector('#forgeDraftSuggest'),status=draft.form.querySelector('#forgeDraftStatus');
+    if(button)button.disabled=false;
+    if(status)status.textContent='';
+  },
   forgedLeverageFields(form){
     const fields=form?.elements;
     return {npc:fields?.target?.value||'',level:Number(fields?.forgeTier?.value||0),
@@ -9201,58 +9220,52 @@ const Game={
   forgeLeverageDraftChanged(form){
     const fields=form?.querySelector('#forgeDraftFields');
     if(fields)fields.hidden=![1,2].includes(this.forgedLeverageFields(form).level);
-    const draft=this._forgedLeverageDraft;
-    if(draft?.form===form){
-      this._forgedLeverageDraft=null;draft.controller?.abort();
-      const button=form.querySelector('#forgeDraftSuggest'),status=form.querySelector('#forgeDraftStatus');
-      if(button)button.disabled=false;
-      if(status)status.textContent='';
-    }
+    this.cancelForgeryDraft(form);
   },
   async suggestForgedLeverage(form){
-    if(!state||phase!=='FOCUS_SELECT'||!form?.isConnected)return;
-    const fields=this.forgedLeverageFields(form),owner=state,turn=state.turn;
+    if(!this.forgeryFormCurrent(form))return;
+    const fields=this.forgedLeverageFields(form),owner=state;
     const button=form.querySelector('#forgeDraftSuggest'),status=form.querySelector('#forgeDraftStatus');
     if(!button||!status||this._forgedLeverageDraft?.form===form)return;
-    if(!forgedLeverageCanMake(state,fields.npc,fields.level)){status.textContent='先选一位妃嫔和当前能制作的等级。';return}
+    if(!this.forgeryFormCurrent(form,fields.npc)||!forgedLeverageCanMake(state,fields.npc,fields.level)){status.textContent='先选一位妃嫔和当前能制作的等级。';return}
     if(!routedModelReady('other')){status.textContent='还没设置用于其他用途的接口，也可以自己写。';return}
-    this._forgedLeverageDraft?.controller?.abort();
+    this.cancelForgeryDraft();
     const draft={form,controller:typeof AbortController==='function'?new AbortController():null};
     this._forgedLeverageDraft=draft;button.disabled=true;status.textContent='正在拟稿…';
-    const active=()=>this._forgedLeverageDraft===draft&&form.isConnected&&$('#forgeLeverageForm')===form&&
-      $('#sheet')?.classList.contains('on')&&state===owner&&state.turn===turn&&phase==='FOCUS_SELECT';
+    const active=()=>this._forgedLeverageDraft===draft&&this.forgeryFormCurrent(form,fields.npc);
     const system='为古风宫廷文字游戏写一件虚构的伪造把柄草稿，用一小段写清这件物件是什么、它指称谁做了什么。只写叙事材料，不写制作手法，不宣告查实、定罪或处罚。按所选等级写：一级围绕席间私话或一件尴尬小事；二级可涉及宫中经手差事或值房记录。用案卷给出的本档年号、时日、宫室与人名。只用与本档相合的日期；若未定日期，写近日或某次，不另造年号。沿用玩家已写明的对象和已有想法。伪证内容是指称而不是真相。用古白话，30 至 100 字，只返回 JSON：{"reply":"草稿"}。';
-    const request=JSON.stringify({本档时日:fmtTime(),现住处:residenceOf(state,fields.npc),宫室:residencePalaces(state),对象:dispName(fields.npc),级别:fields.level,名称:forgedLeverageTitle(fields.title),玩家原稿:forgedLeverageText(fields.text).slice(0,FORGED_LEVERAGE_TEXT_MAX)});
+    const context=()=>JSON.stringify({本档时日:fmtTime(),现住处:residenceOf(state,fields.npc),宫室:residencePalaces(state),对象:dispName(fields.npc),级别:fields.level,名称:forgedLeverageTitle(fields.title),玩家原稿:forgedLeverageText(fields.text).slice(0,FORGED_LEVERAGE_TEXT_MAX)});
     try{
-      const inkAction=storyInk('other');
-      const raw=await callModel(request,{modelLane:'other',inkAction,signal:draft.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
+      const request=context(),ink={};
+      const raw=await callModel(request,{modelLane:'other',deferInk:ink,signal:draft.controller?.signal,expect:'miaoyan',background:true,noStream:true,noRetry:true,maxTokens:360,timeoutMs:20000,
         messages:[{role:'system',content:system},{role:'user',content:request}]});
-      if(!active()||draft.controller?.signal.aborted||JSON.stringify(this.forgedLeverageFields(form))!==JSON.stringify(fields)||!forgedLeverageCanMake(state,fields.npc,fields.level))return;
+      if(!active()||draft.controller?.signal.aborted||request!==context()||JSON.stringify(this.forgedLeverageFields(form))!==JSON.stringify(fields)||!forgedLeverageCanMake(state,fields.npc,fields.level))return;
       const text=forgedLeverageText(parseMiaoyanReply(raw));
-      // Date references must belong to this saved world; reject a standalone invented reign rather than editing the player's draft.
       if(!forgedDraftDateFits(owner,text)){status.textContent='拟稿时日与本档不合，可以重试或自行撰写。';return}
       if(text.length<FORGED_LEVERAGE_TEXT_MIN||text.length>FORGED_LEVERAGE_TEXT_MAX){status.textContent='这次没写成，你可以自己写或再试。';return}
       form.elements.text.value=text;status.textContent='草稿已填入，可以接着改。';
-      if(inkAction)void settleTrialInk(inkAction,raw);
+      void ink.acceptInk?.();
     }catch(e){
       if(active()&&e?.name!=='AbortError')status.textContent='这次没写成，你可以自己写或再试。';
     }finally{
       if(this._forgedLeverageDraft===draft){
-        if(active()){button.disabled=false;if(status.textContent==='正在拟稿…')status.textContent=''}
+        button.disabled=false;if(status.textContent==='正在拟稿…')status.textContent='';
         this._forgedLeverageDraft=null;
       }
     }
   },
   submitForgedLeverage(form=$('#forgeLeverageForm')){
-    if(!state||phase!=='FOCUS_SELECT'||!form)return;
+    if(!this.forgeryFormCurrent(form))return;
     const {npc,level,title,text}=this.forgedLeverageFields(form),body=forgedLeverageText(text);
     const status=form.querySelector('#forgeDraftStatus');
     const error=message=>{if(status)status.textContent=message;else toast(message)};
     if(!npc||![1,2].includes(level)){error('先选一位妃嫔和把柄等级。');return}
     if(body.length<FORGED_LEVERAGE_TEXT_MIN||body.length>FORGED_LEVERAGE_TEXT_MAX){error('把柄内容须为 '+FORGED_LEVERAGE_TEXT_MIN+' 至 '+FORGED_LEVERAGE_TEXT_MAX+' 字。');return}
+    if(!this.forgeryFormCurrent(form,npc)){error('所选人物有变，请重新打开把柄页核对。');return}
     const item=forgedLeverageMake(state,npc,{level,title,text:body});
     if(!item){error('眼下不能伪造，请核对对象、慧心、精力和本旬次数。');return}
-    this.forgeLeverageDraftChanged(form);
+    this._forgeryForms.get(form).submitted=true;
+    this.cancelForgeryDraft(form);
     logXunAction('伪造把柄');
     syncActionState();UI.updateStatusbar();UI.sheetBack();
     toast('伪造把柄已收入「布局 · 把柄」');

@@ -561,3 +561,87 @@ test('信物知情、遗失和销毁单独发生也要立刻保存，向第三�
     assert.equal(rec.reports?.length||0,Number(status==='informed'));
   }
 });
+
+function forgedNote(){
+  const f=withInk();
+  f.run(`phase='FOCUS_SELECT';state.protagonist.attributes.才华=75;state.energy=64;state.turn=9;Object.assign(state.time,{era:'淳熙',year:11,month:9});
+    const form=$('#forgeLeverageForm'),target=state.npcs[id],button=form.querySelector('#forgeDraftSuggest');
+    form.isConnected=true;form.elements={target:{value:id},text:{value:'值房纸页，指称有人误换旧签。'},forgeTier:{value:'2'}};
+    const original=form.elements.text.value;
+    $('#sheet').classList.add('on');
+    UI.sheetBack=()=>{};
+    const draft=()=>Game.suggestForgedLeverage(form),submit=()=>Game.submitForgedLeverage(form);
+    const counts=()=>[state.energy,spyLeverageRows(state).length];
+    Game.bindForgeryForm(form);`);
+  return f;
+}
+test('伪件草稿只回到原档原人原页。关窗、改稿、改称、迁宫、失效和迟到的回复均不收笔墨',async()=>{
+  for(const op of ['UI.closeSheet()','form.isConnected=false','state.npcs[id]={...target}','target.realName="杏云"',
+    'target.rank="从一品贵妃"','state.turn++','state=JSON.parse(JSON.stringify(state))','cancelInFlight()',
+    'form.elements.target.value=other','form.elements.text.value="我自己再想想。";Game.forgeLeverageDraftChanged(form)',
+    'state.energy=19','state.time.era="景和"','residenceOf=()=>"另居东院"','state.lastForgeryTurn=9','wrongDate','ok']){
+    const {run,json,calls,payments,reply,receipt}=forgedNote();
+    const request=run('draft()');
+    await run('draft()');
+    assert.equal(calls.length,1,op+JSON.stringify(json('notices')));
+    assert.equal(run('button.disabled'),true);
+    if(!['ok','wrongDate'].includes(op))run(op);
+    const value=op==='wrongDate'?'残页：永安二年八月，某人改过座次。':'残页：淳熙十一年八月，某人改过座次。';
+    const textBefore=run('form.elements.text.value');
+    reply({reply:value});
+    await request;await drain();
+    assert.equal(run('form.elements.text.value'),op==='ok'?value:textBefore,op);
+    assert.deepEqual(payments,op==='ok'?[receipt(0)]:[],op);
+    assert.deepEqual(json('counts()'),[op==='state.energy=19'?19:64,0],op);
+    assert.equal(run('button.disabled'),false,op);
+    if(op==='UI.closeSheet()'||op==='cancelInFlight()')assert.equal(run('Game._forgedLeverageDraft'),null);
+  }
+});
+test('伪造按表单开启时的档、人物和本旬凭据核验，重新提交、旧表、换档、异常余额不另扣',()=>{
+  for(const op of ['UI.closeSheet()','form.isConnected=false','state.npcs[id]={...target}','target.realName="杏云"',
+    'state.turn++','state=JSON.parse(JSON.stringify(state))','cancelInFlight()','state.energy=Infinity','state.energy=NaN',
+    'state.lastForgeryTurn="9"','state.spyLeverages=[{id:"forge-9"}]','state.layoutResults=[{id:"布局-forge-9"}]',
+    'state.spyLeverages={}','state.energy=19','state.protagonist.attributes.才华=74','ok']){
+    const {run}=forgedNote();
+    if(op!=='ok')run(op);
+    const energy=run('state.energy');
+    run('submit();submit()');
+    assert.equal(run('state.energy'),op==='ok'?44:energy,op);
+    assert.equal(run("spyLeverageRows().filter(r=>r.spyLeverage?.forgery).length"),Number(op==='ok'),op);
+    if(op==='ok'){
+      assert.equal(run('spyLeverageRows()[0].spyLeverage.npc===id'),true);
+      run('state.turn++;submit()');
+      assert.equal(run('state.energy'),44);
+      assert.equal(run('spyLeverageRows().length'),1);
+    }
+  }
+});
+test('拟稿中确认玩家原稿只制作一次，回包不得覆盖、补办或收笔墨',async()=>{
+  const {run,json,payments,reply}=forgedNote();
+  const request=run('draft()');
+  run('submit();submit()');
+  reply({reply:'临席前新抄的纸页，声称有人把花帖换了。'});
+  await request;
+  assert.deepEqual(json('counts()'),[44,1]);
+  assert.deepEqual(payments,[]);
+  assert.equal(run('spyLeverageRows()[0].spyLeverage.forgery.text===original'),true);
+  assert.equal(run('form.elements.text.value===original'),true);
+});
+
+test('伪造对象、把柄列表与详情对同名同位的妃嫔沿用妙言标记，入账始终是所选人的名册键',()=>{
+  const {run,json}=forgedNote();
+  run(`state.npcs[other]={...target};
+    const oldId=id,newId=other,ordered=Object.keys(state.npcs).filter(x=>x===oldId||x===newId);
+    const labels=leverageChoiceNames(state),second=ordered[1],name=labels.get(second);
+    const options=UI.sheetForgeLeverage();
+    form.elements.target.value=second;
+    Game.bindForgeryForm(form);submit();const made=spyLeverageRows()[0];`);
+  const names=json('ordered.map(k=>labels.get(k))');
+  assert.match(names[1],/（2）$/);
+  assert.deepEqual(json('ordered.map(k=>miaoyanKnownPeople(state).find(x=>x.id===k).name)'),names);
+  assert.equal(run(`options.includes(escAttr(second)+'">'+esc(name)+'</option>')`),true);
+  assert.equal(run('made.spyLeverage.npc===second'),true);
+  assert.equal(run('UI.gongLeveragesHtml().includes(esc(name))'),true);
+  assert.equal(run('UI.sheetLeverageDetail(made.id).includes(esc(name))'),true);
+  assert.equal(run('dispName(second).includes("（2）")'),false);
+});

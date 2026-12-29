@@ -846,6 +846,23 @@ function addPending(text,knownTo=null){ // 只登记新事。已有进展以 upd
   state.pending.push(item);
   return true;
 }
+// 只给人物选择和辨认加标记。人物键、对白称谓和存档原名保持不变。
+function distinguishPersonNames(rows){
+  const labels=new Map(),used=new Set();
+  for(const {name} of rows)labels.set(name,(labels.get(name)||0)+1);
+  return rows.map(row=>{
+    const base=labels.get(row.name)>1&&row.role?row.name+' · '+row.role:row.name;
+    let name=base;
+    for(let i=2;used.has(name);i++)name=base+'（'+i+'）';
+    used.add(name);
+    return name===row.name?row:{...row,name};
+  });
+}
+function leverageChoiceNames(s){
+  const rows=Object.keys(s.npcs||{}).filter(id=>eligibleForgeryTarget(s,id))
+    .map(id=>({id,name:npcLifeName(id,s),role:courtLabel(s.npcs[id].rank,id,s)}));
+  return new Map(distinguishPersonNames(rows).map(row=>[row.id,row.name]));
+}
 function dispName(who){ // 人物索引不随册命改动，当前称谓用于界面与新剧情
   if(typeof Romance!=='undefined'&&Romance.isId(who))return Romance.label(state,who);
   if(typeof UI!=='undefined'&&UI.isEmperorId(who))return '帝';
@@ -4625,9 +4642,20 @@ function forgedLeverageIdentity(lever){
   }
   return FORGED_LEVERAGE_TEMPLATES.find(t=>t.id===f.template)||null;
 }
-function forgedLeverageCanMake(s,id,level){
+function forgeryTierState(s,level){
   const tier=[1,2].includes(level)?FORGED_LEVERAGE_TIERS[level]:null;
-  return !!tier&&eligibleForgeryTarget(s,id)&&wisdomOf(s)>=tier.wisdom&&s.energy>=tier.cost&&s.lastForgeryTurn!==(Number(s.turn)||0);
+  if(!s||!tier)return null;
+  const turn=Number(s.turn??0),id='forge-'+turn;
+  const used=s.lastForgeryTurn!=null&&Number(s.lastForgeryTurn)===turn||
+    spyLeverageRows(s).some(row=>row?.id===id)||!!layoutReceipt(s,'布局-'+id);
+  const locked=wisdomOf(s)<tier.wisdom;
+  const tooTired=!Number.isFinite(Number(s.energy))||s.energy<tier.cost;
+  const available=!used&&!locked&&!tooTired&&Number.isSafeInteger(turn)&&turn>=0&&
+    (s.spyLeverages==null||Array.isArray(s.spyLeverages));
+  return {...tier,used,locked,tooTired,available};
+}
+function forgedLeverageCanMake(s,id,level){
+  return !!forgeryTierState(s,level)?.available&&eligibleForgeryTarget(s,id);
 }
 function forgedLeverageMake(s,id,design){
   const free=!!design&&typeof design==='object';
@@ -21512,12 +21540,10 @@ function npcTasteSceneCue(s,who,line,item=null){
     (sameFood?(known?'拿出的吃食正合口味，主控知道这一点。':'吃食正合口味，主控此前尚不知情。'):'');
 }
 
-// 主控的姓氏、姓名和现称是同一人，不能作为 NPC 发言者回显玩家输入。
+// 仅解析正式纪年。先匹配最短年号，避免把「十一年」的十并入年号。
 function forgedDraftDateFits(s,text){
   const era=s?.time?.era;if(!era)return true;
-  // A formal era-year date is usually written at a record's start or after punctuation.
-  // Generic relative dates and numerals without an era remain available.
-  const years=String(text||'').matchAll(/(?:^|[：:。；，、\s《「])([\u3400-\u9fff]{2,4})(?:元|[一二三四五六七八九十百]+|\d+)年(?=[正二三四五六七八九十腊冬闰\d年月，。；、:：])/g);
+  const years=String(text||'').matchAll(/(?:^|[：:。；，、\s《「])([\u3400-\u9fff]{2,4}?)(?:元|[一二三四五六七八九十百]+|\d+)年(?=[正二三四五六七八九十腊冬闰\d年月，。；、:：])/g);
   for(const m of years)if(m[1]!==era&&!/^(?:入宫|入府|本朝|在宫|在籍|宫中|往前|此前|去年|今年|前朝|先帝)$/.test(m[1]))return false;
   return true;
 }
