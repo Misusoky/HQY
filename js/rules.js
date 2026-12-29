@@ -15575,27 +15575,73 @@ function planHeirRites(s,h,existing={}){
   const washDue=existing.wash&&!existing.washDone?Math.max(h.birthTurn+1,now+1):h.birthTurn+1;
   const monthDue=existing.month&&!existing.monthDone?Math.max(h.birthTurn+2,(existing.washDone?now: Math.max(now,washDue))+1):h.birthTurn+2;
   h.rites={washDue,monthDue,washDone:!!existing.washDone,monthDone:!!existing.monthDone};
+  if(Number.isSafeInteger(existing.scheduled)&&existing.scheduled>h.birthTurn){
+    if(!h.rites.washDone){
+      h.rites.washDue=existing.scheduled;
+      h.rites.monthDue=Math.max(existing.scheduled,h.birthTurn+2);
+    }else if(!h.rites.monthDone)h.rites.monthDue=existing.scheduled;
+  }
   syncHeirRitesRow(s,h);
+}
+// 旧版出生卡是无编号的通用待办。带有真实委托、物件或承办人的同题卡不归礼仪接管。
+function legacyRiteRow(row,title){
+  return row&&pendText(row)===title&&!row.id&&row.createdTurn==null&&!row.scope&&!row.work?.who&&
+    !row.delivery&&!row.work?.delivery&&!row.dialogueTask&&!dialogueTaskManaged(row);
+}
+function recordedRites(text){
+  // 只解旧日程和回执中完整的状态栏，不从问句、传闻或半句对白推测礼成。
+  const cells=String(text||'').split(/[。，；]/).map(x=>x.trim()).filter(Boolean);
+  const done=new Set(),open=new Set();
+  for(const cell of cells){
+    const yes=cell.match(/^(洗三|满月)礼?(?:已行|已办|已成|已毕|礼成|如期举行)$/)||
+      cell.match(/^(?:已行|已办|办过|行过|举行了|办妥了)(洗三|满月)礼?$/);
+    if(yes){done.add(yes[1]);continue}
+    const future=cell.match(/^(洗三|满月)礼?(?:尚未举行|未举行|未行|未办|待办|：(?:(?:明|去|[一二三四五六七八九十百零]+)年)?[正一二三四五六七八九十冬腊]+月(?:上旬|下旬)?)$/);
+    if(!future)return [];
+    open.add(future[1]);
+  }
+  return [...done].filter(k=>!open.has(k));
+}
+function repairRiteDates(h,bound){
+  const a=h.rites;
+  const valid=due=>Number.isSafeInteger(due)&&due>h.birthTurn;
+  const due=bound?.work?.due,done=recordedRites(bound?.work?.note);
+  const flag=(v,key)=>v===true||v===1||v==null&&done.includes(key);
+  a.washDone=flag(a.washDone,'洗三');
+  a.monthDone=flag(a.monthDone,'满月');
+  if(a.cancelled!=null)a.cancelled=a.cancelled===true||a.cancelled===1;
+  if(!valid(a.washDue))a.washDue=!a.washDone&&valid(due)?due:h.birthTurn+1;
+  if(!valid(a.monthDue)||a.monthDue<a.washDue)
+    a.monthDue=Math.max(a.washDue,a.washDone&&valid(due)?due:h.birthTurn+2);
+  if(!Number.isSafeInteger(a.monthSerial)||a.monthSerial<0)delete a.monthSerial;
 }
 function healHeirRites(s){
   if(!Array.isArray(s.heirs)||!Array.isArray(s.pending))return;
   const now=Number(s.turn)||0;
   for(const h of s.heirs){
     if(!h?.name||!h.id||h.legacy||!Number.isInteger(h.birthTurn)||h.birthTurn<0||h.birthTurn>now)continue;
-    const title=heirRiteTitle(h);
-    if(s.heirs.filter(x=>x?.name===h.name).length!==1)continue;
-    const legacy=s.pending.filter(x=>!isHeirRiteRow(x)&&pendText(x)===title);
-    const logs=(s.chronicle||[]).map(x=>String(x?.text||x||'')).filter(t=>t.startsWith('「'+title+'」'));
-    if(h.rites||legacy.length||(now-h.birthTurn<=6&&logs.some(t=>t==='「'+title+'」未成。'+HEIR_RITE_CLOSE_FALLBACK))){
+    if(s.heirs.filter(x=>x?.id===h.id).length!==1)continue;
+    const title=heirRiteTitle(h),unique=s.heirs.filter(x=>x?.name===h.name).length===1;
+    const legacy=unique?s.pending.filter(x=>legacyRiteRow(x,title)):[];
+    const bound=s.pending.find(x=>x.id==='heir-rites:'+h.id);
+    if(bound&&bound.createdTurn!=null&&bound.createdTurn!==h.birthTurn)continue;
+    if(h.rites&&(typeof h.rites!=='object'||Array.isArray(h.rites)))delete h.rites;
+    if(h.rites){
+      repairRiteDates(h,bound);
       s.pending=s.pending.filter(x=>!legacy.includes(x));
-      if(!h.rites){
-        const usable=[...legacy.map(row=>row.work?.note||row.note||''),...logs.map(t=>t.slice(title.length+2))].join('。');
-        const did=rite=>usable.split(/[。！？；，]/).some(t=>!/没|未|不曾|改日|打算|将|待|拟/.test(t)&&
-          (new RegExp('(?:已行|已办|办过|行过|举行了|办妥了)'+rite).test(t)||
-           new RegExp(rite+'(?:已行|已办|已成|已毕|礼成|如期举行)').test(t)));
-        planHeirRites(s,h,{wash:true,month:true,washDone:did('洗三礼?'),monthDone:did('满月礼?')});
-      }else syncHeirRitesRow(s,h);
+      syncHeirRitesRow(s,h);
+      continue;
     }
+    const head='「'+title+'」';
+    const logs=unique?(s.chronicle||[]).filter(e=>!e?.orderId&&!e?.courtTopic)
+      .map(x=>String(x?.text||x||'')).filter(t=>t.startsWith(head)).map(t=>t.slice(head.length)):[];
+    if(!bound&&!legacy.length&&!(now-h.birthTurn<=6&&logs.includes('未成。'+HEIR_RITE_CLOSE_FALLBACK)))continue;
+    const statuses=[bound?.work?.note,...legacy.map(x=>x.work?.note||x.note),
+      ...logs.map(t=>t.match(/^(?:进展|有进展|办结|已办结)。(.+)$/)?.[1])];
+    const done=new Set(statuses.flatMap(recordedRites));
+    s.pending=s.pending.filter(x=>!legacy.includes(x));
+    planHeirRites(s,h,{wash:true,month:true,washDone:done.has('洗三'),monthDone:done.has('满月'),
+      scheduled:bound?.work?.due});
   }
 }
 function tickHeirRites(){
@@ -15608,7 +15654,7 @@ function tickHeirRites(){
       if(state.npcs?.[h.name])npcLifeIssue(h.name,'皇嗣礼仪/'+kind,line);
       else chronicleAdd(line);
     };
-    if(heirExit(state,h)==='已故'){
+    if(heirExit(state,h)){
       a.cancelled=true;
       publish('止',a.washDone?'尚未举行的满月礼停办。':a.monthDone?'尚未举行的洗三礼停办。':'尚未举行的洗三与满月礼停办。');
     }else{

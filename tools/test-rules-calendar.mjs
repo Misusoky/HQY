@@ -109,3 +109,58 @@ test('整月旧档校准旬号时保留赴宴、献艺、同席差事和心愿�
   run("state.time.year++;state.time.xun='上旬';reload()");
   assert.deepEqual(json('[state.lastFestPerfSerial,state.lastFestSerial,state.longBuff.xun]'),[n,n,n]);
 });
+
+test('礼仪迁移只接无编号旧卡，不接同题的委托、交物、另案回话或同名孩子',()=>{
+  const {run,json}=calendar();
+  run(`newborn();const title=heirRiteTitle(child());
+    const orders=[{id:'other',t:title,work:{note:'满月礼已行。',due:21},createdTurn:19},
+      {id:'g',t:title,work:{due:22,delivery:{name:'绣鞋',count:2}}}];
+    state.pending.push(...orders);reset();reset();
+    const active=state.pending.map(x=>x.id);
+    tick();reset();tick();reset();`);
+  assert.deepEqual(json('active'),['heir-rites:baby','other','g']);
+  assert.deepEqual(json('state.pending.map(x=>x.id)'),['other','g']);
+  assert.deepEqual(json('[state.pending[1].work.delivery.name,state.pending[1].work.delivery.count]'),['绣鞋',2]);
+  run(`delete child().rites;state.chronicle.push({orderId:'other',text:'「'+title+'」未成。'+HEIR_RITE_CLOSE_FALLBACK});
+    reset()`);
+  assert.equal(run('child().rites'),undefined);
+  run(`state.heirs.push({...child(),id:'twin'});state.pending=[{t:title,touch:state.turn}];reset()`);
+  assert.deepEqual(json('state.heirs.map(h=>!!h.rites)'),[false,false]);
+  assert.equal(run('state.pending.length'),1);
+});
+
+test('旧礼成凭据要求完整状态栏，询问、预备、转述与互相矛盾的记录不充当已行',()=>{
+  const {run,json}=calendar();
+  run(`newborn();delete child().rites;
+    const title=heirRiteTitle(child());
+    state.pending=[{t:title,note:'请先查问洗三礼已行与否。'}];
+    state.chronicle.push(...['若已行洗三礼，还要请太医吗？','她说满月礼已行。','满月礼已行，满月礼未办。','问过了，洗三礼已行？',
+      '洗三礼已行，稍后再议满月。'].map(answer=>({text:'「'+title+'」进展。'+answer})));
+    state.chronicle.push({text:'「'+title+'」未成。洗三礼已行。'});reset();reset()`);
+  assert.deepEqual(json('[child().rites.washDone,child().rites.monthDone,state.pending.length]'),[false,false,1]);
+  run("tick();tick();reset();tickHeirRites()");
+  assert.deepEqual(json("['洗三','满月'].map(rite=>state.chronicle.filter(r=>r.text.includes('依例行了'+rite)).length)"),[1,1]);
+});
+
+for(const missing of ['entire','partial']){
+  test('原编号日程恢复已行的洗三和未办的满月，无需再次扣费或重复记礼 '+missing,()=>{
+    const {run,json}=calendar();
+    run(`newborn();tick();
+      const due=state.pending[0].work.due;
+      const resources=[state.energy,state.protagonist.silver];
+      ${missing==='entire'?'delete child().rites':'child().rites={}'};
+      reset();reset();tickHeirRites();`);
+    assert.deepEqual(json('[child().rites.washDone,child().rites.monthDone,child().rites.monthDue,state.pending.length,state.pending[0].id]'),
+      [true,false,run('due'),1,'heir-rites:baby']);
+    run('tick();reset();tickHeirRites()');
+    assert.deepEqual(json("[child().rites.monthDone,state.pending.length,state.chronicle.filter(e=>e.text.includes('依例行了')).length]"),[true,0,2]);
+    assert.deepEqual(json('[state.energy,state.protagonist.silver]'),json('resources'));
+  });
+}
+test('孩子离宫后未行的礼停办，读档后不补办，也不反复通报',()=>{
+  const {run,json}=calendar();
+  run(`newborn();tick();child().status='已离宫';tick();reset();tick();`);
+  assert.deepEqual(json('[child().rites.cancelled,child().rites.washDone,child().rites.monthDone,state.pending.length,heirMine(state).length]'),
+    [true,true,false,0,0]);
+  assert.equal(run("state.chronicle.filter(r=>r.text.includes('满月礼停办')).length"),1);
+});

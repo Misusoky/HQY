@@ -218,7 +218,7 @@ const PanelGuides=(()=>{
     }else if(!child){
       steps.push(manualTip(pane+'.sheet-note','什么时候会有记录？','太医请脉确认有孕后，这里会写明孕月、胎象和预计临盆的时间。你生下或抚养的孩子也会列在下方。'));
     }
-    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。想和孩子亲近些，找到孩子的名字，选择「相伴」中的行动。'));
+    if(child)steps.push(tip(child,'怎么去看孩子？','点孩子的名字或「庭院 · 子女」，就能看到每个孩子的功课。洗三和满月按各自日程记礼，无须另催。想和孩子亲近些，找到孩子的名字，选择「相伴」中的行动。'));
     return steps;
   }
   const filterOnly=shared('同一份物品清单按类筛选，交付或赠送方法由所在页面说明');
