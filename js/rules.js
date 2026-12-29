@@ -10494,6 +10494,11 @@ function receivedOfferId(ctx,item){
   const k=ctx.incoming?.findLastIndex(g=>g.closed==='done'&&(g.received===item||Array.isArray(g.received)&&g.received.includes(item)));
   return k>=0?'G'+(k+1):undefined;
 }
+// 同一行可分别托付多人。若原行选过实物却无此受话人，返回该行记录以阻止当成自由交物。
+function dialogueSelection(selections,index,recipient){
+  const group=selections?.filter(v=>(v.line?dialogueIndex(v.line):v.basis)===index);
+  return group?.find(v=>v.who===recipient)||group?.[0];
+}
 function validOutgoingItem(ctx,rows,v,item,recipient,facts){
   const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
   if(v.sender!=='player'||v.action!=='handover'||v.item!==item.name||!recipient||
@@ -20786,7 +20791,7 @@ function emperorSceneId(){ // 帝的存档键：档案、关系两处兜底，�
 function sceneHandoffTarget(parts,sc,cur){
   const to=canonicalSceneWho(sc?.focus||sc?.entered);
   if(!to||to===canonicalSceneWho(cur)||npcStoryExit(state,to))return '';
-  return parts?.some(p=>p.type==='say'&&!p.unverified&&canonicalSceneWho(p.who)===to)?to:'';
+  return parts?.some(p=>p.type==='say'&&!sceneUnverified(p)&&canonicalSceneWho(p.who)===to)?to:'';
 }
 function applySceneHandoff(parts,sc,cur){
   if(typeof sceneCtx!=='undefined'&&sceneCtx?.envoy)return '';

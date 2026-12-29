@@ -7247,14 +7247,19 @@ const Game={
   // 和行事共用判断。只预告有意交代的动作，不在输入时询问模型、保存线索或执行。
   // 不从场景摘要、自动旁白或旧轮次猜玩家说过什么。互动只取本轮附带的那一句。
   // 受话人需要场上本人的言行作证，转述、传闻和远处的口信主人不能成为受话人。
-  dialogueAudience(ctx,sc,parts){
+  audienceNote(){
+    return '由整场语境辨认本轮真正受话者。多人或转向别人时，scene.listeners 列出本人向玩家实际回应的在场者键，不列仅被提到的旁人和未到场的收件人。有人确已入场用 scene.entered 和入场旁白原文 scene.entryQuote，换成实际接话人用 scene.focus。口信主人未亲至不能代答。';
+  },
+  dialogueAudience(ctx,sc,parts,p={scene:sc}){
     const row=ctx?.lines.at(-1);
-    if(row?.who!=='me'||row.closing||!Array.isArray(sc.listeners))return;
-    const seen=new Set((parts||[]).filter(p=>!p.unverified&&(!p.to||p.to==='player')&&['say','act'].includes(p.type)).map(p=>canonicalSceneWho(p.who)));
+    if(row?.who!=='me'||row.closing||!Object.hasOwn(sc,'listeners'))return;
+    const seen=new Set((parts||[]).filter(x=>!sceneUnverified(x)&&dialogueWitnessFor(x)).map(x=>canonicalSceneWho(x.who)));
+    if(!parts?.length&&sc.line&&!sceneUnverified(sc))seen.add(canonicalSceneWho(sc.who));
     const present=new Set([ctx.who,...(ctx.cast||[])].map(canonicalSceneWho));
-    const ids=[...new Set(sc.listeners.map(id=>typeof id==='string'&&canonicalSceneWho(id)))];
+    const ids=[...new Set((Array.isArray(sc.listeners)?sc.listeners:[]).map(id=>typeof id==='string'&&canonicalSceneWho(id)))];
     row.listeners=ids.filter(id=>id&&dialogueActorAvailable(state,id)&&seen.has(id)&&
-      (present.has(id)||sceneEntered({scene:sc},id))&&!ctx.departed?.includes(id)&&(!ctx.envoy||id!==ctx.envoy.from||sc.entered===id));
+      (sceneEntered(p,id)||present.has(id)&&!ctx.departed?.includes(id)&&ctx.envoy?.from!==id));
+    delete row.listener;
     if(row.listeners.length===1){
       row.listener=row.listeners[0];
       ctx.wantWho=row.listener;
@@ -7457,27 +7462,59 @@ const Game={
       sceneCtx?.maid?'':ornamentGiftGuide(),this.sceneContextBlock({currentAction:row})
     ].filter(Boolean).join('\n');
   },
-  // 按钮只锁定原件、实际受话人和玩家行，不代表真的交付。附言和普通接话共用全场复核。
+  followSceneSpeaker(p,parts){
+    const sc=p.scene||{};
+    // 头像由实际台词驱动。互动对象只在明确点名获答、引见交接或原对象退场时切换。
+    const current=sceneCtx.who,wanted=canonicalSceneWho(sceneCtx.wantWho);
+    const speakers=new Set((parts||[]).filter(x=>!sceneUnverified(x)&&(x.type==='say'||x.type==='act'))
+      .map(x=>canonicalSceneWho(x.who)).filter(Boolean));
+    const gone=sceneDepartures(sc,parts);
+    const entered=sceneEntered(p,canonicalSceneWho(sc.entered));
+    const sender=entered&&sceneCtx.envoy?.from===canonicalSceneWho(sc.entered);
+    const handoff=sender?sceneCtx.envoy.from:parts&&applySceneHandoff(parts,sc,current);
+    if(sender){
+      delete sceneCtx.envoy;this.noteCast([handoff]);
+      if(sceneCtx.brief?.kind==='social')sceneCtx.brief={kind:'social',opponent:handoff,question:dispName(handoff)+'刚到场，只知道旁人转达和她此刻亲闻的话。'};
+    }
+    if(handoff&&!gone.has(handoff))sceneCtx.who=handoff;
+    else if(!sceneCtx.envoy&&wanted&&!gone.has(wanted)&&(speakers.has(wanted)||!parts&&sc.line&&canonicalSceneWho(sc.who)===wanted))sceneCtx.who=wanted;
+    else if(!sceneCtx.envoy&&speakers.size){
+      const next=canonicalSceneWho(sc.focus);
+      if(next&&!gone.has(next)&&speakers.has(next)&&sceneCtx.cast?.includes(next))sceneCtx.who=next;
+    }
+    if(sender)this.countMeeting(p,parts);
+    sceneCtx.wantWho=null;
+  },
+  playSceneReply(p,parts,narr,deferFocus=false){
+    const sc=p.scene||{};
+    this.sceneAttendance(p,parts);
+    if(!deferFocus&&!sceneCtx.night)this.followSceneSpeaker(p,parts);
+    this.sceneMeta(sc,parts);
+    // 入场证词有时在叙述正文，别在分段出现台词时漏掉，也不重复显示同一段。
+    const entry=sceneEntered(p,canonicalSceneWho(sc.entered))&&narr.includes(sc.entryQuote);
+    if(entry&&!parts?.some(x=>x.type==='narr'&&x.text.includes(sc.entryQuote)))this.sayNarrative(narr,true);
+    if(parts){
+      this.sayParts(parts);
+      if(!entry&&narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(narr,false);
+    }else if(sc.line)this.saySceneLine(sc);
+    else if(narr&&!entry)this.sayNarrative(narr,true);
+    if(!deferFocus)this.sceneDepart(sc,parts);
+  },
+  // 选物只锁原件和玩家行。按实录逐一绑定真正受话人，尚无人承领不等于交付。
   displayInteraction(p,gift,perf){
     const ctx=sceneCtx,sc=p.scene||{},parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
     if(gift){
-      const basis=this.sceneItemReviewRows(ctx).findLastIndex(r=>r.type==='player');
-      const who=canonicalSceneWho(gift.who);
-      if(basis>=0&&who){
+      const rows=this.sceneItemReviewRows(ctx),basis=rows.findLastIndex(r=>r.type==='player');
+      const ids=rows[basis]?.listeners??[canonicalSceneWho(rows[basis]?.listener||gift.who)];
+      for(const who of ids)if(basis>=0&&who){
         (ctx.itemSelections??=[]).push({basis,item:gift.item,who,canTransfer:gift.canTransfer});
         ctx.dialogueAction=true;
       }
     }
-    this.sceneAttendance(p,parts);
     if(gift||perf?.kind==='incense')this.mergeLedger(sc);
-    this.sceneMeta(sc,parts);
-    if(parts){
-      this.sayParts(parts);
-      if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(narr,false);
-    }else if(sc.line)this.saySceneLine(sc);
-    else if(narr)this.sayNarrative(narr,true);
-    this.sceneDepart(sc,parts);
+    // 献艺等仍向本轮原对象核验资格和精力；结完这一手才把下一轮交给别人。
+    this.playSceneReply(p,parts,narr,!!perf&&!ctx.night);
   },
   _giftResolve(p,gift,posted=[]){
     const ctx=sceneCtx;
@@ -7770,13 +7807,13 @@ const Game={
     if(!ctx||ctx.heirFamily||p._exitBlocked||!reviewedDialoguePayloads.has(p)||!Array.isArray(p.sceneItemTransfers))return [];
     for(const v of p.sceneItemOffers||[]){
       const item=candidates.find(x=>x.id===v.id)?.item,who=canonicalSceneWho(v.recipient),basis=dialogueIndex(v.basis);
-      if(v.closed&&item&&who)dialogueStop(ctx,rows,v,'item',who,v.id);
+      if(v.closed&&!(item&&who&&dialogueStop(ctx,rows,v,'item',who,v.id)))continue;
       if(!v.closed&&dialogueStopped(ctx,'item',who,v.basis,v.part,v.id))continue;
-      const selection=ctx.itemSelections?.find(g=>g.basis===basis);
+      const selection=dialogueSelection(ctx.itemSelections,basis,who);
       if(!item||!selection||selection.who!==who||selection.item!==item||!selection.canTransfer)continue;
       if(v.closed){
         selection.closed=true;
-        if(ctx.pendingGift?.basis===basis)ctx.pendingGift=null;
+        if(ctx.pendingGift?.basis===basis&&ctx.pendingGift.who===who)ctx.pendingGift=null;
       }else if(!selection.closed&&!ctx.gifts?.some(g=>g.authorization===basis&&g.item===item)){
         ctx.pendingGift={item,who,basis,proxy:!!v.target,target:canonicalSceneWho(v.target)};
       }
@@ -7807,7 +7844,7 @@ const Game={
         dialogueTrace('gift-direction');continue;
       }
       const i=dialogueIndex(v.line),j=dialogueIndex(v.basis),r=rows[i],count=dialogueQuantity(v);
-      const selection=ctx.itemSelections?.find(g=>g.basis===j);
+      const selection=dialogueSelection(ctx.itemSelections,j,whoId);
       if(selection?selection.closed||!selection.canTransfer||selection.item!==item||selection.who!==whoId:!dialogueActiveScene(ctx))continue;
       if(!state.inventory?.includes(item)||!dialogueTransferable(item,count)||!dialogueActorAvailable(state,whoId)||
          v.part!=null&&(!Number.isSafeInteger(v.part)||v.part<1||v.part>16)||
@@ -8056,6 +8093,7 @@ const Game={
     const replyDraft=endReq&&offerScene?.courtMove?courtReplyDraft():null;
     if(!endReq&&dialogueActiveScene(offerScene))
       msg+=courtCueBrief(courtCue)+dialogueCourtBrief(state,offerScene,canonicalSceneWho(gift?.who||perf?.who||offerScene.who));
+    if(gift||perf)msg+='\n'+this.audienceNote();
     const perfume=offerScene?.incense;
     const incenseAnswer=!endReq&&!gift&&!perf&&perfume?.remaining>0&&sameNpcName(offerScene.who,perfume.who)&&
       offerScene.lines.at(-1)?.who==='me'?perfume:null;
@@ -8202,7 +8240,7 @@ const Game={
         offerScene.endingAtThreshold=true;
         taskReview=this.sceneItemReviewRows(offerScene);
         itemReview=this.sceneItemCandidates(offerScene,taskReview);
-      }else if(!endReq&&!gift&&!perf&&!paceHeld&&!p._exitBlocked)this.dialogueAudience(offerScene,sc,parts);
+      }else if(!endReq&&!paceHeld&&!p._exitBlocked)this.dialogueAudience(offerScene,sc,parts,p);
       if((endReq||threshold)&&taskEnabled){
         const review=await this.reviewDialogue(p,offerScene,taskReview,taskEntries,itemReview,true);
         if(!requestCurrent(review))return;
@@ -8234,7 +8272,11 @@ const Game={
           phase='EVENT_CHOICE';
           const posted=this.settleSceneItemReview(p,offerScene,items,rows);
           if(gift)this._giftResolve(p,gift,posted);
-          else this._perfResolve(p,perf);
+          else{
+            this._perfResolve(p,perf);
+            this.followSceneSpeaker(p,parts);
+            this.sceneDepart(sc,parts);
+          }
           if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,offerScene,{review:rows});
           this.renderSceneOpts(sopts);
           this.scrollChatEnd();
@@ -8244,39 +8286,8 @@ const Game={
       phase='EVENT_CHOICE';
       this.mergeLedger(sc); // 本场已确认事项入账：下一轮连同对话记录一并回灌
       if(!p._exitBlocked&&!sceneCtx?.supplyHearing)this.skillTestRoll(sc.skillTest,choice); // 当众考较：前端掷定成败，下轮起按判定演
-      this.sceneAttendance(p,parts);
-      // 头像由实际台词驱动。互动对象只在明确点名获答、引见交接或原对象退场时切换。
-      const current=sceneCtx.who,wanted=canonicalSceneWho(sceneCtx.wantWho);
-      const speakers=new Set((parts||[]).filter(x=>!x.unverified&&(x.type==='say'||x.type==='act'))
-        .map(x=>canonicalSceneWho(x.who)).filter(Boolean));
-      const entered=sceneEntered(p,canonicalSceneWho(sc.entered));
-      const sender=entered&&sceneCtx.envoy?.from===canonicalSceneWho(sc.entered);
-      const handoff=sender?sceneCtx.envoy.from:parts&&applySceneHandoff(parts,sc,current);
-      if(sender){
-        delete sceneCtx.envoy;this.noteCast([handoff]);
-        if(sceneCtx.brief?.kind==='social')sceneCtx.brief={kind:'social',opponent:handoff,question:dispName(handoff)+'刚到场，只知道旁人转达和她此刻亲闻的话。'};
-      }
-      if(handoff)sceneCtx.who=handoff;
-      else if(!sceneCtx.envoy&&wanted&&(speakers.has(wanted)||!parts&&sc.line&&canonicalSceneWho(sc.who)===wanted))sceneCtx.who=wanted;
-      else if(!sceneCtx.envoy&&speakers.size){
-        const next=canonicalSceneWho(sc.focus);
-        if(next&&speakers.has(next)&&sceneCtx.cast?.includes(next))sceneCtx.who=next;
-      }
-      if(sender)this.countMeeting(p,parts);
-      sceneCtx.wantWho=null;
       const firstNewLine=sceneCtx?.lines.length||0;
-      this.sceneMeta(sc,parts);
-      // 交接的依据必须让玩家看见。模型可能把入场写在 narrative，把台词另放在 parts 里。
-      if(entered&&narr.includes(sc.entryQuote)&&!parts?.some(x=>x.type==='narr'&&x.text.includes(sc.entryQuote)))
-        this.sayNarrative(narr,true);
-      if(parts){
-        this.sayParts(parts);
-        // parts 里一句话都没有、台词落到了 narrative：别把这段吞掉，带引号的仍按台词渲染
-        if(narr&&!parts.some(x=>x.type==='say'||x.type==='quote'))this.sayNarrative(p.narrative,false);
-      }
-      else if(sc.line)this.saySceneLine(sc);
-      else if(narr)this.sayNarrative(p.narrative,true);
-      this.sceneDepart(sc,parts);
+      this.playSceneReply(p,parts,narr);
       if(sceneCtx?.scheme&&!sceneCtx.intrigue){
         const proven=schemeSettlementResult(p,sceneCtx.lines,null,sceneCtx.scheme);
         const visible=schemeVisibleVerdict(sceneCtx.lines,sceneCtx.scheme);
@@ -8386,12 +8397,12 @@ const Game={
     const awayNote=(typeof UI!=='undefined'&&UI.isEmperorId(sceneCtx.who))
       ?`【帝离场】帝若在本轮起驾、离开或被引走（袍角消失、圣驾远去、摆手令退都算），场上只剩宫人、侍卫或妃嫔时，下一句起必须把 scene.who 改成留下开口的那位，台词与动作都标 who；此后未标 who 的话一律算在留下的人头上——不得再让帝开口、不得替帝安动作，也不得把宫人的话（称「陛下」、自称「奴才／奴婢」、称主控「主子／娘娘」）算成帝说的。`
       :'';
-    const addrNote='由整场语境辨认本轮真正受话者。多人或转向别人时，scene.listeners 列出本人实际回应的在场者键，旁人被提到不列。有人确已入场用 scene.entered 和入场旁白原文 scene.entryQuote，换成实际接话人用 scene.focus。口信主人未亲至不能代答。'+
+    const addrNote=this.audienceNote()+
       '仅当同行者刚亲口说明自己留在门外，主控本轮实际单独进门且双方已分开，填 scene.transition:{kind:"threshold",stage:"done",alone:true,companion:同行人键,quote:本人上一句全文,basisQuote:玩家本轮全文}。尚未动身、被拦、同行或只是假设不填。';
     const relNote=social?'照帝设与知心回应，别替她决定情意。':relCue(sceneCtx.who);
     const personaCue=npcActCue(sceneCtx.who);
     const progressNote='\n【动作落实】分工已定后，玩家若已动身或到达，就写新处的第一件实际发生的事，不退回原处确认。已在场的接手人可回应；无人能接时只给可见结果或明确阻碍，不编人，不让留在外头的人反复送别。';
-    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote?addrNote:banquet?'':`${sceneCtx.who}本人仍在主控跟前、且本轮确在和她说话时，才由她本人应答；若玩家已离开或已不在她耳目所及，只写可见变化。话里提到别的人、旁人插话都可以，但不得替她作答，也不得把 scene.who 换成玩家没有当面叫的人（引见交人除外）。`}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${progressNote}`+this.sceneContextBlock({currentChoice:choice});
+    let msg=`第${xunNo()}旬剧情对话第${r}轮：玩家应对「${choice}」（括号内是主控的动作/神情，括号外是当场说出口的话；未加括号的叙述按她此刻要说/要做的事理解，其中离开之后的安排不是她当众说出的台词）。${parseNote}演绎场上人物的当即反应与场面变化：scene.parts 总长 ≤${SCENE_TEXT_LIMIT} 字，另给 scene.ledger（只记新确认的事）；scene.state 只写 "ongoing"，不结算数值。${addrNote}${handoffNote}${awayNote}${briefNote}${banquetNote}${maidNote}${whoNote?'\n【换人】'+whoNote:''}${personaCue?'\n【性情】'+personaCue:''}${relNote?'\n【分寸】'+relNote:''}${progressNote}`+this.sceneContextBlock({currentChoice:choice});
     const incense=sceneCtx.incense;
     if(incense?.remaining>0&&sameNpcName(sceneCtx.who,incense.who)){
       msg+=`\n【迷魂香·追问】香效仍在，${dispName(incense.who)}须亲口直接回答玩家这轮问她的内容。逐个答问；知道多少说多少，不知道就直说不知道。区分亲历与猜测，香效下的回答不能证明自愿、许诺或授权；不得套话、反问、抗拒、试探、怀疑主控、出言威胁或突然清醒；不得编造嫌疑人、证据或顺着主控的猜测认罪。由目标本人以标明 who 的 say 回答，不得让旁人代答。\n`;
@@ -10530,7 +10541,7 @@ const Game={
     if(kind==='incense')this.showIncenseOutcome(perf.incense);
     const head=[kind==='incense'?'':label,result,perfName,ch.join('；')].filter(Boolean).join(' · ');
     if(head)this.bubble('sys','',head);
-    recordLastNode([label,result,perfName].filter(Boolean).join('·'),[canonicalSceneWho(sceneCtx.wantWho||sceneCtx.who)].filter(Boolean));
+    recordLastNode([label,result,perfName].filter(Boolean).join('·'),[canonicalSceneWho(perf.who)].filter(Boolean));
     logXunAction(state.lastNode);
     syncActionState();UI.updateStatusbar();
   },

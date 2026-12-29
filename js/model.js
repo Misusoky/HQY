@@ -1128,7 +1128,7 @@ function parseDialogueReview(raw,fields,rows=[],proposals=[]){
 const ITEM_TRANSFER_RULES='只在原文明确时为来礼补 category（衣物、佩饰、首饰或其他）、reason（赠主本人原话短语）与 witnessLines（亲眼看到交付并作出实际反应的旁人行号）。'+
   '信物的来源告知不是实物转移，另走 keepsakeKnowledge。明确遗失或毁掉原件且随后旁白确认可报 {sender:"player",id,item,count:1,status:"lost或destroyed",line:玩家实际动作行,answerLine:旁白结果行}。猜测、未遂、回忆和同名不明原件不报。'+
   '双方实物交割统一填 itemTransfers，每件只报最终状态 {sender:"实际交出人",recipient:"实际接手人",item:"实物全名",count:正整数数量,status:"offered或handed或accepted或refused或withdrawn",line:"交出人的L号",answerLine:"接手人收下或谢绝的L号",gift:是否赠礼}。一方固定 player，另一方从 giftActors.npcs 复制。两个方向均先 line 后 answerLine。提议或去取为 offered，递出待答为 handed，真实交出且接手人确已收下才是 accepted。出示、借看、回忆、假设、转述、未成交不交割。'+
-  '玩家送出：优先单独填写 playerItemTransfers；其 sender 固定为 player，字段与 itemTransfers 相同。line 必须是玩家实际交出的 player 行，answerLine 是 NPC 随后确认接收的 say 或 act。必须从 items 复制 id、name 作为 id、item；代送另填 target 最终收件人，直交省略 target。selections 是实际选中的原件，授权行必须匹配原件 id 和受话人。拒收填本人 answerLine；主控撤回用 withdrawn，answerLine 指后来主控亲自撤回的行。若有 fromOffer 必须复制且引用收礼之后另一次真实转交的两行。玩家求取、收礼、答谢绝不算送出。'+
+  '玩家送出：优先单独填写 playerItemTransfers；其 sender 固定为 player，字段与 itemTransfers 相同。line 必须是玩家实际交出的 player 行，answerLine 是 NPC 随后确认接收的 say 或 act。必须从 items 复制 id、name 作为 id、item；代送另填 target 最终收件人，直交省略 target。selections 是实际选中的原件，授权行必须匹配原件 id 和受话人。同行多个 who 表示分别听到这句话，逐人核对各自的份数和回应，不因听见就分物。拒收填本人 answerLine；主控撤回用 withdrawn，answerLine 指后来主控亲自撤回的行。若有 fromOffer 必须复制且引用收礼之后另一次真实转交的两行。玩家求取、收礼、答谢绝不算送出。'+
   'NPC赠入：recipient 为 player，line 回指赠主本人 say 或 act，若实际交付在旁白 narr，line 引该旁白，actorLine 必须从 narrationWitnesses 中该旁白对应的 witnesses 列表复制赠主本人 say/act 的 L 行号，可早于或晚于旁白但须同一轮；不能省略，不能把旁白再次作为 actorLine。这只是身份凭据，实际交付语义仍以旁白为准。answerLine 必须从 playerReplyLines 中选收礼者自己在交出之后实际收下或谢绝的那一行；赠主随后确认“你已收下”不能代替玩家行。跨轮请向前找到真正递交的行，而非递交后赠主复述的行。若 offered 或 handed 尚未收下，不填写 answerLine。已有来礼沿用 offers 的 offerId、handLine 和 actorLine，换物另列。已结同名物之后独立的新提议须用新行和 fresh:true。已服用等消耗部分不能退回，退回数量严格照抄回执 returnable。收过的原物确切退回单独填 returnedItems，复制 returnableItems 中的 returnId、npc、item、count，line 引归还者本人实际归还的 say/act 行（若实际动作在旁白则引同轮本人行，并以 actionLine 引旁白），answerLine 引后续玩家实际接回行。程序会核对原凭据，不再报来礼。仅提出索取、归还、撤销不产生退回。来礼按赠主实存或已有货品全名，布帛等使用上等素绢、上等素缎、上等罗缎、碎绢、木片等原货名。普通无功能小物留念须显式填 keepsake:true，凭证、专属奖励、银钱、药品或数值道具均不可标记为留念。'+
   '逐件对照 receipts、offers 和 transferred，已结不重报，同一行多件用稳定 part 序号。银钱不报，未兑现的未来礼约另走 dialogueGifts。';
 function itemReviewNarratorLines(rows){
@@ -1238,12 +1238,12 @@ function reviewedItems(records,data,rows){
     }
     const item=data.items?.find(it=>it.id===v.id),npc=canonicalSceneWho(v.recipient);
     const j=dialogueIndex(v.line),i=dialogueIndex(v.answerLine);
-    const selection=data.selections?.find(x=>dialogueIndex(x.line)===j);
+    const selection=dialogueSelection(data.selections,j,npc);
     if(!item||item.name!==v.item||!npc||v.target&&canonicalSceneWho(v.target)===npc||
       selection&&(selection.closed||selection.id!==v.id||selection.who!==npc)||!dialoguePlayerLine(rows,v.line,npc)){
       invalid=true;continue;
     }
-    const declined=v.status==='refused'&&i>j&&['say','act'].includes(rows[i]?.type)&&canonicalSceneWho(rows[i].who)===npc;
+    const declined=v.status==='refused'&&i>j&&dialogueWitnessFor(rows[i])&&canonicalSceneWho(rows[i].who)===npc;
     const withdrawn=v.status==='withdrawn'&&i>j&&dialoguePlayerLine(rows,v.answerLine,npc);
     const open=v.status==='offered'||v.status==='handed';
     if(open||declined||withdrawn){
@@ -1254,7 +1254,7 @@ function reviewedItems(records,data,rows){
     }
     if(v.status!=='accepted')continue;
     if(typeof v.gift!=='boolean'||v.handed===false||v.accepted===false||
-       i<=j||!['say','act'].includes(rows[i]?.type)||
+       i<=j||!dialogueWitnessFor(rows[i])||
        canonicalSceneWho(rows[i].who)!==npc||(v.fromOffer??undefined)!==item.fromOffer){
       invalid=true;dialogueTrace('gift-outgoing-proof');continue;
     }
@@ -1287,7 +1287,7 @@ async function reviewItems(result,data,rows,action,canRetry){
       const rejectedOutgoing=combineItemTransferReports(result).filter(v=>v?.sender==='player'&&v.status==='accepted').map(v=>{
         const item=items.find(it=>it.id===v.id&&it.name===v.item),npc=canonicalSceneWho(v.recipient);
         const j=dialogueIndex(v.line),i=dialogueIndex(v.answerLine);
-        if(item&&npc&&dialoguePlayerLine(rows,v.line,npc)&&i>j&&['say','act'].includes(rows[i]?.type)&&canonicalSceneWho(rows[i].who)===npc)return null;
+        if(item&&npc&&dialoguePlayerLine(rows,v.line,npc)&&i>j&&dialogueWitnessFor(rows[i])&&canonicalSceneWho(rows[i].who)===npc)return null;
         return {item:v.item,id:v.id,recipient:v.recipient,line:v.line,answerLine:v.answerLine,issue:!item?'原件编号或名称不匹配':'玩家授权和收件人确认行须按各自本人的可选行重新选择'};
       }).filter(Boolean);
       const input={rows:data.rows,giftActors,playerReplyLines:itemReviewPlayerLines(rows,giftActors?.npcs),recipientReplyLines:itemReviewRecipientLines(rows,giftActors?.npcs),narrationWitnesses:itemReviewNarratorLines(rows),recheck:rejected,recheckOutgoing:rejectedOutgoing,items,selections:data.selections,offers,transferred,receipts:data.receipts.filter(r=>r.kind==='gift')};

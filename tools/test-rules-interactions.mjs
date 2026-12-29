@@ -183,3 +183,95 @@ test('旧回包与失败重试一并核对人物、物权、授权行，重排�
   assert.deepEqual(json('mark()'),[2,false,false,'EVENT_CHOICE']);
   assert.equal(run('sceneCtx.itemSelections[0].item===box'),true);
 });
+
+function audience(){
+  const f=parcel();
+  f.run(`state.relationships[b]={type:'好感',value:20};
+    const inspect=[],main=callModel;
+    let reports=[];
+    callModel=async(msg,opts)=>{
+      if(opts.expect!=='dialogueReview')return main(msg,opts);
+      inspect.push(JSON.parse(opts.messages.at(-1).content));
+      return JSON.stringify({taskUpdates:[],dialogueFacts:[],dialogueGifts:[],payments:[],itemTransfers:[],playerItemTransfers:reports});
+    };
+    const receive=(who,line,n=1,status='accepted',extra={})=>({recipient:who,id:'I1',item:box.name,
+      status,line:'L2',answerLine:'L'+line,count:1,part:n,gift:true,...extra});
+    const part=(who,extra={})=>({type:'say',who,to:'player',text:'正好压在枕下，我收着了。',...extra});
+    const reply=(listeners,parts,extra={})=>jobs.at(-1).answer({narrative:'',itemOutcome:'gifted',dialogueCheck:'action',
+      scene:{state:'ongoing',who:a,listeners,parts,...extra}});
+    const result=()=>[sceneCtx.who,box.count,other.count,state.relationships[a].value,state.relationships[b].value,
+      sceneCtx.gifts?.length||0,errors.length];
+    const offerTwo='（给吴嫔、苏常在各递一只云边香囊）一人一只。';`);
+  return f;
+}
+
+test('选物后当面转向第二人只给第二人。换头像不把旁人的代答、存疑发言和传闻当签收',async()=>{
+  for(const [extra,ok] of [['{}',true],['{to:a}',false],['{rumor:true}',false],['{type:"quote"}',false],['{unverified:true}',false]]){
+    const {run,json}=audience();
+    run(`reports=[receive(b,3)];const ready=Game.giftItem(0,'（转向苏常在）这个香囊给你。');
+      reply([b],[part(b,${extra})])`);
+    await run('ready');
+    assert.deepEqual(json('result()'),ok?['苏常在',1,2,40,21,1,0]:['吴嫔',2,2,40,20,0,0],extra);
+    assert.deepEqual(json('sceneCtx.lines[1].listeners'),ok?['苏常在']:[],extra);
+    assert.match(run('jobs[0].msg'),/scene\.listeners/);
+    if(ok)assert.deepEqual(json('inspect[0].selections'),[{line:'L2',who:'苏常在',id:'I1'}]);
+  }
+});
+
+test('选中同一格当场分赠，两人各按本人那一份的原话、拒收和回执，换序、重报不重扣',async()=>{
+  for(const reverse of [false,true])for(const refusal of [false,true]){
+    const {run,json}=audience();
+    run(`reports=[receive(a,3,1,'${refusal?'refused':'accepted'}'),receive(b,4,2),receive(b,4,2)];
+      if(${reverse})reports.reverse();
+      const ready=Game.giftItem(0,offerTwo);
+      reply([a,b,b],[part(a,{text:'${refusal?'我无处放它，还是留着吧。':'那我先挑一只。'}'}),part(b)])`);
+    await run('ready');
+    assert.deepEqual(json('result()'),['吴嫔',Number(refusal),2,refusal?40:41,21,refusal?1:2,0]);
+    assert.deepEqual(json('sceneCtx.lines[1].listeners'),['吴嫔','苏常在']);
+    assert.equal(run('!!sceneCtx.itemSelections.find(r=>r.who===a).closed'),refusal);
+    assert.equal(run('inspect.length'),1);
+  }
+});
+
+test('入场旁白放在正文或分段均可接话，真实重返解除离场，缺旁白不出手',async()=>{
+  for(const where of ['body','parts','none']){
+    const {run,json}=audience();
+    run(`sceneCtx.cast=[a];sceneCtx.departed=[b];reports=[receive(b,4)];
+      const incoming='苏常在刚踏进门。';
+      const ready=Game.giftItem(0,'（朝门口递出香囊）苏常在，请收下。');
+      const narrative=${where==='body'}?incoming:'';
+      jobs[0].answer({narrative:'',itemOutcome:'gifted',dialogueCheck:'action',narrative,
+        scene:{state:'ongoing',who:b,entered:b,entryQuote:incoming,listeners:[b],
+          parts:[...(${where==='parts'}?[{type:'narr',text:incoming}]:[]),part(b)]}})`);
+    await run('ready');
+    const entered=where!=='none';
+    assert.deepEqual(json('result()'),entered?['苏常在',1,2,40,21,1,0]:['吴嫔',2,2,40,20,0,0],where);
+    assert.equal(run('sceneCtx.lines.filter(t=>t.text===incoming).length'),Number(entered));
+    assert.equal(run('sceneCtx.departed.includes(b)'),!entered);
+  }
+});
+
+test('献艺结算给原听众，退场与按名接话合并到下一轮。曾在场的人退出后不能代答',async()=>{
+  const {run,json}=scene();
+  run(`const exitLine='吴嫔携宫女往外头去了。';
+    const ready=Game.scenePerform(piece,'苏常在，你听着如何？');
+    state.energy-=2; // 等候时独立的精力变化，献艺本身仍扣十五。
+    jobs[0].answer({scene:{state:'ongoing',who:b,focus:b,listeners:[b],
+      departures:[{who:a,quote:exitLine}],
+      parts:[{type:'narr',text:exitLine},{type:'say',who:b,to:'player',text:'我爱听这末一句。'}]}});`);
+  await run('ready');
+  assert.equal(run("focusEnergyCost('献艺')"),15);
+  assert.deepEqual(json('watch()'),[68,2,1,0,0]);
+  assert.deepEqual(json('[sceneCtx.lines[1].listeners,sceneCtx.who,sceneCtx.cast,sceneCtx.departed]'),
+    [['苏常在'],'苏常在',['苏常在'],['吴嫔']]);
+  assert.deepEqual(json('errors'),[]);
+});
+
+test('取消物品用可编辑的取物动作，删空后点发送只撤选物，不外发空句',()=>{
+  const {run,json}=parcel();
+  run(run('pickParcel()'));
+  run("$('#chatInput').value=' ';Game.sceneCustom()");
+  assert.deepEqual(json('mark()'),[0,false,false,'EVENT_CHOICE']);
+  assert.equal(run('sceneCtx.lines.length'),1);
+  assert.equal(run('box.count'),2);
+});
