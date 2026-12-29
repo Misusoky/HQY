@@ -2665,7 +2665,7 @@ function separateCourtPlan(p){
   };
   for(const r of proposals.slice(0,4)){
     if(!r||typeof r!=='object')continue;
-    const pair=book?.deliberation?.pairs?.[Number(r.pair)-1];
+    const pair=book?.deliberation&&courtPlanParties(book.deliberation,r.pair!=null?{pair:r.pair}:r);
     for(const id of [pair?.a,pair?.b,pair?.w,r.who,r.target,live?.actor,live?.victim,live?.witness])address(id);
   }
   const known=new Set((book?.currents||[])
@@ -2733,8 +2733,8 @@ function journalOmitBlankCopies(raw){
 // 各自有完整两栏的条目。优先保留外层原稿，不合并同名人的私心、经过和回话。
 function journalSeparateRows(life,people){
   if(!people?.length||!life||typeof life!=='object'||Array.isArray(life))return life;
-  const names=new Set(people.map(p=>p.name));
-  const roster=[...names];
+  const names=new Set(people.map(npcJournalKey));
+  const roster=people.map(p=>p.name);
   const table={...life},pending=Object.keys(life).filter(k=>names.has(k));
   const labelled=row=>typeof row?.私心==='string'&&typeof row?.经过==='string';
   for(const name of pending){
