@@ -9743,7 +9743,7 @@ function relSnapshotNum(){
 /* 数值变动小窗：applyPatch 前后各拍一张，差额当场列出（属性／关系／银两／积分），不等旬末小结 */
 function statSnapshot(){
   const p=(state&&state.protagonist)||{};
-  return {at:Object.assign({},p.attributes||{}),skills:{...p.skills},rels:relSnapshotNum(),intimacy:mlIntimacy(state),merit:Number(state?.rankProg?.merit)||0,silver:Number(p.silver)||0,points:Number(p.points)||0};
+  return {at:Object.assign({},p.attributes||{}),base:p.constitutionBase,skills:{...p.skills},rels:relSnapshotNum(),intimacy:mlIntimacy(state),merit:Number(state?.rankProg?.merit)||0,silver:Number(p.silver)||0,points:Number(p.points)||0};
 }
 function statDeltaList(b){
   const out=[],p=(state&&state.protagonist)||{},at=p.attributes||{};
@@ -9751,6 +9751,8 @@ function statDeltaList(b){
     const a=Number(b.at[k])||0,c=Number(at[k])||0;
     if(c!==a)out.push(`${k==='才华'?'慧心':k} ${c>a?'+':'−'}${Math.abs(c-a)}`);
   }
+  const root=Number(p.constitutionBase)-Number(b.base);
+  if(root&&Number.isFinite(root))out.push('气血根基 '+(root>0?'+':'−')+Math.abs(root));
   for(const [k,before] of Object.entries(b.skills||{})){
     const gain=Number(p.skills?.[k])-Number(before);
     if(Number.isFinite(gain)&&gain)out.push(k+' '+(gain>0?'+':'−')+Math.abs(gain));
@@ -15788,6 +15790,11 @@ function interactionIssue(s,ctx,perf){
     (!piece.id||s.repertoire?.find(pc=>pc?.id===piece.id)!==piece)))return '原作已不在或与所选才艺不符';
   return '';
 }
+function dailyRecovery(s){
+  const p=s?.protagonist,hp=Number(p?.attributes?.体质);
+  if(!Number.isFinite(hp)||hp<=0||s.dailyRecoveryTurn!=null&&s.dailyRecoveryTurn===s.turn)return 0;
+  return Math.min(Math.max(0,vitalityCap(p)-hp),paceDelta(1,s));
+}
 function gardenWalkRecovery(s,report){
   const p=s?.protagonist,at=p?.attributes,hp=Number(at?.体质);
   if(!p||!Number.isFinite(hp)||hp<=0||s.walkCount>0||s.playerIllness?.active||
@@ -15795,7 +15802,7 @@ function gardenWalkRecovery(s,report){
   const book=s.xunBook;
   if(report?.strain===true&&typeof report.action==='string'&&report.action&&book?.turn===s.turn&&
     book.actions?.some(a=>a.focus===report.action))return 0;
-  return Math.min(Math.max(0,vitalityCap(p)-hp),paceDelta(1,s));
+  return dailyRecovery(s);
 }
 function vitalityCap(p){
   const base=Number(p?.constitutionBase);
@@ -16005,15 +16012,15 @@ function customEffortPreview(energy){
   return '按主事扣精力 · '+prices.join(' / ')+(energy<focusEnergyCost('宫务')?' · 超出余力会晕倒':'');
 }
 function customActionCharge(s,input,work,courtAction){
-  let kind='宫务';
+  let kind='宫务',verified=false;
   const q=typeof work?.quote==='string'?work.quote.trim():'';
   if(!courtAction&&q&&input.includes(q)&&typeof work.kind==='string'&&Object.hasOwn(FOCUS_EFFORT,work.kind)){
     // 用物须点明手边原件。分类只决定这一轮精力，不替行囊的专用入口扣物或发动效果。
     if(work.kind!=='用物'||typeof work.item==='string'&&work.item.trim()&&q.includes(work.item)&&
-      (s.inventory||[]).filter(it=>it?.name===work.item&&inventoryUseKind(s,it)==='scene').length===1)kind=work.kind;
+      (s.inventory||[]).filter(it=>it?.name===work.item&&inventoryUseKind(s,it)==='scene').length===1){kind=work.kind;verified=true}
   }
   const cost=focusEnergyCost(kind);
-  return {kind,cost,label:focusEffortReceipt(kind)};
+  return {kind,verified,cost,label:focusEffortReceipt(kind)};
 }
 function focusEffortReceipt(kind){
   return typeof kind==='string'&&Object.hasOwn(FOCUS_EFFORT,kind)?kind+' · 精力 -'+focusEnergyCost(kind):'';
@@ -19189,7 +19196,7 @@ const SHOP_CATALOG = {
   '壮骨膏': {kind:'consumable', mode:'scene', cost:60,
     desc:'黑亮膏药一方，药气辛辣，专治筋骨亏虚。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'拔高体质根基（单次至多+1，根基不设上限，须同写 constitutionBase 与体质）。'},
+    fx:'用后由游戏结算气血根基 +1，气血随之回 1，快进月随倍率，气血至多 100。'},
   '替身纸人': {kind:'consumable', mode:'guard', cost:65,
     desc:'剪纸成人形，以指尖血点目，眉目与你相似。',
     usage:'贴身收好，不言不动，祸起时它代你受过；挡过即焚。',

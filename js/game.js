@@ -470,23 +470,31 @@ function relationshipProposals(raw){
   }
   return [...rows].filter(([,v])=>!v.conflict).map(([who,{value}])=>[who,value]);
 }
+function proposedField(raw,path,remove=false){
+  // 一条路径可能同时出现在点路径、中段对象和整块人物对象里。总是按最明确的路径取值，清理时三处都清。
+  const keys=path.split('.');
+  let found=false,value;
+  for(let i=keys.length;i>0;i--){
+    const parts=[keys.slice(0,i).join('.'),...keys.slice(i)];
+    let parent=raw;
+    if(!Object.hasOwn(raw,parts[0]))continue;
+    for(const k of parts.slice(0,-1)){
+      if(!patchRecord(parent)||!Object.hasOwn(parent,k)){parent=null;break}
+      parent=parent[k];
+    }
+    const key=parts.at(-1);
+    const explicit=patchRecord(parent)&&Object.hasOwn(parent,key);
+    if(!found){found=true;value=explicit?parent[key]:undefined}
+    if(!remove)break;
+    if(!explicit)continue;
+    delete parent[key];
+  }
+  return value;
+}
 function normalizeCourtPatch(raw){
   const out=Object.create(null);
   if(!patchRecord(raw))return out;
-  function field(path){
-    if(Object.hasOwn(raw,path))return raw[path];
-    const keys=path.split('.');
-    for(let i=keys.length-1;i>0;i--){
-      const parent=keys.slice(0,i).join('.');
-      if(!Object.hasOwn(raw,parent))continue;
-      let value=raw[parent];
-      for(const k of keys.slice(i)){
-        if(!patchRecord(value)||!Object.hasOwn(value,k))return;
-        value=value[k];
-      }
-      return value;
-    }
-  }
+  const field=path=>proposedField(raw,path);
   // 专账由各自的结算器核验，不能从通用补丁设置身份、档案、时间、权限、图鉴或订单状态。
   for(const key of ['emperorFavor','emperorStory','npcArc','npcMemory','servantMood','servantNote','factions',
       'plots','schemeExpose','schemeDefuse','pending','pending.add','pending.remove','pending.update','inventory.add',
@@ -1189,7 +1197,7 @@ function stripStandaloneGrowth(p){
   const walk=(o,pre)=>{
     for(const k of Object.keys(o)){
       const key=pre?pre+'.'+k:k;
-      if(/^protagonist\.(skills|attributes)\./.test(key)){dropped.push(k);delete o[k];continue}
+      if(key==='protagonist.constitutionBase'||/^protagonist\.(skills|attributes)\./.test(key)){dropped.push(k);delete o[k];continue}
       const v=o[k];
       if(v&&typeof v==='object'&&!Array.isArray(v)&&/^protagonist(\.(skills|attributes))?$/.test(key))walk(v,key);
     }
@@ -1610,6 +1618,47 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
   return out;
 }
 // 行囊使用、茶钱与市集买卖都由玩家点击的入口结账。模型只补本次经历。
+function guardActionGrowth(p,opts,effort,submitted){
+  const patch=patchRecord(p.statePatch)?p.statePatch:(p.statePatch={});
+  const proof=p.actionGrowth;
+  delete p.actionGrowth;
+  const before=state.protagonist,at=before.attributes||{};
+  const hp='protagonist.attributes.体质',base='protagonist.constitutionBase';
+  const proposedHp=proposedField(patch,hp,true);
+  proposedField(patch,base,true);
+  const ref=opts?.useRef,stock=ref&&isPointShopProp(ref)?ref.name:'';
+  const quiet=!submitted&&!p.hasEvent&&!p.scene&&!p._exitBlocked&&!opts?._pendingWork;
+  const quote=typeof proof?.quote==='string'&&proof.quote.trim();
+  const fact=quiet&&(!effort||effort.verified)&&proof?.done===true&&quote&&
+    witnessQuoteMatches({type:'narr',text:p.narrative},quote)?proof.kind:'';
+  // 菜式、骑射、练习、求师和专门道具各有结算。自拟习艺须确实练了已入门的一艺，不能从回包改成骑射、烹饪或一揽子长进。
+  const key=fact==='习艺'&&typeof proof.skill==='string'&&ART_SKILLS.includes(proof.skill)&&
+    (effort?.kind==='才艺'||stock==='《青囊残方》'&&proof.skill==='医术')&&!skillRestriction(state,proof.skill)&&
+    skillKeyIn(before.skills||{},proof.skill);
+  const proposedSkill=key&&proposedField(patch,'protagonist.skills.'+key);
+  guardSkillPatch(patch,true);
+  if(key&&Number.isSafeInteger(proposedSkill)&&Number.isFinite(before.skills[key])&&proposedSkill>before.skills[key]&&
+      proposedSkill-before.skills[key]<=(before.skills[key]>=100?1:5))patch['protagonist.skills.'+key]=proposedSkill;
+  for(const name of ['外貌','忌惮']){
+    const path='protagonist.attributes.'+name;
+    const next=proposedField(patch,path,true);
+    const limit=fact==='大事'?20:name==='外貌'&&fact==='养颜'?5:0;
+    if(limit&&Number.isSafeInteger(next)&&Math.abs(next-at[name])<=limit)patch[path]=next;
+  }
+  if(p._exitBlocked||opts?.foodFx||opts?.gardenWalk||opts?._pendingWork)return;
+  const qi=playerConstitution(before);
+  if(stock==='壮骨膏'||fact==='强身'&&effort&&effort.kind!=='用物'){
+    const root=Number(before.constitutionBase)||qi;
+    if(!Number.isSafeInteger(root)||root<30||root>=Number.MAX_SAFE_INTEGER-1)return;
+    patch[base]=root+1;
+    patch[hp]=Math.min(qi+1,100,root+1);
+  }else if(fact==='静养'&&(effort||stock==='安神香')&&dailyRecovery(state)){
+    patch[hp]=qi+1;
+    return true;
+  }else if(fact==='受伤'&&Number.isSafeInteger(proposedHp)&&proposedHp<qi&&qi-proposedHp<=20){
+    patch[hp]=proposedHp;
+  }
+}
 function guardActionCosts(p,opts,plan){
   const patch=p?.statePatch;
   if(!patchRecord(patch))return;
@@ -5065,7 +5114,7 @@ const Game={
     }
     if(typeof SocialVisits!=='undefined'){const missed=withDeltas(()=>SocialVisits.expire(state));if(missed.length)toast('本旬失约：'+missed.join('、'),3000)}
     delete state.collapseAt;delete state.collapseKind;
-    state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;
+    state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;delete state.dailyRecoveryTurn;
     advanceCourtClock(state);
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
     if(expireAllowanceShortfall())toast(`份例少发的${state.allowance.shortfall.name}已逾期，无法补领`,4000);
@@ -6016,7 +6065,10 @@ const Game={
       }
       if(opts?.arrival)this.resolveArrival(opts.arrival,true);
       if(taught)recordCardNote(p,taught);
+      const care=guardActionGrowth(p,opts,effort,submitted);
+      const priorHp=playerConstitution(state.protagonist);
       const posted=finalize(p,{focus,adj,opts,plotPlan});
+      if(care&&playerConstitution(state.protagonist)>priorHp)state.dailyRecoveryTurn=state.turn;
       if(adj.fest)this.recordFestivalAttendance(adj.fest);
       if(typeof Wardrobe!=='undefined'&&p.hasEvent&&p.scene){
         // 只标记这一次真实拜访／赴宴，不能让模型自己用回包开启奖励。
@@ -6072,6 +6124,7 @@ const Game={
         state.walkCount=(Number(state.walkCount)||0)+1;
         if(recovered){
           state.protagonist.attributes.体质=Number(state.protagonist.attributes.体质)+recovered;
+          state.dailyRecoveryTurn=state.turn;
           opts.walkDeltas=['气血 +'+recovered];
           UI.flashDeltas(opts.walkDeltas);
         }
@@ -6102,7 +6155,7 @@ const Game={
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
-        const price=effort?[effort.label]:[];
+        const price=effort?[effort.label,...p.changes]:opts?.useRef?p.changes:[];
         if(p._courtMove){
           const story=filterText(p.narrative);
           UI.actResult(orders.length>1?focus:courtActionTitle(official.key),story,price,timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);

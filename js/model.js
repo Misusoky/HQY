@@ -127,7 +127,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
   if(out.protagonist&&typeof out.protagonist==='object'){
     out.protagonist=Object.assign({},s.protagonist,{adult:protagonistAdult(s)});
     for(const k of ['age','emperorPersona','special','security','settleRule','openingFamilyRoster'])delete out.protagonist[k];
-    if(out.protagonist.attributes)out.protagonist.attributes=Object.assign({},out.protagonist.attributes,{'孕率':Math.round((Number(out.protagonist.attributes['体质'])||0)/2)}); // 派生值随体质走
+    if(out.protagonist.attributes){out.protagonist.attributes={...out.protagonist.attributes};syncPregRate(out.protagonist.attributes)} // 派生值随体质走
     if(s.courtTable){
       out.protagonist.rank=courtLabel(s.protagonist.rank,'',s);
       out.protagonist.courtStatus=courtTopNote(s);
