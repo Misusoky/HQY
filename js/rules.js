@@ -1553,6 +1553,8 @@ function courtTraceOrigin(c,t){
   if(!r||r.by!==t.by||r.against!==t.target||r.title!==t.move||r.act!==t.act||
      t.turn!=null&&r.turn!==t.turn)return false;
   if(r.tip?.key==='trace-'+t.index&&r.tip.mark&&r.tip.mark!==t.sign)return false;
+  if(r.step&&(r.step.stage!=='出手'||r.step.mark!=='实痕'||!courtStepWays(t.move,c).includes(r.step.via)||
+      t.index===0&&(r.step.itemKind!==c.itemKind||r.step.stakeKind!==c.stakeKind)))return false;
   const origin=r.traceOrigin;
   return origin?r.turn===t.turn&&t.caseId===c.id&&origin.caseId===c.id&&origin.item===c.item&&origin.sign===t.sign&&
     origin.holder===t.holder&&origin.collateral===t.collateral:!t.caseId;
@@ -1649,7 +1651,7 @@ function courtReviewOutcome(c,p,d){
   const start=lead||(renew?a+'拿出封存的'+c.item+'，请重审。':'');
   const notice=start+impact;
   const row=courtBeat(c,p.move,motive+'。'+a+p.act+'。'+impact,renew?c.next:null,notice,
-    [p.pair.a,p.pair.b,c.witness],{by:p.pair.a,against:p.pair.b,why:motive,act:p.act,impact,
+    [p.pair.a,p.pair.b,c.witness],{by:p.pair.a,against:p.pair.b,why:motive,act:p.act,impact,...(p.step?{step:p.step}:{}),
       report:lead?'模型写来由':'据实简述',breakAt:start.length,
       channel:d.channel,source:p.local?'局势':'谋划',fallback:p.local,success:true,tie:courtTie(c.actor,c.victim),
       verdict:renew?'指控重审':'指控未坐实'});
@@ -1725,6 +1727,7 @@ function courtDocket(turn=state.turn||0,draw=Math.random,reserve){
     delete open.reply;
     if(reply.turn===turn&&reply.revision===d.revision){
       d.channel='应变';
+      d.people=reply.people;
       d.proposal=reply.proposal;
       d.reason=reply.reason;
     }
@@ -1804,9 +1807,55 @@ function courtPortrait(id,opening=false,journal=false){
     concern?(journal?'牵挂 ':'忌被问')+concern:'',goal,
     !journal&&last&&!a.fixed?String(last).slice(0,28):''].filter(Boolean).join(' ');
 }
+function courtDocketPeople(d){
+  const ids=new Set([...(d.cast||[]),...d.pairs.flatMap(p=>[p.a,p.b,p.w])]);
+  return [...ids].filter(id=>id&&state.npcs[id]).map(npcLifeSnapshot);
+}
+function courtPairName(d,id){
+  const name=npcLifeName(id),real=state.npcs[id]?.realName;
+  const cast=[...(d.cast||[]),...d.pairs.flatMap(p=>[p.a,p.b,p.w])];
+  return real&&cast.some(k=>k&&k!==id&&npcLifeName(k)===name)?name+'（'+real+'）':name;
+}
+// 同一张表供后台谋划和收件核对。只定此人要做的事，接帖、作保、成败和追责仍由原局势决定。
+const COURT_PERIL_SCENES={
+  罚跪:'跪得太久，起身时昏了过去',受冻:'受了寒，身上烧得滚烫',曝晒:'在日头下昏倒了',
+  久候:'等到天黑，起身时一头栽倒',急症:'在争执中病势骤急'
+};
+const COURT_OPPORTUNITIES=['挑样','借班','班次','转呈','呈献','省亲','进言','推举'];
+function courtStepWays(move,c){
+  switch(move){
+    case '试探':return ['邀对手联署'];
+    case '争取':return c?['独自陈情']:['独自陈情','私请对手','邀对手联署'];
+    case '结盟':case '策反':return ['请经手人作保','请经手人声援'];
+    case '设局':return ['构陷对手','牵连经手人'];
+    case '要挟':return ['逼经手人改口'];
+    case '逼险':return Object.keys(COURT_PERIL_SCENES);
+    case '取证':return ['核对原件'];
+    case '告发':return ['呈告旧案'];
+    case '毁证':return ['毁己痕'];
+    case '翻案':return ['补证重审'];
+    case '议和':return [courtInvitation(c)?'接受联署':'双方和议'];
+    case '退让':return [courtPrivatePlea(c)?'成全对手':'撤回争取'];
+    default:return [];
+  }
+}
+function courtStepTraceId(c,t){return c.id+'/trace-'+t.index}
 function courtPlanShape(ongoing){
   const keys=['pair',...ongoing?[]:['stake','item'],'news','move','why','act','seen','sign','next'];
-  return Object.fromEntries(keys.map(k=>[k,'']));
+  const step={stage:'',via:'',trace:'',mark:'',nextMove:'',...ongoing?{}:{itemKind:'',stakeKind:''}};
+  return {...Object.fromEntries(keys.map(k=>[k,''])),step};
+}
+function courtStepGuide(moves,c){
+  const ways=moves.map(m=>{
+    const note=m==='议和'&&courtInvitation(c)?'受邀者亲自署名':m==='退让'&&courtPrivatePlea(c)?'还原物让她先面陈':COURT_MOVE_RULES[m];
+    return m+'＝'+courtStepWays(m,c).join('/')+(note?'（'+note+'）':'');
+  });
+  return 'step.stage填出手，只报本人要实做的一招。试问、假设、放弃念头不报，退让须实交还或撤诉。via照选一种。'+ways.join('，')+
+    '。act首写本人全称，点明物件和涉及者全称，不代别人回应。'+
+    (c?(moves.some(m=>['取证','告发','毁证','翻案'].includes(m))?'取证、告发、毁证、翻案的trace照抄对应留痕号，其余空。':'')+
+      (c.moves.destroy?'原件已毁，只凭陈词，不再动实物。':''):
+      'itemKind填文书或实物。stakeKind仅争一次机会选'+COURT_OPPORTUNITIES.join('/')+'，其余含身世、性命、钱粮填其他。')+
+    '设局、要挟、逼险必填sign，只有原物上可复验的痕迹才填，mark填实痕。nextMove可填失手后备招名。';
 }
 function courtPlanPrompt(d,afterMove,solo=false,journal=false){
   if(!d||d.turn!==state.turn+Number(journal))return '';
@@ -1824,7 +1873,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
       courtInvitation(c)?'可议和联名，也可以反悔':courtPrivatePlea(c)?'尚未呈到御前。收件人可退让，成全对方先面陈，也可用所知另行争取':undefined,
     先陈情:c.firstSpeaker&&npcLifeName(c.firstSpeaker),形势:[c.actor,c.victim].map((id,i)=>npcLifeName(id)+'声势'+c.edge[i]),
     已发生:c.trail.slice(-3).map(r=>r.by?[npcLifeName(r.by),r.title,r.act,r.impact]:r.fact.slice(-80)),
-    留痕:c.traces.slice(-2).map(t=>[npcLifeName(t.by),t.move,t.lost||c.moves.destroy?'已毁':t.checked?'已核':'未核',t.sign]),
+    留痕:c.traces.filter(t=>courtTraceOrigin(c,t)).map(t=>[courtStepTraceId(c,t),npcLifeName(t.by),t.move,t.lost||c.moves.destroy?'已毁':t.checked?'已核':'未核',t.sign]),
     上次打算未必能成:c.trail.findLast(r=>r.intent)?.intent,余下步数:d.review?1:c.limit-d.turn-Number(!!afterMove)
   }:{旧怨来由:history.length?history:undefined,避开旧题和开手:courtCurrents().slice(-4).map(x=>[x.title,x.trail[0].title,
       x.traces?.at(-1)?.act?.slice(0,24),x.trail.at(-1).title].filter(Boolean))};
@@ -1840,10 +1889,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
   if(positions.length)context.只影响本人取舍不进公报=positions;
   // 小模型容易只读第一项。同一轮用已存的偏好排顺序，不再掷点，也不中途改动合法选项。
   const ordered=d.pairs.map(p=>p.moves.slice().sort((a,b)=>(p.preference?.[b]||0)-(p.preference?.[a]||0)));
-  const pairName=id=>{
-    const name=npcLifeName(id),real=state.npcs[id]?.realName;
-    return real&&d.pairs.some(p=>[p.a,p.b,p.w].some(k=>k&&k!==id&&npcLifeName(k)===name))?name+'（'+real+'）':name;
-  };
+  const pairName=id=>courtPairName(d,id);
   const rows=d.pairs.map((p,i)=>{
     const witness=p.w||(c&&courtHandler(c)),crime=c&&courtEvidence(c,p.b);
     const source=crime&&p.moves.includes('告发')?'，只可告对方'+crime.move:'';
@@ -1854,9 +1900,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
       (p.reason?'（'+p.reason+'）':'')+source+'　可用 ['+acts.join('、')+']';
   });
   const moves=[...new Set(ordered.flat())];
-  const actions=moves.map(m=>m+'＝'+(m==='议和'&&courtInvitation(c)?'受邀者亲自署名，答应两宫同呈':
-    m==='退让'&&courtPrivatePlea(c)?'亲自交还东西，让对方先面陈':
-    m==='争取'&&!c?'亲递御前或向对方交底求助，写清要她做什么':COURT_MOVE_RULES[m])).join('，');
+  const actions=courtStepGuide(moves,c);
   // 起意先争事，再挑人和手段，最后落到物件。不给默认行号，也不让最显眼的才艺代替人物处境。
   // 短笺给完整外壳，混写时只补一个字段，不能盖掉原本的剧情请求。
   // 先选涉事的人、写明面上的争执，再谋划暗招，减少把尚未查出的做法写进旬报的情况。
@@ -1866,7 +1910,7 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     '\n先写courtPlan。pair选一行，填行号。该行第一人出招，第二人是对手。courtPlan各栏只能写这一行的妃嫔，不许从别行借人。move只填同行一个二字招名。'+
     (c?'续上文，沿用原物。':'从本人的差事、亲历或所求找新利害和手段，同样的过程不能换名再演。stake填一句能独立理解的具体争议，比如谁担任哪项差事、谁应为哪件事负责。item填实际物件或文书的常用名称，2至10字。')+
     '若同宫，从真实相处机会出发，按性情、旧交、利害决定相助、回护、摩擦或据实呈报。同宫不等于亲厚或知情。why说明她为何着急。act开头照抄本行第一位出手人全称，写她这就对谁做什么，写全人名，不能写成败。'+actions+
-    '。seen写物件变化，sign是原物上能复验的痕迹，next写失手怎么办。各限20字。'+
+    'seen写可公开的物件变化，next写失手怎么办。act限48字，其余各限20字。'+
     COURT_NEWS_RULES;
   return (solo?'':'\n')+COURT_PLAN_RULES+(journal?'':'\n'+d.cast.map(id=>courtPortrait(id,!c)).join('\n'))+
     '\n前情 '+JSON.stringify(context)+'\n选一行，左方出手，右方承受。方括号里任选一招\n'+rows.join('\n')+
@@ -1875,8 +1919,8 @@ function courtPlanPrompt(d,afterMove,solo=false,journal=false){
     '\n'+(c?'只续原事和物件。':
       '凭本人差事、亲历或旧怨另选手段，不能只换称谓和物件。stake用一句完整的具体问句，写明争什么、谁的利益受影响，限22字。item填真实可理解的物件或文书常用名称，2至10字。')+
     'pair填行号。若同宫，从真实相处机会出发，按性情、旧交、利害选择相助、回护、摩擦或据实呈报。同宫不等于亲厚或知情。'+COURT_NEWS_RULES+
-    '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。act写左方已对谁做了什么，动词开头。'+actions+
-    '。seen只写旁人能看见的物件变化。sign是可复验的细节，next是失手后怎么办。各一句短话。'+
+    '\n【只交游戏】move只填二字招名。why写左方最怕失去什么。'+actions+
+    'seen只写旁人能看见的物件变化。next写失手怎么办。各一句短话。'+
     (afterMove?'\n这招是对刚才插手的回应，留到下一旬才可能发生。眼前场景只演主控这一步，绝不可提前说出反应。':'');
 }
 
@@ -1942,11 +1986,124 @@ function courtPlanParties(d,raw){
     courtPlanNames(p.a,raw.who)&&courtPlanNames(p.b,raw.target));
   if(matches.length===1)return matches[0];
 }
+const COURT_UNNAMED_ITEM=/^(?:账册|账本|银钱|旧账|名册|簿册|册子|收据|花名册|印章|令牌)$/;
+function courtMotiveCheck(motive,pair,cast){
+  // 有些回包会把“怕失势”写成既成处分。动机不能制造前史；回到在册处境，不改手段。
+  // 「母家某氏」要与当事人相符。说起对方的母家可以，不能将对方的家世当作她自己的牵挂。
+  const family=courtBirthFamily(pair.a),otherFamily=courtBirthFamily(pair.b).slice(2);
+  const wrongFamily=otherFamily.endsWith('氏')&&family.endsWith('氏')&&!family.endsWith(otherFamily.slice(-2))&&
+    motive.includes('母家'+otherFamily)&&![npcLifeName(pair.b),'对方','对手'].some(n=>motive.includes(n+'母家')||motive.includes(n+'的母家'));
+  // 名册写明父亲在任时，不能把他的官位安给母亲。「母家」仍可指娘家。
+  const wrongParent=npcJournalEnabled()&&/^出身父任/.test(family)&&/(?:母亲|生母)(?:的)?(?:官职|官位|官阶|仕途)/.test(motive);
+  // 对方的处境可能是诱因，但她自己的愿望不能直接安到出手人的名下。
+  const otherAim=npcJournalEnabled()&&!motive.includes(npcLifeName(pair.a))&&cast.slice(1).some(id=>{
+    const n=npcLifeName(id);
+    return motive.startsWith(n)&&/^(?:急于|只想|想要|需要?|必须|盼着|一心|打算|想借|想保|非得)/.test(motive.slice(n.length));
+  });
+  const grounded=!!motive&&(wrongFamily||wrongParent||otherAim||COURT_PLAN_FORBIDDEN.test(motive)||NPC_LIFE_OFFSTAGE.test(motive)||courtForeignName(motive,cast));
+  return {grounded,wrongFamily};
+}
+function courtPlanBoundary(c,pair,cast,stake,item,why,act){
+  const fail=reject=>({reject});
+  const text=[stake,item,act].join('。');
+  if(courtKinMismatch([stake,item,act,why].join('。'),pair.a,cast))return fail('子女名册不符');
+  if(!c&&(stake.length<4||item.length<2||COURT_UNNAMED_ITEM.test(item)||/[、，。？！,!\s]/.test(item)||/^(?:实物|物件|物品|证据|证物|信物|书信|文书|凭据|实物名|东西|无名|不详|某物|物证)$/.test(item)||
+      /份例|例银|小宫女|小宫人|茶点|糕点|点心|一匹布|送礼|献礼|口角|赏银|针线|花样|琐事|小事|宠位继承|宠幸权|争宠权|宠幸话语权|棋谱权限|晋升之权|^(?:两宫|宫中|后宫|六宫)?(?:地位|声望|争宠|宠爱|话语权|风头|影响力)(?:之争|归属|归属权)?$/.test(stake)))return fail('缺实际利害或物件');
+  // 把“争宠”改成问句，或给“影响力”冠上宫名，仍没有人赌上具体的利害。
+  if(!c&&/(?:棋局|一系|宫中|后宫|六宫|棋艺|才艺|画艺)(?:的)?(?:影响力|话语权)$|^(?:两宫|宫中|后宫|六宫|嫔妃)?谁(?:能|将|会|更|能更|将更|最|更能|会更)?(?:争宠|得宠|得势|受宠|胜出|占上风|得(?:到)?(?:皇上|皇帝|圣上)(?:的)?(?:宠爱|宠幸|青睐))$/.test(stake))return fail('缺实际利害或物件');
+  if(npcJournalEnabled()&&!c&&/(?:权力|地位|势力|权位|威信|声望|权威|名望|影响力|话语权)(?:将(?:被)?|会被|受到|被|面临)?(?:削弱|动摇|威胁|影响|增强|提升|下降|上升|受损|变化)?$|御前御赐|权力平衡|朝堂会议/.test(stake))return fail('没有写明利害');
+  if(npcJournalEnabled()&&/御前御赐|左方|右方|左侧|右侧|甲方|乙方|上朝开会|退位|登基/.test(text))return fail('称谓或身份不合');
+  if(COURT_PLAN_FORBIDDEN.test(text)||NPC_LIFE_OFFSTAGE.test(text))return fail('越权或观望');
+  // 即便只采用模型给的题目，题目本身也不能暗含一个已经生效的答复或裁断。
+  if(!c&&(COURT_NEWS_PREMATURE.test(stake+item)||COURT_NEWS_EDICT.test(stake+item)))return fail('争端中已有裁定');
+  // 题名、物件名会被直接引用，不能把还没查出的真伪藏在名称前面。
+  if(!c&&npcJournalEnabled()&&/伪作|伪造|伪刻|伪证|伪署|伪印|冒签|仿冒|栽赃|赝品|假证|假冒|调包|篡改|藏毒/.test(stake+item))
+    return fail('名目中已有未查实的断言');
+  if(courtForeignName(text,cast))return fail('牵入了局外人');
+  if(!c&&(COURT_PLAN_PRIVATE.test(stake+item)||/意在|实为|暗令|企图|意欲|欲借|想借|想要|伺机|假称|冒领|窃取|串谋|欲夺/.test(stake+item)||courtCurrents().slice(-6).some(x=>x.item===item||x.stake===stake||item.length>=6&&x.item?.length>=6&&courtPlanSame(item,x.item))))
+    return fail('泄露内情或重开旧题');
+  if(c?.trail.some(r=>r.act&&courtPlanSame(act,r.act)))return fail('重复上回');
+}
+function courtPlanObservation(line,pair,cast){
+  return line.length>=5&&!COURT_PLAN_PRIVATE.test(line)&&!COURT_PASSIVE.test(line)&&
+    !(npcJournalEnabled()&&/默许|应允|点头|摇头|暗流涌动/.test(line))&&
+    !COURT_PLAN_FORBIDDEN.test(line)&&!NPC_LIFE_OFFSTAGE.test(line)&&!courtForeignName(line,cast)&&!courtKinMismatch(line,pair.a,cast)&&
+    !/以致|证明|可见|毫无|似为|疑为|疑是|疑似|似是|据说|听说|传言|听人说|怕是|恐怕|大概|未必|足见|大约|或许|推测|猜测|已(?:核|验|获|成|经|签|准|同意)|无误|实为|指向|可疑|所为|笔迹.*一致|同谋|成了|杀人|毒杀|受贿|罪名|主谋|强迫|栽赃|作假|做假|造假|篡改|冒名|嫁祸|伪签|伪造|假冒|调包|勒索|灭口|恐吓|吩咐/.test(line);
+}
+function courtCollateral(holder,rival){
+  if(!holder||!courtAvailable(holder))return false;
+  const n=state.npcs[holder],v=state.npcs[rival];
+  return !!(n.faction&&n.faction===v?.faction)||courtTie(holder,rival)>=8;
+}
+function checkCourtStep(raw,d,c,pair){
+  const fail=reject=>({reject});
+  const {step,move}=raw;
+  if(!step||d.turn!==state.turn||step.stage!=='出手'||!Array.isArray(pair.moves)||!pair.moves.includes(move)||!courtStepWays(move,c).includes(step.via))
+    return fail('没有明确的当下行动');
+  if(raw.effect||Object.keys(raw).some(k=>!['pair','who','target','step','move','stake','item','why','act','seen','sign','news','next','ifSigned','ifRefused'].includes(k)))
+    return fail('越权裁定');
+  if(!courtAvailable(pair.a)||!courtAvailable(pair.b)||pair.a===pair.b||
+      d.id&&!c||c&&(c.id!==d.id||c.trail.length!==d.revision||courtOpponent(c,pair.a)!==pair.b||
+        ![c.actor,c.victim].includes(pair.a)||(c.closed!=null)!==!!d.review))return fail('局中已有变化');
+  if(c){
+    const options=d.review?[courtReviewChoices(c)]:courtResponses(c);
+    if(!options.some(p=>p?.a===pair.a&&p.b===pair.b&&p.moves.includes(move)))return fail('时机或手段不合');
+  }
+  const holder=c?courtHandler(c):pair.w;
+  const cast=[pair.a,pair.b,holder].filter(Boolean);
+  // 短笺和合写可能在读档、迁宫、册命或覆盖同名键之前写好。只验本行的人，不牵连旁行。
+  if(d.people&&(!Array.isArray(d.people)||cast.some(id=>!npcLifeUnchanged(d.people.find(v=>v?.id===id)))))return fail('拟稿后人事有变');
+  const who=courtPairName(d,pair.a);
+  if(new Set(cast).size!==cast.length||cast.some(k=>!courtPresent(k))||
+      new Set(cast.map(k=>courtPairName(d,k))).size!==cast.length)return fail('当事人不合');
+  const toHandler=['结盟','策反','要挟'].includes(move)||step.via==='牵连经手人';
+  if(toHandler&&(!holder||!courtAvailable(holder))||step.via==='牵连经手人'&&!courtCollateral(holder,pair.b))
+    return fail('经手人不合');
+  const toRival=['试探','逼险','设局','告发','议和'].includes(move)||['私请对手','邀对手联署'].includes(step.via);
+  const to=toHandler?holder:toRival?pair.b:'';
+  const named=courtPlanLine(raw.act,84),act=named.slice(who.length);
+  if(!named.startsWith(who)||act.length<6||to&&!act.includes(courtPairName(d,to)))return fail('实作缺出手人或实际对象');
+  const needTrace=['取证','告发','翻案','毁证'].includes(move);
+  const trace=needTrace&&c&&(move==='翻案'?courtReviewable(c):courtEvidence(c,move==='毁证'?pair.a:pair.b));
+  if(needTrace?!trace||step.trace!==courtStepTraceId(c,trace):!!step.trace)return fail('引证与原案不符');
+  const item=c?c.item:courtPlanLine(raw.item,12);
+  const stake=c?c.stake:courtPlanLine(raw.stake,32).replace(/[？?]$/,'');
+  if(c&&(raw.item&&raw.item!==item||raw.stake&&raw.stake!==stake||step.itemKind||step.stakeKind)||
+     !c&&(!['实物','文书'].includes(step.itemKind)||!['其他',...COURT_OPPORTUNITIES].includes(step.stakeKind)))
+    return fail('所争利害或原物不合');
+  if(!c?.moves.destroy&&!act.includes(item))return fail('缺少原物');
+  const why=courtPlanLine(raw.why,56);
+  if(why.length<4||courtMotiveCheck(why,pair,cast).grounded)return fail('动机与本人经历不合');
+  const issue=courtPlanBoundary(c,pair,cast,stake,item,why,act);
+  if(issue)return issue;
+  if(courtRepeatsMove(c,pair,move,act,item))return fail('别宫近期用过这套手段');
+  // 出手属实不等于已经败露。新痕迹须能在本件上复验，不补造印记，不复用上一步的痕迹。
+  const marked=courtPlanLine(raw.sign,40);
+  const fresh=!c?.moves.destroy&&marked&&step.mark==='实痕'&&courtPlanObservation(marked,pair,cast)&&
+    !courtPlanSame(act,marked)&&!c?.traces.some(t=>courtPlanSame(marked,t.sign));
+  const sign=fresh?marked:'';
+  const secret=['设局','要挟','逼险'].includes(move);
+  if(secret&&!sign)return fail('没有可复验的留痕');
+  const glance=courtPlanLine(raw.seen,48);
+  const seen=glance.includes(item)&&courtPlanObservation(glance,pair,cast)&&!courtPlanSame(glance,act)&&
+    !courtPlanSame(glance,sign)&&!c?.traces.some(t=>courtPlanSame(glance,t.sign))&&
+    !c?.trail.some(r=>courtPlanSame(glance,r.seen))&&(!secret||!courtSaidName(glance,pair.a))?glance:'';
+  const idea=courtPlanLine(raw.next,48);
+  const next=idea&&!courtKinMismatch(idea,pair.a,cast)&&!COURT_PLAN_FORBIDDEN.test(idea)&&
+    !NPC_LIFE_OFFSTAGE.test(idea)&&!courtForeignName(idea,cast)?idea:'';
+  const nextMove=next&&courtStepWays(step.nextMove,c).length?step.nextMove:'';
+  const approach=move==='争取'?(step.via==='私请对手'?'私请':step.via==='邀对手联署'?'试探':''):'';
+  return {pair,move,stake,item,why,act,approach,seen,sign,next,
+    step:{...step,nextMove},spokenSupport:step.via==='请经手人声援',collateral:step.via==='牵连经手人'?holder:undefined,
+    news:raw.news};
+}
 function checkCourtPlan(raw,d,c){
   const fail=reject=>({reject});
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return fail('没有交来行动');
   const pair=courtPlanParties(d,raw),match=courtPlanNames;
   if(!pair)return fail('当事人不合');
+  if(Object.hasOwn(raw,'step'))return checkCourtStep(raw,d,c,pair);
+  // 旧存档里已经排定、尚未结算的提案没有 step。新回包缺字段时也带空标记，不会再走这一段。
   // 小模型偶尔把动作扩成一句话。只认唯一、明确的动作名，正文仍须另行通过实作检查。
   const method=courtPlanLine(raw.move,40);
   const named=method.match(/^(.+?)(?:对|向|与|针对)(.+?)(?:可|发起|采取|进行|试探|争取|结盟|策反|设局|要挟|取证|毁证|告发|翻案|议和|退让|逼险)/);
@@ -1978,8 +2135,7 @@ function checkCourtPlan(raw,d,c){
   const name=titled?titled[1]||titled[2]:rawName.replace(/[《》「」]/g,'');
   let item=c?.item||courtPlanLine(name,12);
   // 简称本就指向本档的一处宫室时，补成能在旬报里一眼认出的公开物名。
-  const generic=/^(?:账册|账本|银钱|旧账|名册|簿册|册子|收据|花名册|印章|令牌)$/;
-  if(!c&&generic.test(item)){
+  if(!c&&COURT_UNNAMED_ITEM.test(item)){
     const home=[pair.a,pair.b].map(id=>String(state.npcs[id].faction||'').replace(/一系$/,'')).find(n=>n&&stake.includes(n));
     if(home)item=home+item;
   }
@@ -2015,19 +2171,7 @@ function checkCourtPlan(raw,d,c){
     }
     for(const word of ['刚刚晋位','刚晋位','新晋位','才晋位','晋位'])motive=motive.replaceAll(title+word,title+'位次已高');
   }
-  // 有些回包会把“怕失势”写成既成处分。动机不能制造前史；回到在册处境，不改手段。
-  // 「母家某氏」要与当事人相符。说起对方的母家可以，不能将对方的家世当作她自己的牵挂。
-  const family=courtBirthFamily(pair.a),otherFamily=courtBirthFamily(pair.b).slice(2);
-  const wrongFamily=otherFamily.endsWith('氏')&&family.endsWith('氏')&&!family.endsWith(otherFamily.slice(-2))&&
-    motive.includes('母家'+otherFamily)&&![npcLifeName(pair.b),'对方','对手'].some(n=>motive.includes(n+'母家')||motive.includes(n+'的母家'));
-  // 名册写明父亲在任时，不能把他的官位安给母亲。「母家」仍可指娘家。
-  const wrongParent=npcJournalEnabled()&&/^出身父任/.test(family)&&/(?:母亲|生母)(?:的)?(?:官职|官位|官阶|仕途)/.test(motive);
-  // 对方的处境可能是诱因，但她自己的愿望不能直接安到出手人的名下。
-  const otherAim=npcJournalEnabled()&&!motive.includes(npcLifeName(pair.a))&&cast.slice(1).some(id=>{
-    const n=npcLifeName(id);
-    return motive.startsWith(n)&&/^(?:急于|只想|想要|需要?|必须|盼着|一心|打算|想借|想保|非得)/.test(motive.slice(n.length));
-  });
-  const grounded=!!motive&&(wrongFamily||wrongParent||otherAim||COURT_PLAN_FORBIDDEN.test(motive)||NPC_LIFE_OFFSTAGE.test(motive)||courtForeignName(motive,cast));
+  const {grounded,wrongFamily}=courtMotiveCheck(motive,pair,cast);
   if(grounded){
     const t=c&&courtEvidence(c,pair.b);
     why=c?(t?npcLifeName(pair.b)+'已留下'+t.move+'的破绽':'两宫仍在争「'+c.stake+'」'):pair.reason;
@@ -2036,24 +2180,8 @@ function checkCourtPlan(raw,d,c){
     const goal=courtPlanLine(npcCurrentAim(state,pair.a),28);
     if(goal.length>=4&&!COURT_PLAN_FORBIDDEN.test(goal)&&!NPC_LIFE_OFFSTAGE.test(goal)&&!courtForeignName(goal,cast))why=goal;
   }
-  const text=[stake,item,act].join('。');
-  if(courtKinMismatch([stake,item,act,why].join('。'),pair.a,cast))return fail('子女名册不符');
-  if(!c&&(stake.length<4||item.length<2||generic.test(item)||/[、，。？！,!\s]/.test(item)||/^(?:实物|物件|物品|证据|证物|信物|书信|文书|凭据|实物名|东西|无名|不详|某物|物证)$/.test(item)||
-      /份例|例银|小宫女|小宫人|茶点|糕点|点心|一匹布|送礼|献礼|口角|赏银|针线|花样|琐事|小事|宠位继承|宠幸权|争宠权|宠幸话语权|棋谱权限|晋升之权|^(?:两宫|宫中|后宫|六宫)?(?:地位|声望|争宠|宠爱|话语权|风头|影响力)(?:之争|归属|归属权)?$/.test(stake)))return fail('缺实际利害或物件');
-  // 把“争宠”改成问句，或给“影响力”冠上宫名，仍没有人赌上具体的利害。
-  if(!c&&/(?:棋局|一系|宫中|后宫|六宫|棋艺|才艺|画艺)(?:的)?(?:影响力|话语权)$|^(?:两宫|宫中|后宫|六宫|嫔妃)?谁(?:能|将|会|更|能更|将更|最|更能|会更)?(?:争宠|得宠|得势|受宠|胜出|占上风|得(?:到)?(?:皇上|皇帝|圣上)(?:的)?(?:宠爱|宠幸|青睐))$/.test(stake))return fail('缺实际利害或物件');
-  if(npcJournalEnabled()&&!c&&/(?:权力|地位|势力|权位|威信|声望|权威|名望|影响力|话语权)(?:将(?:被)?|会被|受到|被|面临)?(?:削弱|动摇|威胁|影响|增强|提升|下降|上升|受损|变化)?$|御前御赐|权力平衡|朝堂会议/.test(stake))return fail('没有写明利害');
-  if(npcJournalEnabled()&&/御前御赐|左方|右方|左侧|右侧|甲方|乙方|上朝开会|退位|登基/.test(text))return fail('称谓或身份不合');
-  if(COURT_PLAN_FORBIDDEN.test(text)||NPC_LIFE_OFFSTAGE.test(text))return fail('越权或观望');
-  // 即便只采用模型给的题目，题目本身也不能暗含一个已经生效的答复或裁断。
-  if(!c&&(COURT_NEWS_PREMATURE.test(stake+item)||COURT_NEWS_EDICT.test(stake+item)))return fail('争端中已有裁定');
-  // 题名、物件名会被直接引用，不能把还没查出的真伪藏在名称前面。
-  if(!c&&npcJournalEnabled()&&/伪作|伪造|伪刻|伪证|伪署|伪印|冒签|仿冒|栽赃|赝品|假证|假冒|调包|篡改|藏毒/.test(stake+item))
-    return fail('名目中已有未查实的断言');
-  if(courtForeignName(text,cast))return fail('牵入了局外人');
-  if(!c&&(COURT_PLAN_PRIVATE.test(stake+item)||/意在|实为|暗令|企图|意欲|欲借|想借|想要|伺机|假称|冒领|窃取|串谋|欲夺/.test(stake+item)||courtCurrents().slice(-6).some(x=>x.item===item||x.stake===stake||item.length>=6&&x.item?.length>=6&&courtPlanSame(item,x.item))))
-    return fail('泄露内情或重开旧题');
-  if(c?.trail.some(r=>r.act&&courtPlanSame(act,r.act)))return fail('重复上回');
+  const issue=courtPlanBoundary(c,pair,cast,stake,item,why,act);
+  if(issue)return issue;
   if(c?.firstSpeaker&&move==='争取'&&/抢先|先行|先见|第一个|捷足先登|先递/.test(act))return fail('面陈已有先后');
   // 只保留通过检查的公开争端。若出招为空，具体手段、罪证、成败一概不用。
   const noMove=reject=>({reject,subject:!c?{pair,stake,item}:undefined});
@@ -2147,11 +2275,11 @@ function checkCourtPlan(raw,d,c){
   }
   let collateral;
   if(move==='设局'&&holder&&!act.includes(counter)&&!act.includes('对手')&&!act.includes('对方')){
-    const w=npcLifeName(holder),n=state.npcs[holder],v=state.npcs[pair.b];
+    const w=npcLifeName(holder);
     const offTarget=act.includes(w)&&[w+'名下',w+'的名字',w+'的名',w+'幼时',w+'母家',w+'的母家',w+'家中',w+'的笔迹'].some(s=>act.includes(s))||
       stake.includes(w)&&act.includes(w);
     if(offTarget){
-      if(!(n.faction&&n.faction===v.faction)&&courtTie(holder,pair.b)<8)return fail('牵连对象与所谋不合');
+      if(!courtCollateral(holder,pair.b))return fail('牵连对象与所谋不合');
       collateral=holder;
     }
   }
@@ -2165,10 +2293,7 @@ function checkCourtPlan(raw,d,c){
   }
   const secret=['设局','要挟','毁证','逼险'].includes(move);
   // 见闻和后手是附加信息。删去越界的整句，不能拿推测当成证据，也不丢掉仍合法的动作。
-  const safe=line=>line.length>=5&&!COURT_PLAN_PRIVATE.test(line)&&!COURT_PASSIVE.test(line)&&
-    !(npcJournalEnabled()&&/默许|应允|点头|摇头|暗流涌动/.test(line))&&
-    !COURT_PLAN_FORBIDDEN.test(line)&&!NPC_LIFE_OFFSTAGE.test(line)&&!courtForeignName(line,cast)&&!courtKinMismatch(line,pair.a,cast)&&
-    !/以致|证明|可见|毫无|似为|疑为|疑是|疑似|似是|据说|听说|传言|听人说|怕是|恐怕|大概|未必|足见|大约|或许|推测|猜测|已(?:核|验|获|成|经|签|准|同意)|无误|实为|指向|可疑|所为|笔迹.*一致|同谋|成了|杀人|毒杀|受贿|罪名|主谋|强迫|栽赃|作假|做假|造假|篡改|冒名|嫁祸|伪签|伪造|假冒|调包|勒索|灭口|恐吓|吩咐/.test(line);
+  const safe=line=>courtPlanObservation(line,pair,cast);
   const glimpse=phrasing(raw.seen,72);
   const seen=safe(glimpse)&&glimpse.length<=44?glimpse:glimpse.split(/[。；]|，(?=她|只见|却|但|随后|低声|回身|发现)/)[0];
   const next=phrasing(raw.next,48).replace(/^(?:下旬|次旬|日后)[，、]?(?:她|将)?/,'');
@@ -2270,6 +2395,7 @@ function courtInterest(p){
 }
 // 登记的实物未必是纸。器物和花木留图存样，不能像文书一样誊抄一份。
 function courtNeedsDrawing(c){
+  if(['文书','实物'].includes(c?.itemKind))return c.itemKind==='实物';
   const item=c?.item||'';
   if(/(?:书|账|册|函|单|据|折|状|纸|抄本|保结|帖|信|底稿|诰命|名簿|图录|谱|议案|题名|文牒|奏疏|手稿|残页|契约|记录|文书|图|疏|卷|诗|词|曲|题跋|清单|账簿|账本|字据|书札|手谕|画|名录|书信)(?:原件|一份|一册|一封)?$/.test(item)&&!item.endsWith('印信'))return false;
   if(npcJournalEnabled()&&/(?:[饼糕糖果酥汤羹酒]|点心|药渣|药材|药包|药囊|衣裳|衣袖|印章|铜印|珠子|护符|暖炉|手炉|灯笼|腰刀|宝剑|扣子|纽扣)$/.test(item))return true;
@@ -2391,8 +2517,9 @@ function courtLocalPlan(d,c,reason,subject){
     };
     for(const move of p.moves){
       if(move==='逼险'&&!weights[move])continue;
-      const contingent=/若|一旦|如被|倘|失手|不成|失败/.test(idea);
-      const follow=!!idea&&(!contingent||!previous.success||own?.checked)&&move!=='逼险'&&!!COURT_METHODS[move]?.test(idea);
+      const follow=!!idea&&move!=='逼险'&&(previous.step?
+        previous.step.nextMove===move&&(!previous.success||!!own?.checked):
+        (!/若|一旦|如被|倘|失手|不成|失败/.test(idea)||!previous.success||!!own?.checked)&&!!COURT_METHODS[move]?.test(idea));
       const repeat=!c&&recent.some(x=>x.trail[0]?.title===move);
       const used=['设局','要挟'].includes(move)&&recent.some(x=>x.traces?.some(t=>t.move===move));
       const caution=!c&&move==='设局'&&n.courtOfficeBar;
@@ -2493,6 +2620,7 @@ function courtOpenPlan(d,p){
   const {a:actor,b:victim,reason,origin}=p.pair;
   const witness=p.pair.w;
   const c=courtNewStory('free',p.item,{actor,victim,witness,origin,stake:p.stake,item:p.item,reason,
+    ...(p.step?{stakeKind:p.step.stakeKind,itemKind:p.step.itemKind}:{}),
     traces:[],edge:[0,0],step:0,limit:state.turn+5});
   // 这次交锋确实轮到她们才兑现。先前只答应说情，绝不据此捏造签名或证物。
   for(const r of courtOpeningAdvice(actor,victim,d.turn)){
@@ -2617,7 +2745,7 @@ function courtPublicDraft(raw,c,p,max){
     if(id!==name&&name&&!name.includes(id))text=text.split(c.item).map(part=>part.replaceAll(id,name)).join(c.item);
   }
   // “想保住出身秘密”只提到不愿公开这个要求，仍不容许把家世的答案或案底写出来。
-  text=text.replace(/想保住(母家|娘家)?(出身|家世|身世|门第)的?秘密/g,(_,home,topic)=>'不愿公开'+(home?home+'的':'自己的')+topic);
+  if(!p.step)text=text.replace(/想保住(母家|娘家)?(出身|家世|身世|门第)的?秘密/g,(_,home,topic)=>'不愿公开'+(home?home+'的':'自己的')+topic);
   let checked=text;
   for(const id of cast)if(recentCourtPromotion(state.npcs[id]?.lifeArc)){
     const name=npcLifeName(id);
@@ -2648,7 +2776,14 @@ function courtPublicDraft(raw,c,p,max){
   if(hidden.some(line=>typeof line==='string'&&line.split(/[，。]/).some(part=>{const mark=key(part);return mark.length>=4&&prose.includes(mark)})))return '';
   return /[？?]$/.test(text)?text:text+'。';
 }
+// 新稿的 news 只写当事人公开的争端。见闻与已裁定的答复分开，不能用稿中预写的两种结尾替代实际后果。
+function courtStepLead(c,p,a,b){
+  const text=courtPublicDraft(p.news,c,p,94);
+  return text&&text.includes(a)&&text.includes(b)&&text.includes(c.item)&&!COURT_NEWS_PREMATURE.test(text)&&
+    !courtPlanSame(p.act,text)?text:'';
+}
 function courtPublicLeadText(c,p,move,a,b,w,first){
+  if(p.step)return courtStepLead(c,p,a,b);
   // 递帖后的私虑偶尔和公开请求连在一起。只保留私虑前完整的邀约，仍逐项核对人物、物件和进度。
   const offer=move==='试探'||move==='私请';
   let raw=p.news;
@@ -2722,7 +2857,17 @@ function courtPublicEnding(c,p,move,a,b,w,success){
 }
 function courtMoveDispatch(c,p,move,success,impact,prefix,first){
   const a=npcLifeName(p.pair.a),b=npcLifeName(p.pair.b),handler=courtHandler(c),w=handler?npcLifeName(handler):'';
-  // 新提案只交代争端，实际求助与答复按这一轮确定的人物和结果记述。
+  if(p.step){
+    const draft=courtStepLead(c,p,a,b);
+    const bond=move==='结盟'||move==='策反';
+    let lead=draft||(first?a+'与'+b+'对「'+courtPublicStake(c)+'」各有主张。':'');
+    if(first&&(!lead.includes(c.item)||w&&!lead.includes(w)))lead+=w?c.item+'由'+w+'经手。':'争议牵涉'+c.item+'。';
+    if(bond)lead+=courtBondRequest(c,move,a,w,false,p.spokenSupport);
+    if(!bond&&p.seen&&!COURT_NEWS_PREMATURE.test(p.seen)&&!courtPlanSame(lead,p.seen)&&!courtPlanSame(impact,p.seen))
+      lead+=courtPublicDraft(p.seen,c,p,48);
+    return {notice:lead+prefix+impact,report:draft?'模型写来由':'据实简述',breakAt:lead.length};
+  }
+  // 旧提案只交代争端，实际求助与答复按这一轮确定的人物和结果记述。
   if((move==='结盟'||move==='策反')&&w&&!p.ifSigned&&!p.ifRefused){
     const issue=courtPublicStake(c).replace(/[。！？]+$/,'');
     const side=[a,b].find(name=>issue.startsWith(name));
@@ -2854,9 +2999,9 @@ function courtMoveOutcome(c,p,roll){
       gain(id,move==='设局'?3:2);
       if(move==='逼险'){
         c.hazard={by:id,victim:rival,index:trace.index};
-        const scene=/长跪|罚跪|跪/.test(p.act)?'跪得太久，起身时昏了过去':
-          /雪|受冻|封冻|受寒|寒风/.test(p.act)?'受了寒，身上烧得滚烫':
-          /烈日|曝晒/.test(p.act)?'在日头下昏倒了':/久候/.test(p.act)?'等到天黑，起身时一头栽倒':'在争执中病势骤急';
+        const via=p.step?.via||(/长跪|罚跪|跪/.test(p.act)?'罚跪':/雪|受冻|封冻|受寒|寒风/.test(p.act)?'受冻':
+          /烈日|曝晒/.test(p.act)?'曝晒':/久候/.test(p.act)?'久候':'急症');
+        const scene=COURT_PERIL_SCENES[via];
         impact=b+scene+'。再拖过这一旬，恐怕就救不回来了。';
       }else if(move==='要挟'){
         if(c.ally===rival){
@@ -2908,7 +3053,7 @@ function courtMoveOutcome(c,p,roll){
   notice=bulletin.notice;
   c.step++;
   c.last=id;
-  const intent=p.next?(p.next.startsWith(a)?'':a+(/^(?:若|倘|如|一旦|等到)/.test(p.next)?'打算，':'还想'))+
+  const intent=p.step?(p.next?a+'失手后打算，'+p.next:''):p.next?(p.next.startsWith(a)?'':a+(/^(?:若|倘|如|一旦|等到)/.test(p.next)?'打算，':'还想'))+
     p.next.replace(/^(?:她)?(?:打算|想|企图|意欲|计划|准备)/,''):'';
   const origin=first?c.reason:'';
   const cause=p.grounded?(first?'':p.why+'。'):(p.why.startsWith(a)?'':a+'的打算是')+p.why+'。';
@@ -2917,6 +3062,7 @@ function courtMoveOutcome(c,p,roll){
   const about=[id,rival,handler].filter(x=>x&&notice.includes(npcLifeName(x)));
   if(!about.length)about.push(...[c.actor,c.victim].filter(x=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(x))));
   const row=courtBeat(c,title,fact,close?null:courtCurrentNext(c,asking&&success?move:'',!!trace),notice,about,{
+    ...(p.step?{step:p.step}:{}),
     ...(trace?{traceOrigin:{caseId:c.id,item:c.item,sign:trace.sign,holder:trace.holder,collateral:trace.collateral}}:{}),
     by:id,against:rival,why:p.why,act:p.act,seen:p.seen,impact,intent,tip,spokenSupport:p.spokenSupport||undefined,report:bulletin.report,breakAt:bulletin.breakAt,
     source:p.local?'局势':'谋划',fallback:p.local,adopted:p.adopted,follow:p.follow,grounded:p.grounded,odds:opposed?chance:undefined,success,edge:c.edge.slice(),tie
@@ -2999,6 +3145,7 @@ function courtWitnessChoice(c,t){
 function courtTestifies(c,t){return courtWitnessChoice(c,t).who||''}
 // 抢一次出面、轮值、献艺的机会，初犯只撤这一次的请求。危及人身、身籍、钱粮及重犯仍走原处分。
 function courtOpportunity(c){
+  if(c.stakeKind)return COURT_OPPORTUNITIES.includes(c.stakeKind)?c.stakeKind:'';
   const text=c.stake||'';
   if(/身世|出身|保命|学籍|储|御医|军|钱粮|亏空|账目|印信|死|谋害|毒|罪|病|药|冷宫/.test(text+c.item))return '';
   if(/挑进献的花样/.test(text))return '挑样';
@@ -3617,23 +3764,32 @@ function courtReplyDraft(move,current=null){
   const pairs=courtResponses(after);
   if(!pairs.length)return;
   const cast=[c.actor,c.victim,courtHandler(after)].filter(Boolean);
-  const d={id:c.id,turn,pairs,cast,revision:after.trail.length};
+  const d={id:c.id,turn,pairs,cast,revision:after.trail.length,people:cast.map(npcLifeSnapshot)};
   return {c,d,prompt:courtPlanPrompt(d,after)};
 }
-function keepCourtReply(draft,plan){
+function keepCourtReply(draft,plan,issued=draft?.d){
   if(!draft)return;
   const {c,d}=draft;
   if(!courtCurrents().includes(c)||c.closed!=null||c.replyTurn===state.turn||state.turn!==d.turn||
       d.revision!==c.trail.length||!c.trail.at(-1)?.input||state.butterflyEnd)return;
   c.replyTurn=state.turn;
   const proposal=shortCourtPlan(plan);
+  // 自由行事会先落下玩家的一步，可能使同一行失效。行号只指发稿时的人，不能拿改排后的顺序解释。
+  if(proposal?.step&&issued!==d){
+    const original=issued?.id===d.id&&issued.turn===d.turn&&courtPlanParties(issued,proposal);
+    if(original){
+      delete proposal.pair;
+      proposal.who=original.a;proposal.target=original.b;
+      d.people=issued.people;
+    }else proposal.step=null;
+  }
   const {reject,pair}=checkCourtPlan(proposal,d,c);
   if(pair&&proposal.pair!=null){
     delete proposal.pair;
     proposal.who=pair.a;
     proposal.target=pair.b;
   }
-  c.reply={turn:d.turn+1,revision:d.revision,proposal:reject?undefined:proposal,reason:reject};
+  c.reply={turn:d.turn+1,revision:d.revision,proposal:reject?undefined:proposal,people:!reject&&proposal?.step?d.people:undefined,reason:reject};
 }
 
 // 只从玩家真实提交的这一句话/动作起算。拟稿、传言和转述不是劝说。
@@ -10111,7 +10267,7 @@ function courtOrderReceipt(book,p){
     const fact=courtActionFact(c,opt,keyAction);
     const report=commitCourtMove({c,key:keyAction,who,turn:book.turn,beats:opt.revision,input:r.quote.slice(0,120),fact});
     if(!report)continue;
-    if(book.plan?.c===c&&p._courtPlan&&keyAction!=='exposed')keepCourtReply(courtReplyDraft(null,c),p._courtPlan);
+    if(book.plan?.c===c&&p._courtPlan&&keyAction!=='exposed')keepCourtReply(courtReplyDraft(null,c),liveCourtPlan(p._courtPlan),book.plan.d);
     rows.push({key:keyAction,caseId:c.id,report});
   }
   return rows.reverse();
@@ -12677,9 +12833,10 @@ function npcJournalPlan(draft,plan){
   const original=courtPlanParties(prior,p.pair?{pair:p.pair}:p);
   if(!original||draft.people.some(x=>[original.a,original.b,original.w].includes(x.id)&&!npcJournalPresent(x)))return;
   const index=d.pairs.findIndex(x=>x.a===original.a&&x.b===original.b&&x.w===original.w);
-  if(index<0||d.id&&prior.cast.join()!==d.cast.join())return;
+  if(index<0||d.id&&(!prior.cast||!d.cast||prior.cast.join()!==d.cast.join()))return;
   if(p.pair)p.pair=d.pairs[index].line??index+1;
   d.channel='旬末合写';
+  d.people=courtDocketPeople(prior);
   d.proposal=p;
   return true;
 }
@@ -13152,6 +13309,7 @@ function courtPlanRequest(channel){
     book.lastCourtSolo=state.turn;
   }
   d.channel=channel;
+  d.people=courtDocketPeople(d);
   return courtPlanPrompt(d,null,channel==='短笺');
 }
 function shortCourtPlan(plan){
@@ -13165,13 +13323,24 @@ function shortCourtPlan(plan){
   const out={};
   for(const [key,value] of Object.entries(plan)){
     if(key==='pair'&&['number','string'].includes(typeof value)&&/^[1-4]$/.test(String(value)))out.pair=Number(value);
-    else if(['who','target','move','stake','item','why','act','seen','sign','next'].includes(key)){
+    else if(key==='step'){
+      const shape=courtPlanShape(false).step;
+      out.step=value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([k,v])=>
+        Object.hasOwn(shape,k)&&typeof v==='string'&&v.length<=72)?{...value}:null;
+    }else if(['who','target','move','stake','item','why','act','seen','sign','next'].includes(key)){
       if(typeof value==='string'&&value.length<=96)out[key]=value;
+      else if(Object.hasOwn(plan,'step')&&value!=null)out.effect='字段不合';
     }else if(['news','ifSigned','ifRefused'].includes(key)){
       if(typeof value==='string'&&value.length<=120)out[key]=value;
     }else if(value!=null&&value!=='')out.effect='额外裁定';
   }
   return out;
+}
+// 所有新回包在进入暂存队列前经过这里。单独润色已定旬报的请求只允许 news。
+function liveCourtPlan(raw){
+  const plan=shortCourtPlan(raw);
+  if(plan&&!Object.hasOwn(plan,'step')&&!(Object.keys(plan).length===1&&typeof plan.news==='string'))plan.step=null;
+  return plan;
 }
 // 旧档分写近况有时要等份例案收场才落账。只跟随这一批原始提案，读档、作废不续扣。
 const npcLifeStageInk=new WeakMap();

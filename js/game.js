@@ -2108,7 +2108,7 @@ function finalize(payload,meta){
     const free=meta?.choice==='剧情应对'&&dialogueActiveScene(sceneCtx);
     for(const receipt of discoveries)recordCardNote(payload,receipt);
     if(meta?.choice==='剧情应对')settleStaffRapport(payload,sceneCtx,beforePatch);
-    if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
+    if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,liveCourtPlan(payload._courtPlan));
     if(meta?.choice==='剧情应对'&&!payload._exitBlocked)recordNpcLifeChoice();
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);
     if(meta?.choice==='剧情应对'){
@@ -2446,7 +2446,7 @@ function finishNpcJournal(force=false){
   }
   const {draft,patch,stat,inkAction,raw}=job;
   const count=npcJournalApply(draft,patch,{...stat,missed:job.missed});
-  const attached=npcJournalPlan(draft,patch?.courtPlan);
+  const attached=npcJournalPlan(draft,liveCourtPlan(patch?.courtPlan));
   const d=book.deliberation;
   if(d&&!d.channel)d.reason=job.missed||(!patch?.courtPlan?'未交来下一招':draft.docket?.id===d.id?'人选或招式不符':'局中已有变化');
   if(inkAction){
@@ -5517,7 +5517,7 @@ const Game={
     const prompt=npcLifePrompt(),job=xunStamp();
     const settle=(patch,reason)=>{
       if(!xunCurrent(job))return;
-      npcLifeStage(patch?.npcLife,patch?.courtPlan,reason,job.acceptInk);
+      npcLifeStage(patch?.npcLife,liveCourtPlan(patch?.courtPlan),reason,job.acceptInk);
       phase='FOCUS_SELECT';
       // 读档恢复以实际展示为准。等待近况时不能先核销案卷，结案后也不再压住简报。
       const supply=supplyId&&this.supplyForOpening(supplyId);
@@ -8531,7 +8531,7 @@ const Game={
         if(!requestCurrent(review))return;
       }
       if(endReq||threshold){if(settleAtXun(()=>{
-        if(!p._exitBlocked)keepCourtReply(replyDraft,p._courtPlan);
+        if(!p._exitBlocked)keepCourtReply(replyDraft,liveCourtPlan(p._courtPlan));
         if(sceneCtx?.endingAtThreshold){
           // 这回请求只结旧场。忽略模型编出的新场台词、旁白、展示用变化和未见证的交物。
           p.narrative='';
