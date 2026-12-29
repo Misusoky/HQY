@@ -4061,7 +4061,7 @@ function tickLegacyCourtCase(){
     arc.stage='aftermath';
     const old=n.lifeArc?.office;
     markNpcVitalityDeath(arc.victim,n,story);
-    const recipient=arc.witnesses.find(id=>!state.npcs[id].lifeArc?.office);
+    const recipient=old&&arc.witnesses.find(id=>npcLifeCanHoldOffice(id,old));
     if(old&&recipient)(state.npcs[recipient].lifeArc??={}).office=old;
     const [a,b]=arc.witnesses, victim=dispName(arc.victim), suspect=dispName(arc.suspect);
     npcLifeIssue(a,'宫中近况',(old&&recipient?victim+'原领的'+old+'已由'+dispName(recipient)+'接手。':'女学原先为'+victim+'留的位子空了下来。')+'旧日与她同席的人如今各坐一边。');
@@ -5845,9 +5845,11 @@ function residenceSyncRank(s){
   const p=residenceEligible(s,'player',current.palace)?current.palace:residenceOptions(s,'player')[0];
   return p?residenceApply(s,'player',p,{reason:'按位份分配宫室'}):'';
 }
-function residenceAuthority(s,who){
-  if(who==='player')return residenceIsQueen(s?.protagonist?.rank)&&residenceLiving(s,'player');
+function seniorCourtAuthority(s,who){
   return !!who&&dialogueGiftAlive(s,who)&&!npcStoryExit(s,who)&&(isEmperorInSave(s,who)||isDowagerOf(s,who)&&!dowagerUnavailable(s)||occupyingQueen(s)===who);
+}
+function residenceAuthority(s,who){
+  return who==='player'?residenceIsQueen(s?.protagonist?.rank)&&residenceLiving(s,'player'):seniorCourtAuthority(s,who);
 }
 function residenceDialoguePrompt(s,who){
   if(!s?.world?.residence)return '';
@@ -7001,11 +7003,21 @@ function npcInitialAim(kind){
   const [当前目标,...tags]=wlPick(NPC_INITIAL_AIMS[kind]);
   return {当前目标,aimTags:tags};
 }
+function npcLifeUniqueName(s,id,name){
+  return typeof name==='string'&&name.length>1&&!Object.entries(s.npcs||{}).some(([k,n])=>n&&k!==id&&
+    (k===name||n.realName===name||n.name===name||isConsortNpc(k,n)&&npcLifeName(k,s)===name));
+}
+function npcLifeMentioned(id,text){
+  return [npcLifeName(id),state.npcs[id]?.realName].some(k=>k&&text.includes(k)&&npcLifeUniqueName(state,id,k));
+}
 function npcCurrentAim(s,id){
   const n=s.npcs?.[id],a=n?.lifeArc,cards=s.npcGoalCards||{};
   if(!n)return '';
   if(a?.rev)return a.next?a.goal||'':'';
-  return a?.goal||n.hidden?.当前目标||cards[id]||cards[n.realName]||cards[n.name]||'';
+  if(a?.goal||n.hidden?.当前目标)return a?.goal||n.hidden.当前目标;
+  const key=[id,n.realName,n.name].find(k=>typeof k==='string'&&Object.hasOwn(cards,k)&&
+    typeof cards[k]==='string'&&cards[k]&&(k===id||npcLifeUniqueName(s,id,k)));
+  return key?cards[key]:'';
 }
 function npcInterests(s,id){
   const n=s.npcs?.[id],a=n?.lifeArc;
@@ -9786,7 +9798,8 @@ function personaActTable(){ // 本档在场人物的性情→言行对照（只�
 const NPC_LIFE_TOPICS=['亲族','宫人','教养','技艺','宫礼','信义','营生','恩情','心愿'];
 const NPC_LIFE_OFFICES=['宫人教习','宴仪协理','苑囿照料','宫册校勘','祝仪筹备','女学讲授'];
 const NPC_LIFE_CONTACTS=['相助','还情','互惠','争宠','修好','结盟','背弃','交好','结怨'];
-const NPC_LIFE_EFFECTS=[...NPC_LIFE_CONTACTS,'得差','失差','立功','呈报过失'];
+const NPC_LIFE_RESULTS=Object.freeze({得差:'已授任',失差:'已卸任',立功:'成果已核',呈报过失:'查实已呈'});
+const NPC_LIFE_EFFECTS=[...NPC_LIFE_CONTACTS,...Object.keys(NPC_LIFE_RESULTS)];
 const NPC_LIFE_MAX_STEPS=4;
 const NPC_LIFE_OFFSTAGE=/晋封|降位|升位|进封|册封|褫夺封号|废后|有孕|遇喜|喜脉|小产|诞下|皇嗣出生|赐死|杖毙|薨逝|禁足|罚俸/;
 function npcLifeBook(s=state){
@@ -11684,7 +11697,7 @@ function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
   // 人物谱发现状态与在册人物能否交付无关，实际参与者由交接实录确定。
   const available=n?.servant?s.servantIds?.includes(id)&&n.servant.status!=='已遣出':!!n;
-  return !!(n&&available&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n));
+  return !!(n&&available&&mlFanActiveOf(s,id,n)&&!npcLifeRestricted(n,s));
 }
 // 礼约只挂已有可赠物或可由现有货品目录备办的物件。保留旧档原单。
 function dialoguePromiseItem(s,item,direction,npc){
@@ -11978,7 +11991,23 @@ function npcJournalGroups(people,draw){
   return pairs;
 }
 // 人物索引只用于这次请求，不入档。两人同称时给名册分键，正文仍用人物的真实称谓。
-const npcJournalBindings=new WeakMap();
+const npcLifeBindings=new WeakMap();
+function npcLifeSnapshot(id){
+  const actor=state.npcs[id];
+  const ref={id,name:npcLifeName(id),identity:PalaceBonds.identity(state,id),rank:actor.rank||'',
+    epithet:actor.rankEpithet||'',residence:residenceOf(state,id)||'',office:actor.lifeArc?.office||'',rev:actor.lifeArc?.rev||0};
+  npcLifeBindings.set(ref,actor);
+  return ref;
+}
+function npcLifeUnchanged(p){
+  if(!p||p.stale)return false;
+  const actor=state.npcs?.[p.id],bound=npcLifeBindings.get(p);
+  return !!actor&&(!bound||bound===actor)&&npcLifeName(p.id)===p.name&&
+    (p.identity===undefined||p.identity===PalaceBonds.identity(state,p.id))&&
+    (p.rank===undefined||p.rank===(actor.rank||''))&&(p.epithet===undefined||p.epithet===(actor.rankEpithet||''))&&
+    (p.office===undefined||p.office===(actor.lifeArc?.office||''))&&
+    (p.residence===undefined||p.residence===(residenceOf(state,p.id)||''));
+}
 function npcJournalKey(p){return p.key||p.name}
 function npcJournalFind(draft,name){
   const entries=draft.people.filter(p=>npcJournalKey(p)===name);
@@ -11993,7 +12022,6 @@ function npcJournalRoster(people,roster){
   const used=new Set(people.map(p=>p.name));
   for(const [i,p] of people.entries()){
     const actor=state.npcs[p.id];
-    npcJournalBindings.set(p,{actor,rank:actor.rank,epithet:actor.rankEpithet||''});
     if(!people.some(q=>q!==p&&q.name===p.name))continue;
     let n=i+1;
     do{p.key=p.name+'·'+n++}while(used.has(p.key));
@@ -12009,7 +12037,7 @@ function npcJournalRequest(seed){
   const last=id=>npcJournalRecent(id).find(r=>r.own)?.turn??-1;
   ids.sort((a,b)=>Number(!!lastCourtCounsel(b,turn))-Number(!!lastCourtCounsel(a,turn))||last(a)-last(b));
   const earlier=new Set(),roster=[];
-  const people=ids.map(id=>({id,name:npcLifeName(id),identity:PalaceBonds.identity(state,id),rev:state.npcs[id].lifeArc?.rev||0,residence:residenceOf(state,id)||'',line:npcJournalLine(id,earlier,roster)}));
+  const people=ids.map(id=>Object.assign(npcLifeSnapshot(id),{line:npcJournalLine(id,earlier,roster)}));
   npcJournalRoster(people,roster);
   // 共用的前情只给公开经过。幕后是谁出手、她为何这样做只在对应人物的行内出现。
   const settled=courtCurrents().flatMap(c=>c.trail.filter(r=>r.turn===turn&&r.notice&&r.title!=='告发')
@@ -12137,11 +12165,7 @@ function npcJournalChildMismatch(text,cast){
   return false;
 }
 function npcJournalPresent(p){
-  const bound=npcJournalBindings.get(p),actor=p&&state.npcs?.[p.id];
-  return p&&!p.stale&&npcLifeEligible(p.id)&&npcLifeName(p.id)===p.name&&
-    (!bound||bound.actor===actor&&bound.rank===actor.rank&&bound.epithet===(actor.rankEpithet||''))&&
-    (p.identity===undefined||p.identity===PalaceBonds.identity(state,p.id))&&
-    (p.residence===undefined||p.residence===(residenceOf(state,p.id)||''));
+  return npcLifeUnchanged(p)&&npcLifeEligible(p.id);
 }
 function npcJournalLive(p){
   return npcJournalPresent(p)&&(state.npcs[p.id].lifeArc?.rev||0)===p.rev;
@@ -12744,6 +12768,32 @@ function npcLifeReadNews(entries){
   }
   book.news=book.news.filter(row=>!accepted.has(row));
 }
+// 普通站旬首请求也可能等主戏收场后才落账。从原请求保留人物快照，只把本批涉及的人带入待结档。
+const npcLifeRosters=new WeakMap();
+function npcLifeRoster(book){
+  const batch=npcLifeRosters.get(book);
+  if(batch?.turn===state.turn)return batch.people;
+  const ids=Object.keys(state.npcs||{}).filter(id=>npcLifeEligible(id)||npcLifeIssuer(id));
+  const people=new Map(ids.map(id=>[id,npcLifeSnapshot(id)]));
+  npcLifeRosters.set(book,{turn:state.turn,people});
+  return people;
+}
+function npcLifeInvolved(row){
+  return new Set([row?.npc,row?.with,row?.issuer,...(Array.isArray(row?.others)?row.others:[])].filter(Boolean));
+}
+function npcLifeProposalCurrent(row,book){
+  if(!book.proposalPeople)return true; // 旧档没有预取时的名册，仍核原人的修订和现状。
+  if(!Array.isArray(book.proposalPeople))return false;
+  for(const id of npcLifeInvolved(row)){
+    const p=book.proposalPeople.find(p=>p?.id===id);
+    if(!npcLifeUnchanged(p))return false;
+  }
+  return true;
+}
+function npcLifeIssuer(id){
+  return !!id&&id!=='player'&&Object.hasOwn(state.npcs||{},id)&&seniorCourtAuthority(state,id)&&
+    (!isEmperorInSave(state,id)||activeEmperor(state)&&!state.emperor?.absence);
+}
 function npcLifePrompt(){
   const book=npcLifeBook();
   if(book.turn!==state.turn||book.resolved===book.turn||!book.slots?.length)return '';
@@ -12757,26 +12807,57 @@ function npcLifePrompt(){
       ties:Object.entries(a.ties||{}).filter(([peer])=>PalaceBonds.active(state,peer)&&courtTie(id,peer)).slice(-4),往来:PalaceBonds.memories(state,id),应允:PalaceBonds.intention(state,id)||undefined,avoid:a.recentTopics?.slice(-2),settled:npcLifeFixedResults(id),legacy:a.rev?undefined:n.arc};
   });
   if(!rows.length)return '';
-  const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>[id,courtLabel(n.rank,id),npcTraits(n)[0]]);
+  const roster=npcLifeRoster(book),issuers=[...roster.keys()].filter(npcLifeIssuer);
+  const cast=Object.entries(state.npcs||{}).filter(([id,n])=>npcLifeEligible(id,n)).map(([id,n])=>{
+    const title=npcLifeName(id);
+    return [id,courtLabel(n.rank,id),npcTraits(n)[0],...(npcLifeUniqueName(state,id,title)?title!==id?[title]:[]:[n.realName||'称谓不明'])];
+  });
   const recent=Object.values(state.npcs||{}).map(n=>n.lifeArc?.topic).filter(Boolean).slice(-6);
   return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。neighbors 是实际同宫妃嫔，可优先安排自然碰面，按她们的性情、旧交和具体利害相助、回护、起摩擦或据实呈报；同宫不自动改变交情，也不等于知道对方隐情。只想得到献礼、查旧账、争份例就略过这条新线，不改头换面套题材。也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
-    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,observed,meeting,effect,with,office,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 可填至多两名在册人。observed 只写当事人宫中可亲见、可转述的表面事实，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
+    +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,visibility,observed,meeting,effect,with,office,issuer,result,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 只列实际在场的其他妃嫔键，至多两人，谈及不算。visibility 填 private 或 visible。仅 visible 可在 observed 摘录 fact 中宫人亲见可转述的原句，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'个人打算不算行动。只有 next 明说要自保争位、寻靠山时可附 intent={target:"self",purpose:"standing"或"patron"}。只有 next 明指主控，确想找她商量或损其威势、圣眷、银两、体质、交情才填 intent 的 target:"player"，purpose 依次为 consult、fear、favor、silver、health、bond，离间另填 next 点名的 ally 在册键。其他情形省略，别为填字段制造冲突。\n'
-    +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。两人来往只算双方亲历的实作，须在 fact 点出对方全称，在 others 中以 with 指明对方。还情要有欠情，结盟须之前相助过且双方此次真立约，背弃要有原约。猜测、请托和打算不算。得差填 office（'+NPC_LIFE_OFFICES.join('／')+'，这份差事确已由有权者交付，已有主事人则别写重复）；失差仅对当前差事；立功须办成有人可核的实事；呈报过失须有具体现成的违规事实，且本步已查实、呈报，别自己宣布处分。得差、立功、呈报过失须在 basis 写明谁任命、核实的成果或已呈报的实据（35 字内）。最低限度也可只写事实。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
+    +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。两人来往只算双方亲历的实作，须在 fact 点出对方全称，在 others 中以 with 指明对方。还情要有欠情，结盟须之前相助过且双方此次真立约，背弃要有原约。猜测、请托和打算不算。其余四项只报本步已办妥的结果，result 按表填 '+JSON.stringify(NPC_LIFE_RESULTS)+'。basis 从 fact 照抄6至35字已核的实据，回忆、传闻、待查和推测均不可填。授任须在实据中写清授者、受任人和差事，issuer 用实际授者键（'+(issuers.join('／')||'无人')+'），不得自授或代主控任命。office 填尚空的差事（'+NPC_LIFE_OFFICES.join('／')+'），卸任只填本人现差。立功写可复核的成果，过失写已查实并呈报的违规事实，不代定处分。无据就只写个人行动。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
-    +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情）：'+JSON.stringify(cast)+dowagerContinuityBrief(state);
+    +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情，改称或同称另列现称或本名）：'+JSON.stringify(cast)+dowagerContinuityBrief(state);
 }
 function npcLifeText(raw,max){
   return typeof raw==='string'?filterText(raw).replace(/\s+/g,' ').trim().slice(0,max):'';
 }
+function npcLifeCanHoldOffice(id,office){
+  const n=state.npcs?.[id];
+  return !!office&&npcLifeEligible(id,n)&&!n.courtOfficeBar&&!n.lifeArc?.office&&
+    !Object.entries(state.npcs).some(([who,other])=>npcLifeEligible(who,other)&&other.lifeArc?.office===office);
+}
+// 得失必须发生在本步。履历保留核实结果和原文出处，不能用旁人的相似差事或长段解释顶替。
+function npcLifeEffect(id,row,fact){
+  const effect=row.effect;
+  if(effect==null||effect===''||NPC_LIFE_CONTACTS.includes(effect))return null;
+  if(typeof effect!=='string'||!Object.hasOwn(NPC_LIFE_RESULTS,effect)||row.result!==NPC_LIFE_RESULTS[effect])return false;
+  const basis=npcLifeText(row.basis,42);
+  if(basis.length<6||basis.length>35||!fact.includes(basis)||NPC_LIFE_OFFSTAGE.test(basis))return false;
+  const {office,issuer}=row,arc=state.npcs[id].lifeArc;
+  if(effect==='得差'){
+    if(!NPC_LIFE_OFFICES.includes(office)||!npcLifeCanHoldOffice(id,office)||!basis.includes(office)||
+       typeof issuer!=='string'||issuer===id||!npcLifeIssuer(issuer)||!npcLifeMentioned(issuer,basis)||!npcLifeMentioned(id,basis))return false;
+  }else if(effect==='失差'){
+    if(typeof office!=='string'||!office||arc?.office!==office||!basis.includes(office))return false;
+  }
+  if(arc?.ledger?.some(old=>old.effect===effect&&old.basis===basis&&timelineTextKey(old.fact)===timelineTextKey(fact)))return false;
+  return {effect,result:row.result,basis,...(effect==='得差'?{office,issuer}:effect==='失差'?{office}:{})};
+}
 function npcLifeApplyStep(id,row,fixed){
+  if(!row||typeof row!=='object'||!npcLifeEligible(id)||row.npc!=null&&row.npc!==id)return false;
   const n=state.npcs[id],a=n.lifeArc||{},turn=state.turn||0;
   const steps=a.next?(a.steps||1)+1:1;
   const fact=npcLifeText(row.fact,72),next=steps<NPC_LIFE_MAX_STEPS?npcLifeText(row.next,56):'';
-  const basis=npcLifeText(row.basis,42),authorized=basis.length>=6&&!NPC_LIFE_OFFSTAGE.test(basis);
+  const proof=npcLifeEffect(id,row,fact);
+  if(proof===false)return false;
   const relation=NPC_LIFE_CONTACTS.includes(row.effect);
-  const observed=relation&&!PalaceBonds.tellable.includes(row.effect)?'':npcLifeText(row.observed,60);
+  // 有可见摘录才接眼线与相遇。旧稿只有 observed，不补猜可见范围。
+  const excerpt=npcLifeText(row.observed,60);
+  const visible=!Object.hasOwn(row,'visibility')||row.visibility==='visible'&&fact.includes(excerpt);
+  const observed=visible&&(!relation||PalaceBonds.tellable.includes(row.effect))?excerpt:'';
   // 当面改变合写中的一步时，沿用她那时所求，无须模型重编开头或重复填写题目。
   const fromJournal=!a.next&&!fixed&&a.journalAt===turn-1&&a.observedTurn===a.journalAt&&a.meeting&&npcJournalRecent(id)[0];
   const topic=a.next?a.topic:fromJournal?'心愿':row.topic,goal=a.next?a.goal:fromJournal?fromJournal.why:npcLifeText(row.goal,54);
@@ -12785,11 +12866,12 @@ function npcLifeApplyStep(id,row,fixed){
   if(!fixed&&!a.next&&!fromJournal&&a.recentTopics?.slice(-2).includes(topic))return false;
   const key=timelineTextKey(fact);
   if(!key||(a.facts||[]).some(old=>timelineTextKey(old)===key))return false;
-  const others=[...new Set((Array.isArray(row.others)?row.others:[])
-    .filter(who=>typeof who==='string'&&who!==id&&npcLifeEligible(who)))].slice(0,2);
+  const others=row.others??[];
+  if(!Array.isArray(others)||others.length>2||new Set(others).size!==others.length||
+     others.some(who=>typeof who!=='string'||who===id||!npcLifeEligible(who)||
+       !npcLifeMentioned(who,fact)))return false;
   const contact=others.includes(row.with)?row.with:'';
-  if(relation&&(!contact||![contact,npcLifeName(contact)].some(name=>fact.includes(name))||
-    !PalaceBonds.admissible(state,id,contact,row.effect,turn)))return false;
+  if(relation&&(!contact||!PalaceBonds.admissible(state,id,contact,row.effect,turn)))return false;
   // 双方分写同一次往来时，在改写任何人的近况前拦下第二次结算。
   if(relation)n.lifeArc??=a;
   const event=relation&&PalaceBonds.record(state,id,contact,row.effect,'life/'+turn,{turn});
@@ -12804,25 +12886,24 @@ function npcLifeApplyStep(id,row,fixed){
   delete a.journalAt;
   // 旧档仅保留事实文本；从本版起每次真正续写另存日期与当时的内容。
   const ledger=a.ledger??=previous.map(fact=>({fact}));
-  ledger.push({turn,date:fmtTime(),topic,goal,fact,observed,next,others,meeting:a.meeting,step:steps});
+  ledger.push({turn,date:fmtTime(),topic,goal,fact,observed,next,others,meeting:a.meeting,step:steps,...proof});
   if(!a.recentTopics?.includes(topic))a.recentTopics=[...(a.recentTopics||[]),topic].slice(-3);
   n.arc=fact;
   delete a.privateAt;
   if(event&&observed){
     a.privateAt=turn;
-    if(others.length===1&&observed.includes(npcLifeName(contact)))event.direct=true;
+    if(others.length===1&&npcLifeMentioned(contact,observed))event.direct=true;
   }
-  if(row.effect==='得差'&&authorized&&!n.courtOfficeBar&&!a.office&&NPC_LIFE_OFFICES.includes(row.office)&&
-    !Object.entries(state.npcs).some(([who,other])=>npcLifeEligible(who,other)&&other.lifeArc?.office===row.office)){
+  if(proof?.effect==='得差'){
     a.office=row.office;
     npcLifeIssue(id,'差事',npcLifeName(id)+'领了'+a.office+'的差事。');
-    npcLifeCredit(a,basis);
-  }else if(row.effect==='失差'&&a.office){
+    npcLifeCredit(a,proof.basis);
+  }else if(proof?.effect==='失差'){
     npcLifeIssue(id,'差事',npcLifeName(id)+'卸了'+a.office+'的差事。');
     delete a.office;
-  }else if(row.effect==='立功'&&authorized){
-    npcLifeCredit(a,basis);
-  }else if(row.effect==='呈报过失'&&authorized&&a.lastCensure!==turn&&(a.lastCensure==null||turn-a.lastCensure>=3)){
+  }else if(proof?.effect==='立功'){
+    npcLifeCredit(a,proof.basis);
+  }else if(proof?.effect==='呈报过失'&&a.lastCensure!==turn&&(a.lastCensure==null||turn-a.lastCensure>=3)){
     a.lastCensure=turn;
     a.penaltyUntil=turn+2;
     a.censures=[...(a.censures||[]).filter(entry=>turn-entry.turn<=12),{arc:a.arc,turn}].slice(-4);
@@ -12980,13 +13061,23 @@ function npcLifeStage(rows,plan,reason,acceptInk){
     if(reason)d.reason=reason;
     if(d.channel)d.proposal=shortCourtPlan(plan);
   }
-  book.proposals=Array.isArray(rows)?rows.slice(0,8):[];
+  book.proposals=Array.isArray(rows)?rows.slice(0,8).filter(r=>r&&typeof r==='object'&&!Array.isArray(r)).map(r=>({
+    ...r,...(Array.isArray(r.others)?{others:[...r.others]}:{}),...(r.intent?{intent:{...r.intent}}:{})
+  })):[];
+  delete book.proposalPeople;
+  if(book.proposals.length){
+    const used=new Set(book.proposals.flatMap(row=>[...npcLifeInvolved(row)]));
+    book.proposalPeople=[...npcLifeRoster(book).values()].filter(p=>used.has(p.id));
+  }
   if(acceptInk)npcLifeStageInk.set(book.proposals,acceptInk);
 }
 function npcLifeResolve(){
   const book=npcLifeBook(),turn=state.turn||0;
   if(book.turn!==turn||book.resolved===turn)return;
-  const slots=new Set(book.slots.filter(id=>npcLifeEligible(id)&&(state.npcs[id].lifeArc?.rev||0)===(book.slotRevisions?.[id]||0)));
+  const slots=new Set(book.slots.filter(id=>{
+    const prior=Array.isArray(book.proposalPeople)&&book.proposalPeople.find(p=>p?.id===id);
+    return (!prior||npcLifeUnchanged(prior))&&npcLifeEligible(id)&&(state.npcs[id].lifeArc?.rev||0)===(book.slotRevisions?.[id]||0);
+  }));
   for(const id of slots){
     const story=npcLifeFixed(book.fixedSlots?.[id]||(state.npcs[id].lifeArc?.next&&state.npcs[id].lifeArc.fixed));
     if(!story)continue;
@@ -12995,8 +13086,9 @@ function npcLifeResolve(){
     slots.delete(id);
   }
   let written=false;
-  for(const row of book.proposals||[]){
-    if(!row||!slots.has(row.npc))continue;
+  const proposals=book.staged===turn&&Array.isArray(book.proposals)?book.proposals.filter(row=>row&&slots.has(row.npc)&&npcLifeProposalCurrent(row,book)):[];
+  for(const row of proposals){
+    if(!slots.has(row.npc))continue;
     const starting=!state.npcs[row.npc].lifeArc?.next;
     if(npcLifeApplyStep(row.npc,row)){
       written=true;
@@ -13017,6 +13109,8 @@ function npcLifeResolve(){
   book.resolved=turn;
   if(written||planned||dispatched)void npcLifeStageInk.get(book.proposals)?.();
   delete book.proposals;
+  delete book.proposalPeople;
+  npcLifeRosters.delete(book);
   npcLifeRankReview();
 }
 function npcLifeRankReview(){
