@@ -214,3 +214,86 @@ test('读心笺按真实听者取回，不凭姓名翻旁人背后的话。本�
   assert.doesNotMatch(body,/桑户|针工|兄长在逃|檀木签|后窗|上房|许给了人|银镯/);
   assert.equal(run('impView[id].text'),'我还记得那尾红鲤。');
 });
+
+test('次旬才发的公报不提前出现在顶栏、会面、复核或大事记。长文按同一编号和纪事长度核对',()=>{
+  for(const old of [false,true]){
+    const {run,json}=court();
+    run(`state.chronicle=[];state.npcLife={news:[],turn:4,finished:4};
+      const text='新任女史李岚今日掌管书阁，'+'各馆按次借阅。'.repeat(40)+'月底交还。';
+      const news=npcLifeIssue(a,'宫中近况',text,b);
+      if(${old}){delete news.logged;delete state.chronicle[0].pendingBulletin}
+      reset()`);
+    assert.equal(run('state.chronicle.length'),1);
+    assert.equal(run('state.chronicle[0].text.length'),200);
+    assert.equal(run('npcLifeReadyNews().length'),0);
+    assert.doesNotMatch(run('UI.sheetChronicle()+view(b)'),/女史李岚/);
+    run('state.turn++;const shown=npcLifeNewsPreview();reset()');
+    assert.equal(run('shown.length'),1);
+    assert.doesNotMatch(run('UI.sheetChronicle()+view(b)'),/女史李岚/);
+    run('npcLifeReadNews([{...shown[0],text:"另一件事"}]);npcLifeReadNews([{...shown[0],current:"另一案"}]);reset()');
+    assert.deepEqual(json('[npcLifeReadyNews().length,visibleChronicle(state).length]'),[1,0]);
+    run('npcLifeReadNews(shown);npcLifeReadNews(shown);reset()');
+    assert.deepEqual(json('[npcLifeReadyNews().length,visibleChronicle(state).length,playerKnownChronicle(state,b).length]'),[0,1,1]);
+    assert.match(run('UI.sheetChronicle()'),/女史李岚/);
+    assert.match(run('view(b)'),/女史李岚/);
+  }
+});
+
+test('待阅与旧事同文时保留原日、指定听众及玩家记忆。更正只影响待阅的那一份，过期页面不能签收',()=>{
+  for(const old of [false,true]){
+    const {run,json}=court();
+    run(`state.chronicle=[];state.npcLife={news:[],turn:4};
+      const text='御苑东墙外寻得一匣印泥。',fresh='更正：印泥在西苑。';
+      state.chronicle.push({text,time:'旧时'});
+      chronicleAdd(text,[a]);chronicleAdd(text,[]);
+      const news=npcLifeIssue(a,'宫中近况',text,b),step={notice:text};
+      if(${old}){delete news.logged;delete state.chronicle.at(-1).pendingBulletin}
+      const oldPage=npcLifeNewsPreview();reset()`);
+    assert.deepEqual(json('[visibleChronicle(state).length,playerKnownChronicle(state,a).length,playerKnownChronicle(state,b).length]'),[3,2,1]);
+    run(`updateCourtBulletin(state,state.npcLife.news[0],step,fresh,'改写',0);
+      npcLifeReadNews(oldPage);reset()`);
+    assert.deepEqual(json('state.chronicle.map(r=>r.text)'),[...Array(3).fill(run('text')),run('fresh')]);
+    assert.doesNotMatch(run('UI.sheetChronicle()+view(a)'),/印泥在西苑/);
+    assert.equal(run('npcLifeReadyNews()[0].text'),run('fresh'));
+    run('npcLifeReadNews(npcLifeNewsPreview());reset()');
+    assert.match(run('UI.sheetChronicle()'),/印泥在西苑/);
+    assert.equal(run("playerKnownChronicle(state,b).filter(e=>e.text===fresh).length"),1);
+  }
+});
+
+test('重复公报、未送达私信与缺少原页的近况不能抹掉已知事实，且不能凭断开链接解锁',()=>{
+  const {run,json}=court();
+  run(`state.chronicle=[];state.npcLife={news:[],turn:4};
+    const text='重修昭文馆。';chronicleAdd(text);
+    npcLifeIssue(a,'宫中近况',text,b);
+    npcLifeIssue(b,'眼线/见闻',text,a);
+    const damaged=npcLifeIssue(a,'六宫/当众','茶亭里多了一盏灯。');
+    damaged.journalTurn=3;damaged.journalFact=damaged.text;reset();
+    npcLifeReadNews(npcLifeNewsPreview());reset()`);
+  assert.deepEqual(json('visibleChronicle(state).map(r=>r.text)'),['重修昭文馆。']);
+  assert.equal(run('npcLifeReadyNews().length'),0);
+  run('state.npcLife.news=[];reset()');
+  assert.doesNotMatch(run('view(a)+UI.sheetChronicle()'),/茶亭里多了一盏灯/);
+});
+
+test('未读公报须能指回原案、原步、公开措辞和当事人。旧档清退坏通知不会把同件事反当成已读',()=>{
+  for(const change of [
+    'state.npcLife.currents=[]',
+    'entry.beat=2',
+    "step.notice='另一套说法。'",
+    'step.about=[b,a]',
+    'entry.who="没有这位经手人"'
+  ]){
+    const {run,json}=court();
+    run(`state.chronicle=[];state.npcLife={news:[],turn:4};
+      const c=courtNewStory('school','女学',{}),line='女学新收半卷未署名的手稿。';
+      const step=courtBeat(c,'查访','经手人正在查验来历。','复核',line,[a,b]),entry=state.npcLife.news[0];
+      delete entry.logged;delete state.chronicle[0].pendingBulletin;
+      const screen=npcLifeNewsPreview();${change};reset()`);
+    assert.equal(run('screen.length'),1);
+    run('npcLifeReadNews(screen);reset()');
+    assert.deepEqual(json('[npcLifeReadyNews().length,visibleChronicle(state).length,playerKnownChronicle(state,b).length]'),[0,0,0],change);
+    assert.doesNotMatch(run('UI.sheetChronicle()+view(b)'),/未署名的手稿/,change);
+    assert.equal(run('state.chronicle.length'),1,'不删除历史');
+  }
+});

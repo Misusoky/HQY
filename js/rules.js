@@ -2675,9 +2675,8 @@ function courtBondResult(a,b,w,move,success,firstSpeaker,spokenSupport){
 // 换稿只能改同一条未读公报。三处使用同一份文字，人物「近来」仍等点过「记下了」才落笔。
 function updateCourtBulletin(s,entry,step,text,report,split){
   if(!entry||!step?.notice||step.heard!=null||entry.text!==step.notice||!text)return;
-  const original=step.notice.replace(/\s+/g,' ').trim().slice(0,200);
-  const logged=Array.isArray(s.chronicle)&&s.chronicle.findLast(e=>e.time===entry.time&&e.text===original);
-  if(logged)logged.text=text.slice(0,200);
+  const logged=unreadChronicleRow(s,entry);
+  if(logged)logged.text=chronicleText(text);
   entry.text=step.notice=text;
   step.report=report;
   step.breakAt=split;
@@ -13104,15 +13103,42 @@ function npcLifeIssue(who,kind,text,related){
   const privateSpy=privateCourtNews(kind);
   const news={id,who,kind,text,related,time:fmtTime(),serial:xunSerial(state.time),release:(state.turn||0)+Number(book.briefingReadTurn===(state.turn||0)||(!privateSpy&&book.finished===state.turn))};
   book.news.push(news);
-  if(!privateSpy)chronicleAdd(text); // 密报不进入公开纪事或宫中公报
+  // 与玩家当场经历区分。公报可以在显示前换稿，私信、密报从不写入公开纪事。
+  if(!privateSpy)news.logged=!!chronicleAdd(text,null,id);
   return news;
 }
 function npcLifeBulletin(who,story,ending){
   const text=story?.bulletins?.[ending];
   return text?text.replaceAll('{who}',npcLifeName(who)):'';
 }
+function chronicleText(text){return String(text||'').replace(/\s+/g,' ').trim().slice(0,200)}
+function unreadChronicleRow(s,news){
+  if(!Array.isArray(s?.chronicle)||!news||privateCourtNews(news.kind)||news.logged===false)return;
+  if(news.id){
+    const linked=s.chronicle.findLast(e=>e?.pendingBulletin===news.id);
+    if(linked||news.logged)return linked;
+  }
+  // 旧档没有公报编号。只认对应日期的公开原文，保留同文旧事和私下见闻。
+  const expected=chronicleText(news.text);
+  return expected&&s.chronicle.findLast(e=>e&&!e.knownTo&&!e.pendingBulletin&&
+    (!news.time||!e.time||e.time===news.time)&&chronicleText(e.text||e)===expected);
+}
+function visibleChronicle(s){
+  const entries=Array.isArray(s?.chronicle)?s.chronicle:[];
+  const waiting=new Set();
+  for(const n of Array.isArray(s?.npcLife?.news)?s.npcLife.news:[]){
+    if(n&&n.logged==null)waiting.add(unreadChronicleRow(s,n));
+  }
+  return entries.filter(e=>e&&!e.pendingBulletin&&!waiting.has(e));
+}
 function npcLifeNoticeDue(row){
-  return row&&row.release<=(state.turn||0)&&(row.journalTurn==null||journalNewsSource(row));
+  if(!row||!(row.release<=(state.turn||0)))return false;
+  if(row.current!=null){
+    const c=courtCurrents().find(c=>c.id===row.current);
+    const beat=Number.isSafeInteger(row.beat)&&c?.trail?.[row.beat];
+    if(!beat?.notice||beat.notice!==row.text||beat.about?.length&&beat.about[0]!==row.who)return false;
+  }
+  return row.journalTurn==null||!!journalNewsSource(row);
 }
 function npcLifeDisplayNews(row){
   // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
@@ -13143,7 +13169,11 @@ function npcLifeReadNews(entries){
     if(!npcLifeNoticeDue(raw))continue;
     const row=npcLifeDisplayNews(raw);
     if(!entries.some(e=>e&&e.id===row.id&&e.who===row.who&&e.kind===row.kind&&
-      e.release===row.release&&e.text===row.text))continue;
+      e.release===row.release&&e.text===row.text&&e.current===row.current&&e.beat===row.beat&&
+      e.journalTurn===row.journalTurn&&e.journalFact===row.journalFact))continue;
+    const logged=unreadChronicleRow(state,raw);
+    if(logged?.pendingBulletin&&logged.pendingBulletin===raw.id&&logged.text===chronicleText(raw.text))
+      delete logged.pendingBulletin;
     accepted.add(raw);
     if(row.kind?.startsWith('递话/')){hearCourtCounsel(row);continue}
     if(row.kind==='六宫/当众'){hearJournalNews(row);continue}
@@ -18630,16 +18660,18 @@ function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]
 function xunNoOf(turn){return (Number(turn)||0)+1} // 存档 turn=已完成旬数（从 0 起），展示给玩家/模型时统一 +1
 function xunNo(){return xunNoOf(state&&state.turn)}
 function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${displayedXun(t)}`}
-function chronicleAdd(text,knownTo=null){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
+function chronicleAdd(text,knownTo=null,pendingBulletin=null){ // 大事记：持续记录里程碑；同一条不重复，最多留 160 条
   if(!state||!text)return;
-  const t=String(text).replace(/\s+/g,' ').trim().slice(0,200);
+  const t=chronicleText(text);
   if(!t)return;
   if(!Array.isArray(state.chronicle)){state.chronicle=[];state.chronicleLegacy=true;} // 旧档首次追加：保留原静态沿革
   const last=state.chronicle[state.chronicle.length-1];
-  if(last&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
+  if(last&&(!last.pendingBulletin||last.pendingBulletin===pendingBulletin)&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
      Array.isArray(knownTo)&&Array.isArray(last.knownTo)&&knownTo.length===last.knownTo.length&&knownTo.every(k=>last.knownTo.includes(k))))return;
-  state.chronicle.push({time:fmtTime(),text:t,...(knownTo?{knownTo}:{})});
+  const row={time:fmtTime(),text:t,...(knownTo?{knownTo}:{}),...(pendingBulletin?{pendingBulletin}:{})};
+  state.chronicle.push(row);
   if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
+  return row;
 }
 // 宫务纪事只记玩家已经遇见的具体事项，不把关键词当成新的剧情触发器。
 function courtChronicleTopic(row){

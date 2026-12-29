@@ -78,8 +78,7 @@ function openingDialogueFocus(request){
   return request&&Object.hasOwn(request,'openingWho')?canonicalSceneWho(request.openingWho):dialogueFocus();
 }
 function playerKnownChronicle(s,who=dialogueFocus()){
-  const unread=new Set((s?.npcLife?.news||[]).map(r=>timelineTextKey(r?.text)).filter(Boolean));
-  return (Array.isArray(s?.chronicle)?s.chronicle:[]).filter(row=>storyRecordKnown(s,row,who)&&!unread.has(timelineTextKey(typeof row==='string'?row:row?.text)));
+  return visibleChronicle(s).filter(row=>storyRecordKnown(s,row,who));
 }
 const SCENE_COMMON_GROUND='【相见与知情】存档里的经历、暗账和人物打算是主持人掌握的世界状态。玩家知情以实际说过的话、眼前见闻和已收到的记录为准。第一次引入一件具体事时，用人物自然的口吻交代发生了什么、涉及谁和什么事物、为何此刻提起，然后再留给玩家回应。已知的旧事只需简短接出关键来由。主控过去的行为、承诺、会面和所知须依据实际记录；人物可以讲自己的经历，转述则交代来源与可信程度。玩家表示不知情或问起某物时，先补足其来历及关系；只凭已给的事实答复。来访、赴约围绕约定和在场人的来意。回忆与近况仅是备用谈资，普通相见可以从眼前寒暄、共同兴趣开始，不必自陈近况或提出请托；话题有了自然由头才引入一件。';
 function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档

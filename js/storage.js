@@ -752,6 +752,12 @@ function normalizeState(s){
     const book=s.npcLife;
     if(typeof book!=='object'||Array.isArray(book))delete s.npcLife;
     else{
+      // 先关联旧档尚未签收的纪事，再清退坏通知。原卷或收信人遗失不等于玩家读过。
+      if(Array.isArray(book.news))for(const row of book.news){
+        if(typeof row?.id!=='string'||!row.id||row.logged!=null)continue;
+        const log=unreadChronicleRow(s,row);
+        if(log&&typeof log==='object'){log.pendingBulletin=row.id;row.logged=true}
+      }
       book.news=Array.isArray(book.news)?book.news.filter(row=>storedNpcNotice(s,row)):[];
       book.slots=Array.isArray(book.slots)?book.slots.filter(id=>s.npcs[id]):[];
       normalizeCourtBook(s,book);
