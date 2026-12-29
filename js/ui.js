@@ -1458,7 +1458,7 @@ const UI={
       <label for="pendingItemChoice" class="sheet-note">选中后点提交，再进入剧情。</label>
       <select id="pendingItemChoice" aria-label="选择提交物品" class="craftinsp" style="min-height:44px"><option value="">请选择</option>
         ${picker.rows.map(({it,i})=>`<option value="${i}">${esc(it.name)}${[it.quality,it.maker||it.src].filter(Boolean).map(t=>' · '+esc(t)).join('')}（有 ${esc(it.count)} 件）</option>`).join('')}</select>
-      <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="Game.pendingSubmit(this.dataset.key)">${qty>1?'提交这 '+qty+' 件':'提交这一件'}</button></div>`
+      <div class="setbtns"><button class="btn btn-primary btn-paper" data-key="${escAttr(key)}" onclick="${picker.guard}Game.pendingSubmit(this.dataset.key)">${qty>1?'提交这 '+qty+' 件':'提交这一件'}</button></div>`
         :`<div class="sheet-note">${eligible.length?'这一类没有符合要求的物品。':'行囊里没有可提交的'+name+'。'}</div>`}</div></div></div>`;
   },
   /* 才艺修习：选才艺后进练法与曲目页 */
@@ -2170,7 +2170,7 @@ const UI={
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
     Game.cancelMindRead?.();
-    this._stockView=null;
+    this._stockView=this._itemPicker=null;
     if(Game._shiftItem)Game.closeShiftCharm();
     Game._targetPick=null;
     Game._workshopDraft?.abort();
@@ -2187,6 +2187,7 @@ const UI={
   },
   renderSheet(name,param,keepScroll){
     this._stockView=null;
+    if(this._itemPicker?.name!==name)this._itemPicker=null;
     if(typeof Game!=='undefined'&&Game._targetPick?.page!==name)Game._targetPick=null;
     if(typeof Game!=='undefined'&&Game._mindRequest&&(name!=='NPC详情'||param!==Game._mindRequest.id))Game.cancelMindRead();
     if((name==='命途'||name==='结局'||name==='绘卷')&&phase==='FOCUS_SELECT'&&typeof LifeEndingUI!=='undefined'){
@@ -2723,9 +2724,9 @@ const UI={
       </div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>`;
   },
-  itemCategoryNav(counts,selected,picker=false){
+  itemCategoryNav(counts,selected,picker=false,guard=''){
     const action=picker?'setItemPickerPane':'setBagPane';
-    const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
+    const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="${guard}UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
     return `<div class="sheet-snav bag-nav" data-slide-tabs aria-label="行囊分类">${tabs}</div>`;
   },
   itemRows(rows){
@@ -2769,14 +2770,22 @@ const UI={
       this._itemPicker={name,key,tab};
     }
     const {tab}=this._itemPicker,shown=rows.filter(x=>x.k===tab);
-    this._itemPicker.view={owner:state,turn:state.turn,ctx:sceneCtx,who:sceneCtx?.who,
+    const id=this._pickerSerial=(this._pickerSerial||0)+1;
+    const guard=`if(UI.pickerLive(${id}))`;
+    const ctx=sceneCtx;
+    this._itemPicker.view={id,owner:state,turn:state.turn,phase,ctx,
+      onStage:ctx&&sceneActionGuard(state,ctx),
       choices:new Map(shown.map(({i,it})=>[i,{it,signature:JSON.stringify(it)}]))};
-    return {nav:this.itemCategoryNav(counts,tab,true),rows:shown,label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+    return {nav:this.itemCategoryNav(counts,tab,true,guard),guard,rows:shown,label:ITEM_TABS.find(([k])=>k===tab)?.[1]||''};
+  },
+  pickerLive(id){
+    const view=this._itemPicker?.view;
+    return !!view&&view.id===id&&view.owner===state&&view.turn===state.turn&&view.phase===phase&&
+      view.ctx===sceneCtx&&(!view.onStage||view.onStage());
   },
   selectedStock(name,i){
     const picker=this._itemPicker,view=picker?.view,choice=view?.choices.get(i);
-    return picker?.name===name&&choice&&view.owner===state&&view.turn===state.turn&&
-      view.ctx===sceneCtx&&view.who===sceneCtx?.who&&choice.it===state.inventory?.[i]&&
+    return picker?.name===name&&choice&&this.pickerLive(view.id)&&choice.it===state.inventory?.[i]&&
       choice.signature===JSON.stringify(choice.it)?choice.it:null;
   },
   setItemPickerPane(tab){
@@ -2867,7 +2876,7 @@ const UI={
     const picker=this.itemPickerCategory('物品',null,entries);
     const list=this.itemRows(picker.rows.map(({it,i})=>{
       const sub=[dialogueTransferable(it)?'':'仅可展示',Keepsakes.line(state,it)||it.note,it.quality,Array.isArray(it.traits)&&it.traits.length?it.traits.join('、'):''].filter(Boolean).join(' · ');
-      return `<button class="npcrow" onclick="Game.giftItem(${i})">
+      return `<button class="npcrow" onclick="${picker.guard}Game.giftItem(${i})">
         <span class="nr-main"><span class="nr-name">${esc(it.name)}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}</span>
         <span class="nr-rel num">×${esc(it.count)}</span></button>`;
     }));

@@ -302,7 +302,13 @@ const RomanceTalk=(()=>{
     if(!sceneCtx?.romance?.session)return;
     const x=sceneCtx.romance;
     x.item=it;
-    Game.stageSceneAct('拿出「'+it.name+'」',words=>say(words,x.item));
+    const signature=JSON.stringify(it);
+    Game.stageSceneAct('拿出「'+it.name+'」',words=>{
+      if(!heldItemVisible(state,x.item)||JSON.stringify(x.item)!==signature){
+        Game.clearActChip();toast('原物已有变化，请重新选择');return;
+      }
+      return say(words,x.item);
+    });
   }
   function render(){
     const x=sceneCtx.romance,p=x.session?.p;

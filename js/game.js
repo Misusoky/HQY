@@ -2351,6 +2351,12 @@ function courtPeopleGuard(s,names,atScene=true){
   return ()=>s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
     s.npcs?.[id]===ref&&courtNpcKey(s,w)===id)&&record()===start;
 }
+// 行囊打开、选定动作、按下发送之间都可能换人或进入下一轮。私下往来保存失败后允许原会话恢复并重试。
+function sceneActionGuard(s,ctx){
+  const {who,wantWho,romance}=ctx,rows=ctx.lines,tail=rows?.at(-1),round=ctx.round;
+  const same=romance?()=>romance===ctx.romance&&(!romance.session||Romance.ongoing(s,romance.session)):dialogueCastGuard(s,ctx);
+  return ()=>ctx.who===who&&ctx.wantWho===wantWho&&ctx.lines===rows&&rows?.at(-1)===tail&&ctx.round===round&&same();
+}
 const dialogueAudits=new WeakMap();
 // 只由本地求师按钮授权，模型传回的同名字段无效。
 const paidLessons=new WeakMap();
@@ -7325,10 +7331,10 @@ const Game={
   stageSceneAct(text,send,editable=false){
     sceneCtx.miaoyan?.controller?.abort();
     const prior=sceneCtx.pendingAct;
-    const ctx=sceneCtx,owner=state,epoch=runEpoch,turn=state.turn,who=ctx.who;
+    const ctx=sceneCtx,owner=state,epoch=runEpoch,turn=state.turn,onStage=sceneActionGuard(owner,ctx);
     const act=ctx.pendingAct={text,editable,send(note){
       if(sceneCtx!==ctx||state!==owner||epoch!==runEpoch||ctx.pendingAct!==act||phase!=='EVENT_CHOICE')return;
-      if(turn!==state.turn||ctx.who!==who){Game.clearActChip();toast('场上已有变化，请重新选择');return}
+      if(turn!==state.turn||!onStage()){Game.clearActChip();toast('场上已有变化，请重新选择');return}
       return send(note);
     }};
     UI.closeSheet();
@@ -8091,9 +8097,12 @@ const Game={
       hearing&&owner.schemes?.includes(hearingCase)?hearingCase:null,
       originalOrders.map(x=>owner.pending?.includes(x)?x:null)]);
     const initial=primaryRecord(),castCurrent=dialogueCastGuard(owner,offerScene);
+    const signature=gift&&JSON.stringify(gift.item);
+    const giftLive=()=>!gift||heldItemVisible(owner,gift.item)&&signature===JSON.stringify(gift.item);
+    request.canRetry=()=>primaryRecord()===initial&&castCurrent()&&giftLive();
     const requestCurrent=(result,primary=false)=>{
       if(state!==owner||epoch!==runEpoch||sceneCtx!==offerScene||lastRequest!==request)return false;
-      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&(!primary||primaryRecord()===initial&&castCurrent())&&
+      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&giftLive()&&(!primary||request.canRetry())&&
         (!perf||!interactionIssue(owner,offerScene,perf)))return true;
       // 同一页面仍是原请求在等，才解开它的输入区。不要触碰后来才打开的场景。
       phase='EVENT_CHOICE';lastRequest=null;
@@ -9566,8 +9575,7 @@ const Game={
     else if(r.type==='r1')return this.round1(r.msg,r.focus,r.cost,r.opts);
     else if(r.type==='sc'){
       if(r.ctx!==sceneCtx||r.epoch!==runEpoch||r.owner!==state||r.turn!==state.turn||phase!=='EVENT_CHOICE')return;
-      if(r.gift&&(!state.inventory?.includes(r.gift.item)||!(r.gift.item.count>0)||r.gift.item.displayed||
-         r.gift.who!==sceneCtx.who)){toast('原物或收取人已有变化');return}
+      if(!r.canRetry?.()){toast('本场人员、原物或记录已变，请重新选择');return}
       if(r.perf){
         const issue=interactionIssue(state,sceneCtx,r.perf);
         if(issue){toast(issue);return}

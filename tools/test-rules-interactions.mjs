@@ -119,3 +119,67 @@ test('互动回包在复核前后都要验原作，曾经拥有不等于现在�
     assert.deepEqual(json('doneNow()'),[55,false,false,'EVENT_CHOICE']);
   }
 });
+
+function parcel(){
+  const f=scene();
+  f.run(String.raw`const box={name:'云边香囊',src:'亲制',crafted:true,category:'绣',count:2},other={...box};
+    state.inventory=[box,other];bagPane='work';
+    const pickParcel=()=>UI.sheetGift().match(/onclick="([^"]*Game\.giftItem\(0\))"/)[1];
+    const offer='（拿出「云边香囊」）请收下这只香囊。';
+    const send=()=>Game.giftItem(0,offer);
+    const accepted=(who=a)=>({...answer(who,{type:'act',to:'player',text:'收下了香囊。'}),itemOutcome:'gifted'});
+    const mark=()=>[jobs.length,!!sceneCtx.pendingAct,!!sceneCtx.giftBusy,phase];`);
+  return f;
+}
+
+test('已关闭、已重绘或已换听者的选物按钮不能取出新一页同格的同名物品',()=>{
+  for(const update of ['UI.closeSheet()','pickParcel()','sceneCtx.who=b','sceneCtx.wantWho=b',
+    'state.npcs[a]={...state.npcs[a]}','state.npcs[a].rank="正二品妃"','sceneCtx.cast.pop()',
+    'state.inventory.reverse()','sceneCtx.lines.push({who:"me",text:"改天吧。"})']){
+    const {run,json}=parcel();
+    const old=run('pickParcel()');
+    run(update);
+    run(old);
+    assert.deepEqual(json('mark()'),[0,false,false,'EVENT_CHOICE'],update);
+  }
+  const {run,json}=parcel();
+  run(run('pickParcel()'));
+  assert.deepEqual(json('mark()'),[0,true,false,'EVENT_CHOICE']);
+  assert.equal(run('UI._itemPicker'),null);
+});
+
+test('待发动作必须仍在本轮，不能沿用上一轮的接见人、所在宫室、差事中断前的草稿',()=>{
+  for(const update of ['state.npcs[a].rank="正二品妃"','sceneCtx.wantWho=b','sceneCtx.departed=[a]',
+    'state.location="养心殿"','sceneCtx.lines.push({who:"npc",name:b,text:"才刚到。"})']){
+    const {run,json}=parcel();
+    run(run('pickParcel()'));
+    run(update+';sceneCtx.pendingAct.send(offer)');
+    assert.deepEqual(json('mark()'),[0,false,false,'EVENT_CHOICE'],update);
+    assert.equal(run('box.count'),2);
+  }
+});
+
+test('旧回包与失败重试一并核对人物、物权、授权行，重排背包仍能凭原件成功重试',async()=>{
+  for(const update of ['box.pawned=true','box.src="路边拾得"','box.count--','state.inventory.shift()',
+    'sceneCtx.who=b','state.npcs[a]={...state.npcs[a]}','sceneCtx.lines.at(-1).text="旧事重提"']){
+    for(const fail of [false,true]){
+      const {run,json}=parcel();
+      run('const ready=send()');
+      if(!fail)run(update);
+      run(fail?'jobs[0].reject(new Error("断线"))':'jobs[0].answer(accepted())');
+      await run('ready');
+      if(fail)run(update);
+      run('Game.retry()');
+      assert.deepEqual(json('mark()'),[1,false,false,'EVENT_CHOICE'],update);
+      assert.equal(run('!!sceneCtx.itemSelections?.length'),false,update);
+      assert.equal(run('state.relationships[a].value'),40,update);
+    }
+  }
+  const {run,json}=parcel();
+  run('const ready=send();jobs[0].reject(new Error("断线"))');
+  await run('ready');
+  run('state.inventory.reverse();const again=Game.retry();Game.retry();jobs[1].answer(accepted())');
+  await run('again');
+  assert.deepEqual(json('mark()'),[2,false,false,'EVENT_CHOICE']);
+  assert.equal(run('sceneCtx.itemSelections[0].item===box'),true);
+});
