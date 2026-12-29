@@ -28,9 +28,20 @@ await checkMobile(async({page,width,height,inside,tap})=>{
     LifeEndings.available(state)
   ]);
   const sheet=()=>page.locator('#sheetBody').innerText();
+  // 引导先识别当前面板，下一帧才挂载按钮。遇到附加提示，等过场结束后点正常的关闭键。
+  const settled=()=>page.evaluate(async()=>{
+    for(let i=0;i<3;i++)await new Promise(resolve=>requestAnimationFrame(resolve));
+  });
   const guide=async()=>{
-    const close=page.locator('.guide-close:visible');
-    if(await close.count())await close.tap();
+    await settled();
+    if(await page.locator('#panelGuide').count())await tap('#panelGuide .guide-close:visible');
+  };
+  const firstScrollGuide=async (name,expected)=>{
+    const tip=page.locator('#fanScrollDialog #panelGuide .guide-copy:visible');
+    assert.match(await tip.innerText(),expected);
+    await tap('#fanScrollDialog #panelGuide .guide-close');
+    await tip.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(k=>localStorage.getItem('hqy.guide.fanScrollDialog/'+k),name),'1');
   };
   const go=async text=>{
     await tap('button.tab[data-tab="'+text+'"]:visible');
@@ -154,11 +165,14 @@ await checkMobile(async({page,width,height,inside,tap})=>{
     }else if(id===8){
       assert.equal(before.at(-1).length,2);
       await go('宫务');
+      await page.evaluate(()=>{
+        for(const tab of ['进度','成就'])localStorage.removeItem('hqy.guide.fanScrollDialog/'+tab);
+      });
       await tap('#sheetBody button:has-text("可达成结局")');
-      await guide();
+      await firstScrollGuide('进度',/查看入宫心愿与已达成的结局/);
       assert.equal(await page.locator('#fanScrollBody .scroll-ending').count(),2);
       await tap('#fanScrollBody button:text-is("成就")');
-      await guide();
+      await firstScrollGuide('成就',/在本浏览器各档共享/);
       const claim='#fanScrollBody article:has-text("一心人") .scroll-claim';
       await inside(claim);
       const points=Number((await page.locator(claim).innerText()).match(/[0-9]+/)[0]);
@@ -166,6 +180,14 @@ await checkMobile(async({page,width,height,inside,tap})=>{
       await page.waitForFunction(v=>state.protagonist.points===v,before[6]+points);
       claimed=await page.evaluate(()=>Achievements.list().find(a=>a.id==='heart'));
       assert.ok(claimed&&!claimed.pending);
+      for(const tab of ['进度','成就']){
+        await tap('#fanScrollBody button:text-is("'+tab+'")');
+        await settled();
+        await page.locator('#fanScrollDialog .guide-open:visible').waitFor();
+        assert.equal(await page.locator('#panelGuide').count(),0);
+      }
+      assert.equal(await page.locator(claim).count(),0);
+      assert.equal(await page.evaluate(()=>state.protagonist.points),before[6]+points);
     }else if(id===9){
       if(claimed)assert.deepEqual(await page.evaluate(()=>Achievements.list().find(a=>a.id==='heart')),claimed);
       const key='hqy.guide.place/liugong';
