@@ -10236,9 +10236,11 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
   if(ctx.displayTalk?.who===npc&&!ctx.lookPaid)roles.display=ctx.displayTalk.name;
   if(s.openingRoute?.id==='heqin'&&!heqinSecret(s)&&!s.openingRoute.letterRulesApproved&&isEmperorInSave(s,npc))
     roles.charter={id:HEQIN_LETTER_ID,submitted:!!s.openingRoute.letterRulesSubmitted};
-  if(ctx.lifeMeeting?.npc===npc&&npcLifeEligible(npc)&&s.npcs[npc].lifeArc?.rev===ctx.lifeMeeting.rev){
+  if(ctx.lifeMeeting?.npc===npc&&npcLifeMeetingCurrent(ctx.lifeMeeting)){
     const fixed=npcLifeFixed(ctx.lifeMeeting.fixed);
     roles.life={revision:ctx.lifeMeeting.rev,choices:fixed?.choices,topic:s.npcs[npc].lifeArc?.topic};
+  }else if(review&&ctx.lifeCandidate?.npc===npc&&npcLifeCandidateAllowed(ctx)){
+    roles.personal={revision:ctx.lifeCandidate.rev,observed:ctx.lifeCandidate.observed.text};
   }
   const court=dialogueCourtOptions(s,ctx,npc);
   if(court.length)roles.court=court;
@@ -10277,7 +10279,8 @@ function dialogueRoleRules(roles){
     '当面明确披露喜好用 kind:taste、stage:done、disclosed:true、target:实际喜好主人、topic:food/color/style、value:对应候选原名。自己肯定的陈述可主动披露，第三人仅限主控已明确问及该人该项且说话人有第一手依据，加 firsthand:true 及提问 basis。传闻、否定、玩笑、猜测和歧义不报。'+
     (has('display')?'玩家确实回应陈设品评且当事人已接话用 kind:display、item:陈设名、basis、stage:done。':'')+
     (has('charter')?'雁国家书递送章程 kind:charter 复制 id，stage:done；帝亲口确认已收才填 action:submit、received:true，明确准行才填 action:approve、decreed:true。':'')+
-    (has('life')?'确实介入当事人原有经历并已改变这一步才用 kind:life、stage:done、revision、basis，固定事件 action 复制 choices 键；其余写 step:{fact:本场实际改变,next:下一步,wait:1至3,observed:当场公开之事}。不可据此授官、改判或编造场外消息。':'')+
+    (has('personal')?'personal 是本人可谈的经历。只有本人确实在实录里讲出其中事实时，才给该条 activity 附上 personal.revision。只问起、猜测或别人的传话都不算。':'')+
+    (has('life')?'确实介入当事人的原事并已改变这一步才用 kind:life、stage:done、revision、basis，line 引当事人随后对玩家的回应。固定事件 action 复制 choices 键。其余填 step:{fact:本场实际改变,next:下一步,wait:1至3,observed:亲见的原文}。observed 只摘本人回应行和 fact 都有的可公开原句，没有留空。拒绝或撤回报 refused 或 withdrawn，不据此授官、改判或编造场外消息。':'')+
     (has('introductions')?'御前引荐 kind:introduction、target:可引荐者键、stage:done，须有主控明确引荐及随后帝本人亲口应允；介绍不等于承宠、晋位。':'')+
     (has('visit')?'本旬正式邀约 kind:visit、activity:garden赏花/tea品茶/home小聚、wait:0。主控正式发邀填 from:player、basis 和对方答话 line、stage:proposed，若对方明确谢绝填 refused。是否应约由游戏按名额、精力和交情判定，先不宣告成功。NPC本人相邀填 from:npc、line，待答复 proposed，主控已答复填 answerLine 与 done 或 refused，撤回未答帖子 withdrawn，已登记的照抄 id。闲聊、改日未定或跨旬不办帖。':'')+
     (has('faction')?'本人退系或改投 kind:faction，照抄原系 from、改投的 to（只退留空）及已有单 id。action:wait 表示考虑答复、leave 只退、join 退出并改投。明确未来承诺 stage:promised 加 wait 旬数，当场正式生效 done，拒绝 refused，撤销原约 withdrawn。进展引用原人，玩家撤回引用当面撤回行。':'')+
@@ -11025,6 +11028,33 @@ function settleDialogueSecret(s,ctx,f,rows){
   return dialogueReceipt(s,{kind:'secret',action:f.action,npc,stage:'done',secretId:record.id},
     npcLifeName(npc,s)+verb+record.kind);
 }
+// 会面时暂记玩家行和对方的实际回应。收场仍须与同一份已演实录相符。
+function npcLifeDecisionProof(rows,d){
+  const request=rows[d.basis],answer=rows[d.line];
+  return typeof d.request==='string'&&!!d.request.trim()&&typeof d.quote==='string'&&!!d.quote.trim()&&
+    d.basis>=0&&d.basis<d.line&&dialogueAddressedTo(request,d.npc)&&request.text===d.request&&
+    dialogueWitnessFor(answer)&&answer.type===d.source&&canonicalSceneWho(answer.who)===d.npc&&answer.text===d.quote;
+}
+function stageNpcLifeDecision(ctx,rows,f){
+  const m=ctx.lifeMeeting,i=dialogueIndex(f.line),j=dialogueIndex(f.basis);
+  if(!m||m.npc!==f.npc||m.rev!==f.revision||!npcLifeMeetingCurrent(m)||
+     !['done','refused','withdrawn'].includes(f.stage)||j<=(ctx.lifeOpenedAt??-1)||i<=(ctx.lifeDecision?.line??-1))return;
+  const decision={basis:j,request:rows[j]?.text,line:i,quote:f.quote,source:f.source,
+    rev:m.rev,npc:f.npc,stage:f.stage,action:f.action};
+  if(!npcLifeDecisionProof(rows,decision))return;
+  if(f.stage==='done'){
+    if(m.fixed){
+      const fixed=npcLifeFixed(m.fixed);
+      if(!fixed||!Object.hasOwn(fixed.choices||{},f.action))return;
+    }else{
+      const {fact,next,wait,observed}=f.step||{};
+      if(typeof fact!=='string'||fact.trim().length<8||fact.length>72||NPC_LIFE_OFFSTAGE.test(fact))return;
+      const quote=typeof observed==='string'&&observed.length<=60&&decision.quote.includes(observed)&&fact.includes(observed)?observed:'';
+      decision.step={fact,next,wait,observed:quote,visibility:quote?'visible':'private'};
+    }
+  }
+  ctx.lifeDecision=decision;
+}
 function settleDialogueRoles(s,p,ctx,rows){
   if(!dialogueActiveScene(ctx)||!Array.isArray(p.dialogueFacts)||p._exitBlocked)return [];
   const events=[];
@@ -11049,14 +11079,7 @@ function settleDialogueRoles(s,p,ctx,rows){
       const text=settleDialogueCharter(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
     }else if(f.kind==='life'){
-      const m=ctx.lifeMeeting;
-      if(!m||m.npc!==f.npc||m.rev!==f.revision||!dialoguePlayerLine(rows,f.basis,f.npc)||
-        !['say','act'].includes(f.source)||dialogueIndex(f.line)<=(ctx.lifeDecision?.line??-1))continue;
-      ctx.lifeDecision={line:dialogueIndex(f.line),rev:m.rev,npc:f.npc,stage:f.stage,action:f.action};
-      if(f.stage==='done'&&!m.fixed&&typeof f.step?.fact==='string'){
-        const {fact,next,wait,observed}=f.step;
-        ctx.lifeDecision.step={fact,next,wait,observed};
-      }
+      stageNpcLifeDecision(ctx,rows,f);
     }else if(f.kind==='caseAid'){
       const text=settleDialogueAid(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
@@ -13264,8 +13287,20 @@ function ordinaryVisitNews(s,id){
   if(!s||!id||!['familiar','close','ally'].includes(relTier(id,s).key))return false;
   return hashStr([s.time?.era,s.protagonist?.name,s.turn,id,'visit-news'].join('|'))%100<25;
 }
+const npcLifeMeetings=new WeakMap();
+function npcLifeMeetingCurrent(m){
+  if(!m||!npcLifeEligible(m.npc))return false;
+  const a=state.npcs[m.npc].lifeArc,ref=npcLifeMeetings.get(m);
+  if(!a||a.rev!==m.rev||(a.fixed||'')!==(m.fixed||''))return false;
+  return !ref||ref.owner===state&&ref.turn===state.turn&&npcLifeUnchanged(ref.person)&&
+    a.due>state.turn&&a.meeting===m.opening&&a.observed===m.observed.text;
+}
+function npcLifeCandidateAllowed(ctx){
+  return dialogueActiveScene(ctx)&&!ctx.lifeMeeting&&!ctx.envoy&&!ctx.courtTip&&!ctx.courtMove&&!ctx.courtVisit&&
+    !ctx.pendingWork&&!ctx.banquet&&ctx.lifeCandidate?.observed?.text&&npcLifeMeetingCurrent(ctx.lifeCandidate);
+}
 function npcLifeMeetingBrief(meeting){
-  if(!meeting)return '';
+  if(!npcLifeMeetingCurrent(meeting))return '';
   const known=playerKnowsNpcFact(meeting.npc,meeting.observed?.text),name=npcLifeName(meeting.npc);
   return '\n【相遇·'+name+'的近况】'+(known?'玩家已收到这件事的消息：':'这是此人经历过的事，玩家此前未收到这段经过：')+
     String(meeting.observed?.text||meeting.opening)+'。'+
@@ -13278,8 +13313,10 @@ function npcLifeMeeting(id,recall=null){
   if(!a?.meeting||a.due<=state.turn||disguiseActive(state)||(n.lastLifeDisclosure&&n.lastLifeDisclosure.rev===a.rev))return null;
   const observed=npcLifeObservation(n);
   if(recall&&!a.fixed&&(!recall.keep(a.meeting)||!recall.keep(observed)))return null;
-  return observed?{npc:id,rev:a.rev,opening:a.meeting,observed,fixed:a.fixed,
-    ...(a.journalAt===a.observedTurn?{journal:true}:{})}:null;
+  if(!observed||!npcLifeEligible(id))return null;
+  const m={npc:id,rev:a.rev,opening:a.meeting,observed,fixed:a.fixed,...(a.journalAt===a.observedTurn?{journal:true}:{})};
+  npcLifeMeetings.set(m,{owner:state,turn:state.turn,person:npcLifeSnapshot(id)});
+  return m;
 }
 function npcDisclosureBrief(id,recall=null){
   const ledger=state.npcs?.[id]?.activityByXun;

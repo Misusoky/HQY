@@ -810,7 +810,7 @@ function buildSceneSystem(who,interaction=false,choice){
   const recall=sceneCtx?.courtVisit||sceneCtx?.envoy||scope?settledCourtContext(state,choice):null;
   const keep=(...values)=>(!scope||scope.keep(...values))&&(!recall||values.every(recall.keep));
   const prior=rows=>recall?rows.filter(recall.keep):rows;
-  const mayMentionPersonal=!sceneCtx?.ordinaryVisit||!!sceneCtx.lifeMeeting;
+  const mayMentionPersonal=!sceneCtx?.ordinaryVisit||sceneCtx.lifeMeeting?.npc===who&&npcLifeMeetingCurrent(sceneCtx.lifeMeeting);
   const arc=mayMentionPersonal?(n.lifeArc?.rev?n.lifeArc.observed||'':n.arc||''):'';
   if(!mayMentionPersonal&&hidden)delete hidden.当前目标;
   const bondContext=sceneCtx&&!sceneCtx.envoy&&!sceneCtx.scheme&&!sceneCtx.intrigue&&!sceneCtx.banquet&&
@@ -845,7 +845,7 @@ function buildSceneSystem(who,interaction=false,choice){
     draftContacts, // 候选只证明主控认得此人，不证明素日来往；以本场与可见旧事为准
     fixedPast:npcLifeFixedResults(who),
     personalTopic:sceneCtx?.lifeCandidate?.npc===who?npcLifeMeetingBrief(sceneCtx.lifeCandidate):undefined,
-    fixedMeeting:sceneCtx?.lifeMeeting?.fixed?{
+    fixedMeeting:sceneCtx?.lifeMeeting?.fixed&&sceneCtx.lifeMeeting.npc===who&&npcLifeMeetingCurrent(sceneCtx.lifeMeeting)?{
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
@@ -1041,7 +1041,8 @@ function independentDialogueDecisions(list,identify){
     const key=JSON.stringify(identity),prev=groups.get(key);
     const at=last(v);
     const decision=JSON.stringify([v.stage,v.status,v.op,v.decision,v.result,v.action,v.target,v.carrier,v.amount,
-      v.count??v.quantity,v.gift,v.rank,v.wait,v.item,v.kind,v.kind==='bond'?[v.ref,v.pieceId,v.effective]:null,v.palace,v.npc,v.speaker,v.nextCarrier,v.value,v.revision,v.decreed,v.received,v.disclosed,v.independent,v.draftOnly,v.skill,v.sourceText,v.scope,v.category,v.used,v.firsthand,v.effective===false,v.confirmed===false,v.handed===false,v.accepted===false]);
+      v.count??v.quantity,v.gift,v.rank,v.wait,v.item,v.kind,v.kind==='bond'?[v.ref,v.pieceId,v.effective]:null,
+      v.kind==='life'?[v.basis,v.step?.fact,v.step?.observed,v.step?.next,v.step?.wait]:null,v.palace,v.npc,v.speaker,v.nextCarrier,v.value,v.revision,v.decreed,v.received,v.disclosed,v.independent,v.draftOnly,v.skill,v.sourceText,v.scope,v.category,v.used,v.firsthand,v.effective===false,v.confirmed===false,v.handed===false,v.accepted===false]);
     if(!prev||at>prev.at)groups.set(key,{at,v,decision});
     else if(at===prev.at&&prev.decision!==decision)prev.conflict=true;
   }

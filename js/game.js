@@ -245,10 +245,9 @@ function recordNpcLifeSpies(checkDone=false){
 function recordNpcLifeChoice(){
   const meeting=sceneCtx?.lifeMeeting,row=sceneCtx?.lifeDecision;
   if(!meeting||!row||row.npc!==meeting.npc||row.rev!==meeting.rev||row.stage!=='done'||
-    !sceneCtx.lines.some(line=>line.who==='npc'&&canonicalSceneWho(line.name||sceneCtx.who)===meeting.npc)||
-    !sceneCtx.lines.some(line=>line.who==='me'))return;
+     !npcLifeMeetingCurrent(meeting)||!dialogueActorAvailable(state,meeting.npc)||
+     !npcLifeDecisionProof(Game.sceneItemReviewRows(sceneCtx),row))return;
   const n=state.npcs[meeting.npc];
-  if(n.lifeArc?.rev!==meeting.rev||!npcLifeEligible(meeting.npc))return;
   const fixed=npcLifeFixed(meeting.fixed);
   let applied=false;
   if(fixed){
@@ -257,7 +256,8 @@ function recordNpcLifeChoice(){
     applied=npcLifeApplyStep(meeting.npc,row.step);
   }
   if(applied){
-    recordNpcActivity(meeting.npc,n.lifeArc.observed||row.step?.fact,'亲见');
+    if(n.lifeArc.observed)recordNpcActivity(meeting.npc,n.lifeArc.observed,'亲见');
+    sceneCtx.confirmedDialogue=true;
     npcLifeRankReview();
     recordNpcLifeSpies();
   }
@@ -1958,7 +1958,7 @@ function finalize(payload,meta){
     for(const receipt of discoveries)recordCardNote(payload,receipt);
     if(meta?.choice==='剧情应对')settleStaffRapport(payload,sceneCtx,beforePatch);
     if(meta?.opts?._lifeOpening)npcLifeStage(payload.statePatch?.npcLife,payload._courtPlan);
-    if(meta?.choice==='剧情应对')recordNpcLifeChoice();
+    if(meta?.choice==='剧情应对'&&!payload._exitBlocked)recordNpcLifeChoice();
     recordNpcSpyReports(payload.statePatch?.npcSpyReports);
     if(meta?.choice==='剧情应对'){
       Game.settleLookTalk(payload);
@@ -6985,7 +6985,7 @@ const Game={
     const who=canonicalSceneWho(v.target),speaker=canonicalSceneWho(v.npc);
     if((who===speaker)!==(v.kind==='activity'))return false;
     const r=rows[dialogueIndex(v.line)];
-    if(!dialogueActorAvailable(state,speaker)||!dialogueActorAvailable(state,who)||r?.type!=='say'||
+    if(!dialogueActorAvailable(state,speaker)||!dialogueActorAvailable(state,who)||r?.type!=='say'||!dialogueWitnessFor(r)||
        canonicalSceneWho(r.who)!==speaker||!dialogueQuoteMatches(rows,v.line,v.quote)||
        typeof v.value!=='string'||!v.value.trim()||v.value.length>80||!r.text.includes(v.value))return false;
     const fact=v.value.trim();
@@ -6999,7 +6999,14 @@ const Game={
     }
     if(v.firsthand!==true)return false;
     const npc=state.npcs[who];
-    const full=meeting?.npc===who&&meeting.observed?.text===fact&&npc.lifeArc?.rev===meeting.rev;
+    const own=meeting?.npc===who;
+    if(own&&!npcLifeMeetingCurrent(meeting))return false;
+    if(v.revision!=null&&(!own||v.revision!==meeting.rev))return false;
+    const full=own&&(meeting.observed?.text===fact||v.revision===meeting.rev&&v.revision!=null);
+    if(full&&ctx.lifeCandidate===meeting&&npcLifeCandidateAllowed(ctx)){
+      ctx.lifeMeeting=meeting;
+      ctx.lifeOpenedAt=dialogueIndex(v.line);
+    }
     const fresh=recordNpcActivity(who,fact,'亲见',full?meeting.observed.serial:xunSerial(state.time));
     if(full)npc.lastLifeDisclosure={rev:meeting.rev,text:fact,quote:fact};
     if(fresh)npc.lastActivityTell={text:fact,quote:fact};
@@ -8064,7 +8071,8 @@ const Game={
     const prior=dialogueAudits.get(ctx);
     const castCurrent=dialogueCastGuard(state,ctx);
     const same=prior?.stamp===stamp&&(!end||prior.closed)&&prior.castCurrent();
-    const proposed=!!(dialoguePatchRequested(rawProposal)||rawProposal.scene?.npcActivity||rawProposal.scene?.npcRumor||rawProposal.scene?.disclosures?.length||rawProposal.statePatch?.secrets||rawProposal.residenceMove||rawProposal.allyVisit||rawProposal.factionReply||
+    const proposed=!!(dialoguePatchRequested(rawProposal)||rawProposal.scene?.npcLifeMeeting===true&&npcLifeCandidateAllowed(ctx)||
+      rawProposal.scene?.npcActivity||rawProposal.scene?.npcRumor||rawProposal.scene?.disclosures?.length||rawProposal.statePatch?.secrets||rawProposal.residenceMove||rawProposal.allyVisit||rawProposal.factionReply||
       DIALOGUE_PROPOSAL_FIELDS.some(k=>Array.isArray(rawProposal[k])&&rawProposal[k].length));
     // 收场独立复核，避免逐轮漏报或未通过校验的结果封住最终结算。
     const lastPlayer=rows.findLastIndex(r=>r.type==='player');
