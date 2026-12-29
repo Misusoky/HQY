@@ -707,3 +707,72 @@ test('错人回包不能凭早先的话补结选物。原件和玩家行仍可�
     [false,1,true,2]);
   assert.deepEqual(payments,[]);
 });
+
+test('初封的预览、请求及册命共读本档位号。异称不改品级，反复核表不预抽妃嫔',async()=>{
+  const {run,node,calls,payments,reply,receipt}=withInk();
+  run(`crRollAll();cr.family=4;$('#screen-court').classList.add('active');
+    const table=defaultCourtTable();
+    table.正七品.names=['菡萏'];table.正九品.names=['常在','奉花'];
+    Game.readCourt=rank=>{if(rank)openingSeatPlan(table,rank);else validateCourtTable(table);return table};
+    const originalRandom=Math.random;
+    Math.random=()=>{throw Error('核对品级与名额不应预抽人物')};
+    Game.updateOpeningRank();`);
+  assert.match(node('#courtRank').textContent,/菡萏（正七品）/);
+  run('table.正七品.cap=0;Game.updateOpeningRank()');
+  assert.match(node('#courtRank').textContent,/正七品没有名额/);
+  run(`table.正七品.cap=8;$('#courtFamilyStory').value='城南灯坊长大，举目无亲。';Game.updateFamilyStoryCount()`);
+  const pending=run('Game.generateOpeningRank()');
+  const text=JSON.parse(calls[0].form.messages.at(-1).content);
+  assert.equal(text.choices.find(x=>x.grade==='正九品')?.title,'常在');
+  assert.equal(text.choices.find(x=>x.grade==='正七品')?.title,'菡萏');
+  assert.equal(text.choices.some(x=>x.title==='采女'),false);
+  reply({grade:'正九品',title:'妃',family:[]});
+  assert.equal(await pending,true);
+  assert.match(node('#courtRankResult').textContent,/常在（正九品）/);
+  await drain();
+  assert.deepEqual(payments,[receipt(0)]);
+  run('Game.startWorldGen=()=>{};Game.confirmCreate();Math.random=originalRandom');
+  assert.equal(run('Game._createdProtagonist.rank'),'正九品采女');
+  assert.equal(run("courtLabel(Game._createdProtagonist.rank,'',{courtTable:Game.openingTable})"),'正九品常在');
+});
+test('初封等待时改表再复原、改姓名身世、返回、换档或静默改表，旧答不写家谱或扣墨，新稿仍可采用',async()=>{
+  for(const edit of [
+    "table.正九品.cap=0;Game.updateOpeningRank();Object.assign(table,defaultCourtTable());Game.updateOpeningRank()",
+    "table.正九品.names=['贵妃'];Game.updateOpeningRank();Object.assign(table,defaultCourtTable());Game.updateOpeningRank()",
+    "cr.name='沈知芷';Game.updateOpeningRank()",
+    "$('#courtFamilyStory').value='母亲照看我。';Game.updateFamilyStoryCount()",
+    "UI.show=()=>{};Game.backFromCourt()",
+    "cancelInFlight()",
+    "table.正九品.names=['奉花']"
+  ]){
+    const {run,calls,payments,reply,receipt}=withInk();
+    run(`crRollAll();cr.name='江洄';$('#screen-court').classList.add('active');
+      const table=defaultCourtTable();Game.readCourt=rank=>{if(rank)openingSeatPlan(table,rank);else validateCourtTable(table);return table};
+      $('#courtFamilyStory').value='长在寺里。';Game.updateFamilyStoryCount();`);
+    const stale=run('Game.generateOpeningRank()');
+    run('const stamp=Game._openingRankRequest;'+edit);
+    if(!edit.endsWith("['奉花']"))assert.equal(run('stamp.controller.signal.aborted'),true,edit);
+    calls[0].reply({grade:'正九品',family:[]});
+    assert.equal(await stale,false,edit);
+    assert.equal(run('Game._openingRank'),null,edit);
+    assert.deepEqual(payments,[],edit);
+    run("$('#screen-court').classList.add('active');$('#courtFamilyStory').value='自幼随行商四处游历。';Game.updateFamilyStoryCount()");
+    const fresh=run('Game.generateOpeningRank()');
+    reply({grade:'正九品',family:[]});
+    assert.equal(await fresh,true,edit);
+    assert.equal(run('Game._openingRank.story'),'自幼随行商四处游历。');
+    await drain();
+    assert.deepEqual(payments,[receipt(1)],edit);
+  }
+});
+test('反复预览候选后按同一种子开局，姓名、人物分配、帝设与抽取序列一致',()=>{
+  for(const seed of [247,1129,80903]){
+    const runGame=(checks)=>{
+      const {run,json}=fixture(seed);
+      run('const table=defaultCourtTable();table.正九品.names=["奉花","采女"]');
+      for(let i=0;i<checks;i++)run('openingRankChoices(table);openingSeatPlan(table,samplePlayer.rank)');
+      return json('(()=>{const s=cleanStart({},table);return [s.time,s.world.emperor,Object.entries(s.npcs).map(([k,n])=>[k,n.name,n.realName,n.rank,n.palace]),Math.random()]})()');
+    };
+    assert.deepEqual(runGame(3),runGame(0),'抽签种子 '+seed);
+  }
+});

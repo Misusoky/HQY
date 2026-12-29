@@ -59,7 +59,7 @@ if (navigator.standalone === true ||
         <summary>挑选预设</summary>
         <div id="courtChips" class="court-preset-pop"></div>
       </details>
-      <textarea id="crEmpPersona" maxlength="1000" rows="7" placeholder="可按人格、特质、处事、待人和忌讳来写。留空则随机。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
+      <textarea id="crEmpPersona" maxlength="1000" rows="7" placeholder="可按人格、特质、处事、待人、私下相处和忌讳来写。留空则随机。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
       <div class="cr-empbar">
         <button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button>
         <button class="cr-varbtn" onclick="Game.clearEmpPersona()">清空</button>
@@ -106,7 +106,7 @@ if (navigator.standalone === true ||
           <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
           <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
         </div>
-        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、家中、性情、入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、身世、身份、家中、性情和入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
         <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">你可以改写身世，再拟定初封与家谱。留空则随机初封。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
         <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">拟定初封和家谱</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>

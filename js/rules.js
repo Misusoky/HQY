@@ -5944,30 +5944,42 @@ function validateCourtSave(s){
   normalizeCourtRankChoice(s);
   for(const g of COURT_GRADES)if(courtCount(s,g)>s.courtTable[g].cap)throw Error(g+'人数超出名额');
 }
-function openingSeats(table,rank){
+// 编辑预览只核名额。组建本局时才抽人，不因移动光标或多次核表改变抽取序列。
+function openingSeatPlan(table,rank){
   if(!table)return null;
   validateCourtTable(table);
   const left=Object.fromEntries(COURT_GRADES.map(g=>[g,table[g].cap]));
   const mine=RANK_GRADE[rankTitleOf(rank)];
   if(mine in left&&--left[mine]<0)throw Error('主控初封的'+mine+'没有名额，请调整位份表或家世');
-  function draw(pool,count,group){
+  const groups=[
+    {pool:Object.keys(WL_HIGH_RANKS),count:2,label:'原贵妃、四妃、妃、贵嫔、嫔合计'},
+    {pool:Object.keys(WL_LOW_RANKS),count:5,label:'正九品至正五品合计'}
+  ];
+  for(const {pool,count,label} of groups){
+    const grades=new Set(pool.map(t=>RANK_GRADE[t]));
+    if([...grades].reduce((n,g)=>n+left[g],0)<count)throw Error('扣除主控后，'+label+'至少还需 '+count+' 个名额');
+  }
+  return {left,groups};
+}
+function openingSeats(table,rank){
+  if(!table)return null;
+  const {left,groups}=openingSeatPlan(table,rank);
+  function draw({pool,count}){
     const picked=[];
     while(picked.length<count){
       const options=pool.filter(t=>left[RANK_GRADE[t]]>0);
-      if(!options.length)throw Error('扣除主控后，'+group+'至少还需 '+count+' 个名额');
       const t=wlPick(options);
       left[RANK_GRADE[t]]--;
       picked.push(RANK_ORDER.find(x=>RANK_GRADE[x]===RANK_GRADE[t]));
     }
     return picked;
   }
-  return {high:draw(Object.keys(WL_HIGH_RANKS),2,'原贵妃、四妃、妃、贵嫔、嫔合计'),
-    low:draw(Object.keys(WL_LOW_RANKS),5,'正九品至正五品合计')};
+  return {high:draw(groups[0]),low:draw(groups[1])};
 }
-// 初封只能使用官女子至正四品的固定内部位号；自定义异称只用于显示。
+// 初封只能使用官女子至正四品的固定内部位号；提报本档首名，核准结果只取品级。
 function openingRankChoices(table){
   return RANK_ORDER.slice(0,RANK_ORDER.indexOf('贵嫔')+1).filter(title=>{
-    try{openingSeats(table,rankWithGrade(title));return true}catch(e){return false}
+    try{openingSeatPlan(table,rankWithGrade(title));return true}catch(e){return false}
   }).map(title=>{
     const grade=RANK_GRADE[title];
     return {grade,title,rank:rankWithGrade(title),label:table?.[grade]?.names[0]||title};
