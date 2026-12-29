@@ -6088,11 +6088,37 @@ function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true,spe
   if(record)residenceRecord(s,text,speaker,id);
   return text;
 }
+// 旧版 v36 没有单独的宫室名册和逐条大事记。随包静态沿革仅属于原样本的这一局。
+function hasOriginalArchive(s){
+  if(typeof DEFAULT_SAVE==='undefined'||!s?.protagonist||!s?.world)return false;
+  const old=DEFAULT_SAVE;
+  return s.saveVersion===old.saveVersion&&s.game===old.game&&s.time?.era===old.time.era&&
+    s.world.dynasty===old.world.dynasty&&s.world.emperor?.name===old.world.emperor.name&&
+    s.protagonist.name===old.protagonist.name&&s.protagonist.family===old.protagonist.family;
+}
+function restoreLegacyResidence(s){
+  const w=s.world;
+  if(!w||w.residence||w.mainPalace)return;
+  // 只解析程序写下的本人回执。所在地点、别人的动向和一般剧情都不构成居所证明。
+  const rows=visibleChronicle(s);
+  const room=value=>residenceParts(s,value)?value:'';
+  const moved=rows.findLast(e=>typeof e?.text==='string'&&/^(?:赐居|迁宫|按位份分配宫室)：你(?:由[^。；，：\n]{2,14})?迁居[^。；，：\n]{2,14}。$/.test(e.text));
+  const first=rows[0]?.text||'';
+  const grant=typeof first==='string'&&first.match(/^(?:选秀)?入宫，初封[^。；，\n]{1,15}，居([^。；，\n]{2,14})；(?:迷糊蝶引路|宫斗系统激活)，入梦相问。$/);
+  const opening=typeof s.lastNode==='string'&&s.lastNode.match(/^(?:选秀入宫|初入红墙)，居([^。；，\n]{2,14})$/);
+  const value=moved?room(moved.text.split('迁居').at(-1).slice(0,-1)):
+    room(s.protagonist?.residence)||room(grant?.[1])||room(opening?.[1])||(hasOriginalArchive(s)?room(DEFAULT_SAVE.location):'');
+  if(value)w.residence=value;
+}
 function residenceNormalize(s){
   if(s)delete s.residenceMove; // 未核验的旧回包只是指令，不是已生效的赐居。
   const w=s?.world;
   if(!w||!s.protagonist||!w.residence&&!w.mainPalace)return;
-  if(!w.residence&&w.mainPalace)w.residence=w.mainPalace+(/官女子/.test(s.protagonist.rank||'')?'配殿':'侧殿');
+  if(!w.residence){
+    if(!residencePalaces(s).includes(w.mainPalace))return;
+    w.residence=w.mainPalace+residenceRankHall(s.protagonist.rank);
+  }
+  if(!s.location)s.location=w.residence;
   w.extraPalaces=residencePalaces(s).filter(p=>!WORLD_LIB.palaces.some(x=>x.name===p));
   // 同一住户只可能有一张有效订单。旧档重复项并单，互相冲突的去向不擅自择一执行。
   const orders=new Map();
@@ -18720,7 +18746,7 @@ function chronicleAdd(text,knownTo=null,pendingBulletin=null){ // 大事记：�
   if(!state||!text)return;
   const t=chronicleText(text);
   if(!t)return;
-  if(!Array.isArray(state.chronicle)){state.chronicle=[];state.chronicleLegacy=true;} // 旧档首次追加：保留原静态沿革
+  if(!Array.isArray(state.chronicle))state.chronicle=[];
   const last=state.chronicle[state.chronicle.length-1];
   if(last&&(!last.pendingBulletin||last.pendingBulletin===pendingBulletin)&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
      Array.isArray(knownTo)&&Array.isArray(last.knownTo)&&knownTo.length===last.knownTo.length&&knownTo.every(k=>last.knownTo.includes(k))))return;
@@ -18743,7 +18769,7 @@ function courtChronicleEntry(s,topic){
 function rememberCourtScene(s,topic,note,status='seen',knownTo){
   if(!topic||!s?.time)return false;
   let entries=s.chronicle;
-  if(!Array.isArray(entries)){entries=s.chronicle=[];s.chronicleLegacy=true;}
+  if(!Array.isArray(entries))entries=s.chronicle=[];
   const index=entries.findIndex(e=>e?.courtTopic===topic.key);
   const old=entries[index],line=String(note||'').replace(/\s+/g,' ').trim().slice(0,120);
   if(old&&(status==='seen'||old.courtStatus==='done'||old.courtStatus==='closed'||(old.courtStatus===status&&old.courtNote===line)))return false;

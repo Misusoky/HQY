@@ -6450,23 +6450,15 @@ const Game={
     if(adj.empDue)names.push('由帝本人开口，实际相处在收场时核对');
     return names.join('；')||'已安排的剧情';
   },
-  /* 本宫住处：以存档 world.residence 为准，旧档回退推算；外出地点不写进这里 */
+  // 旧室在读档时按本人回执恢复。此处只读现有宫室，不从旁人的纪事推断。
   homeLocation(){
-    if(courtInExile())return '冷宫';
-    const st=state||{},w=st.world||{};
-    if(w.residence)return w.residence;
-    const loc=String(st.location||'').trim();
-    if(/侧殿|配殿/.test(loc)&&(!w.mainPalace||loc.includes(w.mainPalace)))return loc;
-    const ch=[...(st.chronicle||[]).map(x=>String((x&&x.text)||x||'')),...(st.recentConfirmedFacts||[]).map(String),String(st.lastNode||'')].join('\n');
-    const m=ch.match(/居([^，。；\s]{2,12}?(?:侧殿|配殿))/);
-    if(m)return m[1];
-    if(w.mainPalace)return w.mainPalace+(/官女子/.test((st.protagonist&&st.protagonist.rank)||'')?'配殿':'侧殿');
-    return '';
+    if(!state)return '';
+    return courtInExile()?'冷宫':residenceOf(state,'player')||'';
   },
   backHome(){ // 一旬事毕回本宫住处：免得上一场外出地点滞留成下一场的场景
     if(!state)return;
-    const home=this.homeLocation();
-    if(home&&state.location!==home){state.location=home;syncActionState()}
+    const home=this.homeLocation()||'本宫住处';
+    if(state.location!==home){state.location=home;syncActionState()}
   },
   /* 场景底图：先认点得到的去处，再按宫室／园子兜底。本宫住处不单独出图 */
   placeBgOf(where){ // 只认确有其图的地方：宫城图各处、庭院、御花园、他宫殿堂

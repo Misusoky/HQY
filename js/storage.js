@@ -740,6 +740,8 @@ function normalizeState(s){
     if(story)s.protagonist.familyBackstory=story;
     else delete s.protagonist.familyBackstory;
   }
+  if(!hasOriginalArchive(s))delete s.chronicleLegacy;
+  else if(!Array.isArray(s.chronicle))s.chronicleLegacy=true;
   migrateDowagerRecord(s);
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
@@ -982,6 +984,7 @@ function normalizeState(s){
   s.schemeMeta=(s.schemeMeta&&typeof s.schemeMeta==='object')?s.schemeMeta:{lastSpawn:-99,tickTurn:-1};
   delete s.interludeMeta; // 清理旧档的插曲抽牌记录
   delete s.disguise; // 已撤下易容，只保留过去真实发生的纪事，不回扣旧效果
+  restoreLegacyResidence(s);
   if(cityTripActive(s))s.location=PALACE_OUTSIDE;
   else{
     delete s.outsidePalace;

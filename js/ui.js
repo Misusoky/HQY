@@ -2511,14 +2511,14 @@ const UI={
       <div class="rank-table">${rows}</div>`;
   },
   sheetChronicle(){
-    const entries=state&&Array.isArray(state.chronicle)?visibleChronicle(state):null;
-    if(entries){
-      const html=entries.length?[...entries].reverse().map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(typeof e==='string'?e:e.text||'')}</div>`).join(''):'<div class="sheet-note">新朝初立，尚无大事可记。</div>';
-      const legacy=state.chronicleLegacy?`<details class="archive" style="margin-top:14px"><summary>旧档沿革</summary><div class="sheet-note" style="white-space:pre-wrap">${esc(String(CHRONICLE_MD||'').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/,''))}</div></details>`:'';
-      return `<div class="sec"><div class="sec-cap">剧情大事记</div><div class="tl">${html}</div>${legacy}</div>`;
-    }
-    const md=String(CHRONICLE_MD||'').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/,''); // 去掉源文件 YAML 头：不给玩家看 name/type/description
-    return `<div class="sec"><div class="sec-cap">剧情大事记</div><div class="sheet-note" style="white-space:pre-wrap">${esc(md)}</div></div>`;
+    const entries=visibleChronicle(state);
+    const archive=hasOriginalArchive(state)&&(state.chronicleLegacy||!Array.isArray(state.chronicle));
+    const md=archive?String(CHRONICLE_MD||'').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/,''):'';
+    const old=md?`<div class="sheet-note" style="white-space:pre-wrap">${esc(md)}</div>`:'';
+    const html=entries.length?[...entries].reverse().map(e=>`<div class="tl-item"><div class="tl-time">${esc(e.time||'')}</div>${esc(typeof e==='string'?e:e.text||'')}</div>`).join(''):
+      old||'<div class="sheet-note">本局还没有可查的大事。</div>';
+    const legacy=old&&entries.length?`<details class="archive" style="margin-top:14px"><summary>旧档沿革</summary>${old}</details>`:'';
+    return `<div class="sec"><div class="sec-cap">剧情大事记</div><div class="tl">${html}</div>${legacy}</div>`;
   },
   npcCard(who){ // 人物行：本名为主（不变），身份（位份）为辅（会随升降变动）
     const n=(state.npcs||{})[who];
