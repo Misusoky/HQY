@@ -502,6 +502,7 @@ function normalizeNpcJournals(s,book){
       if(!person(r?.who)||!sentence(r.why)||!sentence(r.text)||!r.text||
         r.partner&&(!person(r.partner)||r.who===r.partner||!sentence(r.motive)))continue;
       const clean={who:r.who,why:r.why,text:r.text};
+      if(Object.hasOwn(r,'sceneScope'))clean.sceneScope=['当众','当面'].includes(r.sceneScope)?r.sceneScope:'私下';
       if(r.partner){clean.partner=r.partner;clean.motive=r.motive}
       if(Array.isArray(r.guests)){
         const ids=r.guests.filter(id=>typeof id==='string'&&Object.hasOwn(s.npcs,id)&&id!==r.who&&id!==r.partner);
@@ -513,7 +514,7 @@ function normalizeNpcJournals(s,book){
         }else if(!r.tieWith&&(clean.partner||clean.guests?.length===1))clean.tie=r.tie;
         if(clean.tie&&NPC_LIFE_CONTACTS.includes(r.bond)){
           clean.bond=r.bond;
-          if(r.publicBond===true)clean.publicBond=true;
+          if(r.publicBond===true&&(!clean.sceneScope||clean.sceneScope==='当众'))clean.publicBond=true;
         }
       }
       rows.push(clean);

@@ -81,3 +81,136 @@ test('删行的提案仍隔开原案经手人的记忆与涨落，行号不得�
   assert.equal(run("courtPlanParties(d,{pair:[3]})"),undefined);
   assert.equal(run("shortCourtPlan({pair:[3],move:'相助'}).pair"),undefined);
 });
+
+function scoped(){
+  const env=journal();
+  env.run(`const today={私心:'想给母亲添一件冬衣',经过:'李嫔在灯下整理旧物，挑出两块料子裁成了衣襟。',实况:'当面',在场:[],来往:[]};
+    const shared={...today,经过:'李嫔说起尚妃擅长的针法，赵美人拿出一幅新绣样给李嫔。',在场:['赵美人'],来往:['赵美人','互惠','当面']};
+    const check=o=>npcJournalRows(draft,{李嫔:{...today,...o}});
+    const reload=()=>state=normalizeState(JSON.parse(JSON.stringify(state)));
+    const row=()=>state.npcLife.journals.at(-1).rows[0];`);
+  return env;
+}
+test('本旬有平静的具体经过，不以“整理旧物”等用词当作空行动，也不擅补当事人',()=>{
+  const {run}=scoped();
+  assert.match(run('draft.messages[1].content'),/"实况":"","在场":\[\]/);
+  assert.equal(run('check({})[0].text'),run('today.经过'));
+  assert.equal(run("check({实况:'未行'}).length"),0);
+  assert.equal(run("check({经过:'她把两块新料子都交给了母亲。'}).length"),0);
+  assert.equal(run("check({经过:'李嫔已获封贵妃，又接掌六宫。'}).length"),0);
+  assert.equal(run("check({经过:'李嫔替尚妃定罪，皇帝下诏。'}).length"),0);
+});
+
+test('谈及第三人不会给她添亲历和交情，实际在场者可以保留同一段经过，读档不串人',()=>{
+  const {run,json}=scoped();
+  assert.equal(run('accept({李嫔:shared})'),1);
+  for(const pass of [0,1]){
+    if(pass)run('reload()');
+    assert.deepEqual(json('row().guests'),['秋']);
+    assert.equal(run('npcJournalRecent("秋")[0].text'),run('shared.经过'));
+    assert.equal(run('npcJournalRecent("秋")[0].why'),'');
+    assert.equal(run('npcJournalRecent("尚妃").length'),0);
+    assert.equal(run('PalaceBonds.pair(state,"春","秋").events.length'),1);
+    assert.ok(!run('PalaceBonds.pair(state,"春","尚妃")'));
+    assert.equal(run('row().sceneScope'),'当面');
+    assert.equal(run('npcJournalPublic(row())'),false);
+  }
+});
+test('有名无人在场、范围不明或已退场不能带出关系或知情',()=>{
+  const {run}=scoped();
+  for(const invalid of [
+    {在场:['李嫔']},{在场:['赵美人','赵美人']},{在场:['不存在']},{在场:'赵美人'},
+    {在场:[]},{在场:['尚妃']},{实况:'公开吗'},{实况:null},{实况:'当众'},
+    {来往:['尚妃','还情','当面']},{来往:['赵美人','互惠','当众']},
+    {经过:'李嫔亲手抄录了两卷书稿。'}
+  ])assert.equal(run('check({...shared,...'+JSON.stringify(invalid)+'}).length'),0,JSON.stringify(invalid));
+  assert.equal(run('check({在场:undefined}).length'),0);
+  assert.equal(run("check({实况:undefined}).length"),0);
+  assert.equal(run("state.npcs.秋.left=true;check(shared).length"),0);
+});
+test('私下提到当众并不登报，也不让眼线或会面取得密事，明示当众可播报且只播一次',()=>{
+  for(const [scope,publicly] of [['私下',false],['当面',false],['当众',true]]){
+    const {run}=scoped();
+    const words=publicly?'李嫔把亲手抄成的春联送到了众姊妹手里。':'李嫔写下不宜当众宣读的几句诗，将信纸折成一朵花。';
+    assert.equal(run('accept({李嫔:{...today,经过:'+JSON.stringify(words)+',实况:'+JSON.stringify(scope)+'}})'),1);
+    for(const pass of [0,1]){
+      if(pass)run('reload()');
+      assert.equal(run('npcJournalPublic(row())'),publicly,scope);
+      assert.equal(run('row().sceneScope'),scope);
+      if(scope==='私下'){
+        assert.equal(run('npcLifeObservation(state.npcs.春)'),null);
+        assert.equal(run('npcLifeMeeting("春")'),null);
+      }
+      run('npcJournalBulletin(state.npcLife);npcJournalBulletin(state.npcLife)');
+      assert.equal(run('(state.npcLife.news||[]).filter(n=>n.journalFact).length'),Number(publicly));
+      assert.equal(run('JSON.stringify(state.npcLife.news||[]).includes(today.私心)'),false);
+    }
+  }
+});
+
+test('双方对同一场合的公开范围说法相反，不能据此立账或登报，即使没有来往变动',()=>{
+  const {run}=scoped();
+  assert.equal(run(`const a={...shared,来往:[]};const b={...a,私心:'想留一个新花样',实况:'当众',在场:['李嫔']};
+    accept({李嫔:a,赵美人:b})`),0);
+  assert.equal(run('last().length'),0);
+  assert.equal(run('book.journalStat.reasons.来往说法不一'),2);
+});
+
+test('回话与实况独立，以听者原有态度为准，未决提案从另一栏剔除后仍可回话',()=>{
+  const {run}=scoped();
+  for(const [level,态度,原话] of [[2,'接受','你的话，往后照办就是。'],[1,'保留','且容我斟酌半日。'],[0,'拒绝','往后请免开尊口。']]){
+    const raw=JSON.stringify({态度,原话});
+    assert.equal(run('npcJournalReply({...replies[0],level:'+level+'},'+raw+')'),原话.slice(0,-1));
+    assert.equal(run('npcJournalReply({...replies[0],level:'+((level+1)%3)+'},'+raw+')'),'');
+  }
+  run(`const reply={态度:'接受',原话:'承蒙你开解，这回照办。'};
+    const patch=parsePrivateLife(JSON.stringify({statePatch:{courtPlan:{pair:1,move:'要挟',act:today.经过},
+      npcLife:{李嫔:{...today,回话:reply}}}}),draft.people);
+    state.turn=book.journalTurn=6;`);
+  assert.equal(run("npcJournalApply(draft,patch,{})"),0);
+  assert.equal(run("replies[0].later"),'承蒙你开解，这回照办');
+  assert.equal(run("book.journalStat.answers"),1);
+});
+
+test('下一次合写标明非公开旧事只限谁知道，被提及的人不在名单里',()=>{
+  const {run}=scoped();
+  assert.equal(run("accept({李嫔:{...shared,实况:'私下'}})"),1);
+  assert.equal(run("npcLifeObservation(state.npcs.春)"),null);
+  const text=run("npcJournalRequest(33).messages[1].content");
+  assert.match(text,/【仅(?:李澜、赵辛|赵辛、李澜)亲历】/);
+  assert.doesNotMatch(text,/【仅[^】]*尚素/);
+  assert.equal(run("PalaceBonds.known(state).length"),0);
+  assert.equal(run("PalaceBonds.pair(state,'春','秋').events[0].direct"),undefined);
+});
+test('回音接实际见面的对手，不能把提到的第三人写成劝和成功',()=>{
+  const {run}=scoped();
+  run("accept({李嫔:{...shared,实况:'当众',来往:[]}})");
+  assert.equal(run("courtCounselFollow({...replies[0],rival:'尚妃'},null,6)"),'');
+  assert.equal(run("courtCounselFollow({...replies[0],rival:'秋'},null,6)"),run("'后来，'+shared.经过"));
+});
+test('两人同报一次行动却给出不同的在场名单，不能按先到者的版本报道',()=>{
+  const {run}=scoped();
+  assert.equal(run(`const a={...shared,实况:'当众',来往:[],在场:['赵美人','尚妃']};
+    const b={...a,在场:['李嫔']};accept({李嫔:a,赵美人:b})`),0);
+  assert.equal(run("book.journalStat.reasons.来往说法不一"),2);
+});
+test('公报晚一旬到仍能认出原页，重复点按只写一次。读档后缺原件或范围损坏不再公开',()=>{
+  const {run}=scoped();
+  run(`accept({李嫔:{...today,实况:'当众'}});
+    book.finished=state.turn;
+    npcJournalBulletin(book);
+    const entry=book.news[0];`);
+  assert.equal(run("entry.journalTurn"),5);
+  assert.equal(run("npcLifeReadyNews().length"),0);
+  run('state.turn++;reload()');
+  assert.equal(run("npcLifeReadyNews().length"),1);
+  assert.equal(run("journalNewsSource(entry).page.turn"),5);
+  run('npcLifeReadNews([entry]);npcLifeReadNews([entry])');
+  assert.equal(run("Object.values(state.npcs.春.activityByXun).flat().filter(x=>x.storyKey==='public/5/春').length"),1);
+  run("row().sceneScope='未知';reload()");
+  assert.equal(run("row().sceneScope"),'私下');
+  assert.equal(run("npcLifeReadyNews().length"),0);
+  assert.equal(run("journalNewsSource(entry)"),undefined);
+  run("state.npcLife.journals=[]");
+  assert.equal(run("npcLifeReadyNews().length"),0);
+});

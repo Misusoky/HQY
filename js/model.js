@@ -2639,6 +2639,9 @@ function guardExitedStory(p,s){
 }
 // 同一次回包里，未裁定的私谋既不是正文也不是通用补丁。阻止模型把同一句
 // 同时复制进旁白、对白、人物记忆或另一路待办。已公开的物名仍可在当面谈话中提及。
+function journalHasReply(row){
+  return typeof row?.回话==='string'||typeof row?.回话?.原话==='string';
+}
 function separateCourtPlan(p){
   delete p._courtPlan;
   const plan=p.statePatch?.courtPlan||p.courtPlan;
@@ -2709,7 +2712,7 @@ function separateCourtPlan(p){
         for(const [name,row] of Object.entries(v)){
           if(!copied(row))safe.push([name,row]);
           // 同一人捎来的私话单独验收。不能让泄露提案的经过吞掉合规的回话，反过来也一样。
-          else if(row&&typeof row.回话==='string'){
+          else if(journalHasReply(row)){
             const {回话,...rest}=row;
             if(!copied(rest))safe.push([name,rest]);
             else if(!copied(回话))safe.push([name,{回话}]);
@@ -2780,11 +2783,11 @@ function parsePrivateLife(raw,people){
     const exits=storyExitAliases(s);
     for(const name of Object.keys(life)){
       const row=rows?.[name];
-      if(!Object.hasOwn(rows||{},name)||row!==life[name]&&typeof row?.回话==='string'&&Object.keys(row).length===1)
+      if(!Object.hasOwn(rows||{},name)||row!==life[name]&&journalHasReply(row)&&Object.keys(row).length===1)
         omitted.set(name,'与待判的行动重合');
-      if(!row||!exits.size||typeof row.回话!=='string')continue;
+      if(!exits.size||!journalHasReply(row))continue;
       const {回话,...rest}=row;
-      if(storyExitText(回话,exits))rows[name]=rest;
+      if(storyExitText(typeof 回话==='string'?回话:回话.原话,exits))rows[name]=rest;
       else if(storyExitText(JSON.stringify(rest),exits)){
         rows[name]={回话};
         omitted.set(name,'与在场人物或事实不符');

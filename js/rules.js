@@ -3868,6 +3868,7 @@ function courtCounselFollow(r,c,turn){
   // 只从同一份已审核的公开经过取话。合写里排第二的人也能接上，不拉来同名旧事。
   const row=page.rows.find(x=>npcJournalOwners(x).includes(r.who)&&npcJournalPublic(x)&&
     x.text.includes(npcLifeName(r.who))&&
+    (!x.sceneScope||!r.rival||npcJournalCastIds(x).includes(r.rival))&&
     (r.rival&&x.text.includes(npcLifeName(r.rival))||r.subject&&x.text.includes(r.subject)));
   if(!row||state.npcLife.news?.some(e=>e.journalFact===row.text))return '';
   return '后来，'+row.text;
@@ -3908,7 +3909,7 @@ function courtCounselNews(book){
     if(entry){
       entry.counsel=i;r.echo=turn;
       const row=result&&book.journals?.at(-1)?.rows.find(x=>npcJournalOwners(x).includes(r.who)&&result==='后来，'+x.text);
-      if(row)entry.journalFact=row.text;
+      if(row){entry.journalFact=row.text;entry.journalTurn=r.turn}
     }
   });
 }
@@ -11851,13 +11852,16 @@ function npcJournalEnabled(){
 function npcJournalOwners(row){
   return row.partner?[row.who,row.partner]:[row.who];
 }
+function npcJournalCastIds(row){
+  return [...npcJournalOwners(row),...(row.guests||[])];
+}
 function npcJournalSide(row,id){
   const primary=id===row.who,own=primary||id===row.partner;
   if(!own&&!row.guests?.includes(id))return;
-  const others=[row.who,row.partner,...(row.guests||[])].filter(x=>x&&x!==id);
+  const others=npcJournalCastIds(row).filter(x=>x!==id);
   // 同段可以出现第三个人，交情的变化只属于实际交手的两人。
   const linked=primary||id===(row.tieWith||row.partner||row.guests?.[0]);
-  return {own,others,why:primary?row.why:id===row.partner?row.motive:'',text:row.text,
+  return {own,others,...(row.sceneScope?{sceneScope:row.sceneScope}:{}),why:primary?row.why:id===row.partner?row.motive:'',text:row.text,
     other:primary&&row.tieWith?row.tieWith:others[0],tie:linked?row.tie:undefined};
 }
 // 页在入账后不再修改。久未分到篇幅的人也从自己的上一次接起，长档只扫一次，提示仍只带最近两步。
@@ -11941,7 +11945,9 @@ function npcJournalLine(id,earlier,roster){
   // 先列已结束的经过，再给人物此刻的处境。交汇只给一份，不让模型对着原句填空。
   if(previous&&earlier){
     const standalone=previous.includes(npcLifeName(id))&&previous.includes('已办 ');
-    earlier.add(standalone?previous:npcLifeName(id)+' '+previous);
+    const limit=recent.sceneScope&&recent.sceneScope!=='当众'?
+      '【仅'+[id,...recent.others].sort().map(k=>state.npcs[k]?.realName||npcLifeName(k)).join('、')+'亲历】':'';
+    earlier.add(limit+(standalone?previous:npcLifeName(id)+' '+previous));
   }
   if(roster)roster.push(line);
   return line+(previous?' '+previous:'');
@@ -12013,9 +12019,9 @@ function npcJournalRequest(seed){
   const docket=hasReply?null:draft;
   const plan=docket?courtPlanPrompt(docket,null,false,true):'';
   const meet=npcJournalGroups(people,npcJournalDraw(seed^0x83f61bac));
-  const table=Object.fromEntries(people.map(p=>[npcJournalKey(p),{私心:'',经过:'',来往:[]}]));
+  const table=Object.fromEntries(people.map(p=>[npcJournalKey(p),{私心:'',经过:'',实况:'',在场:[],来往:[]}]));
   const listeners=people.filter(p=>lastCourtCounsel(p.id,turn));
-  for(const p of listeners)table[npcJournalKey(p)]={回话:'',...table[npcJournalKey(p)]};
+  for(const p of listeners)table[npcJournalKey(p)]={回话:{态度:'',原话:''},...table[npcJournalKey(p)]};
   const open=people.filter(p=>!courtInPeril(p.id)&&!npcLifeRestricted(state.npcs[p.id]));
   const visible=open.find(p=>listeners.includes(p))||(open.length?open[(seed>>>0)%open.length]:null);
   for(let i=0;i<people.length;i++){
@@ -12031,8 +12037,8 @@ function npcJournalRequest(seed){
     (settled.length?'\n本旬已定，只接各自的反应，不再安排同一件事或编新证词：'+settled.join(' '):'')+
     dowagerContinuityBrief(state)+
     '\n【本期群像】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。同宫可因实际往来互相帮衬、回护、起摩擦或据实呈报，也可各过各的；按性情、旧交和具体利害选，不因同宫默认结怨、结盟或知道隐情。两人若相遇，写明双方全称，后一人给出对策。':'')+
-    (listeners.length?'主角不在名册，不能把主角的话安到旁人头上。'+listeners.map(npcJournalKey).join('、')+'各填回话，照已定态度私下答主角一句，用“你”称主角，明说接受、保留或拒绝，限28字。别提第三人的名字、隐情或新事实。':'')+
-    (visible?'只有标“当众”的那位在经过中用这两个字。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。'+plan+
+    (listeners.length?'主角不在名册，不能把主角的话安到旁人头上。'+listeners.map(npcJournalKey).join('、')+'各填回话，态度照已定结果填接受、保留或拒绝。原话私下答主角一句，用“你”称主角，限28字。别提第三人的名字、隐情或新事实。':'')+
+    (visible?'标“当众”者若有公开行动可写入公报，未在众人面前发生的不能填当众。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。'+plan+
     '\n'+JSON.stringify({statePatch:{courtPlan:proposal||undefined,npcLife:table}})}];
   return {turn,date:fmtTime(),people,docket,messages,maxTokens:Math.min(2300,160+ids.length*130+listeners.length*48+(plan?540:0))};
 }
@@ -12085,13 +12091,21 @@ function npcJournalRepeats(id,prior,text){
 }
 // 只收符合已结算态度的口信，不拿她说的话作证或加分。没有把握就沿用玩家亲耳听见的那句。
 function npcJournalReply(r,raw){
-  if(!r||typeof raw!=='string')return '';
+  if(!r)return '';
+  const typed=raw&&typeof raw==='object'&&!Array.isArray(raw);
+  if(typed){
+    if(![0,1,2].includes(r.level)||raw.态度!==['拒绝','保留','接受'][r.level])return '';
+    raw=raw.原话;
+  }
+  if(typeof raw!=='string')return '';
   const line=courtPlanLine(raw.replace(/^[「“]|[」”]$/g,''),36);
-  if(!line||line.length<4||courtDeclinedTruce(r,line)||!/我|你|本宫|妾身/.test(line)||timelineTextKey(line)===timelineTextKey(r.answer)||
+  if(!line||line.length<4||courtDeclinedTruce(r,line)||!typed&&!/我|你|本宫|妾身/.test(line)||timelineTextKey(line)===timelineTextKey(r.answer)||
     timelineTextKey(r.input).includes(timelineTextKey(line))||
     COURT_PLAN_FORBIDDEN.test(line.replace(/你|本宫|妾身/g,''))||NPC_LIFE_OFFSTAGE.test(line)||COURT_NEWS_EDICT.test(line)||
     COURT_PLAN_PRIVATE.test(line)||COURT_NEWS_SECRET.test(line)||courtStoryText(line)||courtForeignName(line,[r.who])||
     /原来|我已|已经|昨夜|事成|新证|证[据词人]|作证|签字|担保|署名|定案|查实|查清|御前|圣上|下毒|凶手|失宠|赏赐|宠爱|好感|忌惮|扣除|真相|隐情|内幕|秘[密信]|实情|身世|有孕|交情[+−-]|[0-9]/.test(line))return '';
+  // 新稿按当旬原态度验收。旧稿只有一句回话，沿用当时的识别办法。
+  if(typed)return line;
   const no=/难从|恕难|不能依|不听|听不进|劝不动|莫劝|别劝|不听劝|听不得|我绝不|我意已决|白费心思|不必.{0,4}劝|不劳|不领|不肯|不依|不愿|我自有|我有我的|主意已定|休想|退不得|不成|不必再说|我偏|少管|办不到|不答应|做不到|不能照|不会照/.test(line);
   const half=/只能|只肯|先听|听一半|还得|仍要|且容|再想|还要想|再斟酌|未必|不能全|只答应|不过|但|可是/.test(line);
   const yes=/依你|听你|照你|顺你的|如你|多亏你|幸有你|有你|听进去|听进心里|记下了|我记住|你说得对|你说的对|你说的是|我信你|我应下|我答应|多谢你|谢你相护|多亏了你|听了你的话/.test(line);
@@ -12161,9 +12175,40 @@ function npcJournalOverlaps(reserved,cast,action){
 }
 // 每条只存一份。两人合写时有两句不同的内情；单人篇提到旁人时，往对方那页只接经过。
 // 同旬两个人各写对方，合并看她们的往来，不能把一次争执结算两回。
+// 旧式数组和散句未交实况。保留旧稿的空动作过滤，结构化新稿不靠动词表判定是否行动。
+function npcJournalLegacyAction(did,partner,guests,privateOnly){
+  // 单句若只有意图，没有行动，不以“写过了”糊弄过去。也不把混在一句里的心思给别人转述。
+  const actionVerb=/交还|退回|退还|接过|退了|收下|拒|回绝|答应|递|重写|联手|结盟|推脱|联名|带走|赶走|说服|求见|告发|收回|压下|转求|顶替|交给|约定|扔|拆|撕|烧|毁|更换|换掉|换成|取出|拿出|断了|扣下|离开|赶出|劝|揭|争得|得罪|失去|失了|交出|求得|呈上|挡下|抄下|送还|撤|落空|割舍|放弃|败露|逐出|成全|退让|逼退|改口|退亲|反驳|压住|请罪|赶赴|送去|送上|关上|闭门|护住|命人|不许|绝交|调换|出面|上书|保住/;
+  const emptyResult=/碰了个.{0,4}闭门羹|少了礼数|添了.{0,5}暖?酒|打翻.{0,7}酒杯|添了.{0,4}茶|整理旧物|故意多写了一笔|熬出资历|立场鲜明|稳住六宫次序|争一争圣心|扶持自己人|树立威信|关系(?:紧张|恶化|升温|缓和)|产生(?:了)?(?:冲突|摩擦|矛盾)|引起.{0,7}不满|展现.{0,4}才华|表现出色|表达了?支持|得[到取].{0,8}(?:认可|信任|赞赏)|赢得.{0,8}(?:认可|信任|赞赏)|对.{0,9}表示(?:认可|赞赏)|互相支持|继续交流/;
+  if(/闭门静坐|只在房中静坐|各自散去|回去继续等/.test(did))return false;
+  if(/只(?:是|给了?|留给|得[到来]|换来|收获|回以).{0,12}(?:眼神|沉默|微笑|一笑|点头|摇头|叹息|使眼色)|仅仅观察|小事一桩|旧物.{0,8}账目|不见任何行动|仍无下文/.test(did))return false;
+  // 换个人名再写一遍，或笼统说试探、拒绝“一切”，都没有新的得失。真正的同一场交锋在两人名下合并。
+  if(!partner&&!guests.length){
+    if(/试探.{0,5}深浅|布下防备之局|与新入宫.{0,6}较劲|(?:避开|拒见|拒接|拒绝|谢绝)(?:了)?(?:所有|一切|任何)|任何派系代表/.test(did))return false;
+  }
+  if(emptyResult.test(did)&&!/交还|退回|拒绝|拒收|递上|递给|送还|退还|告发|推辞|拦下|撕毁|烧掉|联名|让给|退让|驳回|改口|撤去|撤下|当面斥|交出|要回/.test(did))return false;
+  // 听见后躲开、搁置或称病避着，并没有真正应对。已经退还、拒绝某人等动作另算。
+  const standby=/怔怔|发呆|没人接话|没说话|沉默不语|独自叹气|回去歇息|黯然离开|转身去了别处|默默退去|站在一旁|搁置|避风头|称病.{0,12}(?:闭门|躲在|避着)|谁也不见/;
+  // 旁人递了信，自己只在一旁看着。旁人的动作不能替她完成这旬的选择。
+  const response=did.replace(/(?:目睹|看见|看到|见到|听到|听闻|听说|听见|望着)[^，。；！？]*/g,'');
+  if(response!==did&&/(?:未动|没动|未出手|没有出手|默记|只记在心|一言不发|旁观|没插手|未插手)/.test(response)&&
+     !actionVerb.test(response))return false;
+  if(standby.test(did)&&!actionVerb.test(did.replace(/转身|离开|闭门/g,'')))return false;
+  if(!actionVerb.test(did)&&(privateOnly||COURT_PASSIVE.test(did)||/未插手|沉思|目光|默念|双手合十|一声不|静坐|一动不动|独坐|低眉|闭目|不置一词|不发一言|相视无言|默然|一言不发/.test(did)))return false;
+  if(COURT_PASSIVE.test(did)&&!/[。，].{0,20}(?:交|退|收|拒|回绝|送|拦|拆|断|撕|烧|改|换|取|给|丢|请|拿|递|留下|转身|当面|当场)/.test(did))return false;
+  return true;
+}
+// 所有名册人物都可以被谈及。只有确实到场的人看得到经过，范围不同的两份记录不能相互补齐。
+function npcJournalCast(draft,owner,body,raw){
+  if(!['当众','当面','私下'].includes(body.实况)||!Array.isArray(body.在场)||body.在场.length>3)return;
+  const guests=body.在场.map(key=>npcJournalFind(draft,key));
+  const people=[owner,...guests];
+  if(new Set(people).size!==people.length||people.some(p=>!npcJournalLive(p)||!npcJournalNamed(draft,p,raw)))return;
+  return guests;
+}
 function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
   if(!proposed||typeof proposed!=='object')return [];
-  const rows=[],used=new Set(),actions=[],aliases=storyExitAliases(state),reserved=npcJournalReserved(draft,proposal);
+  const rows=[],used=new Set(),actions=[],disputed=new Set(),aliases=storyExitAliases(state),reserved=npcJournalReserved(draft,proposal);
   const identify=name=>npcJournalFind(draft,name);
   const live=npcJournalLive;
   for(const [key,body] of Object.entries(proposed).slice(0,draft.people.length*2)){
@@ -12175,7 +12220,8 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
     if(!live(a)||used.has(a.id)||names.length===2&&(!live(partner)||used.has(partner.id)||a===partner)){
       skip('人物处境已变');continue;
     }
-    const labelled=!partner&&body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).filter(k=>k!=='回话'&&k!=='来往').length===2&&
+    const typed=body&&typeof body==='object'&&(Object.hasOwn(body,'实况')||Object.hasOwn(body,'在场'));
+    const labelled=!partner&&body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).filter(k=>!['回话','来往','实况','在场'].includes(k)).length===2&&
       (body.私心&&body.经过?[body.私心,body.经过]:body.why&&body.action?[body.why,body.action]:null);
     // 旧格式仍能留经过。新交情只认当次结构化的当事人与行动，不再从叙述措辞猜测。
     const extra=Array.isArray(body)&&Array.isArray(body.at(-1));
@@ -12187,25 +12233,28 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
     let raw=parts.slice(privateOnly?0:partner&&!shared?2:1).join('');
     // “皇后”是唯一的头衔，若当事人的另一句也提及她，可以认出人。相同位份不能反推人名。
     const queen=draft.people.filter(p=>/^皇后.+氏$/.test(p.name));
-    if(queen.length===1&&raw.includes('皇后')&&!raw.includes(queen[0].name))
+    if(!typed&&queen.length===1&&raw.includes('皇后')&&!raw.includes(queen[0].name))
       raw=raw.replace(/(^|[，。；！？向与给被请替求见找由和])皇后(?![一-龥]氏)/g,(_,lead)=>lead+queen[0].name);
-    const guests=draft.people.filter(p=>p!==a&&p!==partner&&(p.key?npcJournalNamed(draft,p,raw):
+    const guests=typed?npcJournalCast(draft,a,body,raw):draft.people.filter(p=>p!==a&&p!==partner&&(p.key?npcJournalNamed(draft,p,raw):
       [p.name,p.id,state.npcs[p.id]?.realName].some(t=>t&&t.length>1&&raw.includes(t))));
+    if(!guests){skip('未发生或在场不符');continue}
     if(guests.some(p=>!live(p))){skip('人物处境已变');continue}
     const group=[a,partner,...guests].filter(Boolean),cast=group.map(p=>p.id);
     if(group.length>4||group.some(p=>p.key&&!npcJournalNamed(draft,p,raw))||
        draft.people.some(p=>p.key&&parts.some(t=>t.includes(p.key))))continue;
-    const clean=(t,max)=>npcJournalSentence(npcJournalNames(t,group),max);
+    const mentioned=typed?draft.people.filter(p=>!group.includes(p)&&live(p)&&npcJournalNamed(draft,p,raw)):[];
+    const named=group.concat(mentioned),allowed=named.map(p=>p.id);
+    const clean=(t,max)=>npcJournalSentence(typed?t:npcJournalNames(t,group),max);
     const why=privateOnly?'':clean(parts[0],68),other=partner&&!privateOnly?(shared?why:clean(parts[1],68)):'';
     let action=clean(raw,privateOnly?116:90);
-    if(!action.includes(a.name))action=action.replace(/^她(?!们|的)/,a.name);
+    if(!typed&&!action.includes(a.name))action=action.replace(/^她(?!们|的)/,a.name);
     // 省略主语的句子会同时挂在两个人名下。只补当事人本人的称谓，不能抢走对方的动作。
-    if(!partner&&!action.includes(a.name)&&!group.some(p=>action.startsWith(p.name))&&
+    if(!typed&&!partner&&!action.includes(a.name)&&!group.some(p=>action.startsWith(p.name))&&
       /^(?:当众|当面|亲手|亲自|公开|连夜|转身|回宫后|在|故意|私下|悄悄|暗中|独自|偷偷|主动|借|趁|向|与|给|为|替|托人|派人|命人|把|将|递给|退回|拒收|收下|拦下|写信|屏退|怒斥|表面|派出|差人|收起|暗地|暗将|拒签|命令|撕毁|回绝|见到|撤下|拒绝|示意|闻言|见|闻|遭|被|目睹|听闻|只得|亲赴|悄然|刚|斥退|收到|改向|转而|当即|拿出|交出|交还|收回|取出|吩咐)/.test(action)){
       action=a.name+action;
     }
     // 对方一句“递给她”放到两人的账上时，“她”不再指向同一页。只在双方均可确指时展开。
-    if(!partner&&guests.length===1&&!action.includes(a.name)&&action.startsWith(guests[0].name)&&/她(?!们)/.test(action))
+    if(!typed&&!partner&&guests.length===1&&!action.includes(a.name)&&action.startsWith(guests[0].name)&&/她(?!们)/.test(action))
       action=action.replace(/她(?!们)/,a.name);
     if((partner||guests.length)&&!npcJournalNamed(draft,a,action)||partner&&!npcJournalNamed(draft,partner,action))continue;
     const all=why+action+other;
@@ -12216,7 +12265,7 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
     const motiveCast=draft.people.filter(p=>cast.includes(p.id)||live(p)&&courtSaidName(why+other,p.id)).map(p=>p.id);
     if((!privateOnly&&(!why||partner&&!other))||action.length<9||action.length>120)continue;
     skip('与在场人物或事实不符');
-    if(storyExitText(all,aliases)||courtForeignName(action,cast)||courtForeignName(why+other,motiveCast)||
+    if(storyExitText(all,aliases)||courtForeignName(action,allowed)||courtForeignName(why+other,motiveCast)||
        courtKinMismatch(why+action,a.id,cast)||partner&&courtKinMismatch(other,partner.id,cast))continue;
     // 私人选择可以影响交情，生死、定罪和处分必须走核查与结算，连同“她承认以前犯案”都不能由近况补造。
     if(JOURNAL_DECREE.test(action)||JOURNAL_HARM.test(action)||JOURNAL_RULING.test(action)||
@@ -12225,39 +12274,13 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
       group.some(p=>action.split(p.name).slice(1).some(t=>/^(?:自己|本人|当众|今日|亲自|上|去|到|前往|在|登上|走上|站在){0,4}(?:朝堂|早朝|上朝|上战场|带兵|出宫|军营|议政殿)/.test(t))))continue;
     skip('没有新行动');
     let did=action;
-    for(const p of group)did=did.replaceAll(p.name,'');
+    for(const p of named)did=did.replaceAll(p.key?state.npcs[p.id].realName:p.name,'');
     // 去掉已认出的人名后仍有另一个位号，不能猜是名册里的哪一位。
     if(draft.people.some(p=>{
       const title=rankTitleOf(p.name);
-      return title?.length>1&&title!=='皇后'&&did.includes(title)&&!group.includes(p);
+      return title?.length>1&&title!=='皇后'&&did.includes(title)&&!named.includes(p);
     })){skip('指代不清');continue}
-    // 单句若只有意图，没有行动，不以“写过了”糊弄过去。也不把混在一句里的心思给别人转述。
-    const actionVerb=/交还|退回|退还|接过|退了|收下|拒|回绝|答应|递|重写|联手|结盟|推脱|联名|带走|赶走|说服|求见|告发|收回|压下|转求|顶替|交给|约定|扔|拆|撕|烧|毁|更换|换掉|换成|取出|拿出|断了|扣下|离开|赶出|劝|揭|争得|得罪|失去|失了|交出|求得|呈上|挡下|抄下|送还|撤|落空|割舍|放弃|败露|逐出|成全|退让|逼退|改口|退亲|反驳|压住|请罪|赶赴|送去|送上|关上|闭门|护住|命人|不许|绝交|调换|出面|上书|保住/;
-    const emptyResult=/碰了个.{0,4}闭门羹|少了礼数|添了.{0,5}暖?酒|打翻.{0,7}酒杯|添了.{0,4}茶|整理旧物|故意多写了一笔|熬出资历|立场鲜明|稳住六宫次序|争一争圣心|扶持自己人|树立威信|关系(?:紧张|恶化|升温|缓和)|产生(?:了)?(?:冲突|摩擦|矛盾)|引起.{0,7}不满|展现.{0,4}才华|表现出色|表达了?支持|得[到取].{0,8}(?:认可|信任|赞赏)|赢得.{0,8}(?:认可|信任|赞赏)|对.{0,9}表示(?:认可|赞赏)|互相支持|继续交流/;
-    if(/闭门静坐|只在房中静坐|各自散去|回去继续等/.test(did))continue;
-    if(/只(?:是|给了?|留给|得[到来]|换来|收获|回以).{0,12}(?:眼神|沉默|微笑|一笑|点头|摇头|叹息|使眼色)|仅仅观察|小事一桩|旧物.{0,8}账目|不见任何行动|仍无下文/.test(did))continue;
-    // 换个人名再写一遍，或笼统说试探、拒绝“一切”，都没有新的得失。真正的同一场交锋在两人名下合并。
-    if(!partner&&!guests.length){
-      if(/试探.{0,5}深浅|布下防备之局|与新入宫.{0,6}较劲|(?:避开|拒见|拒接|拒绝|谢绝)(?:了)?(?:所有|一切|任何)|任何派系代表/.test(did))continue;
-    }
-    // 对换攻守双方、换一组人名重演同一句，也会误造新的恩怨。只有双方确实在复述
-    // 同一段原话时才同时接收，稍后合并成一件事。短句只精确比对，允许她们先后还手。
-    if(actions.some(({plain,text,owner,guest})=>{
-      if(!partner&&guests.length===1&&guest===a.id&&owner===guests[0].id&&text===action)return false;
-      const shorter=Math.min(plain.length,did.length),longer=Math.max(plain.length,did.length);
-      if(!partner&&!guests.length||shorter>=16&&longer<=shorter*1.25)return courtPlanSame(plain,did);
-      return timelineTextKey(plain)===timelineTextKey(did);
-    })){skip('重复别人的经历');continue}
-    if(emptyResult.test(did)&&!/交还|退回|拒绝|拒收|递上|递给|送还|退还|告发|推辞|拦下|撕毁|烧掉|联名|让给|退让|驳回|改口|撤去|撤下|当面斥|交出|要回/.test(did))continue;
-    // 听见后躲开、搁置或称病避着，并没有真正应对。已经退还、拒绝某人等动作另算。
-    const standby=/怔怔|发呆|没人接话|没说话|沉默不语|独自叹气|回去歇息|黯然离开|转身去了别处|默默退去|站在一旁|搁置|避风头|称病.{0,12}(?:闭门|躲在|避着)|谁也不见/;
-    // 旁人递了信，自己只在一旁看着。旁人的动作不能替她完成这旬的选择。
-    const response=did.replace(/(?:目睹|看见|看到|见到|听到|听闻|听说|听见|望着)[^，。；！？]*/g,'');
-    if(response!==did&&/(?:未动|没动|未出手|没有出手|默记|只记在心|一言不发|旁观|没插手|未插手)/.test(response)&&
-       !actionVerb.test(response))continue;
-    if(standby.test(did)&&!actionVerb.test(did.replace(/转身|离开|闭门/g,'')))continue;
-    if(!actionVerb.test(did)&&(privateOnly||COURT_PASSIVE.test(did)||/未插手|沉思|目光|默念|双手合十|一声不|静坐|一动不动|独坐|低眉|闭目|不置一词|不发一言|相视无言|默然|一言不发/.test(did)))continue;
-    if(COURT_PASSIVE.test(did)&&!/[。，].{0,20}(?:交|退|收|拒|回绝|送|拦|拆|断|撕|烧|改|换|取|给|丢|请|拿|递|留下|转身|当面|当场)/.test(did))continue;
+    if(!typed&&!npcJournalLegacyAction(did,partner,guests,privateOnly))continue;
     skip('与当场回应不符');
     const order=id=>lastCourtCounsel(id,draft.turn);
     // 模型不得以一段小传把已经说动的人写成当场翻脸。听者没答应的事同样不能代她答应。
@@ -12286,12 +12309,14 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
     if(cast.some(id=>npcJournalRecent(id).some(r=>npcJournalRepeats(id,r,action)))){skip('重复前情');continue}
     if(cast.some(id=>courtInPeril(id))&&/赴|出门|赶到|登门|当众|亲至|亲去/.test(action)){skip('人物处境已变');continue}
     const row={who:a.id,why,text:action};
+    if(typed)row.sceneScope=body.实况;
     if(relation!=null&&!(Array.isArray(relation)&&!relation.length)){
       skip('来往缺乏依据');
       if(privateOnly||!Array.isArray(relation)||relation.length!==3)continue;
       const [name,kind,scope]=relation;
       const targets=group.slice(1).filter(p=>identify(name)===p&&npcJournalNamed(draft,p,action));
       if(targets.length!==1||partner&&targets[0]!==partner||!['当众','当面'].includes(scope)||
+         typed&&(scope==='当众')!==(row.sceneScope==='当众')||
          !NPC_LIFE_CONTACTS.includes(kind)||!PalaceBonds.admissible(state,a.id,targets[0].id,kind,draft.turn))continue;
       row.bond=kind;
       row.tie=PalaceBonds.changes[kind][0]>0?'交好':'结怨';
@@ -12300,11 +12325,30 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
     }
     if(partner){row.partner=partner.id;row.motive=other}
     if(guests.length)row.guests=guests.map(p=>p.id);
+    const same=actions.find(x=>x.text===action);
+    if(same&&(typed||same.row.sceneScope)&&(same.row.sceneScope!==row.sceneScope||
+       same.cast.length!==cast.length||same.cast.some(id=>!cast.includes(id)))){
+      disputed.add(same.row);
+      skip('来往说法不一');
+      continue;
+    }
+    // 对换攻守双方、换一组人名重演同一句，也会误造新的恩怨。只有双方确实在复述
+    // 同一段原话时才同时接收，稍后合并成一件事。短句只精确比对，允许她们先后还手。
+    if(actions.some(({plain,text,owner,guest})=>{
+      if(!partner&&guests.length===1&&guest===a.id&&owner===guests[0].id&&text===action)return false;
+      const shorter=Math.min(plain.length,did.length),longer=Math.max(plain.length,did.length);
+      if(!partner&&!guests.length||shorter>=16&&longer<=shorter*1.25)return courtPlanSame(plain,did);
+      return timelineTextKey(plain)===timelineTextKey(did);
+    })){skip('重复别人的经历');continue}
     rows.push(row);
-    actions.push({plain:did,text:action,owner:a.id,guest:!partner&&guests.length===1?guests[0].id:null});
+    actions.push({row,cast,plain:did,text:action,owner:a.id,guest:!partner&&guests.length===1?guests[0].id:null});
     for(const id of npcJournalOwners(row)){used.add(id);omitted.delete(id)}
   }
-  const conflict=(a,b)=>a.bond!==b.bond||a.publicBond!==b.publicBond||
+  for(const r of disputed){
+    rows.splice(rows.indexOf(r),1);
+    for(const id of npcJournalOwners(r))omitted.set(id,'来往说法不一');
+  }
+  const conflict=(a,b)=>a.sceneScope!==b.sceneScope||a.bond!==b.bond||a.publicBond!==b.publicBond||
     a.who!==b.who&&['相助','还情','背弃'].includes(a.bond);
   // 两边恰好写到完全相同的经过，只留一份，各自的理由仍只在本人名下。
   for(let i=rows.length-1;i>0;i--){
@@ -12338,7 +12382,10 @@ function npcJournalRows(draft,proposed,omitted=new Map(),proposal){
 }
 // 直接使用模型为她写的第二句。只有这步已经采纳、明写当众、独立可读并且不是案件机密，才能作公开消息。
 function npcJournalPublic(row){
-  if(!row?.why||!row.text.includes(npcLifeName(row.who))||courtStoryText(row.text))return false;
+  if(!row?.why||courtStoryText(row.text))return false;
+  const name=npcLifeName(row.who),real=state.npcs[row.who]?.realName;
+  if(!row.text.includes(name)&&(!real||!row.text.includes(real)))return false;
+  if(Object.hasOwn(row,'sceneScope'))return row.sceneScope==='当众'&&(!row.bond||row.publicBond===true)&&npcJournalVisible(row);
   if(row.bond)return row.publicBond===true&&npcJournalVisible(row);
   // 兼容旧格式的个人近况，不从无来往标记的旧稿推断交情。
   if(!/当众|众目|众人面前|众人眼前|公开|大庭广众|当着.{1,6}的面/.test(row.text))return false;
@@ -12357,6 +12404,7 @@ function npcJournalBulletin(book){
   const entry=npcLifeIssue(row.who,'六宫/当众',row.text);
   if(entry){
     entry.journalFact=row.text;
+    entry.journalTurn=page.turn;
     if(row.publicBond){
       const p=PalaceBonds.pair(state,row.who,row.tieWith||row.partner||row.guests?.[0]);
       const event=p?.events.find(e=>e.ref==='journal/'+page.turn+'/'+row.who);
@@ -12367,13 +12415,21 @@ function npcJournalBulletin(book){
     }
   }
 }
-function hearJournalNews(entry,except){
-  const page=state.npcLife.journals?.find(p=>p.turn===entry.release-1);
+function journalNewsSource(entry,book=state.npcLife){
+  if(!entry?.journalFact||!entry.text?.includes(entry.journalFact))return;
+  const page=book?.journals?.find(p=>p.turn===(entry.journalTurn??entry.release-1));
   const row=page?.rows.find(r=>r.text===entry.journalFact&&npcJournalOwners(r).includes(entry.who));
-  if(!row||!state.npcLife.news?.some(n=>n.id===entry.id&&n.text===entry.text&&n.journalFact===row.text))return;
+  if(!row||row.sceneScope&&(row.sceneScope!=='当众'||row.bond&&!row.publicBond))return;
+  return {page,row};
+}
+function hearJournalNews(entry,except){
+  const source=journalNewsSource(entry);
+  if(!source||!state.npcLife.news?.some(n=>n.id===entry.id&&n.text===entry.text&&n.journalFact===entry.journalFact&&
+      n.who===entry.who&&n.release===entry.release&&n.journalTurn===entry.journalTurn))return;
+  const {row,page}=source;
   if(row.publicBond)PalaceBonds.reveal(state,row.who,row.tieWith||row.partner||row.guests?.[0],
     'journal/'+page.turn+'/'+row.who,'公报');
-  for(const id of [...npcJournalOwners(row),...(row.guests||[])]){
+  for(const id of npcJournalCastIds(row)){
     if(!state.npcs[id])continue;
     if(state.npcs[id].known===false)unlockNpc(id,'听说');
     const n=state.npcs[id];
@@ -12439,7 +12495,7 @@ function npcJournalStore(s,page,usage){
     accepted.push(row);
     for(const id of npcJournalOwners(row)){
       count++;
-      if(!row.why||row.guests?.length>1||row.bond&&!row.publicBond&&!PalaceBonds.tellable.includes(row.bond))continue;
+      if(!row.why||row.sceneScope==='私下'||row.guests?.length>1||row.bond&&!row.publicBond&&!PalaceBonds.tellable.includes(row.bond))continue;
       const n=s.npcs[id],arc=n.lifeArc??={};
       // 只给人物会面、传闻和眼线用经过。私心、新的隐秘动作及没有证实的判断绝不夹进见闻。
       if(arc.next&&(arc.fixed||arc.due>s.turn)||arc.touched>=turn||Number.isInteger(arc.observedTurn)&&arc.observedTurn>=turn||courtInPeril(id,s))continue;
@@ -12452,7 +12508,7 @@ function npcJournalStore(s,page,usage){
         if(event)event.direct=true;
       }
       if(arc.next){arc.next='';arc.steps=0}
-      if(row.bond&&!row.publicBond)arc.privateAt=turn;
+      if(row.sceneScope==='当面'||row.bond&&!row.publicBond)arc.privateAt=turn;
       else delete arc.privateAt;
       Object.assign(arc,{rev:(arc.rev||0)+1,observed:text,observedTurn:turn,meeting:text,due:s.turn+1,
         touched:turn,fixed:null,intent:null,journalAt:turn});
@@ -12635,7 +12691,8 @@ function npcLifeBulletin(who,story,ending){
   return text?text.replaceAll('{who}',npcLifeName(who)):'';
 }
 function npcLifeReadyNews(){
-  return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)).map(row=>{
+  return (state.npcLife?.news||[]).filter(row=>row.release<=(state.turn||0)&&
+    (row.journalTurn==null||journalNewsSource(row))).map(row=>{
     // 旧档里排队、还没读过的固定暗流结局也补上前情；不重写旧纪事。
     if(row.kind==='眼线/把柄')return {...row,text:row.text.replace(/宫务\s*[·・→]\s*(?:待办|把柄)/g,'布局 · 把柄')};
     if(row.kind==='眼线/情报'){
