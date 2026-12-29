@@ -26,6 +26,16 @@ function sample(name,prepare){
       state.pending=[]; // 跳过入宫认门，避免当作这些场景的到期差事。
       for(let i=0;i<turns;i++)advanceCourtClock(state);
     }
+    function alternateRanks(){
+      const table=defaultCourtTable();
+      table.正六品.names=['司花','采女','掌芳'];table.正九品.names=['美人'];
+      return table;
+    }
+    function seasonalWindow(){
+      after(1);
+      rankProgOf(state).merit=rankLadder(state).items.find(k=>k.k==='功绩').need;
+      state.fastPace=true;
+    }
     ${prepare}
   `);
   const raw=json('({state,history})');
@@ -42,9 +52,7 @@ export function samples(){
   ];
   return [
     sample('01-同品异称',`
-      const table=defaultCourtTable();
-      table.正六品.names=['司花','采女','掌芳'];table.正九品.names=['美人'];
-      start({rank:'正六品美人'},table);
+      start({rank:'正六品美人'},alternateRanks());
       unlockNpc('郑美人','初识');
     `),
     sample('03-和亲预设未定志',`
@@ -78,9 +86,7 @@ export function samples(){
       npcLifeResolve();state.npcLife.finished=state.turn;
     `),
     sample('06-季末晋位与流速',`
-      start();after(1);
-      rankProgOf(state).merit=rankLadder(state).items.find(k=>k.k==='功绩').need;
-      state.fastPace=true;
+      start();seasonalWindow();
     `),
     sample('07-子女与才艺',`
       start({skills:{琴:20,女红:20}});after(24*7);
@@ -94,6 +100,12 @@ export function samples(){
     `),
     sample('09-同宫三人',`
       start();unlockNpc('裴美人','初识');
+    `),
+    sample('10-季末自选位号',`
+      const table=alternateRanks();table.从六品.cap=0;
+      start({},table);seasonalWindow();
+      npcLifeBook().briefingReadTurn=state.turn;
+      for(const a of familyArrivals())a.record.notified=true;
     `)
   ];
 }

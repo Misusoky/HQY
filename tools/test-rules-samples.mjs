@@ -46,3 +46,14 @@ test('子女、绘卷、同宫各有独立起点，新档没有上一档的事',
   assert.deepEqual(prepared(9).json(`[residenceResidents(state,'长信宫').length,residenceOccupants(state,'长信宫'),
     palaceConsortIds(state).filter(k=>samePalacePeer(state,k)),LifeEndings.available(state)]`),[3,['胡良妃'],['胡良妃','裴美人'],[]]);
 });
+test('自选档的名额与现称分开核算，呈报授位只入账一次',()=>{
+  const {run,json}=prepared(10);
+  run('const ladder=rankLadder(state),target=promotionResult(ladder),grant={}');
+  assert.deepEqual(json('[state.protagonist.rank,ladder.met,ladder.canPush,target,courtPromotionOptions(state,target)]'),
+    ['正七品常在',1,true,'美人',['司花','采女','掌芳']]);
+  run('applyPatch({"protagonist.rank":target,rankPush:true},null,"掌芳",grant)');
+  assert.deepEqual(json('[courtLabel(state.protagonist.rank),grant.gifts.silver,state.protagonist.silver,rankLadder(state).canPush]'),
+    ['正六品掌芳',28,58,false]);
+  run('applyPatch({"protagonist.rank":target,rankPush:true},null,"掌芳",{})');
+  assert.deepEqual(json('[courtLabel(state.protagonist.rank),state.protagonist.silver]'),['正六品掌芳',58]);
+});
