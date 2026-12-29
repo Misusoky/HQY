@@ -168,9 +168,21 @@ await checkMobile(async({page,width,height,inside,tap})=>{
       assert.ok(claimed&&!claimed.pending);
     }else if(id===9){
       if(claimed)assert.deepEqual(await page.evaluate(()=>Achievements.list().find(a=>a.id==='heart')),claimed);
+      const key='hqy.guide.place/liugong';
+      await page.evaluate(k=>localStorage.removeItem(k),key);
       await tap('#hsOut');
       await guide();await tap('button.hs[onclick*="六宫"]');
-      await guide();await tap('#placeActs [data-palace="长信宫"]');
+      // 说明要等过场结束、目标进入画面后才记已读。覆盖先读说明再拜访的真实触摸顺序。
+      const tip=page.locator('#panelGuide .guide-copy:visible');
+      assert.match(await tip.innerText(),/点宫殿名/);
+      await tap('#panelGuide .guide-close');
+      await tip.waitFor({state:'hidden'});
+      assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),'1');
+      await tap('#placeActs .palace-back');
+      await tap('button.hs[onclick*="六宫"]');
+      await page.locator('#placeview.on .guide-open:visible').waitFor();
+      assert.equal(await page.locator('#panelGuide').count(),0);
+      await tap('#placeActs [data-palace="长信宫"]');
       assert.match(await sheet(),/你的住处/);
       assert.equal(await page.locator('#sheetBody [data-visit-cost="5"]').count(),2);
       assert.deepEqual(await page.evaluate(()=>[state.energy,state.protagonist.silver]),[100,30]);

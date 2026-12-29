@@ -427,7 +427,10 @@ async function checkBag(page){
   });
   const inventory=()=>page.evaluate(()=>JSON.stringify(state.inventory));
   const before=await inventory();
+  // 行囊与详情各有首次说明。等真正在前台出现后再关闭，避免点在说明卡下面。
+  await page.click('#panelGuide .guide-close');
   await page.locator('#sheetBody button.npcrow').filter({hasText:'宫花一匣'}).click();
+  await page.click('#panelGuide .guide-close');
   assert.equal(await page.locator('#sheetBody button:has-text("不可使用")').count(),0);
   await page.click('#sheetBody button[onclick*="dressFromBag"]');
   await page.click('[data-fit-head="makeup"]');
