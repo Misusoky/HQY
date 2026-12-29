@@ -552,10 +552,11 @@ if (navigator.standalone === true ||
     <div class="rm-ops"><button class="btn btn-primary btn-paper" onclick="Game.incidentGo()">前往应对</button></div>
   </div>
 </div>
-<!-- 昏迷弹窗（精力归零） -->
+<!-- 精力透支后等待玩家确认 -->
 <div class="restmodal" id="collapseModal">
   <div class="rm-card">
     <div class="rm-title">眼前一黑</div>
+    <div id="collapseEffort"></div>
     <div class="rm-body">这旬排得太满，你眼前一黑，栽倒在榻前。宫人七手八脚将人抬回寝殿，太医令静养——本旬戛然而止，体质也受了损。</div>
     <div class="rm-ops"><button class="btn btn-primary" onclick="Game.collapseConfirm()">不知过了多久……</button></div>
   </div>

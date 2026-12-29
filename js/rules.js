@@ -9925,8 +9925,7 @@ function courtActionOptions(s,who,agent,order=false){
 function courtOrderBook(s,input,prepare=true){
   if(!input||s!==state||disguiseActive(s)||courtDetained(s)||s.butterflyEnd)return null;
   const cases=courtCurrents(s),entries=[];
-  const named=Object.keys(s.npcs||{}).filter(id=>dialogueKnownActor(s,id)&&dialogueCounselReady(s,id)&&
-    [id,npcLifeName(id,s),s.npcs[id].realName].some(n=>n?.length>1&&input.includes(n)&&courtNpcKey(s,n)===id));
+  const named=customActionPeople(input,s).filter(id=>dialogueCounselReady(s,id));
   const actions=courtActionOptions(s,'',true,true);
   const add=(opt,c,kind='',rival='')=>{
     const who=opt.target;
@@ -15948,33 +15947,52 @@ function npcVisitedThisXun(who,s=state){
   return book.visits?.some(v=>key(v)===id)||(book.actions||[]).some(({focus})=>
     focus?.startsWith('拜访·')&&key(focus.slice(3))===id);
 }
-function focusEnergyCost(focus){ // 各类行动精力消耗
-  const f=String(focus||'');
-  if(/使用道具|使用物品/.test(f))return 5; // 用物最轻
-  if(/才艺/.test(f))return 15;
-  if(/献艺|对弈|问诊/.test(f))return 15;
-  if(/休养|闲逛|散步/.test(f))return 10;
-  if(/家族|书信|抄经|妆奁/.test(f))return 10;
-  return 20; // 社交拜访、宫务经营、子女教育、自定义
+// 专门入口传固定动作名。自拟原文只交给当次主持人理解，不把提过的词当成做过的事。
+const FOCUS_EFFORT={
+  用物:{cost:5,labels:['使用道具','使用物品']},
+  日常:{cost:10,labels:['休养','闲逛','散步','家族','书信','抄经','妆奁']},
+  才艺:{cost:15,labels:['才艺修习','献艺','节宴献艺','对弈','问诊']},
+  宫务:{cost:20,labels:['社交拜访','子女教育','求师']}
+};
+function focusEnergyCost(action){
+  if(typeof action!=='string')return FOCUS_EFFORT.宫务.cost;
+  const row=Object.hasOwn(FOCUS_EFFORT,action)?FOCUS_EFFORT[action]:
+    Object.values(FOCUS_EFFORT).find(r=>r.labels.includes(action));
+  return (row||FOCUS_EFFORT.宫务).cost;
 }
-function customActionWho(text){ // 自拟行动里点到的已知人物：取其称谓或姓名最先出现者（配属宫女不算交涉对象）
-  const t=String(text||'');const npcs=(state&&state.npcs)||{};
-  const maids=new Set(((state&&state.protagonist&&state.protagonist.maids)||[]).map(String));
-  let best=null,bestAt=Infinity;
-  for(const id of Object.keys(npcs)){
-    const n=npcs[id]||{};
-    for(const nm of [id,n.name]){
-      const s=String(nm||'');if(s.length<2||maids.has(s))continue;
-      const at=t.indexOf(s);
-      if(at>=0&&at<bestAt){bestAt=at;best=id}
-    }
+function customEffortPreview(energy){
+  const prices=Object.entries(FOCUS_EFFORT).map(([name,{cost}])=>name+' '+cost);
+  return '按主事扣精力 · '+prices.join(' / ')+(energy<focusEnergyCost('宫务')?' · 超出余力会晕倒':'');
+}
+function customActionCharge(s,input,work,courtAction){
+  let kind='宫务';
+  const q=typeof work?.quote==='string'?work.quote.trim():'';
+  if(!courtAction&&q&&input.includes(q)&&typeof work.kind==='string'&&Object.hasOwn(FOCUS_EFFORT,work.kind)){
+    // 用物须点明手边原件。分类只决定这一轮精力，不替行囊的专用入口扣物或发动效果。
+    if(work.kind!=='用物'||typeof work.item==='string'&&work.item.trim()&&q.includes(work.item)&&
+      (s.inventory||[]).filter(it=>it?.name===work.item&&looseActionProp(s,it)).length===1)kind=work.kind;
   }
-  return best;
+  const cost=focusEnergyCost(kind);
+  return {kind,cost,label:focusEffortReceipt(kind)};
 }
-function customActionCtx(text){ // 自拟行动的呼应语境：点到的人物与宫中地点
-  const t=String(text||'');const out=[];
-  const who=customActionWho(t);
-  if(who){const n=(state&&state.npcs&&state.npcs[who])||{};out.push(who);if(n.name&&n.name!==who)out.push(n.name)}
+function focusEffortReceipt(kind){
+  return typeof kind==='string'&&Object.hasOwn(FOCUS_EFFORT,kind)?kind+' · 精力 -'+focusEnergyCost(kind):'';
+}
+function looseActionProp(s,it){
+  return heldItemVisible(s,it)&&!it.plotId&&!it.keepsake&&!it.pieceId&&!it.heqinRelic&&!it.rankGift&&!it.durable&&
+    it.usable!==false&&!it.hiddenFormula&&!it.craftFx&&!SHOP_INSTANT.has(it.name)&&itemKindOf(it)!=='food'&&
+    !['易容膏','迷魂香','移性符','邂逅笺'].includes(it.name);
+}
+function customActionPeople(text,s=state){ // 仅检索现称、真名所指唯一的在册人，不按先后选交谈对象
+  const maids=new Set(s.protagonist?.maids||[]);
+  return Object.keys(s.npcs||{}).filter(id=>{
+    const n=s.npcs[id];
+    if(!dialogueKnownActor(s,id)||n.servant||maids.has(id)||maids.has(n.name))return false;
+    return [npcLifeName(id,s),n.realName].some(k=>k&&text.includes(k)&&npcLifeUniqueName(s,id,k));
+  });
+}
+function customActionCtx(text,people=customActionPeople(text)){
+  const t=String(text||'');const out=[...new Set(people.flatMap(id=>[id,npcLifeName(id)]))];
   ['御花园','藏书阁','墨妙斋','太医院','内务府','养心殿','六宫','慈宁宫','冷宫','戏台','马球场','太液池','出宫','东市','西市','茶楼','寺观','回府'].forEach(p=>{if(t.includes(p))out.push(p)});
   return out;
 }

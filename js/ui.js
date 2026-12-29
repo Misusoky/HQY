@@ -328,9 +328,8 @@ const UI={
   },
   focusCostLabel(value){
     const text=value.trim();
-    if(!text)return '按所写事项扣精力';
-    const cost=focusEnergyCost(text),hint=this.courtDraftLabel(text);
-    return '耗精力 '+cost+(cost>state.energy?' · 将晕倒':'')+(hint?' · 若实际执行，'+hint:'');
+    const hint=text&&this.courtDraftLabel(text);
+    return customEffortPreview(state.energy)+(hint?' · 若实际执行，'+hint:'');
   },
   editFocus(text){
     this._focusDraft={owner:state,turn:state.turn,text};

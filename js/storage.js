@@ -815,7 +815,7 @@ function normalizeState(s){
   }
   const energy=Number(s.energy);
   s.energy=!Number.isFinite(energy)?0:energy<0?energy:Math.min(ENERGY_MAX,Math.round(energy));
-  if(s.collapseAt!==(s.turn||0)||s.energy>0)delete s.collapseAt;
+  if(s.collapseAt!==(s.turn||0)||s.energy>0){delete s.collapseAt;delete s.collapseKind;}
   if(typeof s.mealCount!=='number'||!(s.mealCount>=0))s.mealCount=0; // 本旬已传膳次数（每旬至多三次）
   libState(s); // 藏书阁账目：旧档首次编目上架，缺项补齐
   studioState(s); // 墨妙斋账目：旧档/新档补份例纸墨与作品记录

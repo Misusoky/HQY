@@ -5064,7 +5064,7 @@ const Game={
       feastPublish(lastFeast,'归属','尚仪局接回宴差。');
     }
     if(typeof SocialVisits!=='undefined'){const missed=withDeltas(()=>SocialVisits.expire(state));if(missed.length)toast('本旬失约：'+missed.join('、'),3000)}
-    delete state.collapseAt;
+    delete state.collapseAt;delete state.collapseKind;
     state.energy=ENERGY_MAX;state.mealCount=0;state.walkCount=0;
     advanceCourtClock(state);
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.tick(state);
@@ -5712,15 +5712,22 @@ const Game={
     $('#promoteModal').classList.remove('on');
     syncActionState();UI.updateStatusbar();
   },
-  collapse(){
+  collapse(effort=null){
     if(!state||!(state.energy<0||collapsePending(state)))return;
     const loss=settleCollapse(state);
+    if(loss!=null){
+      if(effort)state.collapseKind=effort.kind;
+      else delete state.collapseKind;
+    }
+    const label=focusEffortReceipt(state.collapseKind);
+    const receipt=$('#collapseEffort');
+    if(receipt)receipt.textContent=label;
     phase='COLLAPSED';
     this.endCityTrip();
     this.leavePlace();
     $('#mapview').classList.remove('on');$('#cityview').classList.remove('on');
     if(loss!=null){
-      UI.pushCard(`<article class="turncard tc-collapse"><div class="card-head"><div><div class="card-focus"><b>精力透支 · 当场昏迷</b></div></div>${UI.seal()}</div>
+      UI.pushCard(`<article class="turncard tc-collapse"><div class="card-head"><div><div class="card-focus"><b>精力透支 · 当场昏迷${label?' · '+label:''}</b></div></div>${UI.seal()}</div>
         <div class="card-body">这一旬排得太满，你眼前一黑，栽倒在榻前。宫人七手八脚将人抬回寝殿，太医令静养——体质 −${loss}，本旬戛然而止。</div></article>`);
       toast('昏迷：体质-'+loss);
     }
@@ -5961,6 +5968,8 @@ const Game={
       delete p._counsel;
       const submitted=book&&!p.hasEvent&&Array.isArray(p.courtOrders)&&p.courtOrders.length;
       const orders=courtOrderReceipt(book,p);
+      const effort=opts?.freeAction?customActionCharge(state,opts.mode.text,p.focusWork,orders.length):null;
+      delete p.focusWork;
       delete p.courtOrders;
       const official=orders.find(r=>r.key);
       if(submitted){
@@ -6026,7 +6035,7 @@ const Game={
       if(adj.gardenMeet&&UI.isEmperorId(adj.gardenMeet))(state.emperor=state.emperor||{}).lastGardenTurn=state.turn; // 记下园中撞见帝的旬号：同旬不再重复、下旬减半
       if(adj.gardenMeet&&state.gardenMeetWhom===adj.gardenMeet)state.gardenMeetWhom=null; // 邂逅笺的约定已兑现
       if(posted?.major)meta.lastBigTurn=state.turn;
-      state.energy=Math.min(ENERGY_MAX,Math.round((typeof state.energy==='number'?state.energy:ENERGY_MAX)-(typeof cost==='number'?cost:focusEnergyCost(focus))));
+      state.energy=Math.min(ENERGY_MAX,Math.round((typeof state.energy==='number'?state.energy:ENERGY_MAX)-(effort?.cost??(typeof cost==='number'?cost:focusEnergyCost(focus)))));
       if(opts&&opts.foodFx){ // 吃食：不耗精力；正常菜按火候回精力、补身，黑暗料理当场掷定奇效或生病
         const fx=opts.foodFx,p0=state.protagonist,at0=p0&&p0.attributes;
         const deltas=[];
@@ -6079,22 +6088,25 @@ const Game={
       state.inventory=(state.inventory||[]).filter(x=>x&&(!Number.isFinite(Number(x.count))||Number(x.count)>0)); // 用尽即从行囊除名，别留一行「已典出」
       syncActionState();UI.updateStatusbar();
       if(this.showCourtEnding())return;
-      if(state.energy<0){this.collapse();return}
+      if(state.energy<0){this.collapse(effort);return}
       if(opts?.teaDeltas){this.renderPlaceActs();if(p.hasEvent)UI.flashDeltas(opts.teaDeltas)}
       if(p.hasEvent&&p.scene&&opts?.lesson&&!p._exitBlocked&&opts.lesson.turn===state.turn)
         paidLessons.set(p,opts.lesson);
       if(p.hasEvent&&(p.scene||(Array.isArray(p.options)&&p.options.length))){
         if(adj.fest)p._fest=adj.fest;
-        bookSceneAgenda(p,plotPlan,adj,focus).reception=reception;
+        const agenda=bookSceneAgenda(p,plotPlan,adj,focus);
+        agenda.reception=reception;
+        if(effort)agenda.effort=effort.label;
         this.showIncident(p,{atHome:!!opts?.hostGuest});
       } // 先弹"事件"简报，确认后进剧情对话
       else{ // 无事发生：本旬结果原地弹窗呈现，不再经纪事中转
         if(!opts?.cityOuting)this.backHome(); // 宫内行动结束归住处，宫外行程仍留在京城
         this._placeCloseAfterResult=!!this._place; // 场景页留到结果弹窗关闭：别让结果压回住处
+        const price=effort?[effort.label]:[];
         if(p._courtMove){
           const story=filterText(p.narrative);
-          UI.actResult(orders.length>1?focus:courtActionTitle(official.key),story,[],timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);
-        }else UI.actResult(focus,filterText(p.narrative),gardenFind?[...(opts?.walkDeltas||[]),'获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||opts?.walkDeltas||[]),p._counsel,!!p._counsel); // 待续归局面页，不在结果弹窗重复
+          UI.actResult(orders.length>1?focus:courtActionTitle(official.key),story,price,timelineTextKey(story).includes(timelineTextKey(p._courtMove))?'':p._courtMove);
+        }else UI.actResult(focus,filterText(p.narrative),gardenFind?[...(opts?.walkDeltas||[]),'获得一级把柄 · '+gardenFind.t+'（布局 → 把柄）']:(opts?.teaDeltas||opts?.foodDeltas||opts?.walkDeltas||price),p._counsel,!!p._counsel); // 待续归局面页，不在结果弹窗重复
       }
     });
     // 剧情纠正与格式重试共用同一次机会。不会再从头准备一整轮、重复抽取事件。
@@ -6316,7 +6328,7 @@ const Game={
     const plot=agenda?.plots[0];
     const who=sceneSpeaker(p,sc);
     if(isPlaceholderWho(sc.who))sc.who=who; // 回写兜底说话人，进入对话时不再丢
-    const meta=[sc.when,sc.where].filter(Boolean).join('｜');
+    const meta=[sc.when,sc.where,agenda?.effort].filter(Boolean).join('｜');
     const parts=this.sceneParts(sc);
     const lead=sc.line?trimNpcSpeech(filterText(sc.line)):(parts?parts.map(x=>x.type==='say'?`“${x.text}”`:x.type==='quote'?`${x.who?x.who+'说：':''}「${x.text}」`:x.text).join(''):this.chatLead(p));
     const setup=filterText(p.narrative||'');
@@ -8749,14 +8761,16 @@ const Game={
     const t=el?String(el.value||'').trim():'';
     if(!t){toast('先写一句要吩咐的事');return}
     if((state.energy??0)<0){this.collapse();return}
-    const cost=focusEnergyCost(t);
-    const subject=customActionWho(t); // 只是"话里提到的人"，不是预设的对话人
-    const ctx=customActionCtx(t);
+    const cost=focusEnergyCost('宫务');
+    const people=customActionPeople(t);
+    const ctx=customActionCtx(t,people);
     const hits=matchLeads(ctx);
     const phits=matchPending(ctx);
-    const subjNote=subject?`\n【认人】话里提到「${dispName(subject)}」，但提到不等于要见她：本场对上的应是这件事真正要对上的那个人（经手人、当差的人、管事，或确实要当面见的那位）；她只是被查、被送、被议论的那一方时，不得让她凭空出场自己交代，要写主控去问经手人，或交代自己宫里的人去办。`:'';
+    const subjNote=people.length?`\n【认人】提及「${people.map(k=>npcLifeName(k)).join('、')}」。依来意只见实际经手或约见的人。被查、被送、被议论的一方不凭空出面交代。`:'';
     const pendHint=pendingHint(phits);
-    const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」（耗精力 ${cost}，精力由前端扣除，你不必也不得自行加减）。按整段指令的实际来意识别询问、意向、改口和行动，多项分别核对。依需选择：
+    const msg=`第${xunNo()}旬第一轮：玩家自行安排「${t}」。按整段来意识别询问、意向、改口和行动，多项分别核对。
+顶层 focusWork={kind,quote,item}：quote 照抄本次最终主要行动的原文。kind 选「用物」使用随身物品（item 填原文明说的行囊原名）、「日常」休养闲逛、家事书信、抄经理妆、「才艺」修习献艺、对弈问诊，其他如查案、拜访、托请及不明的用「宫务」。否定、假设、转述和顺带提到的词不定类别。分类只供前端扣精力，勿写费用、替代专门入口或自发道具技能效果。
+依需选择：
 【普通交代】若只是独自办事、派人去办、递话、查账、领料、写家书、抄经、整理妆奁等不必长时间当面周旋的事：hasEvent=false，完整结算；正文写清谁去办、怎么办、办到什么程度、最终成没成，办不成要写卡在哪一步。
 【当面详演】若要见某人、当面请托、对质、传召问话、赏罚或安抚下人、与人商议：hasEvent=true，用剧情对话 scene 结构开场（scene.state="ongoing"，scene.who 填对方，narrative 先交代主控在何处、如何见到此人，scene.parts 只写对方第一轮的动作与台词，顶层 options 为空数组），就此停下、不结算应对后果（开场这一轮 changes 与 statePatch 留空，收场那一轮再统一结算）。这类交涉是玩家自己约的，不算另行生成剧情；但对方肯不肯应、提什么条件，须依其性情、立场、交情与位份礼制如实写，不得有求必应。
 普通交代以本次实际结果为准，当面详演按完整对白和最终选择结算。询问、闲谈、暂缓、被拒或扑空可以没有数值变化，说明真实进展即可。不得为交差编造代价、欠情、泄密、暗流或待办。已有专账的事不再用 statePatch 结算一次。${subjNote}${pendHint}`;
