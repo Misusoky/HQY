@@ -210,3 +210,81 @@ test('互斗按传闻自然过期，普通剧情不得冒办、重开、延期�
   other.run('retireFaction(state,B())');
   assert.equal(other.run('p.stage'),'已作废');
 });
+
+test('五类来意逐项核对。原底本只在兼容时认领，未演出的委办、宴集、亲属、旧信与胜负均不写进请求',()=>{
+  const {run,json}=court();
+  run(`const moves=Object.values(FACTION_MOVES).flat(),legacy=m=>({
+    id:'old',stage:'进行中',title:m.title,line:m.line,factionId:one,note:m.legacyStep,next:m.legacyNext,
+    earliest:now,touch:now
+  });
+  const sample=m=>{
+    state.plots=[legacy(m)];
+    Object.assign(A(),{step:m.legacyStep,stepNow:now,stepNext:m.legacyNext});
+    const old=JSON.stringify([state.plots,A()]);
+    const agenda=factionOpeningAgenda(state,true),brief=describePlot(state.plots[0]),
+      req=JSON.stringify(compactState(state,'',null)),panel=UI.sheetPlotDetail('old');
+    const real=JSON.stringify([state.plots,A()])===old;
+    return {agenda,brief,req,panel,real,valid:isFactionPlanNote(m.legacyStep)&&isFactionPlanNote(m.step),
+      step:m.step,next:m.legacyNext,prior:m.legacyStep,blocked:factionOpeningAgenda(state,false)};
+  }`);
+  assert.deepEqual(json('Object.values(FACTION_MOVES).map(list=>[list.length,list.filter(m=>m.esc).length])'),[[8,0],[8,0],[8,0],[13,4],[14,4]]);
+  for(const row of json('moves.map(sample)')){
+    assert.ok(row.real&&row.valid&&row.blocked==='');
+    assert.equal(row.step===row.prior,false);
+    assert.match(row.agenda,/尚未发生/);
+    for(const text of [row.agenda,row.brief,row.req]){
+      assert.ok(text.includes(row.step),row.step);
+      assert.equal(text.includes(row.prior),false,row.step);
+      assert.equal(text.includes(row.next),false,row.step);
+    }
+    assert.doesNotMatch(row.step,/你上月|你父兄|你娘|你弟弟|前儿|先前|太后宫里|已经|办成了|帝翻了/);
+    assert.equal(row.panel.includes(row.step)||row.panel.includes(row.prior)||row.panel.includes(row.next),false);
+    assert.match(row.panel,/尚无已知进展/);
+  }
+  assert.equal(run("isFactionPlanNote('她')||isFactionPlanNote('你上月')"),false);
+  assert.ok(run("moves.filter(m=>m.legacyStep.length>60).every(m=>factionTemplate(m.legacyStep.slice(0,60))===m)"));
+});
+
+test('读档只迁移未演原单。保留案号、到期日和确实发生过的其他记事，同旬旧计划不会增加敌意或第二次排定',()=>{
+  const {run,json}=court();
+  run(`const m=FACTION_MOVES.敌对.find(x=>x.kind==='family');
+    const old={id:'old1',title:'商量家事',stage:'进行中',factionId:one,line:'敌对',note:m.legacyStep,next:m.legacyNext,earliest:now,latest:now+3,touch:now};
+    state.plots=[old,{...old,id:'old2',note:'她提起的是另一封信。',next:'核对旧事',line:'支线'},
+      {...old,id:'old3',stage:'已兑现',note:'她已经当面道歉。',line:'支线'}];
+    Object.assign(A(),{step:m.legacyStep,stepNow:now,stepNext:m.legacyNext,stepLine:'敌对'});
+    const event=()=>state.plots.find(p=>p.id==='old1');
+    reload();reload();factionTick()`);
+  assert.deepEqual(json('[A().step,A().stepNext,event().note,event().next,event().latest,event().stage,factionHostileEvidence(A()).near]'),
+    json("[m.step,'',m.step,'',now+3,'进行中',0]"));
+  assert.equal(run("state.plots.find(p=>p.id==='old2').next"),'核对旧事');
+  assert.equal(run("state.plots.find(p=>p.id==='old3').note"),'她已经当面道歉。');
+  assert.doesNotMatch(run("JSON.stringify(compactState(state,''))"),/你弟弟|你娘身子不好/);
+});
+
+test('派系来意只进入当旬开场。玩家未答应时，收尾和经过不能从底本补出已经交付的委托',async()=>{
+  const {run,json}=court();
+  run(`const m=FACTION_MOVES.拉拢.find(x=>x.kind==='favor');
+    Object.assign(A(),{step:m.legacyStep,stepNow:now,stepNext:m.legacyNext,stepLine:'支线'});
+    const cash=state.protagonist.silver;
+    const start=packet();
+    start.scene.parts[0].text='我正好要去内务府，你可有什么想叫我捎带的？';
+    answers.push(start)`);
+  await run('Game._xunStartPop()');
+  assert.ok(run('calls[0][0].includes(m.step)'));
+  run(`Game.incidentGo();Game.recordLine('me','多谢，我并没有要捎的东西。');
+    answers.push({scene:{state:'resolve'},narrative:'你颔首道别。'})`);
+  await run('Game.sceneEnd()');
+  assert.deepEqual(json('errors'),[]);
+  assert.doesNotMatch(run('JSON.stringify(calls)'),/你上月托人办|办成了，来回报|这份人情认还是不认/);
+  assert.deepEqual(json('[state.protagonist.silver-cash,state.plots.length,state.pending.length,A().step,factionHostileEvidence(A()).near]'),[0,0,0,'',0]);
+});
+
+test('同键换领袖、改系名或变更行动性质，晚回执不能记在新安排上',()=>{
+  for(const change of ["state.npcs[a]={...state.npcs[a],realName:'何柳'}","A().name='另一系'","A().stepLine='支线'"]){
+    const {run}=court();
+    run("const ref=factionStepSnapshot(state,schedule());"+change);
+    assert.equal(run("settleFactionMove(state,ref,claim(),rows())"),false,change);
+    assert.equal(run("A()?.esc??ref.f.esc"),1);
+    assert.equal(run("ref.f.step"),'借掌灯的事扣下画室支用');
+  }
+});

@@ -454,10 +454,11 @@ function repairPlotTimes(s=state){
   }
 }
 function describePlot(p){
+  p=factionPlotView(p);
   const head=`「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''})`;
   const next=p.next?`下一步：${p.next}`:'';
   const plan=!!p.factionId&&isFactionPlanNote(p.note);
-  const note=p.note?(plan?`；这一手（前端排的动议，本旬才落地，此前没有演过）：${String(p.note).slice(0,80)}`:`；前情：${String(p.note).slice(0,80)}`):'';
+  const note=p.note?(plan?`；派系意向（尚未发生）：${String(p.note).slice(0,80)}`:`；前情：${String(p.note).slice(0,80)}`):'';
   const recap=p.factionId?(plan?'（派系账：把这一手落到本旬具体的人、物、差事上，作为本场主戏开场；不得写成“上回已经……”或“前情如此”，也不得换成别的事。）':'（派系账：开场先用一两句把前情交到主控眼前——此前谁、在哪、做了什么，此刻来要什么；前情此前已演过则承接，不得再凭空加新桥段）'):'';
   return `${head}${next}${note}${recap}`;
 }
@@ -9051,84 +9052,92 @@ function applySchemeOutcome(sc,result,opt){ // result: win 挫败 / draw 勉强�
 }
 
 /* ============================================================ 宫中派系（Factions）
-   前端管“谁在何时走哪一步”：每 2—4 旬由一派走一步，落成剧情账的一条；
-   模型只负责演这一步的痕迹与到期清算，态度、实力、成员变动只经 statePatch.factions 回写。
-   派系不是独立剧情通道：它的每一步都必须落到具体的人、物、差事上。 */
+   旬首择一派和来意，不预建剧情账。现场的身份、原话与结论核实后才记账。
+   成员、态度与实力取当前名册、关系和可追溯的事件。已排的旧案沿原号继续。 */
 const FACTION_ATTITUDES=['盟友','拉拢','观望','压制','敌对'];
 const FACTION_STANCES=['主和','主宠','观望','强硬','清流'];
 const FACTION_MOVE_GAP=1; // 同一派两次出手至少隔 1 旬（不连旬即可再走）
-/* 派系动作库：每一招都是一场有场合、有在场者、有关键物/信息、要主控当场给答复的戏。
-   step=这一步怎么落地（写进派系"当前一步"与剧情账 note）；next=兑现那一场必须交出的东西；esc=升级发难（压制/敌对得手后启用，才是真刀真枪） */
+// step 只有本旬意图。esc 沿用得手后的升级选项。legacyStep、legacyNext 仅用于辨认旧档待演底本。
 const FACTION_MOVES={
   盟友:[
-    {kind:'speak',title:'替你说话',line:'支线',goal:'把你从一桩是非里摘出来',step:'皇后宫中问起近日一桩闲话，涉及你名下的人，她在众人开口前先把话接过去，三两句把事引到旁人头上，回头只字不提',next:'当面向她道谢，或记一份人情'},
-    {kind:'share',title:'递个消息',line:'支线',goal:'让你早一步知道风向',step:'她的心腹宫女借送花的由头来，压低声音说：尚宫局下月要裁撤几处份例，名单里有你宫里，让你早做打算，说完就走，不留名',next:'回赠一份谢礼，或据此提前布置'},
-    {kind:'cover',title:'替你兜一件事',line:'支线',goal:'免你一处短处',step:'你宫里上月领的料子对不上数，内务府要查，她派人来把单子揽过去，说是她家借去用了忘了记账，替你抹平',next:'登门致谢，这份人情记在账上'},
-    {kind:'hand',title:'借你人手',line:'支线',goal:'替你补一处缺',step:'听说你宫里掌事姑姑病了，她把自家得用的嬷嬷连人带铺盖送来，说用几日再还，嬷嬷进门就动手归置，嘴上严得很',next:'用好此人，或婉拒送还'},
-    {kind:'warn',title:'递一句祸事',line:'支线',goal:'让你躲过一发暗箭',step:'她借看戏的由头邀你同席，散了场在廊下“随口”说：近来有人把你的诗字拓了样去，你且留神那人要拿它做什么，说完登轿就走',next:'查出拓样落在谁手里、要做什么'},
-    {kind:'intro',title:'引荐一条路',line:'支线',goal:'给你递一个用得着的人',step:'她做东请吃茶，席间“恰好”有位太医院的旧识女官在座，她当着你的面夸你勤奋好学，把话头递到那位女官面前',next:'接住话头，与那人搭上关系'},
-    {kind:'voice',title:'御前递你名字',line:'支线',goal:'让你在御前露一回脸',step:'帝在御苑随口问起近来的诗会，她在旁边答得自然，说那日夺魁的正是你，还背得出你一句诗，帝记住了你的名字',next:'御前若有召见，接住这阵风'},
-    {kind:'shield',title:'替你挡一场问话',line:'支线',goal:'免你被当众盘问',step:'太后宫里传你去问话，她抢先一步到了，坐在下手替你答了三两句，话说得圆，太后摆摆手让你回去，她留下接着伺候',next:'记下这份相护，寻机相还'}
+    {kind:'speak',title:'替你说话',line:'支线',goal:'把你从一桩是非里摘出来',step:'想替你向旁人澄清一件已知的误会，先听你的说法',legacyStep:'皇后宫中问起近日一桩闲话，涉及你名下的人，她在众人开口前先把话接过去，三两句把事引到旁人头上，回头只字不提',legacyNext:'当面向她道谢，或记一份人情'},
+    {kind:'share',title:'递个消息',line:'支线',goal:'让你早一步知道风向',step:'想把自己有来路的消息递给你，分清亲见和听说',legacyStep:'她的心腹宫女借送花的由头来，压低声音说：尚宫局下月要裁撤几处份例，名单里有你宫里，让你早做打算，说完就走，不留名',legacyNext:'回赠一份谢礼，或据此提前布置'},
+    {kind:'cover',title:'替你兜一件事',line:'支线',goal:'免你一处短处',step:'想与你一道核对手头一笔用度，帮你预防疏漏',legacyStep:'你宫里上月领的料子对不上数，内务府要查，她派人来把单子揽过去，说是她家借去用了忘了记账，替你抹平',legacyNext:'登门致谢，这份人情记在账上'},
+    {kind:'hand',title:'借你人手',line:'支线',goal:'替你补一处缺',step:'想借人帮你分忧，先问你缺什么人手',legacyStep:'听说你宫里掌事姑姑病了，她把自家得用的嬷嬷连人带铺盖送来，说用几日再还，嬷嬷进门就动手归置，嘴上严得很',legacyNext:'用好此人，或婉拒送还'},
+    {kind:'warn',title:'递一句祸事',line:'支线',goal:'让你躲过一发暗箭',step:'想私下提醒你提防一处风险，说明她的根据与顾虑',legacyStep:'她借看戏的由头邀你同席，散了场在廊下“随口”说：近来有人把你的诗字拓了样去，你且留神那人要拿它做什么，说完登轿就走',legacyNext:'查出拓样落在谁手里、要做什么'},
+    {kind:'intro',title:'引荐一条路',line:'支线',goal:'给你递一个用得着的人',step:'想引你认识一位她能接触的在册之人，先问你是否愿见',legacyStep:'她做东请吃茶，席间“恰好”有位太医院的旧识女官在座，她当着你的面夸你勤奋好学，把话头递到那位女官面前',legacyNext:'接住话头，与那人搭上关系'},
+    {kind:'voice',title:'御前递你名字',line:'支线',goal:'让你在御前露一回脸',step:'想向御前举荐你，先问你愿以哪样本领见长',legacyStep:'帝在御苑随口问起近来的诗会，她在旁边答得自然，说那日夺魁的正是你，还背得出你一句诗，帝记住了你的名字',legacyNext:'御前若有召见，接住这阵风'},
+    {kind:'shield',title:'替你挡一场问话',line:'支线',goal:'免你被当众盘问',step:'担心你受人盘问，想先商量她能怎样替你分说',legacyStep:'太后宫里传你去问话，她抢先一步到了，坐在下手替你答了三两句，话说得圆，太后摆摆手让你回去，她留下接着伺候',legacyNext:'记下这份相护，寻机相还'}
   ],
   拉拢:[
-    {kind:'invite',title:'递帖相邀',line:'支线',goal:'把你拉到她这一边',step:'她的心腹宫女亲自来递帖子，说她家主子新得了前朝的古琴谱，知道你懂琴，请你过宫一起参详——谱子摊开，茶也沏了，就等你坐下',next:'赴约或回绝，都须有个说法'},
-    {kind:'gift',title:'节礼探意',line:'支线',goal:'先卖你一份人情',step:'节礼单子上多出一盒澄心堂的旧墨，附一张字笺只写“物赠识者”，东西不轻不重，恰是你正寻的物件，宫里人人都看见抬进了你门',next:'收或退，收了怎么还礼'},
-    {kind:'praise',title:'帝前美言',line:'支线',goal:'让你欠她一句',step:'帝前说起六宫近况，她顺口提了你一句，不夸容貌不夸宠，单说你抄经抄得用心，话说得淡，却恰好让该听见的人都听见',next:'谢她，或装作不知'},
-    {kind:'lend',title:'荐人帮衬',line:'支线',goal:'在你身边安一只眼',step:'她说自家有位绣活极精的嬷嬷闲置着，执意荐到你宫里帮衬，人来了手脚麻利，嘴也甜——只是眼睛总往你的书案上瞟',next:'用她、防她，或找个由头退回去'},
-    {kind:'copart',title:'邀你合办一桩事',line:'支线',goal:'把你们绑在一件事上',step:'中宫命各宫协办一件节礼，她来寻你合伙：她出银子你出主意，做成了六宫都看得见，做砸了也是你俩一起担',next:'应或不应，应了怎么分工'},
-    {kind:'dinner',title:'私设小宴',line:'支线',goal:'在私下与你交底',step:'她宫里小厨房做了几样南边的菜，请你去尝，席上没旁人，酒过三巡她忽然说“宫里太冷，想寻个能说话的人”，眼睛看着你',next:'接她的话，或把话岔开'},
-    {kind:'trade',title:'拿消息换交情',line:'支线',goal:'用一条有用的消息套牢你',step:'她遣人来，说知道你要找的那味药材哪里有，可以告诉你——但请你下回御前献艺时，替她带一句话给帝',next:'换或不换，带了话就要担干系'},
-    {kind:'favor',title:'替你料理小事',line:'支线',goal:'让你欠一份说不出口的人情',step:'你上月托人办的一件事，办成了，来回报的却是她宫里的小太监，说“我家主子顺手帮了把”——你从没告诉过她你在办这事',next:'这份人情认还是不认'}
+    {kind:'invite',title:'递帖相邀',line:'支线',goal:'把你拉到她这一边',step:'想请你得空一叙，以此探明你对她这边的看法',legacyStep:'她的心腹宫女亲自来递帖子，说她家主子新得了前朝的古琴谱，知道你懂琴，请你过宫一起参详——谱子摊开，茶也沏了，就等你坐下',legacyNext:'赴约或回绝，都须有个说法'},
+    {kind:'gift',title:'节礼探意',line:'支线',goal:'先卖你一份人情',step:'想挑一件礼物探你的心意，先看你愿不愿收',legacyStep:'节礼单子上多出一盒澄心堂的旧墨，附一张字笺只写“物赠识者”，东西不轻不重，恰是你正寻的物件，宫里人人都看见抬进了你门',legacyNext:'收或退，收了怎么还礼'},
+    {kind:'praise',title:'帝前美言',line:'支线',goal:'让你欠她一句',step:'想在御前称道你确有的长处，借此卖个人情',legacyStep:'帝前说起六宫近况，她顺口提了你一句，不夸容貌不夸宠，单说你抄经抄得用心，话说得淡，却恰好让该听见的人都听见',legacyNext:'谢她，或装作不知'},
+    {kind:'lend',title:'荐人帮衬',line:'支线',goal:'在你身边安一只眼',step:'想荐个伶俐人给你帮忙，借机多知道些你的打算',legacyStep:'她说自家有位绣活极精的嬷嬷闲置着，执意荐到你宫里帮衬，人来了手脚麻利，嘴也甜——只是眼睛总往你的书案上瞟',legacyNext:'用她、防她，或找个由头退回去'},
+    {kind:'copart',title:'邀你合办一桩事',line:'支线',goal:'把你们绑在一件事上',step:'想邀你同筹一份节礼，试问你肯不肯与她合办',legacyStep:'中宫命各宫协办一件节礼，她来寻你合伙：她出银子你出主意，做成了六宫都看得见，做砸了也是你俩一起担',legacyNext:'应或不应，应了怎么分工'},
+    {kind:'dinner',title:'私设小宴',line:'支线',goal:'在私下与你交底',step:'想约你私下用饭，看看你愿不愿同她说些心里话',legacyStep:'她宫里小厨房做了几样南边的菜，请你去尝，席上没旁人，酒过三巡她忽然说“宫里太冷，想寻个能说话的人”，眼睛看着你',legacyNext:'接她的话，或把话岔开'},
+    {kind:'trade',title:'拿消息换交情',line:'支线',goal:'用一条有用的消息套牢你',step:'想拿自己的见闻换你一句帮衬，先说清想请你帮什么',legacyStep:'她遣人来，说知道你要找的那味药材哪里有，可以告诉你——但请你下回御前献艺时，替她带一句话给帝',legacyNext:'换或不换，带了话就要担干系'},
+    {kind:'favor',title:'替你料理小事',line:'支线',goal:'让你欠一份说不出口的人情',step:'想为你揽件力所能及的小事，让你欠她一份人情',legacyStep:'你上月托人办的一件事，办成了，来回报的却是她宫里的小太监，说“我家主子顺手帮了把”——你从没告诉过她你在办这事',legacyNext:'这份人情认还是不认'}
   ],
   观望:[
-    {kind:'probe',title:'探你口风',line:'支线',goal:'看清你站哪边',step:'她宫里的人来给你送时令果子，坐下不走，绕来绕去问你“前儿宴上那桩事，你觉得皇后处置得可公？”——问的是旧事，听的是你的立场',next:'给一句答话，答成什么样都是把柄'},
-    {kind:'seat',title:'席上试你',line:'支线',goal:'看你在人前怎么接话',step:'在人多的一处，她当着半席的人把一件要你露本事的差事递到你面前：“妹妹才学最好，何不即席一首给大家助兴？”满席都放下筷子看你',next:'应或不应，应了成不成'},
-    {kind:'word',title:'借话探路',line:'支线',goal:'试你会不会顺着往下问',step:'她在御花园与你“偶遇”，叹一句“这园子里的花，开得太好的都先被折了”，说完看你一眼，看你接不接、怎么接',next:'接话探她底细，或装听不懂'},
-    {kind:'watch',title:'袖手看你的热闹',line:'支线',goal:'看清你的斤两',step:'有人当面对你发难时，她就在旁边坐着，不帮也不踩，只看你怎么拆——散场时她的宫女来递了杯茶，说“我家主子请你润润口”',next:'事后探她的口风'},
-    {kind:'ask',title:'请你评一件东西',line:'支线',goal:'借物试你的眼界与立场',step:'她拿出一件新得的器物请你掌眼，是一方前朝的砚——她真正想问的不是砚，是你懂不懂、识不识货、背后有没有高人',next:'评或不评，评到什么分寸'},
-    {kind:'cold',title:'刻意冷落',line:'支线',goal:'试你的耐性',step:'接下来几场场合她都对你视而不见：请安时不答你的话，宴上不与你的目光相接，连你宫里的人去领东西都被晾着',next:'沉住气，或主动去破局'},
-    {kind:'maid',title:'透过下人打听',line:'支线',goal:'摸清你的底',step:'你的宫女回来学舌：她宫里的掌事姑姑借借针线的由头，把你宫里几人的来历、月钱、谁管着钥匙，问了个遍',next:'处置这个漏风的口子'},
-    {kind:'invite2',title:'邀你同路',line:'支线',goal:'制造独处试探你',step:'去请安的路上她“恰好”与你同路，轿子并着走了一程，说了些天气衣裳的闲话，临分手忽然问：“你说这宫里，什么人最靠得住？”',next:'答她一句，答多答少都是表态'}
+    {kind:'probe',title:'探你口风',line:'支线',goal:'看清你站哪边',step:'想借一件双方都听说过的宫中小事探听你的立场',legacyStep:'她宫里的人来给你送时令果子，坐下不走，绕来绕去问你“前儿宴上那桩事，你觉得皇后处置得可公？”——问的是旧事，听的是你的立场',legacyNext:'给一句答话，答成什么样都是把柄'},
+    {kind:'seat',title:'席上试你',line:'支线',goal:'看你在人前怎么接话',step:'想问你愿不愿在人前露一手，看你如何应对众人目光',legacyStep:'在人多的一处，她当着半席的人把一件要你露本事的差事递到你面前：“妹妹才学最好，何不即席一首给大家助兴？”满席都放下筷子看你',legacyNext:'应或不应，应了成不成'},
+    {kind:'word',title:'借话探路',line:'支线',goal:'试你会不会顺着往下问',step:'想借眼前一景说句有弦外之音的话，看你是否追问',legacyStep:'她在御花园与你“偶遇”，叹一句“这园子里的花，开得太好的都先被折了”，说完看你一眼，看你接不接、怎么接',legacyNext:'接话探她底细，或装听不懂'},
+    {kind:'watch',title:'袖手看你的热闹',line:'支线',goal:'看清你的斤两',step:'想弄清你遇事会如何自处，暂且不替任何人表态',legacyStep:'有人当面对你发难时，她就在旁边坐着，不帮也不踩，只看你怎么拆——散场时她的宫女来递了杯茶，说“我家主子请你润润口”',legacyNext:'事后探她的口风'},
+    {kind:'ask',title:'请你评一件东西',line:'支线',goal:'借物试你的眼界与立场',step:'想请你品评一方旧砚，听你怎样权衡物件和人情',legacyStep:'她拿出一件新得的器物请你掌眼，是一方前朝的砚——她真正想问的不是砚，是你懂不懂、识不识货、背后有没有高人',legacyNext:'评或不评，评到什么分寸'},
+    {kind:'cold',title:'刻意冷落',line:'支线',goal:'试你的耐性',step:'想在礼数以内待你疏淡些，看你是否主动亲近',legacyStep:'接下来几场场合她都对你视而不见：请安时不答你的话，宴上不与你的目光相接，连你宫里的人去领东西都被晾着',legacyNext:'沉住气，或主动去破局'},
+    {kind:'maid',title:'透过下人打听',line:'支线',goal:'摸清你的底',step:'想向你身边当差的人打听日常起居，试探口风',legacyStep:'你的宫女回来学舌：她宫里的掌事姑姑借借针线的由头，把你宫里几人的来历、月钱、谁管着钥匙，问了个遍',legacyNext:'处置这个漏风的口子'},
+    {kind:'invite2',title:'邀你同路',line:'支线',goal:'制造独处试探你',step:'想问你是否愿意同路走一小段，借机听听你的打算',legacyStep:'去请安的路上她“恰好”与你同路，轿子并着走了一程，说了些天气衣裳的闲话，临分手忽然问：“你说这宫里，什么人最靠得住？”',legacyNext:'答她一句，答多答少都是表态'}
   ],
   压制:[
-    {kind:'hold',title:'扣住门下的人',line:'敌对',goal:'逼你当众让一步',step:'内廷排练散后，她把你宫里领唱的宫女留下，叫她明日也来给自己排曲。宫女回头等你答应',next:'当场表态，决定要不要为了此事翻脸'},
-    {kind:'rank',title:'座次挪位',line:'敌对',goal:'让六宫看见你被挪了位子',step:'宴席开席，引座的太监把你往末席领，说席单就是这么排的——满殿的目光跟着你一路走到最下首，挑不出错，又明明白白是羞辱',next:'当场忍下或寻机翻回来'},
-    {kind:'swap',title:'换你掌事',line:'敌对',goal:'让你宫里少一个得用的人',step:'一纸调令，你宫里得力的掌事姑姑被“借调”去尚宫局帮差，换来个眼生的，问你什么都摇头说不知道',next:'把人弄回来，或驯服这个新来的'},
-    {kind:'warn',title:'捎话敲打',line:'敌对',goal:'让你自己收敛',step:'赏菊宴散后，她宫里的嬷嬷堵住你的轿子，皮笑肉不笑地学她家主子的话：“年轻人风头太盛，仔细闪了腰”——说完福一福就走',next:'忍、顶回去，或记下这一笔'},
-    {kind:'cut',title:'抢你的差事',line:'敌对',goal:'让你空忙一场',step:'你备了半月的节礼花样，呈上去的却是她的——你的花样怎么会到她手里，经手的太监只说“小的只管递匣子”',next:'当众决定是否拿新花样与她竞争，或退出这门差事'},
-    {kind:'withdraw',title:'当众收回引荐',line:'敌对',goal:'逼你当众让一步',step:'众人请安时，她当面收回给你的引荐，要你从正殿侧门退席。被她引荐来的人还在等你表态',next:'当场表态，决定要不要为了此事翻脸'},
-    {kind:'block',title:'断你一条门路',line:'敌对',goal:'让你求人无门',step:'你托人往宫外递的家书被退回来，说近来宫门查得严；替你递了两年信的那个小太监，忽然被调去了浣衣局',next:'另寻门路，或查是谁打的招呼'},
-    {kind:'snub',title:'抢你的风头',line:'敌对',goal:'让你备的场子替她做嫁衣',step:'你苦练了一旬准备在节宴上献的艺，她却抢先一步演了同题的曲目，演得还不差——你的节目再上去，就成了拾人牙慧',next:'临场换节目，或硬着头皮比一场'},
-    {kind:'rule',title:'借规矩挑错',line:'敌对',goal:'用礼制拿捏你',step:'尚宫局的女官来“提点”你：你上月请安时用的帕子颜色逾了位份的规矩，按例要申饬——规矩是真的，挑这时候提也是真的',next:'认罚或翻查旧例驳回去'},
-    {kind:'esc_seat',title:'esc·宴上发难',line:'敌对',esc:true,goal:'当众让你下不来台',step:'她在节宴上借着酒意当众问你一句：“听闻你才人妹妹前儿那首咏菊诗，是抄了前人的集子？”满殿安静下来，连帝后都抬了头',next:'当场自证，或让她这句话成为众矢之的'},
-    {kind:'esc_proof',title:'esc·拿实证说话',line:'敌对',esc:true,goal:'用一件实物钉死你',step:'她当着众人的面，命人呈上一方“你赏出去的”香囊，说这里头的东西逾了制——香囊确实出自你宫，里头的料却是谁换的',next:'当众拆开对质，揪出换药的人'},
-    {kind:'esc_order',title:'esc·借上命夺差',line:'敌对',esc:true,goal:'让中宫亲口削你的事',step:'中宫忽然传你，说有人举荐你协办万寿节的差事“年轻担不起”，要收回成命——旨意是真的，举荐的人站在皇后身侧',next:'在中宫面前把事接稳，或体面认下'},
-    {kind:'esc_ally',title:'esc·逼你站队',line:'敌对',esc:true,goal:'当众逼你表态',step:'她在几位高位妃嫔都在的场合，笑吟吟地问你：“方才那桩事，我与众位姐姐意见不合——才人妹妹说，谁对？”答谁都得罪另一边',next:'答出一番两边都挑不出错的话，或把话推回去'}
+    {kind:'hold',title:'扣住门下的人',line:'敌对',goal:'逼你当众让一步',step:'想向你讨借眼下真在当差的人，借人手紧张逼你让步',legacyStep:'内廷排练散后，她把你宫里领唱的宫女留下，叫她明日也来给自己排曲。宫女回头等你答应',legacyNext:'当场表态，决定要不要为了此事翻脸'},
+    {kind:'rank',title:'座次挪位',line:'敌对',goal:'让六宫看见你被挪了位子',step:'想拿席次礼数压你一头，先试探你肯不肯相让',legacyStep:'宴席开席，引座的太监把你往末席领，说席单就是这么排的——满殿的目光跟着你一路走到最下首，挑不出错，又明明白白是羞辱',legacyNext:'当场忍下或寻机翻回来'},
+    {kind:'swap',title:'换你掌事',line:'敌对',goal:'让你宫里少一个得用的人',step:'想提议调换你身边的差事安排，削弱你的帮手',legacyStep:'一纸调令，你宫里得力的掌事姑姑被“借调”去尚宫局帮差，换来个眼生的，问你什么都摇头说不知道',legacyNext:'把人弄回来，或驯服这个新来的'},
+    {kind:'warn',title:'捎话敲打',line:'敌对',goal:'让你自己收敛',step:'想托人捎一句不便当面说的敲打，让你自己收敛',legacyStep:'赏菊宴散后，她宫里的嬷嬷堵住你的轿子，皮笑肉不笑地学她家主子的话：“年轻人风头太盛，仔细闪了腰”——说完福一福就走',legacyNext:'忍、顶回去，或记下这一笔'},
+    {kind:'cut',title:'抢你的差事',line:'敌对',goal:'让你空忙一场',step:'想抢先承揽一件你有资格办的事，先来试探你的打算',legacyStep:'你备了半月的节礼花样，呈上去的却是她的——你的花样怎么会到她手里，经手的太监只说“小的只管递匣子”',legacyNext:'当众决定是否拿新花样与她竞争，或退出这门差事'},
+    {kind:'withdraw',title:'当众收回引荐',line:'敌对',goal:'逼你当众让一步',step:'想在人前表明不肯替你引荐，借此逼你让步',legacyStep:'众人请安时，她当面收回给你的引荐，要你从正殿侧门退席。被她引荐来的人还在等你表态',legacyNext:'当场表态，决定要不要为了此事翻脸'},
+    {kind:'block',title:'断你一条门路',line:'敌对',goal:'让你求人无门',step:'想拦你一条求助的门路，先打听你准备托谁',legacyStep:'你托人往宫外递的家书被退回来，说近来宫门查得严；替你递了两年信的那个小太监，忽然被调去了浣衣局',legacyNext:'另寻门路，或查是谁打的招呼'},
+    {kind:'snub',title:'抢你的风头',line:'敌对',goal:'让你备的场子替她做嫁衣',step:'想在你擅长的事上抢先出头，来探你愿不愿较量',legacyStep:'你苦练了一旬准备在节宴上献的艺，她却抢先一步演了同题的曲目，演得还不差——你的节目再上去，就成了拾人牙慧',legacyNext:'临场换节目，或硬着头皮比一场'},
+    {kind:'rule',title:'借规矩挑错',line:'敌对',goal:'用礼制拿捏你',step:'想找一条合本档品阶的礼数挑你的错，先问清缘故',legacyStep:'尚宫局的女官来“提点”你：你上月请安时用的帕子颜色逾了位份的规矩，按例要申饬——规矩是真的，挑这时候提也是真的',legacyNext:'认罚或翻查旧例驳回去'},
+    {kind:'esc_seat',title:'esc·宴上发难',line:'敌对',esc:true,goal:'当众让你下不来台',step:'想趁有人在场时拿席次为难你，逼你自己讲清规矩',legacyStep:'她在节宴上借着酒意当众问你一句：“听闻你才人妹妹前儿那首咏菊诗，是抄了前人的集子？”满殿安静下来，连帝后都抬了头',legacyNext:'当场自证，或让她这句话成为众矢之的'},
+    {kind:'esc_proof',title:'esc·拿实证说话',line:'敌对',esc:true,goal:'用一件实物钉死你',step:'想拿有出处的实物逼你解释，若无实物只能质疑',legacyStep:'她当着众人的面，命人呈上一方“你赏出去的”香囊，说这里头的东西逾了制——香囊确实出自你宫，里头的料却是谁换的',legacyNext:'当众拆开对质，揪出换药的人'},
+    {kind:'esc_order',title:'esc·借上命夺差',line:'敌对',esc:true,goal:'让中宫亲口削你的事',step:'想请有权者不把差事交给你，先找有据可说的理由',legacyStep:'中宫忽然传你，说有人举荐你协办万寿节的差事“年轻担不起”，要收回成命——旨意是真的，举荐的人站在皇后身侧',legacyNext:'在中宫面前把事接稳，或体面认下'},
+    {kind:'esc_ally',title:'esc·逼你站队',line:'敌对',esc:true,goal:'当众逼你表态',step:'想逼你公开表明与哪一方亲近，试你是否肯得罪人',legacyStep:'她在几位高位妃嫔都在的场合，笑吟吟地问你：“方才那桩事，我与众位姐姐意见不合——才人妹妹说，谁对？”答谁都得罪另一边',legacyNext:'答出一番两边都挑不出错的话，或把话推回去'}
   ],
   敌对:[
-    {kind:'rumor',title:'放话毁名',line:'敌对',goal:'把你往不安分上引',step:'这两日六宫都在传：你宫里夜夜灯火到三更，说是描花样子，谁知道在绣什么见不得人的东西——传得有鼻子有眼，源头却摸不着',next:'止住谣言，或查出源头反打'},
-    {kind:'cut',title:'截你机会',line:'敌对',goal:'让你连御前的门都摸不着',step:'帝前传召精通琴艺的妃嫔伴驾，名单拟的是你，去的人却成了她——尚宫局说临时的旨意，谁也不知道旨意从哪儿来',next:'查证这道旨意，把机会夺回来'},
-    {kind:'turn',title:'挑你身边的人',line:'敌对',goal:'在你身边埋一颗子',step:'你宫里最机灵的小宫女近来手头阔绰得反常，新簪子、新鞋；你一问，她跪下哭着说没做什么，就是替人抄了两回书',next:'处置这颗子，或反用她递假消息'},
-    {kind:'break',title:'坏你的心血',line:'敌对',goal:'让你一场辛苦归零',step:'你备了十日的绣样，临呈前一夜被人浸了水，颜色晕成一团；守夜的太监说没听见动静，窗纸却破了个指节大的洞',next:'补救或重做，查出是谁伸的手'},
-    {kind:'expose',title:'揭你的私隐',line:'敌对',goal:'让六宫拿你的家世嚼舌',step:'宫人们嚼起你父兄的旧事，说你家门当年如何如何——这话只可能从你递回府的家书里漏出去，而你的家书两个月前丢过一封',next:'找回那封家书，堵住传话的人'},
-    {kind:'isolate',title:'拉人孤立你',line:'敌对',goal:'让你在这宫里没人说话',step:'这月三场聚会，两场你没接到帖子，接到的第三场到场才发现日子记错了——不是你记错，是帖子上的日子被改过',next:'破局重入她们的圈子，或另起炉灶'},
-    {kind:'steal',title:'夺你的窗口',line:'敌对',goal:'抢在你前头固宠',step:'帝翻了你的牌子——又被她“病中惊梦”截了去，敬事房的太监一脸为难，说她的宫女哭到了御前',next:'咽下这口气，或让帝知道这梦病得蹊跷'},
-    {kind:'plant',title:'栽一件小物',line:'敌对',goal:'在你的地方放见不得人的东西',step:'你宫里“搜”出一双男子的鞋——搜宫的由头是有人举报你私相授受。鞋是新的，码是宫外的，可它是从你床底下翻出来的',next:'当场洗清，反查出塞鞋的人'},
-    {kind:'proxy',title:'驱低位使坏',line:'敌对',goal:'借刀给你添恶心',step:'低位的小妃嫔开始处处学你：你穿什么她穿什么，你献什么她隔日也献什么，还在人前说“才人妹妹教得好”——她背后站着谁，人人心里有数',next:'处置这个马前卒，或点给主使她看'},
-    {kind:'family',title:'拿你家人说事',line:'敌对',goal:'用你的软肋拿捏你',step:'她宫里来“探病”的嬷嬷拉着你的手说了半天你娘身子不好、你弟弟读书不用功——每句都是关心，每句都是刀子',next:'把家人的事捂住，或让她够不着'},
-    {kind:'esc_trial',title:'esc·当面对质',line:'敌对',esc:true,goal:'把一桩旧事翻到人前',step:'她把一桩压了数月的旧事当着帝后的面翻出来，人证物证各备了一份，请帝后“评个是非”——那桩事你真的沾过边',next:'在帝后面前把这件事说清楚，全身而退'},
-    {kind:'esc_lever',title:'esc·把柄要挟',line:'敌对',esc:true,goal:'逼你交一件东西或退一场事',step:'她单独请你吃茶，屏退左右，推过来一封信——信里是你不想让人看见的东西。她说：不是要你命，是要你下月那场比试，称病',next:'答应她、骗过她，或把信夺回来'},
-    {kind:'esc_frame',title:'esc·实证构陷',line:'敌对',esc:true,goal:'让证人当堂翻供',step:'一个本该死了心的小太监忽然当堂翻供，说受你指使做过见不得人的事，连时辰地点都说得有鼻子有眼——他袖子里有人塞的银子',next:'当庭拆穿翻供，让塞银子的人现形'},
-    {kind:'esc_banquet',title:'esc·宴上夺彩',line:'敌对',esc:true,goal:'在你露脸的场子踩死你的节目',step:'你备了半旬的献艺成了全宴的彩头——因为她在开宴前“无意”把你的节目透给了所有要献艺的人，人人都有了准备，你的成了最不出挑的那个',next:'临场拿出压箱底的东西翻回来'}
+    {kind:'rumor',title:'放话毁名',line:'敌对',goal:'把你往不安分上引',step:'想借一桩公开小事说坏你的名声，先试探旁人的口风',legacyStep:'这两日六宫都在传：你宫里夜夜灯火到三更，说是描花样子，谁知道在绣什么见不得人的东西——传得有鼻子有眼，源头却摸不着',legacyNext:'止住谣言，或查出源头反打'},
+    {kind:'cut',title:'截你机会',line:'敌对',goal:'让你连御前的门都摸不着',step:'想在你之前争取御前露面的机会，探问你下一步怎么走',legacyStep:'帝前传召精通琴艺的妃嫔伴驾，名单拟的是你，去的人却成了她——尚宫局说临时的旨意，谁也不知道旨意从哪儿来',legacyNext:'查证这道旨意，把机会夺回来'},
+    {kind:'turn',title:'挑你身边的人',line:'敌对',goal:'在你身边埋一颗子',step:'想拉拢你身边一位在册宫人，先弄清对方在意什么',legacyStep:'你宫里最机灵的小宫女近来手头阔绰得反常，新簪子、新鞋；你一问，她跪下哭着说没做什么，就是替人抄了两回书',legacyNext:'处置这颗子，或反用她递假消息'},
+    {kind:'break',title:'坏你的心血',line:'敌对',goal:'让你一场辛苦归零',step:'想设法干扰你眼下确在做的事，打听其中哪一步最难',legacyStep:'你备了十日的绣样，临呈前一夜被人浸了水，颜色晕成一团；守夜的太监说没听见动静，窗纸却破了个指节大的洞',legacyNext:'补救或重做，查出是谁伸的手'},
+    {kind:'expose',title:'揭你的私隐',line:'敌对',goal:'让六宫拿你的家世嚼舌',step:'想拿你已公开的来历做文章，先试探旁人知道多少',legacyStep:'宫人们嚼起你父兄的旧事，说你家门当年如何如何——这话只可能从你递回府的家书里漏出去，而你的家书两个月前丢过一封',legacyNext:'找回那封家书，堵住传话的人'},
+    {kind:'isolate',title:'拉人孤立你',line:'敌对',goal:'让你在这宫里没人说话',step:'想拉人疏远你，先打听你平日和谁走得近',legacyStep:'这月三场聚会，两场你没接到帖子，接到的第三场到场才发现日子记错了——不是你记错，是帖子上的日子被改过',legacyNext:'破局重入她们的圈子，或另起炉灶'},
+    {kind:'steal',title:'夺你的窗口',line:'敌对',goal:'抢在你前头固宠',step:'想与争宠的对手抢先求见皇帝，探问你有没有此意',legacyStep:'帝翻了你的牌子——又被她“病中惊梦”截了去，敬事房的太监一脸为难，说她的宫女哭到了御前',legacyNext:'咽下这口气，或让帝知道这梦病得蹊跷'},
+    {kind:'plant',title:'栽一件小物',line:'敌对',goal:'在你的地方放见不得人的东西',step:'想借一件物品栽赃，先寻找接近你住处的机会',legacyStep:'你宫里“搜”出一双男子的鞋——搜宫的由头是有人举报你私相授受。鞋是新的，码是宫外的，可它是从你床底下翻出来的',legacyNext:'当场洗清，反查出塞鞋的人'},
+    {kind:'proxy',title:'驱低位使坏',line:'敌对',goal:'借刀给你添恶心',step:'想说动一位在册的低位妃嫔替她出头，许以人情',legacyStep:'低位的小妃嫔开始处处学你：你穿什么她穿什么，你献什么她隔日也献什么，还在人前说“才人妹妹教得好”——她背后站着谁，人人心里有数',legacyNext:'处置这个马前卒，或点给主使她看'},
+    {kind:'family',title:'拿你家人说事',line:'敌对',goal:'用你的软肋拿捏你',step:'想从你愿意谈的旧日牵挂里找弱处，先探问你的来历',legacyStep:'她宫里来“探病”的嬷嬷拉着你的手说了半天你娘身子不好、你弟弟读书不用功——每句都是关心，每句都是刀子',legacyNext:'把家人的事捂住，或让她够不着'},
+    {kind:'esc_trial',title:'esc·当面对质',line:'敌对',esc:true,goal:'把一桩旧事翻到人前',step:'想当众追问一件双方确实知道的旧事，借此压你一头',legacyStep:'她把一桩压了数月的旧事当着帝后的面翻出来，人证物证各备了一份，请帝后“评个是非”——那桩事你真的沾过边',legacyNext:'在帝后面前把这件事说清楚，全身而退'},
+    {kind:'esc_lever',title:'esc·把柄要挟',line:'敌对',esc:true,goal:'逼你交一件东西或退一场事',step:'想逼你让步，须手中确有对应实据才可要挟，否则只能试探',legacyStep:'她单独请你吃茶，屏退左右，推过来一封信——信里是你不想让人看见的东西。她说：不是要你命，是要你下月那场比试，称病',legacyNext:'答应她、骗过她，或把信夺回来'},
+    {kind:'esc_frame',title:'esc·实证构陷',line:'敌对',esc:true,goal:'让证人当堂翻供',step:'想让知情人改口，先试问谁肯为她作证',legacyStep:'一个本该死了心的小太监忽然当堂翻供，说受你指使做过见不得人的事，连时辰地点都说得有鼻子有眼——他袖子里有人塞的银子',legacyNext:'当庭拆穿翻供，让塞银子的人现形'},
+    {kind:'esc_banquet',title:'esc·宴上夺彩',line:'敌对',esc:true,goal:'在你露脸的场子踩死你的节目',step:'想借宴席上的露脸机会盖过你，先来打听你是否有意',legacyStep:'你备了半旬的献艺成了全宴的彩头——因为她在开宴前“无意”把你的节目透给了所有要献艺的人，人人都有了准备，你的成了最不出挑的那个',legacyNext:'临场拿出压箱底的东西翻回来'}
   ]
 };
-/* 派系账的 note 初值是前端从 FACTION_MOVES 排的底本（她打算这么做），这一旬才开始落地。
-   底本不能当成「前情」讲给玩家，也不能当成「上回已经演过」喂给模型——否则戏还没开演，前情先编完了。 */
-const FACTION_PLAN_STEPS=(()=>{const out=[];Object.keys(FACTION_MOVES).forEach(k=>(FACTION_MOVES[k]||[]).forEach(m=>{if(m&&m.step)out.push(String(m.step))}));return out})();
-function isFactionPlanNote(t){
-  const x=String(t||'').trim();
-  if(!x)return false;
-  return FACTION_PLAN_STEPS.some(s=>s===x||s.startsWith(x));
+const FACTION_PLAN_STEPS=new Map(Object.values(FACTION_MOVES).flatMap(rows=>
+  rows.flatMap(m=>[[m.step,m],[m.legacyStep,m]])));
+function factionTemplate(text){
+  if(typeof text!=='string'||!text.trim())return;
+  const x=text.trim(),match=FACTION_PLAN_STEPS.get(x);
+  if(match)return match;
+  // 老台账导出可能只保留固定字数。仅在完整前缀唯一对应旧模板时认领。
+  if(x.length!==60)return;
+  const old=[...FACTION_PLAN_STEPS].filter(([k,m])=>k===m.legacyStep&&k.startsWith(x));
+  return old.length===1?old[0][1]:undefined;
+}
+function isFactionPlanNote(t){return !!factionTemplate(t)}
+function factionIntent(step){return factionTemplate(step)?.step||step}
+function factionPlotView(p){
+  const m=p?.factionId&&!p.rivalry&&factionTemplate(p.note);
+  if(!m)return p;
+  return {...p,note:m.step,next:p.next===m.legacyNext?'':p.next};
 }
 function factionNpc(name){return state?.npcs?.[factionNpcKey(state,name)]||null}
 function factionInScene(fid,who,parts){
@@ -9387,6 +9396,7 @@ function sanitizeFaction(raw,s){
   if(!raw||typeof raw!=='object')return null;
   const name=String(raw.name||'').trim().slice(0,20);
   const leader=String(raw.leader||'').trim().slice(0,20);
+  const seed=factionTemplate(raw.step);
   if(!name&&!leader)return null;
   const out={
     name:name||leader+'一系',
@@ -9397,8 +9407,8 @@ function sanitizeFaction(raw,s){
     power:0,
     attitude:FACTION_ATTITUDES.includes(raw.attitude)?raw.attitude:'观望',
     members:Array.isArray(raw.members)?raw.members.map(x=>String(x)).filter(Boolean).slice(0,12):[],
-    step:String(raw.step||'').slice(0,300),
-    stepNext:String(raw.stepNext||'').slice(0,200),
+    step:seed?.step||String(raw.step||'').slice(0,300),
+    stepNext:seed&&raw.stepNext===seed.legacyNext?'':String(raw.stepNext||'').slice(0,200),
     stepNow:raw.step&&Number.isSafeInteger(raw.stepNow)&&raw.stepNow>=0?raw.stepNow:null,
     esc:Math.max(0,Math.min(2,Math.floor(Number(raw.esc)||0))),
     hostileTurns:Array.isArray(raw.hostileTurns)?[...new Set(raw.hostileTurns.filter(t=>Number.isSafeInteger(t)&&t>=0))].slice(-9):[],
@@ -9431,6 +9441,10 @@ function factionLeaderCandidates(s){
 }
 function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → 派系账；缺成员从人物归属反推
   if(!s)return [];
+  for(const p of s.plots||[])if(p?.stage==='进行中'&&p.factionId){
+    const view=factionPlotView(p);
+    if(view!==p){p.note=view.note;p.next=view.next}
+  }
   const out=[];
   const add=raw=>{
     const f=sanitizeFaction(raw,s);
@@ -9603,7 +9617,7 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   if(!ready.length)return null;
   ready.sort((a,b)=>(Number(a.lastMove)||0)-(Number(b.lastMove)||0)); // 最久没动的一派先走
   const f=ready[0],mv=factionMovePick(f);
-  f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;f.stepNext=mv.next||'';
+  f.step=mv.step;f.stepLine=mv.line;f.stepGoal=mv.goal;f.stepNext='';
   f.stepNow=now; // 本旬当场演：事后只记反应，不立账、不进「要紧事」
   f.lastMove=now;f.lastMoveKind=mv.kind;
   meta.lastFactionMove=now;
@@ -9622,17 +9636,18 @@ function factionOpeningAgenda(s,allowed){
   const f=allowed&&currentFactionMove(s);
   if(!f)return '';
   const lead=activeFactionLeader(s,f);
-  return '\n【本轮派系来意】'+f.name+'由'+npcLifeName(lead,s)+'领衔，打算：'+f.step+
-    '。这一安排尚未发生。只写主控亲历或当面听见的第一步，按真实在场人员标 who。确由使者传话才标明 envoy。交代人、事与物件的由来，停在玩家可回应之处，不把计划当成已知的往事。';
+  return '\n【本轮派系来意】'+f.name+'由'+npcLifeName(lead,s)+'领衔，'+factionIntent(f.step)+
+    '。这是她的意图，尚未发生。按实有人物、交情、时地与所知写你亲历的第一步。没有前情便从见礼、询问或提议起，不编旧交、委托、旨意、凭据或得手结果。who 写当场人，确有使者才标 envoy；留给玩家回应。';
 }
 // 一步只跟随发出这份来意的场次。发言须可回到收尾前原行，旁人转述不能证明这派得手。
 function factionStepSnapshot(s,f){
   if(!f||currentFactionMove(s)!==f)return null;
-  return {f,who:activeFactionLeader(s,f),serial:f.stepNow,step:f.step,hostile:f.stepLine==='敌对'};
+  const who=activeFactionLeader(s,f);
+  return {f,name:f.name,who,actor:s.npcs?.[who],serial:f.stepNow,original:f.step,step:factionIntent(f.step),hostile:f.stepLine==='敌对'};
 }
 function sameFactionMove(s,ref){
-  return !!ref&&currentFactionMove(s)===ref.f&&ref.f.step===ref.step&&ref.f.stepNow===ref.serial&&
-    activeFactionLeader(s,ref.f)===ref.who;
+  return !!ref&&currentFactionMove(s)===ref.f&&ref.f.name===ref.name&&ref.f.step===ref.original&&ref.f.stepNow===ref.serial&&
+    (ref.f.stepLine==='敌对')===ref.hostile&&activeFactionLeader(s,ref.f)===ref.who&&s.npcs?.[ref.who]===ref.actor;
 }
 function settleFactionMove(s,ref,claim,rows,envoy){
   if(!sameFactionMove(s,ref))return false;

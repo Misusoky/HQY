@@ -7081,7 +7081,7 @@ const Game={
       else if(kind==='encounter'){opponent=who0;question=`与${who0}偶遇，依双方来意和交情回应眼下的话或举动。${lowRel?'生人照面可以只是打个招呼。':''}`}
       else{opponent=sceneCtx.envoy?sceneCtx.who:p.eventSource||sceneCtx.who;question=`按${opponent}眼下的来意和双方交情回应。${lowRel?'普通来往可以就此收住。':''}`}
       if(adj.rivalry)question='两派为「'+(adj.rivalry.r.cause||adj.rivalry.p.title)+'」起了争执。由双方各自回应，允许玩家询问、说合、明确相助、拒绝或改口。两人都听到并直接回应时用 scene.listeners 写两人，私话不能让另一方无故知晓。莫自动站队或判胜负。';
-      sceneCtx.brief={kind,question,stake,opponent,note:plot?String(plot.note||'').slice(0,120):'',source:p.eventSource||''};
+      sceneCtx.brief={kind,question,stake,opponent,note:plot?String(factionPlotView(plot).note||'').slice(0,120):'',source:p.eventSource||''};
       sceneCtx.plotId=plot?.id||'';
       sceneCtx.plotIds=plots.map(r=>r.id);
       sceneCtx.plotDirect=!!plot&&agenda.direct;

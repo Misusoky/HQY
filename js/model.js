@@ -192,7 +192,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
   // 剧情台账：指定原单的请求只留当场的记录。无指定范围的历史接口最多附五条已结旧事。
   if(Array.isArray(s.plots)){
     const privateCases=new Set((s.schemes||[]).filter(ordinaryScheme).map(sc=>sc.id).filter(Boolean));
-    const eligible=s.plots.filter(p=>(!scope||scope.has(p.id))&&p.stage!=='已归档'&&p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
+    const eligible=s.plots.map(factionPlotView).filter(p=>(!scope||scope.has(p.id))&&p.stage!=='已归档'&&p.id!==DESTINY_PLOT_ID&&!privateCases.has(p.id)&&!privateCases.has(p.schemeId)&&!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.note,p.next].some(retired));
     const done=retain(eligible.filter(p=>p.stage!=='进行中')).slice(-5);
     out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const c=Object.assign({},p,{note:String(p.note||'').slice(0,100),next:String(p.next||'').slice(0,90),tie:String(p.tie||'').slice(0,24)});
@@ -840,7 +840,7 @@ function buildSceneSystem(who,interaction=false,choice){
     world:{dynasty:w.dynasty,emperor:w.emperor?{name:w.emperor.name,age:w.emperor.age,traits:empPersonaOn?'':w.emperor.traits,persona:emperorPersonaText(state)}:null,factions:w.factions},
     activePlots:(state.plots||[]).filter(x=>x.stage==='进行中'&&!x.schemeId&&!x.rivalry&&x.id!==DESTINY_PLOT_ID&&
       scenePlotIncludes(sceneCtx,x.id)&&activeScenePlot(state,x.id)===x&&keep(x.who,x.actor,x.title,x.note,x.next))
-      .map(x=>({title:x.title,line:x.line,note:String(x.note||'').slice(0,100)})),
+      .map(x=>({title:x.title,line:x.line,note:String(factionPlotView(x).note||'').slice(0,100)})),
     address:(typeof sceneAddress==='function')?sceneAddress(who):null,
     castAddress:sceneCastAddress(state,who,sceneCtx?.cast),
     servant:(typeof servantSceneBrief==='function')?servantSceneBrief(who):null, // 本场若为自己的宫人：身份、差事、好感、已知道的来历
