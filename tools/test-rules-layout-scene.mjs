@@ -74,3 +74,19 @@ test('自定义布局只执行确认过的效果，不从反问和引文推断�
   assert.deepEqual(json("use('丁','silver')"),['silver','silver',56,38]);
   assert.equal(run("state.layoutResults.length"),3);
 });
+
+test('补回册命的旧案保留署名，公开稿和现场只按新位份核查人物，重新接卷不换人',async()=>{
+  const {run,json}=hearing();
+  await run(`state.npcs[helper].rank='正四品贵嫔';
+    const aid=layoutPerson(state,helper);
+    mark.facts.援助[0]={...aid,所为:'代递申辩'};
+    mark.facts.原案记录=layoutRecordFacts(null,[{称呼:npcLifeName(helper),所为:'代递申辩',points:LAYOUT_RULES.aid[0]}]);
+    const stale=JSON.stringify(good);
+    good.scene[0].text=good.scene[0].text.replace(helper,'柳贵嫔');
+    const requests=[];callModel=async q=>{requests.push(JSON.parse(q));return JSON.stringify(good)};
+    requestLayoutStory(state,mark,{controller:new AbortController()})`);
+  assert.deepEqual(json('[aid.称呼,aid.现称,requests.length,requests[0].已定事实.援助[0].称呼]'),['柳贵人','柳贵嫔',1,'柳贵嫔']);
+  assert.doesNotMatch(run('JSON.stringify(requests)'),/柳贵人/);
+  assert.throws(()=>run('parseLayoutStory(stale,mark,state)'));
+  assert.match(run('parse(good)'),/柳贵嫔/);
+});

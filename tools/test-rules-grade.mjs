@@ -223,3 +223,35 @@ test('皇后健康栏与诸人备注提及他人丧事、猜测令旨不动席�
   assert.deepEqual(json('top()'),['',0,false,'此人已废黜，无法拜访']);
   assert.equal(run('state.npcs[a].dead'),undefined);
 });
+
+test('旧册缺晋降标记时，按现位更新复姓人物，拜访上下文和宫谱同称，引用往事和原索引不变',()=>{
+  const {run,json}=setup();
+  run(`const who='闻人贵人',lady=state.npcs[who]=peer(who,'闻人韶','贵嫔');
+    me.rank=rankWithGrade('妃');
+    const current=()=>[npcLifeName(who),dispName(who),sceneAddress(who).iCall,
+      compactState(state,'请闻人贵嫔说两句').npcs[who].name,
+      npcFocusIds('见闻人贵嫔',state).has(who),courtNpcKey(state,'闻人贵嫔'),UI.npcCard(who).role];
+    const again=()=>state=normalizeState(JSON.parse(JSON.stringify(state)))`);
+  const expected=['闻人贵嫔','闻人贵嫔','闻人贵嫔','闻人贵嫔',true,'闻人贵人',run('lady.rank')];
+  assert.deepEqual(json('current()'),expected);
+  assert.equal(run("sceneNameNow('闻人贵人来了，当年还是闻人贵人。')"),'闻人贵嫔来了，当年还是闻人贵人。');
+  run('again();again()');
+  assert.deepEqual(json('current()'),expected);
+  assert.equal(run("state.npcs[who].name"),'闻人贵人');
+  assert.deepEqual(json("customActionPeople('闻人贵人')"),[]);
+  assert.deepEqual(json("customActionPeople('闻人贵嫔')"),['闻人贵人']);
+});
+test('独立署名不从临时补名推断，原后位、复姓、自定义后位和名字中的位号字不截错',()=>{
+  const {run,json}=setup();
+  run(`const listed='李更衣',key='莫妃';
+    state.npcs[key]=peer(listed,'','妃');
+    state.npcs.皇后上官氏=peer('皇后上官氏','','贵嫔');
+    state.npcs.周紫妃=peer('周紫妃','周紫妃','美人');
+    const names=()=>[npcLifeName(key),npcLifeName('皇后上官氏'),npcLifeName('周紫妃')];
+    const after=()=>{ensureNpcRealNames(state);return names()};`);
+  assert.deepEqual(json('names()'),['李更衣','上官贵嫔','周紫妃']);
+  assert.deepEqual(json('after()'),['李更衣','上官贵嫔','周紫妃']);
+  run(`state.courtTable=defaultCourtTable();state.courtTable.正一品.names=['元后'];
+    state.npcs.皇后上官氏=peer('皇后上官氏','上官秋水','皇后');`);
+  assert.equal(run("npcLifeName('皇后上官氏')"),'元后上官氏');
+});

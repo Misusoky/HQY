@@ -195,7 +195,7 @@ const UI={
       if(s.length>=2&&s.length<=12&&!/[，。、；：！？\s]/.test(s))set.add(s);
     };
     const npcs=state.npcs||{};
-    for(const k in npcs){const n=npcs[k]||{};add(k);add(n.name);add(n.realName);if(n.lifeArc?.rankChanged)add(dispName(k))}
+    for(const k in npcs){const n=npcs[k]||{};add(k);add(n.name);add(n.realName);if(isConsortNpc(k,n))add(npcLifeName(k))}
     const emp=state.world&&state.world.emperor;if(emp)add(emp.name);
     if(state.protagonist)add(state.protagonist.name);
     for(const it of (state.inventory||[]))add(it&&it.name);
@@ -309,40 +309,53 @@ const UI={
     $('#errModal').classList.add('on');
   },
   /* 旬首安排 */
-  courtDraftLabel(value,listener='',speechOnly=false){
-    const text=value.trim();
-    if(!text)return '';
-    const lead=speechOnly?null:openCourtLead(),move=lead?planCourtMove(text,listener):null;
-    const counsel=planCourtCounsel(text,listener,move);
-    if(counsel?.kind){
-      const what=move?.key?courtActionTitle(move.key):counsel.kind;
-      const target=counsel.rival&&({劝和:'与',激将:'对',请援:'替'})[counsel.kind];
-      const about=target?target+npcLifeName(counsel.rival)+(counsel.kind==='请援'?'说情':''):'';
-      return what+' · '+npcLifeName(counsel.who)+about+(move?.c?.item?' · '+move.c.item:'')+'，听不听要看交情和你的忌惮';
-    }
-    if(move?.c.kind==='free'&&move.key==='exposed')return courtSealWarning(move.c.item);
-    if(move?.c.kind==='free')return courtActionTitle(move.key)+' · '+move.c.item;
-    if(!lead||!courtSubjectMention(lead.c,text))return '';
-    if(!listener)return '涉及'+lead.c.item+'，是否出手以原案回执为准';
-    return /打听|想问|请问|[吗么？?]|听说|听闻|查清了|有眉目/.test(text)?'只接话 · 打听消息，不会动手':'只接话 · 未认出干预';
+  courtDraftOptions(){
+    if(!state||state.butterflyEnd||courtDetained()||disguiseActive(state))return [];
+    return courtActionOptions(state,'',true,true);
   },
-  focusCostLabel(value){
+  courtDraftLabel(value,options=this.courtDraftOptions()){
     const text=value.trim();
-    const hint=text&&this.courtDraftLabel(text);
-    return customEffortPreview(state.energy)+(hint?' · 若实际执行，'+hint:'');
+    if(!text||state.butterflyEnd||courtDetained()||disguiseActive(state))return '';
+    const notes=[];
+    // 名册只定位人物，题名只定位已读案卷。不要替玩家判定这句话是追问、否决还是命令。
+    const named=npcJournalEnabled()?customActionPeople(text).filter(id=>dialogueCounselReady(state,id)):[];
+    if(named.length)notes.push('可劝和、相助或示警 · '+named.map(id=>npcLifeName(id)).join('、')+'，听其本人回应');
+    const lead=openCourtLead();
+    const cases=new Set(options.filter(o=>o.subject&&text.includes(o.subject)).map(o=>o.caseId));
+    if(!cases.size&&lead&&!named.length)cases.add(lead.c.id);
+    for(const id of cases){
+      const rows=options.filter(o=>o.caseId===id);
+      const labels=[...new Set(rows.filter(o=>!o.sealed).map(o=>courtActionTitle(o.action)))];
+      if(labels.length)notes.push(rows[0].subject+'可办 · '+labels.join('、'));
+    }
+    return notes.join('。');
+  },
+  focusCostLabel(value,options=this.courtDraftOptions()){
+    const text=value.trim(),hint=this.courtDraftLabel(text,options);
+    // 完整输入物件名时，在实时读屏区读一次该物风险。固定提示仍保留所有其他封条。
+    const risks=this.focusRisks(text,options,true);
+    return [customEffortPreview(state.energy),hint,risks].filter(Boolean).join(' · ');
+  },
+  focusRisks(value,options,live){
+    const subjects=new Set(options.filter(o=>o.sealed&&o.subject&&value.trim().endsWith(o.subject)===live).map(o=>o.subject));
+    return [...subjects].map(courtSealWarning).join('。');
   },
   editFocus(text){
     this._focusDraft={owner:state,turn:state.turn,text};
-    $('#focusCost').textContent=this.focusCostLabel(text);
+    const options=this.courtDraftOptions();
+    $('#focusCost').textContent=this.focusCostLabel(text,options);
+    $('#focusRisks').textContent=this.focusRisks(text,options,false);
   },
   sheetFocus(){
     const draft=this._focusDraft;
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
+    const options=this.courtDraftOptions();
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
     return this.responseHtml()+(typeof LifeEndingUI!=='undefined'?LifeEndingUI.palace(state):'')+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
-        <textarea class="craftinsp" id="focusText" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
-        <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${this.focusCostLabel(value)}</div>
+        <textarea class="craftinsp" id="focusText" aria-describedby="focusCost focusRisks" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
+        <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${esc(this.focusCostLabel(value,options))}</div>
+        <div id="focusRisks" class="sheet-note">${esc(this.focusRisks(value,options,false))}</div>
         <div class="setbtns"><button class="btn btn-primary btn-paper" onclick="Game.customFocus()">安排下去</button></div>
       </section>${this.questCaseArchiveHtml()}`;
   },
@@ -2523,7 +2536,7 @@ const UI={
   npcCard(who){ // 人物行：本名为主（不变），身份（位份）为辅（会随升降变动）
     const n=(state.npcs||{})[who];
     if(!n)return{name:dispName(who),role:'只知名讳'};
-    const name=this.isEmperorId(who)?'帝':(n.realName||n.name||who);
+    const name=this.isEmperorId(who)?'帝':(n.realName||npcLifeName(who));
     let role=courtLabel(n.rank,who)||n.faction||'';
     if(n.topGrant?.office==='中宫'&&who===occupyingQueen(state)&&!role.includes('皇后'))role+=' · 中宫';
     if(role===name)role='';

@@ -1468,7 +1468,8 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 /* 内测设置里的只读暗流账，沿用原菜单高度与滚动区。 */
 .court-subject{font-size:.88em;letter-spacing:.08em;color:var(--emphasis);white-space:nowrap}
 .court-subject::after{content:' · ';color:var(--gold)}
-#focusText[data-court-sealed]:not(:placeholder-shown)+#focusCost{color:var(--emphasis);font-size:14px;line-height:1.65}
+#focusRisks:empty{display:none}
+#focusRisks,#focusText[data-court-sealed]:not(:placeholder-shown)+#focusCost{color:var(--emphasis);font-size:14px;line-height:1.65}
 .court-tidings,.court-route{display:flex;gap:4px 12px;flex-wrap:wrap;align-items:baseline}
 .court-tidings{margin:2px 0 4px}
 .court-tidings b,.court-thread,.court-choice b{color:var(--emphasis)}

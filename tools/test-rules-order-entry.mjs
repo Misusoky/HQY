@@ -45,3 +45,35 @@ for(const [stage,applied] of [['done',true],['withdrawn',false]]){
     assert.equal(run('visible.story'),run('shown[0]'));
   });
 }
+
+test('宫务草稿只列可选行动与已知风险，问句、否定、同名物件和不同措辞不改变封条回执',()=>{
+  const {run,json}=action();
+  run(`courtCase.moves.protect=true;
+    state.npcLife.currents.push({...courtCase,id:'另一份',moves:{protect:true},trail:courtCase.trail.slice()});
+    const stored=JSON.stringify(state);
+    planCourtMove=planCourtCounsel=()=>{throw Error('输入预览不能调用旧版判意')};
+    const preview=text=>{
+      UI.editFocus(text);
+      return [$('#focusCost').textContent,$('#focusRisks').textContent].filter(Boolean).join(' · ');
+    };`);
+  const labels=json(`['撕掉协理印','协理印怎么保管？','不要毁了协理印','只是有人谈起协理印','墨点可洗吗',''].map(preview)`);
+  for(const label of labels){
+    assert.equal(label.split('已有封条').length,2,label);
+    assert.match(label,/宠爱 .*→.*忌惮 .*→/);
+    assert.doesNotMatch(label,/只接话|未认出|已经毁去|已经扣除/);
+  }
+  assert.equal(run('JSON.stringify(state)===stored&&!reports.length'),true);
+  run('for(const c of courtCurrents())c.trail[0].heard=null');
+  assert.doesNotMatch(run("preview('协理印')"),/协理印|封条|露馅/);
+});
+test('人物草稿提示只核可见的当事人。已离宫、未相识和旧名都不能当成答应相助',()=>{
+  const {run}=action();
+  run(`npcJournalEnabled=()=>true;
+    planCourtMove=planCourtCounsel=()=>{throw Error('不判草稿')};
+    const hint=()=>UI.courtDraftLabel('请谢贵人不要再提上回的事。')`);
+  assert.match(run('hint()'),/可劝和、相助或示警.*谢贵人.*本人回应/);
+  for(const change of ["state.npcs[handler].known=false","state.npcs[handler].known=true;state.npcs[handler].rank='正四品贵嫔'",
+    "state.npcs[handler].rank='正五品贵人';state.npcs[handler].dead=true"]){
+    assert.doesNotMatch(run(change+';hint()'),/可劝和|请援|答应/,change);
+  }
+});

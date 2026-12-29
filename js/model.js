@@ -21,7 +21,7 @@ function npcFocusIds(msg,s,exits=storyExitAliases(s),speaker=dialogueFocus()){ /
   const focus=new Set(),names=new Map();
   for(const [id,n] of Object.entries(s?.npcs||{})){
     if(!n||exits.has(id)||npcStoryExit(s,id,n))continue;
-    for(const a of [id,n.name,n.realName,(s.courtTable||n.lifeArc?.rankChanged)?npcLifeName(id,s):'']){
+    for(const a of [id,n.name,n.realName,npcLifeName(id,s)]){
       const name=String(a||'').trim();
       if(!name)continue;
       if(!names.has(name))names.set(name,id);
@@ -250,7 +250,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
     const goalOf=(id,n)=>!belongs(id)||n.lifeArc?.rev||isEmperorInSave(s,id)?'':String(npcCurrentAim(s,id)).slice(0,100);
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
-      const a=n.lifeArc,name=s.courtTable||a?.rankChanged?npcLifeName(id,s):n.name;
+      const a=n.lifeArc,name=npcLifeName(id,s);
       const kin=familySisterBrief(id,s);
       const emperor=isEmperorInSave(s,id),usePersona=emperor&&s.world?.emperor?.persona;
       const publicLife={name,familyRole:kin?.role,office:a?.office,expecting:a?.pregnancy?.confirmed||undefined,disciplined:a?.penaltyUntil>s.turn||undefined,
@@ -641,7 +641,7 @@ function buildMessages(userMsg,opts){
   msgs.push({role:'user',content:String(userMsg)+(opts?.planTask||'')+'\n【格式】只输出一个完整 JSON 对象，不要输出任何 JSON 以外的文字。'});
   return msgs;
 }
-// 只有已明确的独立吩咐走短请求。会面、交涉与在办的差事沿用原来的场景和待办规则。
+// 旧版独立短行动回放。当前安排由 courtOrderBook 和 courtOrderReceipt 承接。
 function courtActionRequest(move,planTask,opts,adj,tasks,spy){
   if(move?.c.kind!=='free'||!opts?.freeAction||!['protect','destroy','exposed','warn','rescue'].includes(move.key)||
       opts.forceScene||opts._xunPop||opts._lifeOpening||opts.whoHint||opts._pendingWork||opts.leadIds?.length||
@@ -651,7 +651,7 @@ function courtActionRequest(move,planTask,opts,adj,tasks,spy){
   if(!last)return;
   const risk=move.key==='rescue'?'只到救治开始，病中人不能说话，不交代生死。':
     move.key==='warn'?'只到警信送达，不透露收信人此后的决定。':'';
-  const here=[fmtTime(),p.rank,state.location||state.world?.residence].filter(Boolean).join('　');
+  const here=[fmtTime(),courtLabel(p.rank),state.location||state.world?.residence].filter(Boolean).join('　');
   const user=here+'\n【已读公报】'+last.notice+'\n【你的行动】'+JSON.stringify(move.input)+
     '\n【本轮行动已判】'+move.fact+risk+(planTask||'')+'\n只交同一个 JSON，写眼下的一幕。';
   return {kind:'event',maxTokens:planTask?680:260,
@@ -747,7 +747,7 @@ function visitContextScope(s,scene,who,choice,interaction){
   const exits=storyExitAliases(s),aliases=new Map();
   for(const [id,npc] of Object.entries(s.npcs||{})){
     if(!npc)continue;
-    for(const raw of [id,npc.name,npc.realName,(s.courtTable||npc.lifeArc?.rankChanged)?npcLifeName(id,s):'']){
+    for(const raw of [id,npc.name,npc.realName,npcLifeName(id,s)]){
       const name=String(raw||'').trim();
       if(name.length<2)continue;
       if(!aliases.has(name))aliases.set(name,new Set());
@@ -2423,7 +2423,7 @@ function parseLayoutStory(raw,mark,s){
       layoutCastMismatch(p.reply,{},s))fail('只写说话时的神态');
     return p.reply;
   }
-  const f=mark.facts;
+  const f=layoutCurrentFacts(mark.facts);
   if(!f||p.purpose!==mark.purpose)fail('目的须沿用案卷');
   stage='正文不完整';
   // 新回包按结构核对，拒绝混用格式。旧式纯文本保留原有更严格的逐句复核，不能把段落对象降格重试。
@@ -2470,7 +2470,7 @@ function parseLayoutStory(raw,mark,s){
 async function requestLayoutStory(s,mark,job){
   const signal=job.controller.signal,help=['help','decline'].includes(mark.status);
   const system=help?'只写她开口前的眼神、语气或神色，十至三十字，句号结尾，不写人名、决定、台词或行动。只回一个 JSON 对象，三个字段各写一次。status、target 分别原样复制结果代码、对象，reply 写一句神态。':LAYOUT_SCENE_PROMPT;
-  const f=mark.facts,record=f?.原案记录,plan=!help&&f?layoutScenePlan(f):null;
+  const f=layoutCurrentFacts(mark.facts),record=f?.原案记录,plan=!help&&f?layoutScenePlan(f):null;
   const facts=record?{...f,你:{...f.你,姓名:undefined},即时数值变化:undefined,
     原案记录:{递状人:record.递状人||'未明'}}:f;
   const request=JSON.stringify({结果代码:mark.status,对象:mark.target,目的:mark.purpose,

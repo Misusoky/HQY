@@ -4199,7 +4199,7 @@ function hearCourtCounsel(row){
   if(row.journalFact)hearJournalNews(row,r.who);
 }
 
-// 旧档文本与打字时的风险预览。猜中也不能作为积案的提交凭据。
+// 仅保留旧版短行动的离线回放。当前输入预览、安排与会面不从原话猜行动。
 function planCourtMove(text,listener=''){
   if(!text||!courtCurrents().length||disguiseActive(state)||courtDetained()||state.butterflyEnd)return;
   const input=String(text).trim();
@@ -7761,9 +7761,20 @@ function layoutRecordFacts(accuser,helpers){
 }
 function layoutPerson(s,id){
   const n=s.npcs?.[id]||{},v=n.servant?servantAffinity(id,s):layoutRelation(s,id).value;
-  return {称呼:npcLifeName(id,s),身份:(n.rank&&courtLabel(n.rank,id,s))||n.servant?.job||'宫中人',当值:n.servant?.job||undefined,
+  // 原案署名和当前称呼分别留在本地。正文和发送清单只给当前称呼。
+  const filed=n.name||id,current=npcLifeName(id,s);
+  return {称呼:filed,...(current!==filed?{现称:current}:{}),身份:(n.rank&&courtLabel(n.rank,id,s))||n.servant?.job||'宫中人',当值:n.servant?.job||undefined,
     所属:n.known&&n.faction||undefined,与你:v<=-20?'交恶':v<0?'不睦':v>=40?'亲厚':v>0?'有往来':'平常',
     性情:n.known&&Array.isArray(n.profile?.traits)?n.profile.traits.slice(0,2):undefined};
+}
+function layoutCurrentFacts(f){
+  if(!f)return f;
+  const current=person=>{
+    if(!person?.现称)return person;
+    const {现称,...rest}=person;
+    return {...rest,称呼:现称};
+  };
+  return {...f,对手:current(f.对手),牵涉盟友:current(f.牵涉盟友),递话者:current(f.递话者),援助:f.援助?.map(current)};
 }
 function layoutKnownPast(s,id){
   if(!id)return [];
@@ -7833,7 +7844,7 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor,withoutProof,withoutAi
   if(reverse){
     const me=protagonistRankParts(s);
     facts.你.现称=consortTitleOf(s.protagonist.name,me.rank,me.epithet,s);
-    facts.原案记录=layoutRecordFacts(facts.对手.称呼,aid.map(a=>({称呼:npcLifeName(a.id,s),所为:a.role,points:a.points})));
+    facts.原案记录=layoutRecordFacts(id&&npcLifeName(id,s),aid.map(a=>({称呼:npcLifeName(a.id,s),所为:a.role,points:a.points})));
   }
   // 切断所有回指，核对正文时也只准使用明面上的称呼。
   const mark={status:receipt.status,target:reverse?'主控':receipt.name,purpose:receipt.purpose,
@@ -7863,7 +7874,7 @@ function localLayoutAid(aid,proof,decisive){
   }).join('')+(decisive&&groups.size>1?'若只凭你的话，这一问就要作结。几处回话一到，问帖又摊开了。':'');
 }
 function localLayoutStory(mark,d){
-  const f=mark.facts,won=mark.status==='success',opponent=f.对手.称呼,ally=f.牵涉盟友?.称呼;
+  const f=layoutCurrentFacts(mark.facts),won=mark.status==='success',opponent=f.对手.称呼,ally=f.牵涉盟友?.称呼;
   const trim=t=>String(t).replace(/[。！？\s]+$/,'');
   const proofMatters=f.胜负所系?.includes('证据'),aidMatters=f.胜负所系?.includes('援助');
   const proof=f.证据.map((e,i)=>{
@@ -9407,15 +9418,15 @@ function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系�
   const trait=normalizePersona((n.profile||{}).traits||[]).join('');
   const stance=/好胜|骄矜|果决|执拗|清傲/.test(trait)?'强硬':(/温厚|柔婉|淡泊/.test(trait)?'主和':'观望');
   const v=factionRelValue(id);
-  const f={name:uniqueFactionName((String(n.realName||n.name||'某').charAt(0)||'某')+'氏一系',state),leader:id,stance,
+  const f={name:uniqueFactionName(consortSurname(n.realName||n.name||'某')+'氏一系',state),leader:id,stance,
     goal:wlPick(['自立门户，不再看人脸色','把人手拢住，好在六宫里说得上话','与中宫别一别苗头']),
     power:factionPowerOf({leader:id,members:[]},state),attitude:factionAttitudeFrom(v,stance),
     members:[],step:'',stepLine:'支线',stepGoal:'',lastMove:0,lastMoveKind:'',
     notes:[{xun:fmtTime(),text:'自立一系'}],defunct:false};
   state.factions.push(f);
   n.faction=f.name;
-  chronicleAdd((n.name||id)+'自立一系：'+f.name);
-  addPending((n.name||id)+'自立一系，六宫格局有变；宜探她站哪一边');
+  chronicleAdd(npcLifeName(id)+'自立一系：'+f.name);
+  addPending(npcLifeName(id)+'自立一系，六宫格局有变；宜探她站哪一边');
   return f;
 }
 function sanitizeFaction(raw,s){
@@ -10231,17 +10242,44 @@ function npcLifeEligible(id,n=state.npcs?.[id],s=state){
   return isConsortNpc(id,n)&&mlFanActiveOf(s,id,n)&&!n.left&&!n.lifeArc?.dead&&
     !['离宫','已离宫','离宫为尼'].includes(n.status);
 }
+// 人物键、出生姓名均不随晋降而改。旧档可能只改了册命，尚无 rankChanged 足迹。
+function recordedConsortTitle(value){
+  if(typeof value!=='string'||!value||value.length>8)return '';
+  if(/^皇后(?:\p{Script=Han}{1,2}氏)?$/u.test(value))return '皇后';
+  const t=rankTitleOf(value);
+  if(!t||!value.endsWith(t))return '';
+  const before=value.slice(0,-t.length);
+  return before.length<2||before.length===2&&consortSurname(value)===before?t:'';
+}
+function npcTitleFromRank(s,id,n){
+  if(!n?.rank||!isConsortNpc(id,n))return '';
+  const rank=rankTitleOf(n.rank);
+  if(!n.lifeArc?.rankChanged&&!n.rankEpithet&&!s.courtTable){
+    const recorded=n.name||id;
+    if(recorded===n.realName&&!RANK_ORDER.includes(recorded))return '';
+    const old=recordedConsortTitle(recorded);
+    if(!old||!rank||old===rank)return '';
+    // 旧案另有署名，两种头衔不同姓时不能把署名首字猜成姓。读档也会自动补本名，不能拿它倒证旧署名。
+    if(recorded!==id&&recordedConsortTitle(id)&&consortSurname(recorded)!==consortSurname(id))return '';
+  }
+  const name=String(n.realName||n.name||id);
+  const family=!n.realName&&name.match(/^皇后(\p{Script=Han}{1,2})氏$/u)?.[1];
+  if(s.courtTable&&rank==='皇后'){
+    const surname=family||(n.realName?consortSurname(n.realName):'');
+    return courtLabel('皇后',id,s)+(surname?surname+'氏':'');
+  }
+  if(!n.rankEpithet&&RANK_ORDER.includes(name))return rankWithoutGrade(courtLabel(n.rank,id,s));
+  return consortTitleOf(family?family+'氏':name,n.rank,n.rankEpithet||'',s,id);
+}
 function npcLifeName(id,s=state){
   if(typeof Romance!=='undefined'&&Romance.isId(id))return Romance.label(s,id);
   const n=s.npcs?.[id];
   if(!n)return id;
-  // 旧档 name 本身可能是正式称谓；只在有实际册命、封号或本档自定义表时重算。
-  if(!n.lifeArc?.rankChanged&&!n.rankEpithet&&!(s.courtTable&&isConsortNpc(id,n)))return n.name||id;
-  if(s.courtTable&&rankTitleOf(n.rank)==='皇后')return courtLabel('皇后',id,s)+(n.realName||'').slice(0,1)+'氏';
-  const title=consortTitleOf(n.realName||n.name||id,n.rank,n.rankEpithet||'',s,id);
+  const title=npcTitleFromRank(s,id,n);
+  if(!title||title===n.name||!n.realName)return title||n.name||id;
   const clash=Object.entries(s.npcs).some(([other,x])=>x&&other!==id&&
-    (other===title||x.name===title||x.realName===title||((x.lifeArc?.rankChanged||s.courtTable&&isConsortNpc(other,x))&&consortTitleOf(x.realName||x.name||other,x.rank,x.rankEpithet||'',s,other)===title)));
-  return clash?n.realName||id:title;
+    (other===title||x.name===title||x.realName===title||npcTitleFromRank(s,other,x)===title));
+  return clash?n.realName:title;
 }
 // 引荐是日间相见，不占翻牌；模型只演是否应允，不能直接改宠爱、忌惮或位份。
 function dialogueGiftStock(text,keepsake=false){
@@ -21384,7 +21422,7 @@ function sceneNameNow(text,s=state){
     if(!n||!isConsortNpc(id,n))continue;
     const label=npcLifeName(id,s);
     current.add(label);
-    if(!n.lifeArc?.rankChanged&&!s.courtTable)continue;
+    if(!npcTitleFromRank(s,id,n))continue;
     for(const from of [id,n.name,n.lifeArc?.previousTitle])if(from!==n.realName)remember(from,label);
   }
   for(const [old,label] of aliases){

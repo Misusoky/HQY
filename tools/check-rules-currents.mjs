@@ -94,5 +94,26 @@ await checkMobile(async({page,tap,width,height,inside})=>{
   await page.waitForFunction(()=>phase==='FOCUS_SELECT');
   assert.deepEqual(await evaluate(()=>[courtCurrents().at(-1).trail.length,state.npcLife.news.length,
     !!document.querySelector('#palaceNewsModal.on'),state.npcLife.briefingReadTurn]),[1,0,false,16]);
+  const stored=await evaluate(()=>{
+    for(const key of ['宫务','宫务/行事','宫务/自由出手','宫务/封条'])localStorage.setItem('hqy.guide.'+key,'1');
+    const c=courtCurrents().at(-1);c.moves.protect=true;
+    return [state.protagonist.silver,state.energy,c.trail.length,c.moves];
+  });
+  await tap('button.tab[data-tab="宫务"]:visible');
+  const draft=page.locator('#focusText');
+  await draft.waitFor();
+  if(await guides.isVisible())await tap('.guide-close');
+  for(const text of ['','毁掉女学花名册','女学花名册由谁收着？','先别动，等我回来再说。']){
+    await draft.fill(text);
+    const cost=await page.locator('#focusCost').innerText(),risk=await page.locator('#focusRisks').textContent();
+    assert.equal((cost+risk).split('已有封条').length,2,'只显示一份封条风险');
+    assert.doesNotMatch(cost,/未认出|只接话|已经扣除/);
+    await inside('#focusCost');
+    if(risk)await inside('#focusRisks');
+    assert.deepEqual(await evaluate(()=>{
+      const c=courtCurrents().at(-1);
+      return [state.protagonist.silver,state.energy,c.trail.length,c.moves];
+    }),stored);
+  }
   console.log(width+'×'+height,result.mode,result.via,'同旬一次，指引、未读刷新、签收、再读档通过');
 });

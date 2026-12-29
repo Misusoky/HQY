@@ -317,18 +317,14 @@ function copyCurrentToSlot(key){ // 未进入对局时（state 为空），把�
 function loadFromSlot(key){
   try{restoreSave(readSave(JSON.parse(localStorage.getItem(key))));return true}catch(e){return false}
 }
-const HAREM_TITLE_WORDS=['皇贵妃','贵妃','贵嫔','昭仪','昭容','昭媛','修仪','修容','修媛','充仪','充容','充媛','贤妃','良妃','淑妃','德妃','妃','嫔','贵人','美人','才人','宝林','常在','答应','选侍','更衣','采女','官女子'];
-function npcRealName(n,used){ // 旧档里「姓+位份」的称谓补一个稳定本名；已是本名的原样返回
-  const raw=String(n&&n.name||'').trim();
-  if(!raw)return '';
-  let surname='';
-  const q=raw.match(/^皇后(.+?)氏$/);
-  if(q)surname=q[1];
-  if(!surname)for(const t of HAREM_TITLE_WORDS){
-    if(raw.length>t.length&&raw.endsWith(t)){surname=raw.slice(0,-t.length);break}
-  }
+function npcRealName(n,used){ // 旧档「姓+位份」共用现称识别，保留复姓及未登记为妃嫔的人名。
+  const raw=String(n?.name||'').trim();
+  if(!raw||!isConsortNpc(raw,n))return raw;
+  const title=recordedConsortTitle(raw);
+  if(!title)return raw;
+  const surname=raw.match(/^皇后(\p{Script=Han}{1,2})氏$/u)?.[1]||raw.slice(0,-title.length);
   const pool=(typeof WORLD_LIB!=='undefined'&&Array.isArray(WORLD_LIB.givenNames))?WORLD_LIB.givenNames:[];
-  if(!surname||surname.length>1||!pool.length)return raw;
+  if(!surname||!pool.length)return raw;
   const start=hashStr('npc:'+raw)%pool.length;
   for(let k=0;k<pool.length;k++){
     const cand=surname+pool[(start+k)%pool.length];
@@ -373,7 +369,7 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   if(bestN){s.npcs=JSON.parse(JSON.stringify(best));return bestN}
   const npcs=s.npcs||(s.npcs={}),world=s.world||{},rels=(s.relationships&&typeof s.relationships==='object'&&!Array.isArray(s.relationships))?s.relationships:{};
   const add=(name,rank,known=true)=>{name=String(name||'').trim();if(name&&!npcs[name])npcs[name]=recoveredNpcShell(name,rank,known)};
-  const rankOf=name=>{name=String(name||'');if(/皇后/.test(name))return'皇后';return HAREM_TITLE_WORDS.find(t=>name.includes(t))||''};
+  const rankOf=recordedConsortTitle;
   add('皇帝','皇帝');
   if(world.dowager)add('太后','太后');
   const heirs=Array.isArray(s.heirs)?s.heirs:[];
