@@ -1021,7 +1021,7 @@ function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（
   if(!it)return it;
   const cat=SHOP_CATALOG[it.name];
   if(!cat)return it;
-  if(cat.usable===false)it.usable=false;
+  if(cat.usable===false||cat.mode==='guard')it.usable=false;
   else if(cat.kind==='consumable'&&shopModeOf(it.name)!=='guard')it.usable=true; // 商城消耗品都能在行囊里点用；自动触发的护身物除外
   if(cat.kind!=='durable')return it;
   it.durable=true;it.usable=false;it.pawnable=false;
@@ -1049,7 +1049,8 @@ function materialBagOf(it){ // 小块布与绣线归绣物
   return 'embroidery'; // 认不出细类的杂料归绣物，也有归处
 }
 function isPointShopProp(it){
-  return !!it&&(it.src==='商城购入'||(!it.crafted&&!it.mat&&!it.cook&&Object.hasOwn(SHOP_CATALOG,it.name)));
+  return !!it&&!it.crafted&&!it.mat&&!it.cook&&!it.plotId&&!it.keepsake&&!it.pieceId&&!it.heqinRelic&&!it.hiddenFormula&&!it.rankGift&&
+    (it.src==='商城购入'||Object.hasOwn(SHOP_CATALOG,it.name));
 }
 // 「饰物」里也有摆件、纸鸢等。梳妆只取首饰，御赐等不可送人的首饰仍能自用。
 function isOrnament(it){
@@ -1144,7 +1145,7 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
     }else{
       if(typeof it.usable!=='boolean')it.usable=guessUsable(it.name,it.note);
       if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);
-      applyShopCatalog(it);
+      if(isPointShopProp(it))applyShopCatalog(it);
     }
   }
   it.bag=itemBagOf(it);
@@ -1209,7 +1210,7 @@ function storyStock(raw){
   if(!raw||typeof raw.name!=='string'||!raw.name.trim()||Array.isArray(raw))return null;
   const name=raw.name.trim(),count=raw.count??raw.quantity??raw.qty??1;
   if(raw.count===null||!Number.isSafeInteger(count)||!count||raw.quantity!==undefined&&raw.quantity!==count||
-    raw.qty!==undefined&&raw.qty!==count||isPointShopProp({...raw,name})||raw.rankGift||raw.pieceId||
+    raw.qty!==undefined&&raw.qty!==count||Object.hasOwn(SHOP_CATALOG,name)||raw.src==='商城购入'||raw.rankGift||raw.pieceId||
     raw.keepsake||raw.heqinRelic||raw.hiddenFormula||raw.crafted||raw.cook||raw.durable||raw.displayed||raw.equipped||
     ['__proto__','prototype','constructor'].includes(name))return null;
   if(Object.values(RANK_GIFTS).some(g=>g.name===name||raw.note==='晋位 · '+g.grade))return null;

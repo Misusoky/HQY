@@ -5834,8 +5834,8 @@ const Game={
     if(contact&&!opts?.envoy)msg+=PalaceBonds.brief(state,npcVisitKey(contact));
     if(opts?.hostGuest)msg+=visitCourtesyBrief(state,canonicalSceneWho(opts.hostGuest)||opts.hostGuest); // 交情不到的人：不得先开口请主控帮忙
     if(soldNotes.length){msg+=`\n另：主控已将 ${soldNotes.join('、')} 典卖换银（银两已自行囊前端结算，请在世界后台与传闻中承接，勿重复发银）。`}
-    const gear=(state.inventory||[]).filter(x=>x&&x.durable&&x.equipped!==false&&Number(x.count)>0);
-    if(gear.length)msg+='\n随身物：'+gear.map(x=>x.name).join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
+    const gear=[...SHOP_GUARDS,'替身纸人'].filter(name=>guardOn(name,state));
+    if(gear.length)msg+='\n随身物：'+gear.join('、')+'。护身的触发与消耗均由前端结算；不要自行触发、扣道具或写成永久免疫。';
     const ordinaryVisitRequested=!!(opts?.visitId||opts?.socialAppointment||opts?.meetWho||opts?.displayGuest)&&
       (!opts?._npcLifeVisitor||!!opts.arrival)&&!opts?._pendingWork&&!opts?._schemePop;
     const mode=opts?.mode&&opts?.leadIds?{...opts.mode,ids:opts.leadIds}:opts?.mode;
@@ -6158,8 +6158,9 @@ const Game={
       (!visitPlan||visitPlanCurrent(owner,id,opts.visitKind||'visit',visitPlan))&&
       (!opts?.gardenWalk||courtItemTargets(owner,'择人').includes(id))&&
       (!opts?.incense||courtItemTargets(owner,'迷香').includes(id))));
-    const canUse=()=>(!opts?.incense||incenseStock(owner,used))&&state.inventory.includes(used)&&used.count>0&&used.usable!==false&&
-      !used.displayed&&!used.durable&&(!opts.foodFx||Number(state.energy)<ENERGY_MAX);
+    const stock=used&&JSON.stringify(used);
+    const canUse=()=>inventoryUseKind(owner,used)===(opts?.incense?'incense':opts?.foodFx?'food':'scene')&&
+      JSON.stringify(used)===stock&&(!opts?.foodFx||Number(owner.energy)<ENERGY_MAX);
     const openingForm=adj.fest?'banquet':
       (opts?.visitId||opts?._pendingWork||opts?.socialAppointment)&&!adj.schemeFire?.length&&!adj.empDue&&!adj.due?.length&&!adj.overdue?.length?'appointment':'';
     const storyAction=adj.fest?'banquet':opts?._pendingWork?'pending':opts?.visitId||opts?.socialAppointment?'visit':'';
@@ -9882,7 +9883,7 @@ const Game={
   },
   toggleEquip(i){ // 长期之物：启用（随身佩戴）／收存（停用效用）；不耗件数、不占回合
     const it=state.inventory?.[i];
-    if(!it?.durable||!heldItemVisible(state,it)||it.plotId||it.hiddenFormula||it.heqinRelic)return;
+    if(phase!=='FOCUS_SELECT'||inventoryUseKind(state,it)!=='equip')return;
     it.equipped=!(it.equipped!==false);
     syncActionState();
     toast(it.equipped?`「${it.name}」已随身启用`:`「${it.name}」已收存，效用暂停`);
@@ -10854,29 +10855,22 @@ const Game={
   /* 行囊 */
   useItem(i){
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
-    const it0=state.inventory?.[i];
-    if(!heldItemVisible(state,it0)||it0.plotId||it0.keepsake||it0.pieceId||it0.heqinRelic||it0.rankGift)return;
-    if(it0.craftFx==='quiet'||it0.craftFx==='guest'){
-      const result=lightCraftScent(it0);
+    const it=state.inventory?.[i],use=inventoryUseKind(state,it);
+    if(!use||use==='mind'||use==='auto'||use==='equip')return;
+    if(use==='scent'){
+      const result=lightCraftScent(it);
       if(!result)return;
-      if(result.used){UI.closeSheet();logXunAction('点香·'+it0.name);syncActionState();UI.updateStatusbar();}
+      if(result.used){UI.closeSheet();logXunAction('点香·'+it.name);syncActionState();UI.updateStatusbar();}
       toast(result.note,3200);
       return;
     }
-    if(it0.hiddenFormula&&it0.usable!==false){
-      this.openTargetPick(i,it0.name,'密用');
-      return;
-    }
-    if(SHOP_INSTANT.has(it0.name)){this.useInstant(i);return} // 即时之物：前端即结，不占本旬、不耗精力
+    if(use==='formula'){this.openTargetPick(i,it.name,'密用');return}
+    if(use==='instant'){this.useInstant(i);return}
     if((state.energy??0)<0){this.collapse();return}
-    const it=it0;
-    if(it.durable){toast('长期之物无需使用：在详情页启用／收存即可');return}
-    if(it.usable===false){toast('此物不能使用');return}
-    if(it.name==='易容膏'){toast('此道具已移除');return}
-    if(it.name==='迷魂香'){this.openIncensePick(i);return} // 先择人：香要对人用
-    if(it.name==='移性符'){this.openShiftCharm(i);return} // 系统道具：本地改写帝设，不占回合、不耗精力、不走模型
-    if(it.name==='邂逅笺'){this.openMeetPick(i);return} // 指定下次园中偶遇：择人后才耗笺，不占回合、不耗精力
-    const food=itemKindOf(it)==='food';
+    if(use==='incense'){this.openIncensePick(i);return}
+    if(use==='shift'){this.openShiftCharm(i);return}
+    if(use==='meet'){this.openMeetPick(i);return}
+    const food=use==='food';
     if(food&&(state.energy??0)>=ENERGY_MAX){toast('精力已满，这口吃食先留着');return}
     const foodFx=food?{
       name:it.name,
@@ -10890,7 +10884,7 @@ const Game={
     if(!Number.isSafeInteger(remaining)||remaining<0)return;
     const label=food?`吃用「${it.name}」`:`使用「${it.name}」`;
     const cost=food?0:focusEnergyCost('使用道具');
-    const cat=SHOP_CATALOG[it.name];
+    const cat=isPointShopProp(it)&&SHOP_CATALOG[it.name];
     const fxNote=cat?`此物效用：${cat.fx}`:(it.effect?`此物效用：${it.effect}${Array.isArray(it.traits)&&it.traits.length?`（特质：${it.traits.join('、')}；品质：${it.quality||'—'}）`:''}`:'');
     UI.closeSheet();
     const tail=`（${gone?'已用尽':'尚余 '+remaining+' 件'}${it.note?'；'+it.note:''}）。${fxNote}`;

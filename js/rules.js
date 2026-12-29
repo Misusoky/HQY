@@ -676,6 +676,27 @@ function heldItemVisible(s,it){
   return !!it?.name&&s?.inventory?.includes(it)&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
     !it.displayed&&!it.pawned&&Keepsakes.canMove(s,it);
 }
+// 同一原件的行囊标签、可点动作和异步交割都走这里。旧档无来源的商城道具仍可使用。
+function inventoryUseKind(s,it){
+  if(!heldItemVisible(s,it)||it.plotId||it.keepsake||it.pieceId||it.heqinRelic||it.rankGift||it.mat||it.name==='出宫腰牌')return '';
+  if(it.hiddenFormula)return heldFormula(it,s)?'formula':'';
+  if(it.durable)return !it.cook&&!it.crafted?'equip':'';
+  if(it.equipped)return '';
+  if(it.crafted&&it.craftFx){
+    return it.category==='香'&&it.usable!==false&&['quiet','guest'].includes(it.craftFx)?'scent':'';
+  }
+  if(isPointShopProp(it)){
+    if(it.name==='读心笺')return courtConsumable(it,it.name)?'mind':'';
+    if(shopModeOf(it.name)==='guard')return it.name==='替身纸人'&&guardReady(it,it.name)?'auto':'';
+    if(!courtConsumable(it,it.name))return '';
+    if(SHOP_INSTANT.has(it.name))return 'instant';
+    if(it.name==='迷魂香')return 'incense';
+    if(it.name==='移性符')return 'shift';
+    if(it.name==='邂逅笺')return 'meet';
+  }
+  if(it.usable===false||it.name==='易容膏')return '';
+  return itemKindOf({...it})==='food'?'food':'scene';
+}
 function pendingDeliveryChoices(delivery,s=state){
   if(!delivery||delivery.invalid)return [];
   const {kind,name}=delivery;
@@ -6217,22 +6238,30 @@ function schemeMetaOf(){return state.schemeMeta=state.schemeMeta||{lastSpawn:-99
 function courtConsumable(it,name){
   return !!it&&it.name===name&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
     !it.displayed&&!it.pawned&&!it.durable&&!it.plotId&&!it.pieceId&&!it.keepsake&&!it.heqinRelic&&
-    !it.hiddenFormula&&!it.crafted&&!it.cook&&!it.mat&&(name==='读心笺'||it.usable!==false);
+    !it.rankGift&&!it.equipped&&!it.hiddenFormula&&!it.crafted&&!it.cook&&!it.mat&&(name==='读心笺'||it.usable!==false);
+}
+function guardReady(it,name){
+  if(!it||it.name!==name||it.equipped===false||it.pawned||it.displayed||it.plotId||it.pieceId||it.keepsake||
+    it.heqinRelic||it.rankGift||it.hiddenFormula||it.crafted||it.cook||it.mat)return false;
+  if(it.count!=null&&(!Number.isSafeInteger(Number(it.count))||Number(it.count)<=0))return false;
+  // 早期护身物未存 durable、count 的仍按原单件处理。纸人是自动耗用，缘符须已佩戴且不消耗。
+  if(name==='替身纸人')return !it.durable;
+  return SHOP_GUARD_SET.has(name)&&(name==='子嗣缘符'?!!it.durable&&it.count!=null:it.durable!==false);
 }
 function guardItem(name,s=state){
   const slips=name==='读心笺'||name==='邂逅笺';
-  return (Array.isArray(s?.inventory)?s.inventory:[]).find(it=>slips?courtConsumable(it,name):
-    it&&it.name===name&&!it.pawned&&!it.displayed&&!it.plotId&&!it.pieceId&&it.durable!==false&&it.equipped!==false&&
-    (it.count==null||Number.isSafeInteger(Number(it.count))&&Number(it.count)>0));
+  return (Array.isArray(s?.inventory)?s.inventory:[]).find(it=>slips?courtConsumable(it,name):guardReady(it,name));
 }
 function guardOn(name,s=state){return !!guardItem(name,s)}
 function guardSpend(name,s=state){
+  if(name==='子嗣缘符')return false;
   const it=guardItem(name,s);if(!it)return false;
   const left=(Number(it.count)||1)-1;
   if(left<=0)s.inventory.splice(s.inventory.indexOf(it),1);else it.count=left;
   return true;
 }
-function poisonGuard(s=state){return ['避毒珠','玉髓杯'].find(name=>guardOn(name,s))}
+function substituteGuard(s=state){return guardOn('替身纸人',s)?'替身纸人':''}
+function poisonGuard(s=state){return ['避毒珠','玉髓杯'].find(name=>guardOn(name,s))||substituteGuard(s)}
 const LOW_PROFILE_EVADE=0.35;
 const SCHEME_METHODS=[
   {id:'medicine',name:'药食手脚',target:'子嗣',fire:'在你的药食里做了手脚，要你病得说不出话，或动了胎气',
@@ -7142,8 +7171,9 @@ function openResponse(sc,host=null){
   if(level===3)schemeMetaOf().lastHighTurn=turn;
   const r=sc.response={kind,source,interest:host?.interest,...goal,aid:[],evidence:[],checked:[],prepared:!!sc.exposed};
   // 能直接挡险时留着耳报铃。读档只恢复已记下的示警，不再消耗。
+  sc.severity=level;
   if(!r.prepared&&!responseProtected(s,sc)&&guardSpend('耳报铃',s))r.prepared=r.bellUsed=true;
-  sc.stage='发难';sc.severity=level;sc.firedTurn=turn;sc.fireAt=now;sc.clueShown=true;sc.target=d.target;
+  sc.stage='发难';sc.firedTurn=turn;sc.fireAt=now;sc.clueShown=true;sc.target=d.target;
   sc.id||='sc-'+now+'-'+s.schemes.indexOf(sc);
   // 开案只固定种子，才华、名望与查证等到旬末再代入。改名也不会改点数。
   r.seed=layoutSeed(s,sc.id,turn);
@@ -7318,9 +7348,14 @@ function responseDamage(s,sc){
 }
 function responseProtected(s,sc){
   const {purpose,kind}=sc.response;
-  if(purpose==='health'&&poisonGuard(s))return poisonGuard(s);
+  if(purpose==='health'){
+    const poison=poisonGuard(s);
+    if(poison&&poison!=='替身纸人')return poison;
+  }
   if(kind==='frame'&&guardOn('藏锋匣',s))return '藏锋匣';
-  return sc.severity<=2&&['fear','silver'].includes(purpose)&&guardOn('免罪金牌（小）',s)?'免罪金牌（小）':'';
+  const minor=sc.severity<=2&&['fear','silver'].includes(purpose);
+  if(minor&&guardOn('免罪金牌（小）',s))return '免罪金牌（小）';
+  return purpose==='health'||kind==='frame'||minor?substituteGuard(s):'';
 }
 function responseAccuser(sc,s=state){
   return sc.response.identified?npcLifeName(sc.who,s):'未明';
@@ -8297,7 +8332,7 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
     if(sc.stage==='发难'){
       if(fire.length)continue; // 一场只交给主持人一个发难，其他条目没有出场，不记成玩家漏办。
       if(sc.firedTurn==null){
-        const ward=sc.method==='medicine'?poisonGuard():sc.method==='frame'&&guardOn('藏锋匣')?'藏锋匣':null;
+        const ward=sc.method==='medicine'?poisonGuard():sc.method==='frame'?(guardOn('藏锋匣')?'藏锋匣':substituteGuard()):null;
         if(ward&&guardSpend(ward)){
           sc.done=true;sc.stage='已了';sc.result='ward';sc.resolvedTurn=state.turn;
           const text=ward+'挡下了一次暗算，已耗去一件。';
@@ -8306,7 +8341,8 @@ function adjudicateSchemes(now){ // 只读裁决：给提示词添块、给前�
           npcLifeIssue('本宫','护身/'+sc.id,text);
           continue;
         }
-        if(!sc.bellUsed&&guardSpend('耳报铃')){sc.bellUsed=true;sc.exposed=true;npcLifeIssue('本宫','护身/'+sc.id,'耳报铃替你示警一次，已耗去一件。');}
+        if(!sc.bellUsed&&!((sc.severity||1)<=2&&['名声','位份','财物'].includes(sc.target)&&
+          (guardOn('免罪金牌（小）')||substituteGuard()))&&guardSpend('耳报铃')){sc.bellUsed=true;sc.exposed=true;npcLifeIssue('本宫','护身/'+sc.id,'耳报铃替你示警一次，已耗去一件。');}
         if(sc.bellUsed)lines.push(schemeBellLine(sc));
       }
       if(sc.firedTurn==null){fire.push(sc);lines.push(schemeFireLine(sc))}
@@ -8355,6 +8391,10 @@ function applySchemeCost(sc,factor){ // factor=1 全损，0.5 折半；只动真
     toast('免罪金牌替你挡下这一桩小过，金牌碎了',4200);
     chronicleAdd('免罪金牌挡下一桩小过');
     return ['免罪金牌挡下此劫（已碎）'];
+  }
+  if(k>=1&&sev<=2&&!sc.bellUsed&&['名声','位份','财物'].includes(sc.target)&&guardSpend('替身纸人')){
+    chronicleAdd('替身纸人挡下一桩小过');
+    return ['替身纸人挡下此劫（已焚）'];
   }
   if(k>=1)ch.push(schemeDefeat(sc));
   const rel=state.relationships||{};
@@ -14070,7 +14110,7 @@ function favorOf(who){
   return Number.isFinite(n)?n:0;
 }
 function nightCharmActive(){ // 子嗣缘符：佩戴中才有效（长期之物 equipped!==false）
-  return (state.inventory||[]).some(it=>it&&it.name==='子嗣缘符'&&it.durable&&it.equipped!==false&&(Number(it.count)||0)>0);
+  return guardOn('子嗣缘符');
 }
 function chamberFavorKey(){return emperorRelKeyIn(state)}
 function chamberFavor(){return favorOf(chamberFavorKey())}
@@ -15970,18 +16010,13 @@ function customActionCharge(s,input,work,courtAction){
   if(!courtAction&&q&&input.includes(q)&&typeof work.kind==='string'&&Object.hasOwn(FOCUS_EFFORT,work.kind)){
     // 用物须点明手边原件。分类只决定这一轮精力，不替行囊的专用入口扣物或发动效果。
     if(work.kind!=='用物'||typeof work.item==='string'&&work.item.trim()&&q.includes(work.item)&&
-      (s.inventory||[]).filter(it=>it?.name===work.item&&looseActionProp(s,it)).length===1)kind=work.kind;
+      (s.inventory||[]).filter(it=>it?.name===work.item&&inventoryUseKind(s,it)==='scene').length===1)kind=work.kind;
   }
   const cost=focusEnergyCost(kind);
   return {kind,cost,label:focusEffortReceipt(kind)};
 }
 function focusEffortReceipt(kind){
   return typeof kind==='string'&&Object.hasOwn(FOCUS_EFFORT,kind)?kind+' · 精力 -'+focusEnergyCost(kind):'';
-}
-function looseActionProp(s,it){
-  return heldItemVisible(s,it)&&!it.plotId&&!it.keepsake&&!it.pieceId&&!it.heqinRelic&&!it.rankGift&&!it.durable&&
-    it.usable!==false&&!it.hiddenFormula&&!it.craftFx&&!SHOP_INSTANT.has(it.name)&&itemKindOf(it)!=='food'&&
-    !['易容膏','迷魂香','移性符','邂逅笺'].includes(it.name);
 }
 function customActionPeople(text,s=state){ // 仅检索现称、真名所指唯一的在册人，不按先后选交谈对象
   const maids=new Set(s.protagonist?.maids||[]);
@@ -19158,7 +19193,7 @@ const SHOP_CATALOG = {
   '替身纸人': {kind:'consumable', mode:'guard', cost:65,
     desc:'剪纸成人形，以指尖血点目，眉目与你相似。',
     usage:'贴身收好，不言不动，祸起时它代你受过；挡过即焚。',
-    fx:'自动替身：挡一次暗算或小祸（毒、针、坠物、顶罪皆可）。'},
+    fx:'自动挡一次药食暗害、栽赃或小过的损失。能用专门护身物时先用它，纸人留到下次。'},
   '小还丹': {kind:'consumable', mode:'instant', cost:60,
     desc:'龙眼大的一丸丹药，色如蜜珀，有价无市。',
     usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。气血在 30 以上时不必用它。',

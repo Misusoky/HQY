@@ -2843,12 +2843,13 @@ const UI={
     const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
-      const ftag=bagPane==='food'?'<span class="itag on">可食</span>':
+      const use=inventoryUseKind(state,it);
+      const ftag=bagPane==='food'&&use==='food'?'<span class="itag on">可食</span>':
         typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it)?'<span class="itag on">可梳妆</span>':'';
       const srcTag=bagPane==='story'||rankGiftOf(it)?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
       const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
-      const specialUse=!!(SHOP_CATALOG[it.name]&&SHOP_CATALOG[it.name].usable===false);
-      const useTag=(matTab||bagPane==='prop')?(it.mat?'':(it.usable?'<span class="itag on">可使用</span>':(specialUse?'<span class="itag on">人物谱使用</span>':''))):'';
+      const useTag=(matTab||bagPane==='prop')&&use&&use!=='equip'?
+        '<span class="itag on">'+(use==='mind'?'人物谱使用':use==='auto'?'自动护身':'可使用')+'</span>':'';
       const tags=bagPane==='fabric'&&typeof Wardrobe!=='undefined'?Wardrobe.tagsOf(it):null;
       const sub=bagPane==='fabric'?(tags?tags.color:'颜色未明')
         :bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
@@ -2970,23 +2971,24 @@ const UI={
       ${canDress?'<p>专属发式 · '+esc(gift.style)+'。'+esc(gift.look)+'</p>':''}
       ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
     const display=displayKind(it)&&Keepsakes.canMove(state,it);
-    const isFood=itemKindOf(it)==='food';
-    const cat=SHOP_CATALOG[it.name]||{};
+    const use=inventoryUseKind(state,it),isFood=use==='food';
+    const cat=isPointShopProp(it)&&SHOP_CATALOG[it.name]||{};
     const sellable=pawnAllowed(it.displayed?{...it,displayed:false}:it)&&Keepsakes.canMove(state,it);
     const pawn=it.displayed&&sellable?'<button class="btn" disabled>收起后可典卖</button>':sellable?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.pawnItem(${i})">典卖 · 约得银 ${pawnPrice(it)} 两</button>`
       :`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可典卖</button>`;
     const displayBtn=display?`<button class="btn btn-line" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.toggleDisplay(${i})" ${phase==='FOCUS_SELECT'?'':'disabled'}>${it.displayed?'收起陈设':'陈设在住处'}</button>`:'';
-    const useLabel=(it.craftFx==='quiet'||it.craftFx==='guest')?'使用 · 点在本宫（不耗精力）':it.hiddenFormula?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
-      :it.name==='移性符'?'使用 · 重撰帝设'
-      :it.name==='邂逅笺'?'使用 · 择一人'
-      :it.name==='迷魂香'?'使用 · 择一人'
-      :SHOP_INSTANT.has(it.name)?'使用 · 即刻生效（不占本旬）'
+    const passive=use==='mind'?'人物谱使用':use==='auto'?'自动护身':use==='equip'?'无需使用 · 启用即生效':'';
+    const useLabel=use==='scent'?'使用 · 点在本宫（不耗精力）':use==='formula'?`密用 · 择一人（精力 −${HIDDEN_FORMULA_USE_COST}）`
+      :use==='shift'?'使用 · 重撰帝设'
+      :use==='meet'||use==='incense'?'使用 · 择一人'
+      :use==='instant'?'使用 · 即刻生效（不占本旬）'
       :isFood?(it.dark?'吃用 · 演一场（看运气）':`吃用 · 演一场（精力 +${foodRestoreOf(it)}）`)
-      :'使用 · 演一场（耗精力 5）';
-    const act=it.displayed?'':it.durable
+      :'使用 · 演一场（耗精力 '+focusEnergyCost('使用道具')+'）';
+    const act=it.displayed?'':use==='equip'
       ?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.toggleEquip(${i})">${it.equipped!==false?'收存（停用效用）':'启用（随身佩戴）'}</button>`
       :it.craftFx==='recovery'?'<button class="btn" disabled>请托宫人代送</button>'
-      :(it.usable!==false?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.useItem(${i})">${useLabel}</button>`:`<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>`);
+      :passive?'':use?`<button class="btn btn-primary" style="letter-spacing:.1em;text-indent:.1em" onclick="${guard(i)}Game.useItem(${i})">${useLabel}</button>`
+      :'<button class="btn" disabled style="opacity:.45;letter-spacing:.1em;text-indent:.1em">不可使用</button>';
     const wide=(k,v)=>`<div class="rowline" style="align-items:flex-start"><span style="flex:none">${k}</span><span class="cnt" style="white-space:normal;text-align:right;max-width:70%">${esc(v)}</span></div>`;
     const crafted=!!it.crafted;
     const bagLabel=ITEM_TABS.find(([key])=>key===itemDisplayCategory(it))?.[1]||'剧情';
@@ -3031,9 +3033,9 @@ const UI={
       ${cat.usage?wide('用法',cat.usage):''}
       ${cat.fx?wide('效用',cat.fx):''}
       ${canDress&&!crafted&&it.description?wide('形貌',it.description):''}
-      <div class="itemrow"><span>可否使用</span><span class="cnt">${it.durable?'无需使用 · 启用即生效':canDress?'可梳妆':(it.usable?'可':'不可')}</span></div>
+      <div class="itemrow"><span>可否使用</span><span class="cnt">${passive||(canDress?'可梳妆':use?'可':'不可')}</span></div>
       <div class="itemrow"><span>可否典卖</span><span class="cnt">${sellable?(it.displayed?'先收起陈设':'可'):'不可'}</span></div></div>
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!it.usable?'':act}${displayBtn}${pawn}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">${dressBtn}${canDress&&!use?'':act}${displayBtn}${pawn}</div>
       <button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
   },
   sheetShop(){
