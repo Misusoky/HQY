@@ -1541,10 +1541,33 @@ function courtTension(a,b,previous){
   const shared=sharedResidencePalace(state,a,b);
   return {a,b,seeking,reason:reasons.slice(0,2).join('。')+'。'+(shared?'两人同住'+shared+'，日常碰面的机会多。':''),origin:tie<0?origin:undefined,score:score+(seeking?26:0)+(shared?12:0)};
 }
+// 同一痕迹从出手到封卷始终指回原案的那一步。新卷另存原物和经手记录，旧卷沿用当时确实留下的凭据。
+function courtTraceOrigin(c,t){
+  if(!t||!Number.isSafeInteger(t.index)||t.index<0||!Array.isArray(c?.traces)||!c.traces.includes(t)||
+     c.traces.filter(x=>x?.index===t.index).length!==1||!['要挟','设局','逼险'].includes(t.move)||
+     ![c.actor,c.victim].includes(t.by)||t.by===t.target||courtOpponent(c,t.by)!==t.target||
+     t.holder&&t.holder!==c.witness||typeof t.sign!=='string'||!t.sign.trim()||
+     typeof t.act!=='string'||!t.act.trim()||t.checked!=null&&typeof t.checked!=='boolean'||
+     t.lost!=null&&typeof t.lost!=='boolean')return false;
+  const r=c.trail?.[t.index];
+  if(!r||r.by!==t.by||r.against!==t.target||r.title!==t.move||r.act!==t.act||
+     t.turn!=null&&r.turn!==t.turn)return false;
+  if(r.tip?.key==='trace-'+t.index&&r.tip.mark&&r.tip.mark!==t.sign)return false;
+  const origin=r.traceOrigin;
+  return origin?r.turn===t.turn&&t.caseId===c.id&&origin.caseId===c.id&&origin.item===c.item&&origin.sign===t.sign&&
+    origin.holder===t.holder&&origin.collateral===t.collateral:!t.caseId;
+}
+function courtCaseReferences(c){
+  if(c.claim&&!c.traces?.some(t=>courtTraceOrigin(c,t)&&t.index===c.claim.index&&
+      t.by===c.claim.against&&t.target===c.claim.by))return false;
+  const hazard=c.hazard;
+  return !hazard&&!c.inquest||!!hazard&&(!c.deceased||c.deceased===hazard.victim)&&
+    c.traces.some(t=>courtTraceOrigin(c,t)&&t.index===hazard.index&&t.move==='逼险'&&t.by===hazard.by&&t.target===hazard.victim);
+}
 function courtEvidence(c,offender){
   // 旧痕留在账中供回看。原件已毁，不再列出针对它的取证、告发或灭证。
   if(c.moves.destroy)return;
-  return c.traces.findLast(t=>(!offender||t.by===offender)&&!t.lost);
+  return c.traces.findLast(t=>(!offender||t.by===offender)&&!t.lost&&courtTraceOrigin(c,t));
 }
 // 递给对手与呈到御前是两种事实。邀联署、私下请托，都只轮到收件人答一次。
 function courtWaitingOn(c){
@@ -1593,7 +1616,7 @@ function courtReviewable(c,ask=false){
      c.moves.silence||c.moves.destroy||c.moves.protect||c.moves.testify||c.claim?.index!==file.index||
      state.turn-c.closed>(ask?2:12)||state.turn<c.closed||courtAftermathActive())return;
   const t=c.traces.find(x=>x.index===file.index);
-  if(!t?.checked||t.lost||!t.holder||t.holder!==courtHandler(c)||t.by!==c.claim.against||t.target!==c.claim.by||
+  if(!t?.checked||!courtTraceOrigin(c,t)||t.lost||!t.holder||t.holder!==courtHandler(c)||t.by!==c.claim.against||t.target!==c.claim.by||
      !courtAvailable(t.by)||!courtAvailable(t.target))return;
   if(ask){
     if(courtCurrents().at(-1)!==c||!['ally','close'].includes(relTier(t.holder).key))return;
@@ -2426,7 +2449,7 @@ function courtAllegation(t){
 function courtTrace(c,p){
   const {a:by,b:target}=p.pair;
   const handler=courtHandler(c);
-  const row={by,target,move:p.move,index:c.trail.length,turn:state.turn,act:p.act,holder:handler,collateral:p.collateral,
+  const row={caseId:c.id,by,target,move:p.move,index:c.trail.length,turn:state.turn,act:p.act,holder:handler,collateral:p.collateral,
     tactic:p.trick?.key,check:p.trick?.check,
     sign:p.sign||(p.move==='逼险'?'传问的记录比收件时辰早了一截':p.move==='要挟'?'原先的收条还在，作保的名字已经划掉':'收件时留过底，和后来呈上的有一处不同')};
   c.traces.push(row);
@@ -2445,7 +2468,7 @@ function courtQuietTip(c,p){
   return {who,why:'经手'+c.item,about:[who,p.pair.a,p.pair.b],key:'seen-'+c.trail.length,
     line:'我接过'+c.item+'时留意到，'+p.sign,proof:true,mark:p.sign};
 }
-function courtCurrentNext(c,justOffered=''){
+function courtCurrentNext(c,justOffered='',leavingTrace=false){
   if(c.hazard)return '须在过旬前救治'+npcLifeName(c.hazard.victim);
   if(c.claim)return '对验'+c.item+'和经手人的证词';
   if(c.step>=c.limit-c.started)return '听取两宫最后的呈词，按在手的凭据裁断';
@@ -2458,7 +2481,7 @@ function courtCurrentNext(c,justOffered=''){
   if(c.moves.warn&&!c.warnUsed)return npcLifeName(c.moves.warn)+'已有防备，等两宫再出手';
   if(justOffered==='试探'||courtInvitation(c))return npcLifeName(c.victim)+'收下了联名的请求，下旬要看她是否肯签';
   if(c.ally&&courtHandler(c))return npcLifeName(c.witness)+'已替'+npcLifeName(c.ally)+(c.spokenSupport?'说话，':'作保，')+npcLifeName(courtOpponent(c,c.ally))+'还可以劝她改口';
-  return courtEvidence(c)?'查验'+c.item+'，当事人仍能反击':'看两宫怎样争取支持';
+  return leavingTrace||courtEvidence(c)?'查验'+c.item+'，当事人仍能反击':'看两宫怎样争取支持';
 }
 
 function courtOpeningAdvice(a,b,turn){
@@ -2893,7 +2916,8 @@ function courtMoveOutcome(c,p,roll){
   // 未具名的手脚不可单凭后台知道是谁，就替她的档案补上一笔。
   const about=[id,rival,handler].filter(x=>x&&notice.includes(npcLifeName(x)));
   if(!about.length)about.push(...[c.actor,c.victim].filter(x=>c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(x))));
-  const row=courtBeat(c,title,fact,close?null:courtCurrentNext(c,asking&&success?move:''),notice,about,{
+  const row=courtBeat(c,title,fact,close?null:courtCurrentNext(c,asking&&success?move:'',!!trace),notice,about,{
+    ...(trace?{traceOrigin:{caseId:c.id,item:c.item,sign:trace.sign,holder:trace.holder,collateral:trace.collateral}}:{}),
     by:id,against:rival,why:p.why,act:p.act,seen:p.seen,impact,intent,tip,spokenSupport:p.spokenSupport||undefined,report:bulletin.report,breakAt:bulletin.breakAt,
     source:p.local?'局势':'谋划',fallback:p.local,adopted:p.adopted,follow:p.follow,grounded:p.grounded,odds:opposed?chance:undefined,success,edge:c.edge.slice(),tie
   });
@@ -3006,6 +3030,9 @@ function courtPriorCensures(who){
   return (state.npcs[who].lifeArc?.censures||[]).filter(x=>x&&state.turn>=x.turn&&state.turn-x.turn<=12);
 }
 function courtVerdict(c,t,death=false){
+  if(c.closed!=null)return;
+  if(!courtTraceOrigin(c,t)||!courtCaseReferences(c)||c.claim&&c.claim.index!==t.index||
+     death&&(!c.inquest||c.hazard?.index!==t.index))return stopCourtPlan(c);
   const choice=courtWitnessChoice(c,t),w=choice.who,m=c.moves;
   const testimony=t.holder?npcLifeName(t.holder)+(w?'出面作证':'未作证')+'。'+choice.why+'。':'';
   const intact=!t.lost&&!m.destroy;
@@ -3054,11 +3081,13 @@ function courtVerdict(c,t,death=false){
     {testimony,ruling,penalty,impact,proofKey:'trace-'+t.index,confirmed:finding+'。',verdict:'指控已查实',breakAt:text.length-verdict.length});
 }
 function settleCourtPlan(c){
+  if(c.closed!=null)return;
+  if(!courtCaseReferences(c))return stopCourtPlan(c);
   if(c.claim){
     const t=c.traces.find(r=>r.index===c.claim.index);
     if(t){courtVerdict(c,t);return}
   }
-  const trace=c.traces.findLast(t=>!t.lost&&(t.checked||c.moves.protect&&c.protectedAt>=t.index));
+  const trace=c.traces.findLast(t=>courtTraceOrigin(c,t)&&!t.lost&&(t.checked||c.moves.protect&&c.protectedAt>=t.index));
   if(trace&&!c.moves.destroy){
     const text=npcLifeName(trace.target)+'把'+c.item+(c.moves.protect?'和你留下的'+courtProofCopy(c):'')+'呈到了御前，指'+npcLifeName(trace.by)+courtAllegation(trace)+'。御前要验过原件，再听经手人作证。';
     c.claim={index:trace.index,by:trace.target,against:trace.by};
@@ -3138,6 +3167,8 @@ function tickCourtInquiry(c){
   courtBeat(c,'悬案',text,null,text,[dead]);
 }
 function tickCourtConsequences(c){
+  if(c.closed!=null)return;
+  if(!courtCaseReferences(c))return stopCourtPlan(c);
   if(c.inquest){tickCourtInquiry(c);return}
   if(!courtAvailable(c.actor)||!courtAvailable(c.victim)){stopCourtPlan(c);return}
   if(c.hazard){tickCourtHazard(c);return}
@@ -3230,7 +3261,8 @@ function courtPrivateCue(who,choice='',opening=false){
       if(c.trail.some(r=>r.tip?.heard!=null&&r.tip.key===row.tip.key&&(r.tip.proof||!row.tip.proof)))continue;
       if(!courtHandler(c)||!c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(id))||
         c.moves.destroy||c.trail.some(r=>r.proofKey===row.tip.key&&r.heard!=null)||
-        c.traces.some(t=>row.tip.key==='trace-'+t.index&&t.lost))continue;
+        typeof row.tip.key==='string'&&row.tip.key.startsWith('trace-')&&!c.traces.some(t=>row.tip.key==='trace-'+t.index&&
+          !t.lost&&courtTraceOrigin(c,t)&&t.holder===row.tip.who&&t.sign===row.tip.mark))continue;
     }
     if(row.tip.key==='splice'&&(c.proven||c.moves.destroy))continue;
     if(row.tip.key==='seal-proof'&&c.moves.destroy)continue;

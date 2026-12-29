@@ -573,14 +573,9 @@ function normalizeCourtBook(s,book){
       if(!Array.isArray(c.edge)||c.edge.length!==2||!c.edge.every(Number.isFinite))c.edge=[0,0];
       if(!Number.isInteger(c.limit))c.limit=c.started+5;
       const traces=Array.isArray(c.traces)?c.traces:[];
-      c.traces=traces.filter(t=>{
-        const r=c.trail[t?.index];
-        return r?.by&&r.by===t.by&&r.against===t.target&&r.title===t.move&&r.act===t.act&&
-          ['要挟','设局','逼险'].includes(t.move)&&typeof t.sign==='string';
-      });
+      c.traces=traces.filter(t=>courtTraceOrigin(c,t));
       // 缺了原来那一步的存档仍能翻旧卷，但不能拿残缺凭据定罪或再触发身故。
-      if(c.closed==null&&(c.claim&&!c.traces.some(t=>t.index===c.claim.index&&t.by===c.claim.against&&t.target===c.claim.by)||
-          (c.hazard||c.inquest)&&!c.traces.some(t=>t.index===c.hazard?.index&&t.move==='逼险'&&t.by===c.hazard.by&&t.target===c.hazard.victim))){
+      if(c.closed==null&&!courtCaseReferences(c)){
         c.closed=s.turn;c.next=null;c.due=null;
       }
       if(c.reply&&(c.closed!=null||c.reply.turn!==c.due||c.reply.revision!==c.trail.length))delete c.reply;
