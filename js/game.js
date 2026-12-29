@@ -8515,7 +8515,7 @@ const Game={
         offerScene.resolveRetried=true;
         if(req.sceneBudget)req.sceneBudget.retried=true;
         const note='【续演纠偏】'+(issue.handoff||issue.echo||'玩家没有结束对话。')+
-          '。删去重复问话和等候，不替主控补动作、同意或拒绝；由实际知情或有权的人给出新消息、眼下办到的一步、真实阻碍或明确拒绝。只有缺一项玩家还没给过且会改变结果的决定才发问。若本来是闲聊，自然接一句即可。只演这轮，scene.state="ongoing"。';
+          '。回答玩家刚问的具体事情，若拒答便说明本人态度。删去重复问话和等候，不替主控补动作、同意或拒绝；由实际知情或有权的人给出新消息、眼下办到的一步、真实阻碍或明确拒绝。只有缺一项玩家还没给过且会改变结果的决定才发问。若本来是闲聊，自然接一句即可。只演这轮，scene.state="ongoing"。';
         try{
           const fixed=await callModel(msg+'\n'+note,{...req,noRetry:true,messages:retryMessages(req.messages,note)});
           if(!requestCurrent(null,true))return;

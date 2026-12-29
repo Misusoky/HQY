@@ -1143,3 +1143,23 @@ test('同一份交集互报相反结果或公开范围时不留可转述的底�
   run("state.npcs[B].realName=previous;state.npcs[B].residence='凝晖宫东暖阁'");
   assert.equal(run('again().length'),0);
 });
+
+test('近况名册把性情、牵挂和志向与实际经历分列，不能把题目推成旧托付',()=>{
+  const {run}=game();
+  run(`state.heirs=[];
+    state.secrets=[{who:A,text:'先皇后在时祁妃曾当值，有一件不愿提起的旧事',kind:'旧事',learned:false,used:false}];
+    state.npcs[A].hidden={当前目标:'扶持皇嗣'};
+    state.npcs[A].arc='';
+    state.npcs[A].lifeArc.ledger=[{turn:state.turn,fact:'祁妃命宫人归还宴仪簿'}];
+    const draft=npcJournalRequest(8);
+    const portrait=draft.people.find(p=>p.id===A).line;`);
+  assert.match(run('portrait'),/身份 .*性情 执拗/);
+  assert.match(run('portrait'),/牵挂 先皇后（仅题目）/);
+  assert.match(run('portrait'),/志向 扶持皇嗣（仅目标，非经历）/);
+  assert.match(run('portrait'),/实情 祁妃命宫人归还宴仪簿/);
+  assert.doesNotMatch(run('draft.messages[1].content'),/曾当值|不愿提起的旧事|所托/);
+  assert.match(run('draft.messages[0].content'),/性情、牵挂.*志向、私心和原打算都不是既往事实/);
+  assert.match(run('draft.messages[0].content'),/没有在册子女.*不能.*志向当成已有人可托/);
+  assert.match(run('draft.messages[0].content'),/不要求每人都牵扯争斗或同一事务/);
+  assert.match(run('draft.messages[1].content'),/各人没有共同实事时分别写自己眼下的生活/);
+});

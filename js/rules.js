@@ -1841,10 +1841,11 @@ function courtPortrait(id,opening=false,journal=false){
   const last=a.facts?.at(-1);
   const family=courtBirthFamily(id);
   const skill=!opening&&Object.entries(n.skills||{}).filter(x=>Number(x[1])>=40).sort((a,b)=>b[1]-a[1])[0]?.[0];
-  return [npcLifeName(id),!journal&&courtLabel(n.rank,id),npcTraits(n).slice(0,3).join('、'),n.faction,a.office,residenceParts(state,residenceOf(state,id))?.palace&&'住'+residenceOf(state,id),
+  const traits=npcTraits(n).slice(0,3).join('、');
+  return [npcLifeName(id),journal?'身份 '+courtLabel(n.rank,id):courtLabel(n.rank,id),traits&&(journal?'性情 '+traits:traits),n.faction,a.office,residenceParts(state,residenceOf(state,id))?.palace&&'住'+residenceOf(state,id),
     journal?family.replace(/出身$/,''):family,!journal&&skill&&'善'+skill,
     '宠'+(Number(n.favor)||0)+' 忌'+npcFearOf(n,id),child?(child.mother===id?(opening?'生':'护'):'抚养')+(child.gender||'孩子')+child.name+(child.age>=0?'('+child.age+'岁)':''):n.child?'有子女':'',n.courtOfficeBar?'被撤差':'',
-    concern?(journal?'牵挂 ':'忌被问')+concern:'',goal,
+    concern?(journal?'牵挂 '+concern+'（仅题目）':'忌被问'+concern):'',goal&&(journal?'志向 '+goal+'（仅目标，非经历）':goal),
     !journal&&last&&!a.fixed?String(last).slice(0,28):''].filter(Boolean).join(' ');
 }
 function courtDocketPeople(d){
@@ -12578,7 +12579,7 @@ function npcJournalLine(id,earlier,roster){
     a.postpartumUntil>turn&&'产后休息'].filter(Boolean).join(' ');
   const previous=npcJournalPast(recent,turn);
   const memory=[
-    motive?.why&&'起因 '+npcJournalRetell(id,motive,motive.why),
+    motive?.why&&'上回私心 '+npcJournalRetell(id,motive,motive.why),
     courtCounselMemory(id),PalaceBonds.intention(state,id),
     known&&(!recent||known.turn>=recent.turn)&&'实情 '+known.fact,
     a.next&&!a.fixed&&'原打算 '+a.next,
@@ -12697,7 +12698,7 @@ function npcJournalRequest(seed){
     dowagerContinuityBrief(state)+
     '\n【本期群像】'+(prior?'承接上次的得失，写出实际的新变化。禁止复述、换个名字或再做同一件事。同一件东西只有一份，不能几人各拿一份。':'')+(people.length>12?'这回人多，每人两栏合计不超过36字。':'')+(meet.size?'“可找”只是建议。同宫可因实际往来互相帮衬、回护、起摩擦或据实呈报，也可各过各的；按性情、旧交和具体利害选，不因同宫默认结怨、结盟或知道隐情。两人若相遇，写明双方全称，后一人给出对策。':'')+
     (listeners.length?'主角不在名册，不能把主角的话安到旁人头上。'+listeners.map(npcJournalKey).join('、')+'各填回话，态度照已定结果填接受、保留或拒绝。原话私下答主角一句，用“你”称主角，限28字。别提第三人的名字、隐情或新事实。':'')+
-    (visible?'标“当众”者若有公开行动可写入公报，未在众人面前发生的不能填当众。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。'+plan+
+    (visible?'标“当众”者若有公开行动可写入公报，未在众人面前发生的不能填当众。':'')+'填完npcLife的'+ids.length+'行，私心和经过分开。各人没有共同实事时分别写自己眼下的生活，不编造过去的托付或来往来解释性情、牵挂与志向。'+plan+
     '\n'+JSON.stringify({statePatch:{courtPlan:proposal||undefined,npcLife:table}})}];
   return {turn,date:fmtTime(),people,docket,messages,maxTokens:Math.min(2300,160+ids.length*130+listeners.length*48+(plan?540:0))};
 }
@@ -18877,7 +18878,7 @@ function sceneEarlierExchanges(lines,windowSize){
 
 // 模型区分无意重问、合理再问、改口和真实受阻。这里仅查同一说话人、逐字来源与结构化冲突。
 // 没有判断或依据时保留原回话。不能在复核交割前按词面删掉一轮。
-const SCENE_PACE_RULE='只在整份回话无新进展、非玩家要求重述，且无新事实、条件、拒绝、改口、授权、交割、复命时，才可报 scene.pace:{kind:repeat（同一人无意重问或空诺）或 stall（明示当场请求却只空等）,who:本人,quote:本次完整台词,priorQuote:repeat时填本人之前的完整台词,basisQuote:stall时填本轮玩家完整输入}，同时 dialogueCheck 填 none。首次明确阻碍、主动闲谈和真正的跟进不能报。';
+const SCENE_PACE_RULE='只在整份回话无新进展、非玩家要求重述，且无新事实、条件、拒绝、改口、授权、交割、复命时，才可报 scene.pace:{kind:repeat（同一人无意重问或空诺）或 stall（明示当场请求却只空等）或 echo（只把玩家的问话冒充本人答复）,who:本人,quote:本次完整台词,priorQuote:repeat时填本人之前的完整台词,basisQuote:stall或echo时填本轮玩家完整输入}，同时 dialogueCheck 填 none。首次明确阻碍、主动闲谈和真正的跟进不能报。';
 function scenePaceEffect(p){
   const sc=p?.scene||{};
   return !!(sc.skillTest||sc.npcRumor||sc.npcActivity||sc.disclosures?.length||sc.entered||sc.transition||
@@ -18886,15 +18887,32 @@ function scenePaceEffect(p){
     DIALOGUE_PROPOSAL_FIELDS.some(k=>k!=='dialogueCheck'&&(Array.isArray(p?.[k])?p[k].length:p?.[k]))||
     p?.changes?.length||Object.keys(p?.statePatch||{}).length);
 }
+// 仅核对逐字复写的整条问句；人物真实转述、续答、动作结算不由词面判断。
+function sceneLiteralQuestionEcho(ctx,p,parts,choice){
+  const question=String(choice||'').trim(),id=canonicalSceneWho(ctx.who);
+  if(!id||!['？','?'].some(mark=>question.endsWith(mark))||p.narrative?.trim())return false;
+  const raw=Array.isArray(p.scene?.parts)?p.scene.parts:[];
+  const rows=raw.length?raw:parts||[];
+  if(!rows.length||rows.some(x=>x.unverified||!['say','act'].includes(x.type)||
+    canonicalSceneWho(x.who||p.scene?.who)!==id||x.to&&x.to!=='player'))return false;
+  const said=rows.filter(x=>x.type==='say');
+  if(said.length!==1)return false;
+  const copy=timelineTextKey(said[0].text),key=timelineTextKey(question);
+  if(copy.length<10)return false;
+  const labels=[ctx.who,npcLifeName(id),dispName(id),sceneAddress(id)?.iCall].map(timelineTextKey).filter(Boolean);
+  return copy===key||labels.some(label=>key.startsWith(label)&&copy===key.slice(label.length));
+}
 function scenePaceIssue(ctx,p,parts,choice){
   const sc=p?.scene||{},v=sc.pace;
+  if(ctx&&!ctx.wantWho&&!scenePaceEffect(p)&&(p.dialogueCheck??sc.dialogueCheck)==='none'&&
+    sceneLiteralQuestionEcho(ctx,p,parts,choice))return '本轮整句复写玩家问话，尚未答复';
   if(!ctx||!v||ctx.wantWho||scenePaceEffect(p)||(p.dialogueCheck??sc.dialogueCheck)!=='none'||
-    !['repeat','stall'].includes(v.kind)||typeof v.who!=='string'||typeof v.quote!=='string'||!v.quote.trim())return '';
+    !['repeat','stall','echo'].includes(v.kind)||typeof v.who!=='string'||typeof v.quote!=='string'||!v.quote.trim())return '';
   const id=canonicalSceneWho(v.who);
   if(!id||id!==canonicalSceneWho(ctx.who)||!parts?.length||
      parts.some(x=>x.unverified||!['say','act'].includes(x.type)||canonicalSceneWho(x.who||sc.who)!==id)||
      !parts.some(x=>x.type==='say'&&x.text.trim()===v.quote.trim()))return '';
-  if(v.kind==='stall')return choice&&v.basisQuote===choice?'只空等，尚未回答本轮请求':'';
+  if(v.kind==='stall'||v.kind==='echo')return choice&&v.basisQuote===choice?(v.kind==='echo'?'本轮只复述问话，尚未答复':'只空等，尚未回答本轮请求'):'';
   if(typeof v.priorQuote!=='string'||!v.priorQuote.trim())return '';
   const prior=sceneLinesForListener(ctx.lines,id).some(l=>l.who==='npc'&&!l.rumor&&!l.layoutHelp&&
     canonicalSceneWho(l.name)===id&&(Array.isArray(l.evidence)?

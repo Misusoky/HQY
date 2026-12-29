@@ -2301,3 +2301,28 @@ test('主叙事与复核等待时，原键换人、改位、迁宫或退场不�
     }
   }
 });
+
+test('普通拜访真实提示词携带中文、直答、当前时地与双方位份；无效果的整句复写走原纠偏',()=>{
+  const f=fixture();
+  const question='方嫔这半幅蝶戏图，是打算自个儿留着赏，还是送人的？';
+  const text='这半幅蝶戏图，是打算自个儿留着赏，还是送人的？';
+  const speech={who:'方嫔',to:'player',type:'say',text};
+  const parts=[{who:'方嫔',to:'player',type:'act',text:'将画卷放在案上。'},speech];
+  const issue=(rows=parts,extra={},q=question)=>f.run('scenePaceIssue(sceneCtx,'+JSON.stringify({scene:{who:'方嫔',parts:rows},dialogueCheck:'none',statePatch:{},...extra})+','+JSON.stringify(rows)+','+JSON.stringify(q)+')');
+  assert.match(issue(),/复写/);
+  assert.match(issue([{...speech,text:question}]),/复写/);
+  assert.equal(issue([{...speech,text:'原想留着，如今你喜欢，就送你吧。'}]),'');
+  assert.equal(issue([{...speech,type:'quote'}]),'');
+  assert.equal(issue([{...speech,who:'沈美人'}]),'');
+  assert.equal(issue(parts,{dialogueCheck:'action'}),'');
+  assert.equal(issue(parts,{statePatch:{log:'已办'}}),'');
+  assert.equal(issue(parts,{},question.slice(0,-1)),'');
+  assert.equal(issue([{...speech,text:'送人么？'}],{},'方嫔送人么？'),'');
+  f.run("sceneCtx.ordinaryVisit=true;sceneCtx.brief={kind:'social'}");
+  const prompt=f.run('buildSceneSystem("方嫔",false,'+JSON.stringify(question)+')');
+  assert.match(prompt,/面向玩家的台词、动作、旁白及选项使用简体中文/);
+  assert.match(prompt,/不把玩家的问题重复一遍当作答复/);
+  assert.match(prompt,/"time":/);
+  assert.match(prompt,/"callMe":/);
+  assert.match(prompt,/"protagonistRank":/);
+});
