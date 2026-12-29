@@ -4980,7 +4980,7 @@ function layoutAllies(s,defender,attacker){
   return Object.keys(s.npcs||{}).filter(id=>{
     const n=s.npcs[id];
     if(id===defender||id===attacker||!n?.known||!PalaceBonds.active(s,id))return false;
-    return player?layoutRelation(s,id).value>0:allies.includes(id)||f&&(factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id));
+    return player?layoutRelation(s,id).value>0:allies.includes(id)||factionHasNpc(s,f,id);
   }).sort((a,b)=>player?layoutRelation(s,b).value-layoutRelation(s,a).value:0);
 }
 function layoutNamedConsorts(s,text,except){
@@ -5105,7 +5105,7 @@ function layoutPatron(s,id){
     if(tie<0||(!kin&&tie<rule.proxyBond))continue;
     const power=npcFearOf(other,who)-npcFearOf(n,id)+2*layoutRankWeight(other.rank,n.rank);
     if(power<rule.proxyAdvantage||npcFearOf(other,who)+rule.avoidGap<Number(s.protagonist?.attributes?.忌惮))continue;
-    const lead=kin&&group.leader===who;
+    const lead=kin&&factionLeaderKey(s,group)===who;
     if(!lead&&tie<rule.proxyBond&&!(bond<0||group?.attitude==='敌对'))continue;
     const score=power+tie+PalaceBonds.leaning(s,who,id)+(lead?16:0)-bond;
     if(score>best){backer=who;best=score}
@@ -6816,7 +6816,7 @@ function schemeHostReluctant(s,who){
   const gap=courtStanding(me.rank)-courtStanding(n.rank),fear=Number(me.attributes?.['忌惮'])||0;
   if(value>=BOND_GATE.deescalate&&fear>=56&&gap>=0)return true;
   const backing=(s.factions||[]).some(f=>!f.defunct&&f.attitude==='敌对'&&
-    (factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id))&&Number(f.power)>=50);
+    factionHasNpc(s,f,id)&&Number(f.power)>=50);
   const desperate=rel?.type==='仇恨'&&Math.abs(Number(rel.value)||0)>=65;
   return gap>=4&&fear>=65&&!backing&&!desperate; // 有靠山或死仇可以冒险，但演绎仍须守当面的礼数
 
@@ -6981,7 +6981,7 @@ function sharedLayoutInterest(s,id){
   const peer=Math.abs(standing)<=config.sameRank;
   const favor=mlFavor(s),other=Number(n.favor)||0;
   const contest=favor>=config.minFavor&&other>0&&Math.abs(other-favor)<=config.closeFavor;
-  const leader=!!(f&&f.leader===id);
+  const leader=factionLeaderKey(s,f)===id;
   // 身在高位的得宠者即使与新晋者相隔数级，也可能被她赶上。低宠又无交集的人不算。
   const challenged=standing>=0&&rankScoreOf(me.rank)>=rankScoreOf('嫔')&&favor>=config.highFavor&&
     other>=config.contender&&favor>=other-config.closeFavor&&(leader||bold||wary||seeks||rivalry);
@@ -8361,12 +8361,12 @@ function standDownScheme(sc){
 }
 function supplyFaction(s,who){
   const faction=s.npcs?.[who]?.faction;
-  return (s.factions||[]).find(f=>!f.defunct&&(f.name===faction||f.leader===who||(f.members||[]).includes(who)));
+  return (s.factions||[]).find(f=>!f.defunct&&(f.name===faction||factionHasNpc(s,f,who)));
 }
 function fanHostileFactions(s){
   return (s.factions||[]).filter(f=>!f.defunct&&!f.player&&!f.supplyTruce&&
     (f.attitude==='敌对'||(f.attitude==='压制'&&factionHostileEvidence(f,s).near>0))&&
-    f.leader&&mlFanActiveOf(s,f.leader,s.npcs?.[f.leader]));
+    activeFactionLeader(s,f));
 }
 // 回避只核对原案的存档身份，不解析判词、旧台词或援助说明。
 function caseParticipant(s,sc,id){
@@ -8403,7 +8403,7 @@ function dailySupplyAt(s){
 }
 function supplyHost(s){
   const rival=fanHostileFactions(s).find(f=>!f.supplyChannelLost);
-  if(rival)return rival.leader;
+  if(rival)return factionLeaderKey(s,rival);
   return mlFanRivals(s).find(w=>{
     const f=supplyFaction(s,w);
     return !f?.supplyTruce&&!f?.supplyChannelLost&&!schemeHostReluctant(s,w);
@@ -9073,32 +9073,55 @@ function isFactionPlanNote(t){
   return FACTION_PLAN_STEPS.some(s=>s===x||s.startsWith(x));
 }
 function factionNpc(name){return state?.npcs?.[factionNpcKey(state,name)]||null}
-function factionInScene(fid,text){ // 本场是否真有这一系的人：派系账的底本还没落地时，正文对不上就不拿它当本场标题
-  const f=((state&&state.factions)||[]).find(x=>x&&x.name===fid);
-  if(!f)return true;
-  const toks=[f.name,String(f.name||'').replace(/一系$/,'').replace(/·.*$/,''),f.leader,...(f.members||[])];
-  const ln=factionNpc(f.leader);
-  if(ln&&ln.realName)toks.push(ln.realName);
-  const blob=String(text||'');
-  return toks.filter(t=>t&&String(t).length>1).some(t=>blob.includes(String(t)));
+function factionInScene(fid,who,parts){
+  const f=state.factions?.find(x=>x&&!x.defunct&&x.name===fid);
+  if(!f)return false;
+  const speakers=[who,...(parts||[]).filter(p=>p?.type==='say').map(p=>p.who)];
+  return speakers.some(name=>{
+    const id=factionNpcKey(state,name);
+    return factionHasNpc(state,f,id)&&!npcStoryExit(state,id);
+  });
+}
+// 派系旧账用主角本名，新账遇到重名改记 player。主角自领看专用标记，NPC 则优先认名册键。
+// 这层只解析派系席位，不能把场上任意同名的发言人都当成玩家。
+function factionPlayerToken(s){
+  const me=String(s?.protagonist?.name||'').trim();
+  return !me||Object.entries(s.npcs||{}).some(([id,n])=>[id,n?.name,n?.realName].includes(me))?'player':me;
+}
+function factionMemberKey(s,name){
+  if(name==='player'||name&&name===s?.protagonist?.name&&!Object.hasOwn(s.npcs||{},name))return 'player';
+  return factionNpcKey(s,name);
+}
+function factionLeaderKey(s,f){
+  if(!f)return '';
+  if(f.player||f.leader==='player')return 'player';
+  if(f.player===false&&f.leader===s?.protagonist?.name){
+    const npc=factionNpcKey(s,f.leader);
+    if(npc)return npc;
+  }
+  return factionMemberKey(s,f.leader);
+}
+function factionSeats(s,f){
+  const leader=factionLeaderKey(s,f);
+  return [...new Set([leader,...(f?.members||[]).map(m=>factionMemberKey(s,m))].filter(Boolean))];
+}
+function factionHasNpc(s,f,id){
+  return !!f&&!!id&&id!=='player'&&(factionLeaderKey(s,f)===id||talkFactionMember(s,f,id));
 }
 function factionMemberRank(name,s=state){
-  const rank=name===s?.protagonist?.name||name==='player'?s?.protagonist?.rank:s?.npcs?.[factionNpcKey(s,name)]?.rank;
-  return courtStanding(rank);
+  const id=factionMemberKey(s,name);
+  return courtStanding(id==='player'?s?.protagonist?.rank:s?.npcs?.[id]?.rank);
 }
 function pruneFactionMembers(f,s=state){
   if(!f||!Array.isArray(f.members))return f;
-  const leader=factionNpcKey(s,f.leader),limit=factionMemberRank(f.leader,s),seen=new Set();
-  const me=s.protagonist?.name;
+  const leader=factionLeaderKey(s,f),limit=factionMemberRank(leader,s),seen=new Set([leader]);
   f.members=f.members.filter(name=>{
-    if(!name||name===f.leader)return false;
-    if(name===me||name==='player'){
-      if(f.player||seen.has('player')||residenceIsQueen(s.protagonist.rank)||limit>0&&courtStanding(s.protagonist.rank)>limit)return false;
-      seen.add('player');return true;
-    }
-    const id=factionNpcKey(s,name),n=s.npcs?.[id];
-    if(!id||!n||id===leader||seen.has(id))return false;
+    const id=factionMemberKey(s,name);
+    if(!id||seen.has(id))return false;
     seen.add(id);
+    if(id==='player')return !!s.protagonist&&!residenceIsQueen(s.protagonist.rank)&&
+      (!limit||courtStanding(s.protagonist.rank)<=limit);
+    const n=s.npcs[id];
     if(npcStoryExit(s,id,n)||isEmperorInSave(s,id)||isDowagerOf(s,id)||residenceIsQueen(n.rank)||
         !isConsortNpc(id,n)||(limit>0&&courtStanding(n.rank)>limit)){
       if(n.faction===f.name)n.faction='';
@@ -9110,34 +9133,33 @@ function pruneFactionMembers(f,s=state){
 }
 function factionUpdateMembers(s,f,names){
   if(!Array.isArray(names)||f.defunct)return;
-  const me=s.protagonist?.name,old=f.members||[];
+  const old=f.members||[];
   const protectedNpc=id=>id&&(s.npcs[id]?.factionTalkSettled||
     s.pending?.some(row=>row.factionTalk?.npc===id));
-  const keep=old.filter(n=>n===me||protectedNpc(factionNpcKey(s,n)));
+  const keep=old.filter(n=>{const id=factionMemberKey(s,n);return id==='player'||protectedNpc(id)});
   const requested=[];
   for(const name of names){
-    if(typeof name!=='string'||name===me||name==='player')continue;
-    const id=factionNpcKey(s,name);
-    if(!id||protectedNpc(id)||(s.factions||[]).some(other=>other!==f&&!other.defunct&&
-       (factionNpcKey(s,other.leader)===id||talkFactionMember(s,other,id))))continue;
+    const id=factionMemberKey(s,name);
+    if(!id||id==='player'||protectedNpc(id)||(s.factions||[]).some(other=>other!==f&&!other.defunct&&
+       factionHasNpc(s,other,id)))continue;
     requested.push(id);
   }
   // 不能用一串未核实的名字把在册成员全部挤走。
   if(names.length&&!requested.length)return;
   const trial=pruneFactionMembers({...f,members:[...keep,...requested]},s);
-  if(names.length&&!trial.members.some(n=>requested.includes(factionNpcKey(s,n))))return;
+  if(names.length&&!trial.members.some(n=>requested.includes(factionMemberKey(s,n))))return;
   f.members=trial.members;
   for(const n of old){
-    const id=factionNpcKey(s,n);
-    if(s.npcs?.[id]?.faction===f.name&&!talkFactionMember(s,f,id))s.npcs[id].faction='';
+    const id=factionMemberKey(s,n);
+    if(id!=='player'&&s.npcs?.[id]?.faction===f.name&&!talkFactionMember(s,f,id))s.npcs[id].faction='';
   }
   for(const name of f.members){
-    const id=factionNpcKey(s,name);
-    if(name!==me&&id)s.npcs[id].faction=f.name;
+    const id=factionMemberKey(s,name);
+    if(id&&id!=='player')s.npcs[id].faction=f.name;
   }
 }
 function factionRelValue(who,s=state){
-  if(!who)return null;
+  if(!who||who==='player')return null;
   const {r,value}=layoutRelation(s,factionNpcKey(s,who)||who);
   return r!=null&&Number.isFinite(Number(r?.value??r))?value:null;
 }
@@ -9148,8 +9170,8 @@ function factionRelLine(f){ // 派系对你的数值化交代：只给一个关�
 }
 function factionRelMix(f){ // 派系对主控的关系值：首领六成、相识成员均值四成；首领无账全看成员，成员无账全看首领
   if(!f)return null;
-  const lv=factionRelValue(f.leader);
-  const mem=(f.members||[]).map(m=>factionRelValue(m)).filter(v=>v!=null);
+  const lead=factionLeaderKey(state,f),lv=factionRelValue(lead);
+  const mem=factionSeats(state,f).filter(id=>id!==lead).map(id=>factionRelValue(id)).filter(v=>v!=null);
   const avg=mem.length?mem.reduce((a,b)=>a+b,0)/mem.length:null;
   let base=null;
   if(lv==null&&avg==null)return null;
@@ -9206,18 +9228,11 @@ function factionNpcKey(s,name){
 function factionPowerOf(f,s=state){
   if(!f||!s)return 0;
   if(f.fearDissolution)return f.fearDissolution.power;
-  const me=s.protagonist||{}, myName=String(me.name||'主控').trim();
-  const seen=new Set();
-  let total=0, player=false;
-  [f.leader,...(f.members||[])].forEach((name,i)=>{
-    if((i===0&&f.player)||name===myName||name==='player'){
-      if(!player)total+=clamp01_100(Number((me.attributes||{})['忌惮'])||0);
-      player=true;return;
-    }
-    const id=factionNpcKey(s,name), n=(s.npcs||{})[id];
-    if(!n||npcStoryExit(s,id,n)||seen.has(id))return;
-    seen.add(id);total+=npcFearOf(n,id);
-  });
+  let total=0;
+  for(const id of factionSeats(s,f)){
+    if(id==='player')total+=clamp01_100(mlAttr(s,'忌惮'));
+    else if(!npcStoryExit(s,id))total+=npcFearOf(s.npcs[id],id);
+  }
   return total;
 }
 function recalcFactionPower(s=state){
@@ -9276,7 +9291,7 @@ function factionFreeAgent(s,id){
   const n=s?.npcs?.[id];
   return !!n?.known&&PalaceBonds.active(s,id)&&!residenceIsQueen(n.rank)&&
     !(s.factions||[]).some(f=>f&&!f.defunct&&
-      (factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id)||n.faction&&n.faction===f.name));
+      (factionHasNpc(s,f,id)||n.faction&&n.faction===f.name));
 }
 function maybeNewNpcFaction(){ // 每年：位至嫔以上、尚未入别的系的旧人，可能另立门户
   if(!state)return null;
@@ -9315,11 +9330,10 @@ function sanitizeFaction(raw,s){
   const name=String(raw.name||'').trim().slice(0,20);
   const leader=String(raw.leader||'').trim().slice(0,20);
   if(!name&&!leader)return null;
-  const me=s&&s.protagonist;
   const out={
     name:name||leader+'一系',
     leader,
-    player:!!(raw.player||(me&&leader&&leader===me.name)), // 主控自领的一系：读档后仍要认得出来
+    player:factionLeaderKey(s,{leader,player:raw.player})==='player', // 主控自领的一系：读档后仍要认得出来
     stance:FACTION_STANCES.includes(raw.stance)?raw.stance:'观望',
     goal:String(raw.goal||'').slice(0,40),
     power:0,
@@ -9345,8 +9359,8 @@ function sanitizeFaction(raw,s){
   };
   out.power=factionPowerOf(out,s);
   if(!raw.attitude){
-    const v=factionRelValue(out.leader,s);
-    out.attitude=factionAttitudeFrom(v,out.stance);
+    const v=factionRelValue(factionLeaderKey(s,out),s);
+    out.attitude=out.player?'盟友':factionAttitudeFrom(v,out.stance);
   }
   return out;
 }
@@ -9378,7 +9392,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
     for(const id in (s.npcs||{})){
       const n=s.npcs[id];
       if(!n||String(n.faction||'')!==f.name)continue;
-      if(id===factionNpcKey(s,f.leader))continue;
+      if(id===factionLeaderKey(s,f))continue;
       if(!talkFactionMember(s,f,id))f.members.push(id);
     }
     f.members=f.members.slice(0,12);
@@ -9387,7 +9401,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
   // 旧档兜底：仍无领袖的派系，从关系账里按位份高低认一位领头人（只改一次，之后以账上为准）
   const need=out.filter(f=>!f.defunct&&!f.leader);
   if(need.length){
-    const cands=factionLeaderCandidates(s).filter(w=>!out.some(f=>factionNpcKey(s,f.leader)===w||talkFactionMember(s,f,w)));
+    const cands=factionLeaderCandidates(s).filter(w=>!out.some(f=>factionHasNpc(s,f,w)));
     for(const f of need){
       const who=cands.shift();
       if(!who)continue;
@@ -9403,7 +9417,7 @@ function ensureFactions(s){ // 旧档/新档归一：world.factionLeaders → �
   if(!s.factionFix1){ // 旧档一次性校正：按领袖位份与交情重算立场
     for(const f of out){
       f.power=factionPowerOf(f,s);
-      const v=factionRelValue(f.leader,s);
+      const v=factionRelValue(factionLeaderKey(s,f),s);
       if(f.stance==='观望'&&v!=null)f.stance=v<=10?'强硬':(v>=BOND_GATE.factionOutreach?'主和':'观望');
       if(v!=null&&f.attitude!=='敌对')f.attitude=factionAttitudeFrom(v,f.stance);
     }
@@ -9436,7 +9450,7 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
   if(f?.stepNow==null&&!f?.step&&f?.stepLine==='敌对'&&Number.isSafeInteger(f.lastMove)&&
     f.lastMove>=0&&f.lastMove<=now)when.add(f.lastMove);
   // 排期本身不算已经出手。旧案按事发时间和已查明的本人归属，未揭晓的发难不泄密。
-  const actors=new Set([f?.leader,...(f?.members||[])].map(n=>factionNpcKey(s,n)||n).filter(Boolean));
+  const actors=new Set(factionSeats(s,f).filter(id=>id!=='player'));
   for(const sc of (s?.schemes||[])){
     if(!sc||sc.response&&!sc.response.identified||sc.stage==='布子'||['stood-down','shelved'].includes(sc.result))continue;
     if(!actors.has(factionNpcKey(s,sc.who)||sc.who))continue;
@@ -9449,10 +9463,10 @@ function factionHostileEvidence(f,s=state){ // 近期真对你下过几次手：
 }
 function recalcFactionAttitude(f){ // 态度看领袖亲疏，也看这一系最近真做过什么；敌对不自动降，只有关系转厚才松
   if(!f||f.defunct)return f?f.attitude:'观望';
-  const me=state&&state.protagonist;
-  if(f.player||(me&&f.leader===me.name)){f.attitude='盟友';return f.attitude} // 自己这一系：不按亲疏算
+  const leader=factionLeaderKey(state,f);
+  if(leader==='player'){f.attitude='盟友';return f.attitude} // 自己这一系：不按亲疏算
   if(f.supplyTruce){f.attitude='观望';return f.attitude}
-  const t=relTier(f.leader);
+  const t=relTier(leader);
   const ev=factionHostileEvidence(f);
   const close=t.value!=null&&t.value>=BOND_GATE.factionOutreach&&(t.meets==null||t.meets>=4);
   const ally=t.value!=null&&t.value>=BOND_GATE.factionAlliance&&(t.meets==null||t.meets>=6);
@@ -9484,8 +9498,8 @@ function factionClearStep(f){ // 该步已结（兑现/作废/到期落地）：
 }
 function factionCanCollapse(f,s=state){
   if(!f)return false;
-  const id=f.player?'player':factionNpcKey(s,f.leader);
-  const n=f.player?s.protagonist:s.npcs?.[id];
+  const id=factionLeaderKey(s,f);
+  const n=id==='player'?s.protagonist:s.npcs?.[id];
   if(id&&id!=='player'&&npcStoryExit(s,id,n))return true;
   return !!n?.rank&&rankScoreOf(n.rank)<rankScoreOf('嫔');
 }
@@ -9539,8 +9553,8 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
 }
 
 function activeFactionLeader(s,f){
-  const id=f&&!f.defunct&&!f.player&&factionNpcKey(s,f.leader);
-  return id&&PalaceBonds.active(s,id)&&!courtInPeril(id,s)?id:'';
+  const id=f&&!f.defunct&&factionLeaderKey(s,f);
+  return id&&id!=='player'&&PalaceBonds.active(s,id)&&!courtInPeril(id,s)?id:'';
 }
 function currentFactionMove(s){
   const now=xunSerial(s.time);
@@ -9569,7 +9583,7 @@ function settleFactionMove(s,ref,claim,rows,envoy){
   if(!claim||claim.name!==f.name||!['foiled','landed','attempted'].includes(claim.outcome))return false;
   const who=factionNpcKey(s,claim.who),quote=typeof claim.quote==='string'?claim.quote.trim():'';
   const row=rows[dialogueIndex(claim.line)];
-  const principal=who&&[f.leader,...(f.members||[])].some(w=>factionNpcKey(s,w)===who);
+  const principal=factionHasNpc(s,f,who);
   const messenger=who&&envoy&&factionNpcKey(s,envoy.who)===who&&factionNpcKey(s,envoy.from)===ref.who;
   if(!who||npcStoryExit(s,who)||!principal&&!(messenger&&claim.outcome==='attempted')||
     !quote||!dialogueWitnessFor(row)||factionNpcKey(s,row.who)!==who||row.text?.trim()!==quote)return false;
@@ -9605,18 +9619,17 @@ const FACTION_RIVALRY_CAUSES=[
   {title:'旧怨翻新',goal:'为一句旧怨、一件旧事又起了争执',next:'替一方出头，或居中劝和两句'}
 ];
 
-function protagonistFactionOf(s){ // 主控所在的派系：自己领的，或加入的（成员里挂着她的名讳）
-  const st=s||state,me=st&&st.protagonist;if(!me)return null;
-  const meName=String(me.name||'').trim();
-  return ((st&&st.factions)||[]).find(f=>f&&!f.defunct&&(f.player||f.leader===meName||(f.members||[]).includes(meName)))||null;
+function factionIncludesPlayer(s,f){
+  return factionLeaderKey(s,f)==='player'||(f.members||[]).some(m=>m==='player'||
+    m===s.protagonist?.name&&factionMemberKey(s,m)==='player');
 }
-function unaffiliatedConsortWith(s,min){ // 未入任何派系、好感到达阈值、仍在走动的妃嫔（不含帝后太后）
+function protagonistFactionOf(s=state){
+  if(!s?.protagonist)return null;
+  return (s.factions||[]).find(f=>f&&!f.defunct&&factionIncludesPlayer(s,f))||null;
+}
+function unaffiliatedConsortWith(s,min){
   const st=s||state;if(!st)return null;
-  const npcs=st.npcs||{};const me=st.protagonist;
-  const meName=String((me&&me.name)||'').trim();
-  return palaceConsortIds(st).find(id=>factionFreeAgent(st,id)&&
-    id!==meName&&npcs[id].realName!==meName&&npcs[id].name!==meName&&
-    (factionRelValue(id,st)??-Infinity)>=min)||null;
+  return palaceConsortIds(st).find(id=>factionFreeAgent(st,id)&&(factionRelValue(id,st)??-Infinity)>=min)||null;
 }
 function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的妃嫔自动自立一系；位份最高者为首领
   if(!state||!friendId)return {ok:false,msg:'无存档'};
@@ -9627,10 +9640,10 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
   if(protagonistFactionOf(state))return {ok:false,msg:'已有派系'};
   const meRank=courtStanding(me.rank),nRank=courtStanding(n.rank);
   const leadIsMe=meRank>=nRank;
-  const leadName=leadIsMe?String(me.name||'主控'):friendId;
+  const leadName=leadIsMe?factionPlayerToken(state):friendId;
   const leadRank=leadIsMe?me.rank:n.rank;
   if(rankScoreOf(leadRank)<rankScoreOf('嫔'))return {ok:false,msg:'位份最高者未至'+courtThreshold('嫔')+'，尚立不起一系'};
-  const follower=leadIsMe?friendId:String(me.name||'主控');
+  const follower=leadIsMe?friendId:factionPlayerToken(state);
   const name=playerFactionName();
   const f={name,leader:leadName,player:leadIsMe,stance:leadIsMe?'主和':'观望',
     goal:leadIsMe?'把这一系站稳，替自己看住六宫':'与你结伴，在六宫里争一席之地',
@@ -9648,14 +9661,14 @@ function foundAutoFaction(friendId){ // 忌惮与好感到位，与未入系的�
 function joinFaction(f){ // 自动加入：把主控记进该系成员（须位份不高于领袖）
   if(!state||!f||f.defunct||f.player||!state.factions?.includes(f)||
     !activeFactionLeader(state,f)||(f.members||[]).length>=12)return false;
-  const me=state.protagonist||{};const meName=String(me.name||'').trim();
+  const me=state.protagonist||{},meName=factionPlayerToken(state);
   if(protagonistFactionOf(state))return false;
-  const leadRank=factionMemberRank(f.leader);
+  const leadRank=factionMemberRank(factionLeaderKey(state,f));
   if(!leadRank||residenceIsQueen(me.rank)||courtStanding(me.rank)>leadRank)return false;
   if(!(f.members||[]).includes(meName))f.members=[...(f.members||[]),meName];
   f.notes=[...(f.notes||[]),{xun:fmtTime(),text:'你加入该派系'}].slice(-4);
   recalcFactionPower(state);
-  chronicleAdd(`你加入了${f.name}（领袖${npcLifeName(factionNpcKey(state,f.leader))}）`);
+  chronicleAdd(`你加入了${f.name}（领袖${npcLifeName(factionLeaderKey(state,f))}）`);
   syncFamilySisterFaction();
   logXunAction('入系');
   return true;
@@ -9666,7 +9679,7 @@ function autoFactionSync(){ // 旬首：忌惮与好感到位就自动入系／�
   if(protagonistFactionOf(state))return null;
   for(const f of (state.factions||[])){ // 1. 自动加入：过派系关系门槛，且位份不高于其领袖
     if(!f||f.defunct||f.player)continue;
-    if(f.leader===me.name)continue;
+    if(factionLeaderKey(state,f)==='player')continue;
     const mix=factionRelMix(f);
     if(mix==null||mix<BOND_GATE.factionJoin)continue;
     if(joinFaction(f))return {kind:'join',f};
@@ -9720,7 +9733,7 @@ function factionRivalryTick(){ // 派系互斗：两派之间自己起一场，�
   for(const p of state.plots||[])if(p?.rivalry&&p.stage==='进行中'&&!rivalrySides(state,p)){
     p.stage='已作废';p.note='原来争执的双方已不在原位。';p.touch=xunSerial(state.time);
   }
-  const live=state.factions.filter(f=>activeFactionLeader(state,f)&&f.leader!==state.protagonist?.name);
+  const live=state.factions.filter(f=>activeFactionLeader(state,f));
   if(live.length<2)return null;
   const now=xunSerial(state.time);
   const meta=ensurePlotMeta();
@@ -9737,9 +9750,10 @@ function factionRivalryTick(){ // 派系互斗：两派之间自己起一场，�
   if(!b||a===b)return null;
   const cause=FACTION_RIVALRY_CAUSES[Math.floor(Math.random()*FACTION_RIVALRY_CAUSES.length)];
   const title=`${a.name}与${b.name}起了争执`;
+  const sideA=factionLeaderKey(state,a),sideB=factionLeaderKey(state,b);
   state.plots.push({id:`p-rivalry-${now}`,line:'支线',title,stage:'进行中',
-    earliest:now,latest:null,dueText:'',goal:`${a.name}（领袖${a.leader}）与${b.name}（领袖${b.leader}）${cause.goal}。`,note:'六宫里只传了些风声，谁占上风还不清楚。',next:cause.next,tie:'派系争斗',rumor:true,
-    rumor:true,touch:now,rivalry:{a:a.name,b:b.name,sideA:a.leader,sideB:b.leader,cause:cause.title}});
+    earliest:now,latest:null,dueText:'',goal:`${a.name}（领袖${npcLifeName(sideA)}）与${b.name}（领袖${npcLifeName(sideB)}）${cause.goal}。`,note:'六宫里只传了些风声，谁占上风还不清楚。',next:cause.next,tie:'派系争斗',
+    rumor:true,touch:now,rivalry:{a:a.name,b:b.name,sideA,sideB,cause:cause.title}});
   meta.lastRivalry=now;
   console.info('[派系互斗] '+title);
   return {a,b,cause};
@@ -9759,7 +9773,7 @@ function rivalrySides(s,p){
   const owner=(name,person)=>{
     const f=s.factions?.find(x=>x.name===name&&!x.defunct&&!x.player);
     const id=f&&factionNpcKey(s,person);
-    return id&&id===factionNpcKey(s,f.leader)&&!npcStoryExit(s,id)?id:'';
+    return id&&id===factionLeaderKey(s,f)&&!npcStoryExit(s,id)?id:'';
   };
   const a=owner(r.a,r.sideA),b=owner(r.b,r.sideB);
   return a&&b&&a!==b?{a,b}:null;
@@ -9822,8 +9836,7 @@ function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能
 function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];return Number(r&&typeof r==='object'?r.value:r)||0}
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
-/* 翻手为云专用的“清册”：只认前端能查的痕迹——死、废、幽、逐、出家、禁足都算不再走动；
-   “自己这一系”＝仍立着、且态度为「拉拢」的派系（或领袖正是主控本人）。 */
+// 在册身份和可走动状态分开。争执、派系及相邀均沿用，和入宫志向无关。
 const FAN_OUT_MARK=/^(?:已|现|正|被|现已|奉旨)?(?:幽禁|圈禁|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势)(?:$|中|于|在|[（(]|[一二两三四五六七八九十百\d]+[天日旬月年])/;
 function suspendedFromCourt(s,id,n=s.npcs?.[id]){
   return [n?.status,n?.state,n?.health,n?.note,n?.profile?.note,
@@ -9853,6 +9866,7 @@ function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧�
   if(s.world?.dowager===null||s.world?.dowager===false)keys.add('太后');
   const protagonistTitle=rankTitleOf(s.protagonist?.rank);
   if(protagonistTitle)live.add(s.topGrant?.name||protagonistTitle);
+  if(s.protagonist?.name)live.add(s.protagonist.name);
   const archived=[];
   for(const id of keys){
     const n=s.npcs?.[id];
@@ -9870,21 +9884,11 @@ function storyExitText(text,aliases){ // 不改已显示的旧账，只拦模型
   return typeof text==='string'&&[...aliases.keys()].some(name=>text.includes(name));
 }
 function mlFanOwnFactions(s){
-  const me=String((((s||{}).protagonist||{}).name)||'').trim();
-  return (((s||{}).factions)||[]).filter(f=>{
-    if(!f||f.defunct)return false;
-    return f.attitude==='盟友'||f.attitude==='拉拢'||(!!me&&String(f.leader||'')===me);
-  });
+  return (s?.factions||[]).filter(f=>f&&!f.defunct&&
+    (f.attitude==='盟友'||f.attitude==='拉拢'||factionLeaderKey(s,f)==='player'));
 }
 function mlFanOwnSet(s){
-  const own=new Set();
-  for(const f of mlFanOwnFactions(s)){
-    for(const m of [f.leader,...(f.members||[])]){
-      const id=factionNpcKey(s,m);
-      if(id)own.add(id);
-    }
-  }
-  return own;
+  return new Set(mlFanOwnFactions(s).flatMap(f=>factionSeats(s,f)).filter(id=>id!=='player'));
 }
 function mlFanActiveOf(s,who,n){
   return !npcStoryExit(s,who,n)&&!suspendedFromCourt(s,who,n);
@@ -9897,12 +9901,8 @@ function palaceConsortIds(s=state){
 function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的妃嫔；只算有位份的女性
   s=s||state;if(!s)return [];
   const own=mlFanOwnSet(s);
-  const npcs=s.npcs||{};
-  const me=String((((s||{}).protagonist||{}).name)||'').trim();
   return palaceConsortIds(s).filter(id=>{
-    const n=npcs[id];
-    const names=[id,n&&n.name,n&&n.realName].filter(Boolean).map(String);
-    if(me&&names.indexOf(me)>=0)return false;
+    const n=s.npcs[id];
     if(own.has(id))return false; // 自己这一系的人不算
     return mlFanActiveOf(s,id,n); // 死人、幽禁、冷宫、禁足、废黜、逐出、出家都不算
   });
@@ -9974,7 +9974,7 @@ function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先—�
   const pool=Object.keys(state.npcs||{}).filter(id=>!isEmperorInSave(state,id)&&ordinaryVisitorAvailable(state,id,true)&&
     relTier(id).key!=='feud'&&Math.abs(rankGapToMe(id))<4);
   if(!pool.length)return null;
-  const leads=new Set((state.factions||[]).filter(f=>f&&!f.defunct&&f.leader).map(f=>String(f.leader)));
+  const leads=new Set((state.factions||[]).filter(f=>f&&!f.defunct).map(f=>factionLeaderKey(state,f)));
   const gapOf=id=>Math.abs(rankGapToMe(id));
   pool.sort((a,b)=>(leads.has(String(b))-leads.has(String(a)))||gapOf(a)-gapOf(b)||rankScoreOf(((state.npcs||{})[b]||{}).rank||rankTitleOf(b))-rankScoreOf(((state.npcs||{})[a]||{}).rank||rankTitleOf(a)));
   return {id:pool[0],kind:'consort',reasonKind:'woo',reason:'你新入宫，她来认门，有意与你结好'};
@@ -11869,20 +11869,20 @@ function normalizeTalkFaction(v){
       ...(Number.isInteger(v.attemptTurn)?{attemptTurn:v.attemptTurn}:{})}:null;
 }
 function talkFactionMember(s,f,id){
-  return (f?.members||[]).some(n=>factionNpcKey(s,n)===id);
+  return !!id&&(f?.members||[]).some(n=>factionMemberKey(s,n)===id);
 }
 function talkFactionSource(s,id){
   const n=s?.npcs?.[id];
   if(!n||!n.known||!isConsortNpc(id,n)||!mlFanActiveOf(s,id,n)||rankTitleOf(n.rank)==='皇后')return null;
   const live=(s.factions||[]).filter(f=>!f.defunct);
-  if(live.some(f=>factionNpcKey(s,f.leader)===id))return null;
+  if(live.some(f=>factionLeaderKey(s,f)===id))return null;
   const found=live.filter(f=>talkFactionMember(s,f,id)||f.name===n.faction);
   const own=protagonistFactionOf(s);
   return found.length===1&&found[0]!==own?found[0]:null;
 }
 function talkFactionDestination(s,id){
   const own=protagonistFactionOf(s);
-  if(!own||!(own.player||own.leader===s.protagonist?.name)||(own.members||[]).length>=12||
+  if(!own||factionLeaderKey(s,own)!=='player'||(own.members||[]).length>=12||
      courtStanding(s.protagonist?.rank)<factionMemberRank(id,s))return null;
   return own;
 }
@@ -11905,7 +11905,7 @@ function closeTalkFaction(s,row,outcome,quote='',{letter=false}={}){
   const f=row.factionTalk,id=f.npc,from=talkFactionSource(s,id), own=talkFactionDestination(s,id);
   let result='failed',note=quote;
   if(outcome!=='refuse'&&dialogueActorAvailable(s,id)&&from?.name===f.from&&(outcome!=='join'||own?.name===f.to)){
-    from.members=(from.members||[]).filter(n=>factionNpcKey(s,n)!==id);
+    from.members=(from.members||[]).filter(n=>factionMemberKey(s,n)!==id);
     if(outcome==='join')own.members=[...(own.members||[]),id];
     const n=s.npcs[id];
     n.faction=outcome==='join'?own.name:'';
@@ -12125,7 +12125,7 @@ function allyVisitEligible(s,id){
   const n=s?.npcs?.[id];
   if(!n||n.known===false||!isConsortNpc(id,n)||!mlFanActiveOf(s,id,n)||rankTitleOf(n.rank)==='皇后'||courtInPeril(id,s))return false;
   const own=protagonistFactionOf(s);
-  return s.familyHouse?.sister===id||!!own&&[own.leader,...(own.members||[])].some(member=>factionNpcKey(s,member)===id);
+  return s.familyHouse?.sister===id||factionHasNpc(s,own,id);
 }
 function allyVisitNames(s,id){
   const n=s.npcs[id];
@@ -13524,7 +13524,7 @@ function syncPalaceRoster(s,changed=''){
   }
   for(const f of s.factions||[]){
     if(!f||f.defunct)continue;
-    const leader=f.player?'player':factionNpcKey(s,f.leader);
+    const leader=factionLeaderKey(s,f);
     if(leader&&(leader===changed||leader!=='player'&&npcStoryExit(s,leader))&&factionCanCollapse(f,s))retireFaction(s,f);
     else pruneFactionMembers(f,s);
   }
@@ -14818,7 +14818,7 @@ function startPregnancy(){ // 有孕之初先不落孕月：须等下一旬太�
 function pregnancyEnvy(){ // 报喜之后谁生嫉：看派系态度、性情与交情，不是六宫一律黑脸
   const me=state.protagonist||{};
   const out=[];
-  const attitudeOf=id=>{const f=(state.factions||[]).find(x=>x&&!x.defunct&&(x.leader===id||(x.members||[]).includes(id)));return f?String(f.attitude||''):''};
+  const attitudeOf=id=>{const f=(state.factions||[]).find(x=>x&&!x.defunct&&factionHasNpc(state,x,id));return f?String(f.attitude||''):''};
   for(const id in (state.npcs||{})){
     const n=state.npcs[id];
     if(!npcLifeEligible(id,n))continue;
@@ -17975,10 +17975,10 @@ function syncFamilySisterFaction(s=state){
   if(!npc||npc.dead)return;
   const own=protagonistFactionOf(s);
   for(const f of s.factions||[]){
-    if(f!==own&&f.members?.includes(id))f.members=f.members.filter(n=>n!==id);
+    if(f!==own&&talkFactionMember(s,f,id))f.members=f.members.filter(n=>factionMemberKey(s,n)!==id);
   }
   npc.faction=own?.name||'';
-  if(own&&own.leader!==id&&!own.members?.includes(id))own.members=[id,...(own.members||[])].slice(0,12);
+  if(own&&!factionHasNpc(s,own,id))own.members=[id,...(own.members||[])].slice(0,12);
 }
 function admitFamilySister(h){
   const short=courtVacant(state,'采女')?'采女':'官女子',rank=rankWithGrade(short);
@@ -20649,7 +20649,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   state.npcs[name]=npc;
   state.relationships=state.relationships||{};
   secretAssign(name,traits); // 新人自带一两条隐秘：日后查证与读心的交付物
-  const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&factionMemberRank(f.leader,state)>=courtStanding(rank));
+  const cands=((state.factions)||[]).filter(f=>f&&!f.defunct&&f.leader&&factionMemberRank(factionLeaderKey(state,f),state)>=courtStanding(rank));
   if(cands.length&&Math.random()<0.4){ // 有现成靠山就挂进去；没有就暂不入派系
     const f=wlPick(cands);
     npc.faction=f.name;
@@ -22037,7 +22037,7 @@ function officePartnerEligible(s,id,legacy=false){
   if(!id||!n||n.known===false||!isConsortNpc(id,n)||rankTitleOf(n.rank)==='皇后'||npcStoryExit(s,id,n)||n.courtOfficeBar)return false;
   if(!legacy&&(layoutRelation(s,id).value<BOND_GATE.destinyAlly||rankScoreOf(n.rank)<rankScoreOf('才人')))return false;
   const groups=[protagonistFactionOf(s),...mlFanOwnFactions(s)];
-  return groups.some(f=>f&&(factionNpcKey(s,f.leader)===id||talkFactionMember(s,f,id)));
+  return groups.some(f=>factionHasNpc(s,f,id));
 }
 function officeCoSigner(s,sc=null){
   if(auditAuthority(s)!=='盟友分担')return '';
@@ -22096,10 +22096,10 @@ function feastQualified(id){
 function feastCandidates(){
   const own=protagonistFactionOf(state);
   return palaceConsortIds(state).filter(feastAvailable).map(id=>{
-    const ally=!!own&&(own.leader===id||own.members?.includes(id));
+    const ally=factionHasNpc(state,own,id);
     const skilled=npcSkillValue(id,'棋')>=FEAST_RULES.棋艺||!!state.feastOffice?.experienced?.includes(id);
     // 原班熟手若隶属对头，她肯依旧例核签，并不因此投到主控一系。
-    const patron=skilled&&fanHostileFactions(state).find(f=>f.members?.includes(id)&&f.leader!==id)?.leader;
+    const patron=skilled&&factionLeaderKey(state,fanHostileFactions(state).find(f=>talkFactionMember(state,f,id)&&factionLeaderKey(state,f)!==id));
     const trusted=!relIsHatred(id)&&(ally||relNumOf(id)>=FEAST_RULES.交情);
     return {id,ally,trusted,skilled,patron};
   });

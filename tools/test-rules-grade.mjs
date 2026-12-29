@@ -102,3 +102,77 @@ test('同一旬晋位审查只一次，普通阶与自定义品级各按本档�
     assert.equal(run('na.rank===first'),true,mode);
   }
 });
+
+test('玩家旧名席位与同名妃嫔各有归属，份例、盟友拜访、敌对记录和自立互不顶替',()=>{
+  const {run,json}=setup();
+  run(`nb.realName=me.name;nb.fear=73;na.fear=51;
+    const f=group(a,[me.name,'player']);f.attitude='拉拢';relation(a,20);relation(b,61);
+    state.schemes=[{who:b,stage:'发难',fireAt:xunSerial(state.time)}]`);
+  assert.deepEqual(json("[factionPowerOf(f),protagonistFactionOf(state)===f,talkFactionMember(state,f,b),factionRelMix(f),factionHostileEvidence(f).near]"),
+    [117,true,false,20,0]);
+  assert.deepEqual(json("[...mlFanOwnSet(state)]"),['林旧称']);
+  assert.deepEqual(json("[factionFreeAgent(state,b),unaffiliatedConsortWith(state,40),allyVisitEligible(state,b),supplyFaction(state,b)?.name||'',supplyHost(state)]"),
+    [true,'赵旧称',false,'','赵旧称']);
+  run("pruneFactionMembers(f,state);factionUpdateMembers(state,f,[c])");
+  assert.deepEqual(json("[f.members,nb.faction||'',nc.faction,factionPowerOf(f)]"),[['江洄','江旧称'],'','榴花一系',179]);
+  run("state.factions=[];const u=foundAutoFaction(b)");
+  assert.deepEqual(json("[u.f.leader,u.f.members,u.f.power,protagonistFactionOf(state)===u.f]"),['赵旧称',['player'],139,true]);
+  run("factionUpdateMembers(state,u.f,[]);state=normalizeState(JSON.parse(JSON.stringify(state)))");
+  assert.deepEqual(json("[protagonistFactionOf(state).members,protagonistFactionOf(state).power,compactState(state,'').factions[0].members]"),
+    [['player'],139,['player']]);
+  const html=run('UI.sheetFactions()');
+  assert.match(html,/江洄（你）/);
+  assert.match(html,/领袖 江洄 正三品妃/);
+  assert.doesNotMatch(html,/player|赵旧称/);
+});
+
+test('自领旧档不把同名者当自己，领袖限制、派系回写和开场只认实际本人',()=>{
+  const {run,json}=setup();
+  run(`nb.realName=me.name;nb.profile={traits:['多疑']};na.fear=71;me.rankEpithet='宜';
+    const f=group(me.name,[a]);f.player=true;f.attitude='盟友';
+    const other={name:'晚晴一系',leader:b,members:[],attitude:'敌对',player:false};state.factions.push(other);
+    ensureFactions(state);const F=()=>protagonistFactionOf(state);`);
+  assert.deepEqual(json("[F().power,F().player,F().members,activeFactionLeader(state,F()),factionCanCollapse(F()),supplyHost(state)]"),
+    [137,true,['林旧称'],'',false,'赵旧称']);
+  assert.equal(run('talkFactionDestination(state,b)'),null);
+  assert.equal(run("factionInScene(F().name,b,[{type:'quote',who:a,text:'引她的话'}])"),false);
+  assert.equal(run("factionInScene(F().name,b,[{type:'say',who:a,text:'她亲自到场'}])"),true);
+  assert.deepEqual(json("compactState(state,'').factions.map(f=>[f.leader,f.members])"),[['player',['林旧称']],['赵旧称',[]]]);
+  assert.match(run("UI.sheetFactions()"),/领袖 江洄（你） 从三品宜昭仪/);
+  run(`applyPatch({factions:{[me.name]:{members:[c]}}})`);
+  assert.deepEqual(json("state.factions.map(f=>f.members)"),[['林旧称'],['江旧称']]);
+  run("nb.dead=true;syncPalaceRoster(state,b)");
+  assert.deepEqual(json("[state.factions[1].defunct,!!F().defunct,storyExitAliases(state).has(me.name),compactState(state,'').factions[0].leader]"),
+    [true,false,false,'player']);
+});
+
+test('主角名与名册索引相同仍能加入对方，旧档读回不混同，成员晋过领袖才离系',()=>{
+  const {run,json}=setup();
+  run(`me.name=b;nb.fear=80;relation(b);const f=group(b);
+      const mine=()=>protagonistFactionOf(state);`);
+  assert.equal(run("mine()"),null);
+  assert.equal(run("activeFactionLeader(state,f)"),'赵旧称');
+  assert.equal(run("joinFaction(f)"),true);
+  assert.deepEqual(json('[f.members,factionPowerOf(f),factionRelMix(f),factionSeats(state,f)]'),
+    [['player'],146,65,['赵旧称','player']]);
+  run("state=normalizeState(JSON.parse(JSON.stringify(state)))");
+  assert.deepEqual(json("[mine().player,mine().leader,mine().power,mine().members]"),[false,'赵旧称',146,['player']]);
+  run("state.protagonist.rank=rankWithGrade('贵妃');pruneFactionMembers(mine(),state)");
+  assert.equal(run("mine()"),null);
+  assert.equal(run("factionPowerOf(state.factions[0])"),80);
+});
+
+test('旧名册损坏，按派系补回人物时不把玩家席位变成陌生人',()=>{
+  const {run,json}=setup();
+  run(`state.npcs={};state.world={};state.relationships={};
+    group(me.name,[a,'player']);state.factions.push({name:'春照一系',leader:b,members:[me.name,c]});
+    state.npcGoalCards={};state.secrets=[];repairNpcRegistry(state)`);
+  assert.deepEqual(json("[a,b,c,me.name,'player'].map(k=>Object.hasOwn(state.npcs,k))"),[true,true,true,false,false]);
+});
+
+test('两个妃嫔本名也相同，保留各自名册索引并单列本人',()=>{
+  const {run,json}=setup();
+  run("nb.realName=na.realName=me.name;const f=group(b,[a]);relation(b);joinFaction(f)");
+  assert.deepEqual(json("[factionSeats(state,f),f.members,factionPowerOf(f)]"),[['赵旧称','林旧称','player'],['林旧称','player'],190]);
+  assert.match(run("UI.sheetFactions()"),/江洄（你）/);
+});

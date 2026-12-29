@@ -3482,19 +3482,22 @@ const UI={
     const rules=`<div class="gongpu-rule-link">派系规则${this.ruleInfoButton('faction','派系规则')}</div>`;
     const me=state.protagonist||{};
     const own=protagonistFactionOf();
-    const ledByMe=own&&(own.player||own.leader===me.name);
+    const ledByMe=factionLeaderKey(state,own)==='player';
     const label=(key,fullRank=false)=>{
-      const n=factionNpc(key);
-      const name=(key&&key===me.name?me.name:n?.realName)||n?.name||key||'未明';
-      const rank=courtLabel(String(key&&key===me.name?protagonistRankParts(state).rank:n?.rank||'').trim(),key===me.name?'':key);
+      const player=key==='player',n=player?null:factionNpc(key);
+      const name=player?(me.name||'你'):n?.realName||n?.name||key||'未明';
+      const parts=player?protagonistRankParts(state):{rank:n?.rank,epithet:n?.rankEpithet};
+      const rank=courtLabel(String(parts.rank||'').trim(),player?'':key);
       if(!rank)return name;
       const current=rankWithoutGrade(rank);
-      // 旧档曾用「马常在」这样的称谓作索引；只改显示，不改派系成员键或归属。
-      const old=!(key===me.name||n?.realName)&&rankTitleOf(name);
+      // 历史位号只认人，本页显示当前册命和封号。
+      const old=!(player||n?.realName)&&rankTitleOf(name);
       const clean=old&&name.length>old.length&&name.endsWith(old)?name.slice(0,-old.length):name;
-      return fullRank?[clean,rank.replace(/\s+/g,'')].join(' '):clean===current?clean:clean+'（'+current+'）';
+      const heading=player&&factionPlayerToken(state)==='player'?clean+'（你）':clean;
+      const title=parts.epithet?consortTitleOf(name,parts.rank,parts.epithet,state,player?'':key):current;
+      return fullRank?[heading,rank.replace(current,title).replace(/\s+/g,'')].join(' '):heading===title?heading:heading+'（'+title+'）';
     };
-    const memberLabels=ids=>ids.map(id=>esc(label(id))).join('、');
+    const memberLabels=ids=>ids.map(id=>esc(label(factionMemberKey(state,id)||id))).join('、');
     const lead=(text,aside)=>`<div class="fac-meta gongpu-fac-line"><span class="gongpu-fac-lead" title="${escAttr(text)}">${esc(text)}</span>${aside||''}</div>`;
     const power=f=>`<span class="gongpu-fac-stat">实力 <span class="num">${factionPowerOf(f,state)}</span></span>`;
 
@@ -3503,9 +3506,9 @@ const UI={
     const ownBlock=`<div class="sec"><div class="sec-cap">你自己</div>`+
       (own
         ? (ledByMe
-            ? `${lead('领袖 '+label(me.name||own.leader,true),'<span>盟友</span>'+power(own))}
+            ? `${lead('领袖 '+label('player',true),'<span>盟友</span>'+power(own))}
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?memberLabels(own.members):'尚无'}</span></div>`
-            : `${lead('已入 '+own.name,'<span>领袖 '+esc(label(own.leader,true))+'</span>'+power(own))}
+            : `${lead('已入 '+own.name,'<span>领袖 '+esc(label(factionLeaderKey(state,own)||own.leader,true))+'</span>'+power(own))}
                <div class="rowline"><span class="rk">成员</span><span class="rv">${(own.members||[]).length?memberLabels(own.members):'尚无'}</span></div>`)
         : `<div class="sheet-note">尚未入派系。</div>`)+
 
@@ -3514,12 +3517,12 @@ const UI={
     const order={敌对:0,压制:1,观望:2,拉拢:3,盟友:4};
     fs.sort((a,b)=>(a.defunct?9:(order[a.attitude]??8))-(b.defunct?9:(order[b.attitude]??8)));
     const cards=fs.map(f=>{
-      const npc=factionNpc(f.leader);
+      const leader=factionLeaderKey(state,f),npc=leader==='player'?null:factionNpc(leader);
       const tr=npc?normalizePersona((npc.profile||{}).traits||[]).join('、'):'';
-      const ls=f.leader?factionMemberRank(f.leader):0;
-      const mem=(f.members||[]).filter(m=>{ // 显示前再挡一道：皇后、太后与位份高于领袖的人不列
-        const n=factionNpc(m);if(!n||!n.known)return false;
-        const id=factionNpcKey(state,m);
+      const ls=leader?factionMemberRank(leader):0;
+      const mem=factionSeats(state,f).filter(id=>{
+        if(id==='player'||id===leader)return false;
+        const n=state.npcs[id];if(!n?.known)return false;
         if(!isConsortNpc(id,n)||residenceIsQueen(n.rank)||npcStoryExit(state,id,n))return false;
         const sc=courtStanding(n.rank);return !(sc>0&&ls>0&&sc>ls);
       });
@@ -3527,7 +3530,7 @@ const UI={
       const pill=f.defunct?'p-mid':(f.attitude==='敌对'||f.attitude==='压制')?'p-bad':(f.attitude==='盟友'||f.attitude==='拉拢')?'p-good':'p-mid';
       return `<div class="faccard${f.defunct?' off':''}">
         <div class="fac-head"><span class="fac-nm">${esc(f.name)}</span><span class="relpill ${pill}">${f.defunct?'已瓦解':esc(f.attitude)}</span></div>
-        ${lead('领袖 '+label(f.leader,true),f.stance?`<span>${esc(f.stance)}</span>`:'')}
+        ${lead('领袖 '+label(leader||f.leader,true),f.stance?`<span>${esc(f.stance)}</span>`:'')}
         ${tr?`<div class="fac-meta gongpu-fac-traits">性情 <span>${esc(tr)}</span></div>`:''}
         <div class="rowline"><span class="rk">实力</span><span class="rv num">${factionPowerOf(f,state)}</span></div>
         ${f.defunct?'':`<div class="rowline"><span class="rk">对你</span><span class="rv num">${esc(f.attitude)}｜${esc(factionRelLine(f))}</span></div>`}

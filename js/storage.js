@@ -374,8 +374,8 @@ function repairNpcRegistry(s){ // 旧档被模型的 npcs:[] 冲掉时：先回�
   add(world.mainConsort,rankOf(world.mainConsort));
   for(const f of (Array.isArray(world.factionLeaders)?world.factionLeaders:[])){add(f&&f.leader,rankOf(f&&f.leader));if(f&&f.leader&&npcs[f.leader])npcs[f.leader].faction=f.name||''}
   for(const f of (Array.isArray(s.factions)?s.factions:[])){
-    add(f&&f.leader,rankOf(f&&f.leader));
-    for(const m of (Array.isArray(f&&f.members)?f.members:[]))add(m,rankOf(m));
+    if(factionLeaderKey(s,f)!=='player')add(f?.leader,rankOf(f?.leader));
+    for(const m of (Array.isArray(f?.members)?f.members:[]))if(factionMemberKey(s,m)!=='player')add(m,rankOf(m));
   }
   for(const x of (Array.isArray(s.secrets)?s.secrets:[]))add(x&&x.who,rankOf(x&&x.who)); // 隐秘账保留了原人物名单，可多找回未入关系簿的姆嫔
   for(const name in ((s.npcGoalCards&&typeof s.npcGoalCards==='object')?s.npcGoalCards:{}))add(name,rankOf(name));

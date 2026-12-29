@@ -114,11 +114,14 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
   if(s.feastOffice&&typeof state!=='undefined'&&s===state)out.掌宴=feastBrief();
   // 派系账：只送模型够写的部分；排期时刻与期限由前端管，不送出去免得照抄出错位的旬号
   if(Array.isArray(s.factions)){
-    out.factions=s.factions.filter(f=>!exits.has(f.leader)&&!retired(f.name)).map(f=>({
-      name:f.name,leader:f.leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,supplyTruce:f.supplyTruce||undefined,supplyChannelLost:f.supplyChannelLost||undefined,
-      members:(f.members||[]).filter(w=>!exits.has(w)).slice(0,10),
-      defunct:!!f.defunct
-    }));
+    out.factions=s.factions.flatMap(f=>{
+      const leader=factionLeaderKey(s,f);
+      if(retired(f.name)||leader&&leader!=='player'&&npcStoryExit(s,leader))return [];
+      const members=factionSeats(s,f).filter(id=>id!==leader&&(id==='player'||!npcStoryExit(s,id)));
+      return [{name:f.name,leader,stance:f.stance,goal:f.goal,power:f.power,attitude:f.attitude,
+        supplyTruce:f.supplyTruce||undefined,supplyChannelLost:f.supplyChannelLost||undefined,
+        members,defunct:!!f.defunct}];
+    });
     out.world={...out.world,factions:out.factions.map(f=>f.name)}; // 旧字段与派系账同名同源，别让模型看到两套名字
   }
   if(s.world?.emperor?.persona){

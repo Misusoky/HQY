@@ -628,7 +628,9 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='factions'){ // 派系账：只认白名单字段；实力由成员忌惮推导；瓦解须过前端条件
       const obj=patch[k];
       if(obj&&typeof obj==='object'&&!Array.isArray(obj))for(const nm in obj){
-        const f=(state.factions||[]).find(x=>x&&(x.name===nm||x.leader===nm));
+        const fs=state.factions||[],key=factionNpcKey(state,nm);
+        const leaders=key?fs.filter(x=>x&&!x.defunct&&factionLeaderKey(state,x)===key):[];
+        const f=fs.find(x=>x&&x.name===nm)||(leaders.length===1?leaders[0]:null);
         if(!f||f.defunct||f.fearDissolution)continue;
         const v=obj[nm]||{};
         if(FACTION_ATTITUDES.includes(v.attitude))f.attitude=v.attitude;
@@ -673,7 +675,8 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
             if(outcome==='foiled')f.esc=0;
             else if(outcome==='landed')f.esc=Math.min(2,(Number(f.esc)||0)+1);
           }
-          if(p.stage==='已兑现')npcMemoryAdd(f.leader,`「${p.title}」这一步落了地：${String(p.note||'').slice(0,40)}`);
+          const leader=factionLeaderKey(state,f);
+          if(p.stage==='已兑现'&&leader&&leader!=='player')npcMemoryAdd(leader,`「${p.title}」这一步落了地：${String(p.note||'').slice(0,40)}`);
           factionClearStep(f);
         }
       }
@@ -6504,9 +6507,8 @@ const Game={
     const setupTail=setup?setup.split(/(?<=[。！？])/).filter(Boolean).slice(-2).join('').slice(-180):''; // 先交代在何处遇上谁，避免剧情凭空开始
     // 派系账的 note 还是前端排的底本时，本场若根本不见这一系的人，就不拿它当标题
     const planPlot=(plot&&plot.factionId&&isFactionPlanNote(plot.note))?plot:null;
-    const blob=[sc.who,sc.where,sc.line,parts?parts.map(x=>x.text).join(''):'',p.narrative].filter(Boolean).join(' ');
     // 开场只铺陈，提及案名、地点或道具都不能把另一张原单记成已经处理。
-    const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,blob)))?plot:null;
+    const shownPlot=(plot&&(!planPlot||factionInScene(planPlot.factionId,sc.who,parts)))?plot:null;
     const title=scheme?scheme.who:(adj.fest?adj.fest.name:(shownPlot?shownPlot.title:(who==='宫中来人'?'事件':typeof dispName==='function'?dispName(canonicalSceneWho(who)||who):who)));
     $('#incTitle').innerHTML=UI.markHtml(esc(scheme?('暗流 · '+title):(/^(?:事发|事件)$/.test(title)?'事件':'事件 · '+title)));
     const incHtml=(meta?`<div style="font-size:12px;color:var(--ink-soft);letter-spacing:.08em;margin-bottom:8px">${esc(meta)}</div>`:'')

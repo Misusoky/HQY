@@ -133,8 +133,8 @@ const RomanceRisk=(()=>{
     if(!t.via){
       const patron=servantMoleActive(id,s)&&n.servant?.mole?.who;
       if(patron)add(patron,'原先收买自己的人');
-      const leader=s.factions?.find(f=>!f.defunct&&f.members?.includes(id))?.leader;
-      if(leader)add(leader,'本派领袖');
+      const leader=factionLeaderKey(s,s.factions?.find(f=>!f.defunct&&talkFactionMember(s,f,id)));
+      if(leader&&leader!=='player')add(leader,'本派领袖');
       const queen=occupyingQueen(s);
       if(n.servant||isConsortNpc(id,n))add(queen,'掌理宫规的中宫');
       // 只有本人确实仍有盟约才有这条传话路。亲疏和欠情只供她自己权衡。
