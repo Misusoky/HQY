@@ -7410,11 +7410,31 @@ function openResponse(sc,host=null){
   npcLifeIssue('本宫','暗流/待应对','有人指你「'+d.title+'」。本旬结束前，去宫务查证，拜访时可求助。');
   return r;
 }
+function responseAidRole(points,relevant=false){
+  if(!points)return '婉拒';
+  if(relevant)return '据实作证';
+  const [,medium,high]=LAYOUT_RULES.aid;
+  return points===high?'出面作保':points===medium?'代递申辩':'帮忙递话';
+}
+function responseParty(s,sc,id){
+  return [sc.who,sc.insider,sc.response.source?.origin].some(key=>key&&sameSchemeActor(s,key,id));
+}
+function responseAidIdentity(s,id){
+  const n=s.npcs?.[id];
+  return n?JSON.stringify([id,n.realName||'',n.servant?.poolId||'']):'';
+}
 function responseAidRows(sc,s=state){
-  const seen=new Set();
-  return (sc.response.aid||[]).filter(a=>{
+  const seen=new Set(),rows=sc?.response?.aid;
+  if(!Array.isArray(rows))return [];
+  return rows.filter(a=>{
     const key=factionNpcKey(s,a?.id)||a?.id;
-    if(!key||seen.has(key))return false;
+    if(typeof key!=='string'||!key.trim()||seen.has(key))return false;
+    // 旧收条只列人名与答复，婉拒有时省略零值。保留原有回话，但不能把拒绝、串案或缺人算成有效援助。
+    const points=a.points??(a.role==='婉拒'?0:null);
+    if(points!==0&&!LAYOUT_RULES.aid.includes(points)||responseAidRole(points,a.role==='据实作证')!==a.role||
+       points&&(!s.npcs?.[key]||responseParty(s,sc,key)))return false;
+    if(a.caseId!=null&&(a.caseId!==sc.id||a.turn!==sc.firedTurn||a.kind!==sc.response.kind||
+       !a.person||a.person!==responseAidIdentity(s,key)||typeof a.speech!=='string'||!a.speech.trim()))return false;
     seen.add(key);return true;
   });
 }
@@ -7448,16 +7468,21 @@ function pruneSettledResponseAidTasks(s){
   s.pending=(s.pending||[]).filter(row=>!(row.dialogueTask?.actor==='npc'&&!row.dialogueTask.scope&&!row.dialogueTask.effect&&
     settledResponseAidTask(s,row.dialogueTask.npc,pendText(row)+' '+(row.work?.next||''),row.work?.note,row.createdTurn)));
 }
+function responseAidParticipant(s,id){
+  const n=s.npcs?.[id];
+  return !!n&&dialogueActorAvailable(s,id)&&!courtInPeril(id,s)&&
+    (npcKind(id,n,s)!=='医'||physicianOnDuty(s,id))&&(!isConsortNpc(id,n)||PalaceBonds.active(s,id));
+}
 function responseAidOffer(s,sc,who){
-  const id=factionNpcKey(s,who),n=s.npcs?.[id],r=sc.response;
-  if(!n||npcStoryExit(s,id)||isConsortNpc(id,n)&&!PalaceBonds.active(s,id)||n.servant?.status==='已遣出'||
+  const id=factionNpcKey(s,who),n=s.npcs?.[id],r=sc?.response;
+  if(!r||!Object.hasOwn(RESPONSE_CASES,r.kind)||!responseAidParticipant(s,id)||
      responseAidRows(sc,s).some(a=>sameSchemeActor(s,a.id,id)))return null;
   const f=supplyFaction(s,id),actorFaction=supplyFaction(s,sc.who);
   const aligned=f&&(f===protagonistFactionOf(s)||f.attitude==='盟友');
-  const involved=[sc.who,sc.insider,r.source?.origin].some(key=>key&&sameSchemeActor(s,key,id));
+  const involved=responseParty(s,sc,id);
   const duty=n.servant&&RESPONSE_CASES[r.kind].jobs.some(j=>servantHasJob(n.servant,j));
-  const relevant=duty||id===r.ally||(r.kind==='medicine'||r.purpose==='health')&&/太医|医官|院判/.test(n.rank)||
-    (r.kind==='steal'||r.purpose==='favor')&&id===emperorRelKeyIn(s)||
+  const relevant=duty||id===r.ally||(r.kind==='medicine'||r.purpose==='health')&&physicianOnDuty(s,id)||
+    (r.kind==='steal'||r.purpose==='favor')&&isEmperorInSave(s,id)||
     (r.kind==='allotment'||r.purpose==='silver')&&/内务府|掌事/.test(n.rank);
   const bond=n.servant?servantAffinity(id,s):layoutRelation(s,id).value;
   const rules=LAYOUT_RULES.assistance,[low,medium,high]=rules.thresholds;
@@ -7474,10 +7499,12 @@ function responseAidOffer(s,sc,who){
   const score=bond+stance+attitude+returnFavor+(relevant?rules.relevant:0)+promised-former;
   const tier=involved||bond<0||score<low?-1:score>=high||relevant&&score>=medium?2:score>=medium?1:0;
   const points=LAYOUT_RULES.aid[tier]||0;
-  const role=!points?'婉拒':relevant?'据实作证':tier===2?'出面作保':tier===1?'代递申辩':'帮忙递话';
-  const self=npcSelfToPlayer(s,id)||'我';
+  const role=responseAidRole(points,relevant);
+  const from=courtSpeaker(s,id),to=courtSpeaker(s,'player'),address=courtAddressBetween(from,to);
+  const self=address.self||'我';
+  const call=from.role==='emperor'||from.role==='dowager'?'你':address.call||'你';
   const speech=!points?'这事'+self+'不便插手，还请见谅。':relevant?self+'愿把经手的事据实说明。':
-    tier===2?'这件事，'+self+'愿意出面作保。':tier===1?'这份申辩，'+self+'来替你递上去。':self+'替你递句话。';
+    tier===2?'这件事，'+self+'愿意出面作保。':tier===1?'这份申辩，'+self+'来替'+call+'递上去。':self+'替'+call+'递句话。';
   return {id,name:npcLifeName(id,s),points,role,speech};
 }
 function responseVisitorFor(s,ctx,sc=pendingResponse(s)){
@@ -7485,21 +7512,32 @@ function responseVisitorFor(s,ctx,sc=pendingResponse(s)){
     ctx.investigation||ctx.supplyHearing||ctx.chamber||ctx.night||ctx.incense?.remaining>0||disguiseActive(s))return '';
   const id=factionNpcKey(s,ctx.visitId);
   return id&&sameSchemeActor(s,id,ctx.who)&&(!ctx.wantWho||sameSchemeActor(s,id,ctx.wantWho))&&
-    !ctx.departed?.some(w=>sameSchemeActor(s,id,w))&&dialogueActorAvailable(s,id)?id:'';
+    !ctx.departed?.some(w=>sameSchemeActor(s,id,w))&&responseAidParticipant(s,id)?id:'';
 }
 function responseAidAvailable(s,sc,who){
   if(!sc||sc!==pendingResponse(s)||sc.firedTurn!==s.turn||!responseDamage(s,sc)||
     responseOdds(sc,s).aid>=LAYOUT_RULES.aidLimit)return null;
   return responseAidOffer(s,sc,who);
 }
-function askResponseAid(s,sc,who){
+function responseAidRequest(s,sc,who){
+  const me=courtSpeaker(s,'player'),other=courtSpeaker(s,who),address=courtAddressBetween(me,other);
+  const name=Object.hasOwn(COURT_STAFF_SELF,other.role)?other.title:address.call;
+  const self=address.self||'我';
+  return '为「'+RESPONSE_CASES[sc.response.kind].title+'」一事，'+self+'想请'+name+'相助。'+
+    (sc.response.identified?self+'已查明是'+npcLifeName(sc.who,s)+'递的状。':'');
+}
+function askResponseAid(s,sc,who,{named=true}={}){
   const a=responseAidAvailable(s,sc,who);
   if(!a)return null;
   const before=responseOdds(sc,s);
+  Object.assign(a,{caseId:sc.id,turn:sc.firedTurn,kind:sc.response.kind,person:responseAidIdentity(s,a.id)});
   sc.response.aid.push(a);
   const promise=PalaceBonds.promise(s,a.id,'player');
   if(promise)promise.used=sc.id;
-  if(a.points&&sc.response.identified)a.opposed=sc.who;
+  if(sc.response.identified&&named){
+    a.accuser=sc.who;
+    if(a.points)a.opposed=sc.who;
+  }
   a.delta=responseOdds(sc,s).counter-before.counter;
   return a;
 }
@@ -7516,12 +7554,16 @@ function dialogueAidOptions(s,ctx,npc){
 }
 function settleDialogueAid(s,ctx,f,rows){
   const npc=f.npc,option=dialogueAidOptions(s,ctx,npc);
-  if(!option||option.asked||f.ref!==option.ref||f.action!==option.reply||f.effective!==true||f.confirmed===false||
+  if(!option||option.asked||sceneUnverified(f)||f.target&&f.target!=='player'||f.ref!==option.ref||f.action!==option.reply||f.effective!==true||f.confirmed===false||
       f.stage!==(option.reply==='婉拒'?'refused':'done')||f.source!=='say')return '';
   const i=dialogueIndex(f.line),basis=dialogueIndex(f.basis),part=f.part??1,r=rows[i];
-  if(basis<0||i<=basis||!Number.isInteger(part)||part<1||!dialoguePlayerLine(rows,f.basis,npc)||
+  if(basis<0||i<=basis||!Number.isInteger(part)||part<1||part>16||!dialoguePlayerLine(rows,f.basis,npc)||
       !dialogueWitnessFor(r)||r.type!=='say'||courtNpcKey(s,r.who)!==npc||!r.text||r.text!==f.quote)return '';
-  const sc=pendingResponse(s),aid=askResponseAid(s,sc,npc);
+  // 主控知道递状人，不表示求助时已向对方点名。别名仍须指回原案，传闻不作点名。
+  const sc=pendingResponse(s),name=typeof f.accuser==='string'?f.accuser.trim():'';
+  if(f.caseId&&f.caseId!==sc.id||f.schemeId&&f.schemeId!==sc.id)return '';
+  const named=!!(name&&f.identified===true&&rows[basis].text.includes(name)&&sameSchemeActor(s,name,sc.who));
+  const aid=askResponseAid(s,sc,npc,{named});
   if(!aid)return '';
   // 保留她实际说过的答话。跨轮只核对本次申请的分项，不吞掉一起承领的别件差事。
   aid.speech=r.text;aid.dialogue=true;
@@ -7694,7 +7736,7 @@ function prepareLayoutStory(s,receipt,item,{guard,atFloor,withoutProof,withoutAi
     递话者:contact?layoutPerson(s,contact):undefined,
     案由:reverse?d.title:undefined,指控:reverse?d.claim:undefined,把柄:sceneNameNow(receipt.leverage,s),
     发生日期:fmtTime(s.time),即时数值变化:receipt.effect,材料性质:item.spyLeverage?.forgery?(exposed?'伪件已被识破':'伪件未被识破，不可写成真事'):undefined,
-    证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),所为:a.role})),
+    证据:evidence,援助:aid.map(a=>({...layoutPerson(s,a.id),所为:a.role,已听明递状人:!!(r.identified&&a.accuser===item.who)})),
     旧事:layoutKnownPast(s,id),关联:previous||undefined,
     前案:prior?{当时称呼:prior.name,把柄:sceneNameNow(prior.leverage,s),所求:sceneNameNow(prior.goal,s),结果:prior.title,
       伪造已被识破:prior.status==='exposed'||undefined,先前回音:prior.echo?.text,契机:r.source.occasion?.context}:undefined,
@@ -7797,7 +7839,7 @@ function resolveResponse(sc){
   const evidence=leverageEvidenceRows(r).map(e=>e.title);
   const aid=responseAidRows(sc).map(a=>a.name+' · '+a.role);
   if(!withdrawn&&r.identified)for(const a of responseAidRows(sc)){
-    if(a.opposed===sc.who&&LAYOUT_RULES.aid.includes(a.points))
+    if(a.opposed===sc.who&&(a.caseId==null||a.accuser===sc.who)&&LAYOUT_RULES.aid.includes(a.points))
       PalaceBonds.record(state,a.id,sc.who,'反制','response/'+sc.id,{subject:d.title,open:true,seen:'亲见'});
   }
   const summary='「'+d.title+'」'+title+'，幕后人'+(r.identified?'为':'')+accuser+'。'+responseHistory(sc);
@@ -7835,6 +7877,7 @@ function layoutWitnessBrief(s,who,recall=null){
     const recent=attack&&sc.receipt&&s.turn-sc.receipt.turn<=1;
     if(recall&&sc.receipt&&!recent&&!recall.mentions([RESPONSE_CASES[r.kind].title]))continue;
     rows.push('「'+RESPONSE_CASES[r.kind].title+'」是指控。'+(a?'此人被主控当面求助，已'+a.role+'。':'')+
+      (a&&a.accuser===sc.who&&r.identified?'主控当面点明递状人是'+npcLifeName(sc.who,s)+'。':'')+
       (attack?'主控已核实是此人递状。':'')+(sc.receipt&&attack?'此案已结，'+sc.receipt.title+'。'+
         (sc.result==='lose'?'她所求的是「'+LAYOUT_GOALS[r.purpose]+'」。':'')+'只写此刻的态度，不重演案情。':''));
   }
@@ -10520,7 +10563,7 @@ const DIALOGUE_DECISION_RULES='逐件连读发起、授权、条件、应答、�
 function dialogueRoleRules(roles){
   const has=field=>roles.some(r=>r[field]);
   return '专门行动也逐件填 dialogueFacts，须 effective:true 表示该阶段已实际成立，npc 为有权本人，line 引本人行，basis 引此前玩家授权行。只用 roles 所列身份和实际状态，以下事项不得复写为普通差事或另改补丁。'+
-    (has('caseAid')?'本旬被指控的同一案只报 kind:caseAid，ref 复制本人 caseAid.ref。须玩家确实就此案向本人求助（basis、part）且随后本人当面明确表态（line）。action 复制符合本人实话的 reply，同意用 stage:done，婉拒用 refused，均须 effective:true。听说、试探、撤回、转述、含糊、已问过或答非所求不报。本项不另立 taskUpdates，独立的其他委托照常逐件办。':'')+
+    (has('caseAid')?'本旬被指控的同一案只报 kind:caseAid，ref 复制本人 caseAid.ref。须玩家确实就此案向本人求助（basis、part）且随后本人当面明确表态（line）。action 复制符合本人实话的 reply，同意用 stage:done，婉拒用 refused，均须 effective:true。仅当主控在 basis 对本人明说已经查实谁递状，填 identified:true 及 accuser:原话里的姓名或称谓。听说、试探、撤回、转述、含糊、已问过或答非所求不报。本项不另立 taskUpdates，独立的其他委托照常逐件办。':'')+
     (has('lesson')?'仅限 roles.lesson 对应的已付费求师。玩家当面回应后，原师傅亲口确认条件已满足并准许现在入门，才报 kind:teach、action:admit、skill:照抄 lesson、target:player、stage:done、value:5至10整数。试问、考较未过、口头答应日后再说不算入门，不另建重复差事。':'')+
     (has('rapport')?'只在 roles.rapport 所示的偶遇或宫人拜访有独立于礼物、钱款和办差的一问一答时，按整场最后关系报 kind:rapport、action:照抄 rapport、stage:done、independent:true、result:cordial/neutral/strained，basis 是主控真实交谈行、line 是本人随后说话行。只交物、受赏、复命、问候、道别、单方示好均不报融洽。':'')+
     'stopped 为本场已关闭的原授权。尚未立单、未交付的普通差事、请示或打听被拒绝或撤回用 dialogueFacts:{kind:"matter",npc:原承办人,scope:原类型,stage:refused或withdrawn,effective:true,basis:原授权行,line:拒绝或撤回行,part:原分项}。已有待办必须另引原 T 单。已办、已收到或已在途不按撤回冲销。'+

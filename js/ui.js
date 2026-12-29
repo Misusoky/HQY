@@ -756,13 +756,14 @@ const UI={
       ${overflow?'已达 '+odds.counter+'% 上限，超出 '+overflow+' 点。':'随才华、忌惮和位份变化，最高 '+(100-c.min)+'%。'}歇下时按最终成算结案。</div>
       ${this.layoutEvidenceHtml(sc)}
       <div class="case-evidence"><strong>求助</strong>${details?'　'+details:''}</div>
-      <div class="sheet-note">拜访相识的人，或到「宫谱」点住处名找当值宫人问话，再点「求助」。每人限一次，援助合计至多 +${c.aidLimit}。</div>
+      <div class="sheet-note">拜访相识的人，或到「宫谱」点住处名找当值宫人问话，可亲口求助，也可点「求助」。点按钮会说出已查明的递状人。每人限一次，援助合计至多 +${c.aidLimit}。</div>
     </section>`;
   },
   caseHelpHtml(who){
-    if(!who)return '';
-    const sc=pendingResponse(),a=responseAidRows(sc).find(x=>sameSchemeActor(state,x.id,who));
-    const odds=responseOdds(sc),label=a?a.role:odds.aid>=LAYOUT_RULES.aidLimit?'援助已足':'求助';
+    const sc=pendingResponse();
+    if(!sc||!who||!responseAidParticipant(state,factionNpcKey(state,who)))return '';
+    const a=responseAidRows(sc).find(x=>sameSchemeActor(state,x.id,who));
+    const odds=responseOdds(sc),label=a?a.role:odds.aid>=LAYOUT_RULES.aidLimit?'援助已足':sc.response.identified?'求助并点名':'求助';
     return `<div class="chat-tools case-ask"><span id="caseAskOdds" aria-live="polite">${esc(RESPONSE_CASES[sc.response.kind].title)} · 成算 ${odds.counter}%</span>
       <button type="button" class="chat-tool" id="caseAsk" data-case="${escAttr(sc.id)}" onclick="Game.askCaseHelp(this.dataset.case)"
         ${a||odds.aid>=LAYOUT_RULES.aidLimit?'disabled':''}>${esc(label)}</button></div>`;

@@ -131,3 +131,99 @@ test('复核期间案卷替换、资格变化或读档，迟回包不能改新�
     assert.equal(run("sc.response.aid.length+state.schemes[0].response.aid.length"),0,change);
   }
 });
+
+test('查明人选和当面点名是两件事。只有查实、亲口指明同一人且援手接受，才会影响双方关系',()=>{
+  for(const [known,label,said,verified,shared] of [
+    [true,'王玉容','王玉容',true,true],[true,'王贵妃','王贵妃',true,true],
+    [true,'王贵妃','王贵妃',false,false],[false,'王贵妃','王贵妃',true,false],
+    [true,'王贵妃','旁人',true,false],[true,'周嫔','周嫔',true,false],[true,'','',true,false]
+  ]){
+    const {run,json}=visit();
+    run(`sc.response.identified=${known};
+      const input=rows();input[1].text+=${JSON.stringify(said)}+'递的状。';
+      const fact=help({identified:${verified},accuser:${JSON.stringify(label)}});
+      settle(fact,input);sc.response.identified=true;
+      reload();const active=pendingResponse(),helper=aid()[0];
+      const told=layoutWitnessBrief(state,friend);
+      const stance=()=>courtTie(friend,enemy),before=stance();
+      const receipt=resolveResponse(active);`);
+    assert.deepEqual(json('[!!helper,!!helper.opposed,told.includes(enemy),!!layoutDrafts.get(receipt)?.facts.援助[0]?.已听明递状人]'),
+      [true,shared,shared,shared],label);
+    assert.equal(run('stance()<before'),shared,label);
+    assert.equal(run('resolveResponse(active)'),null);
+  }
+});
+
+test('求助按钮按现位份和对方身份说话。宫人称小主或娘娘，低位妃嫔不用宫人称呼，应值太医另按职守',async()=>{
+  const {run,json}=visit();
+  await run("sc.response.identified=true;Game.askCaseHelp(sc.id)");
+  assert.match(run('sceneCtx.lines.at(-2).text'),/周嫔.*王贵妃/);
+  assert.equal(run('aid()[0].opposed'),run('enemy'));
+  run(`const maid='绛秋';state.npcs[maid]={name:maid,rank:'宫女',servant:{role:'maid',job:'闲差'}};
+    state.servantIds=[maid];state.relationships[maid]={value:47};
+    const nurse='刘大人';state.npcs[nurse]={name:nurse,rank:'御医',known:true,realName:'刘元'};
+    state.relationships[nurse]={value:47};
+    const speechFor=id=>responseAidOffer(state,sc,id)?.speech;
+    const staff=speechFor(maid);
+    state.protagonist.rank='正二品 贵妃';const high=speechFor(maid);
+    const low='彭美人';state.npcs[low]={name:low,rank:'正六品 美人',known:true};
+    state.relationships[low]={value:47};
+    sc.response.kind='medicine';sc.response.purpose='health';`);
+  assert.match(run('staff'),/奴婢.*小主/);
+  assert.match(run('high'),/奴婢.*娘娘/);
+  assert.doesNotMatch(run('speechFor(low)'),/奴婢|小主/);
+  assert.equal(run('responseAidOffer(state,sc,nurse).role'),'据实作证');
+  assert.equal(run("state.npcs[nurse].status='病休';responseAidOffer(state,sc,nurse)"),null);
+  assert.deepEqual(json('errors'),[]);
+});
+
+test('拒绝、过期、借用他案、冒名以及角色与成算不合的回执读档不加分，位份改变仍认同一人',()=>{
+  for(const patch of [
+    "{role:'婉拒'}","{role:'出面作保'}","{points:18}","{person:'另一人'}","{caseId:'旧案'}","{kind:'别案'}","{turn:8}","{speech:''}"
+  ]){
+    const {run}=visit();
+    run('settle();Object.assign(aid()[0],'+patch+');reload()');
+    assert.equal(run('odds()'),run('old'),patch);
+  }
+  const {run,json}=visit();
+  run("settle();const total=odds();state.npcs[friend].rank='正二品 贵妃';reload()");
+  assert.deepEqual(json('[aid().length,odds(),offer()?.asked]'),[1,run('total'),true]);
+  run("aid().push({id:enemy,name:enemy,points:9,role:'代递申辩'});reload()");
+  assert.deepEqual(json('[aid().length,odds()]'),[1,run('total')]);
+});
+
+test('点求助时已按原人保存，表态回来前换人、重开案卷或读档，迟到的神态不移给新听者',async()=>{
+  for(const change of [
+    'sceneCtx.who=sceneCtx.visitId=enemy','state.npcs[friend]={...state.npcs[friend]}',
+    'sc.response={...sc.response}',"state.npcs[friend].rank='贵妃'",'reload()'
+  ]){
+    const {run,json}=visit();
+    const pending=run(`let finish,starts=0;routedModelReady=()=>true;
+      requestLayoutStory=()=>new Promise(r=>{starts++;finish=r});
+      const ask=Game.askCaseHelp(sc.id);Game.askCaseHelp(sc.id);ask`);
+    assert.equal(run('starts'),1);
+    run(change+";finish('她点了点头。')");
+    await pending;
+    assert.deepEqual(json('[messages.length,aid().length,aid()[0].id,!!Game._askingCase]'),[0,1,run('friend'),false],change);
+  }
+});
+
+test('面板随查明进度说明是否点名，当事人病休或原案已撤不显示空按钮',()=>{
+  const {run}=visit();
+  assert.doesNotMatch(run('UI.caseHelpHtml(friend)'),/求助并点名/);
+  assert.match(run('sc.response.identified=true;UI.caseHelpHtml(friend)'),/求助并点名/);
+  assert.equal(run("state.npcs[friend].rank='太医';state.npcs[friend].status='病休';UI.caseHelpHtml(friend)"),'');
+  assert.equal(run("sc.done=true;UI.caseHelpHtml(friend)"),'');
+});
+
+test('复核期间才查明递状人，不能倒推玩家当时已经核实',async()=>{
+  const {run,json}=visit();
+  const pending=run(`let replyLater;const decision=audit(help({identified:true,accuser:enemy}));
+    answers.push(speech(),new Promise(r=>replyLater=r));send(title+'我猜是王贵妃。')`);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(run('calls.length'),2);
+  run('sc.response.identified=true;replyLater(decision)');
+  await pending;
+  assert.deepEqual(json('errors'),[]);
+  assert.equal(run('aid().length'),0);
+});

@@ -2483,7 +2483,7 @@ function dialogueCastGuard(s,ctx){
   const samePeople=courtPeopleGuard(s,names);
   const aidVisit=()=>ctx.visitId&&responseVisitorFor(s,ctx);
   const visitor=aidVisit(),sc=visitor&&pendingResponse(s),order=sc?.response;
-  const record=()=>JSON.stringify([visitor&&[sc.id,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,
+  const record=()=>JSON.stringify([visitor&&[sc.id,sc.who,sc.firedTurn,order.kind,order.identified,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,
     ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,s.world?.residence]);
   const start=record();
   return ()=>visitor===aidVisit()&&(!visitor||pendingResponse(s)===sc&&sc.response===order)&&samePeople()&&record()===start;
@@ -5025,11 +5025,11 @@ const Game={
     if(!a)return;
     ctx.miaoyan?.controller?.abort();
     const d=RESPONSE_CASES[sc.response.kind],odds=responseOdds(sc);
-    const line='为「'+d.title+'」一事向你求助。'+(sc.response.identified?'我已查明是'+npcLifeName(sc.who,owner)+'递的状。':'');
+    const line=responseAidRequest(owner,sc,a.id);
     logXunAction('求助·'+a.name);
     syncActionState(false);
     const saved=saveActionProgress(false,true);
-    const job=this._askingCase={controller:new AbortController()};
+    const job=this._askingCase={controller:new AbortController()},current=dialogueCastGuard(owner,ctx);
     const button=$('#caseAsk'),options=$('#chatOpts'),draft=$('#chatInput')?.value;
     if($('#caseAskOdds'))$('#caseAskOdds').textContent=d.title+' · 成算 '+odds.counter+'%';
     if(button){button.disabled=true;button.textContent='听回话…'}
@@ -5049,7 +5049,8 @@ const Game={
         if(options)options.inert=false;
       }
     }
-    if(state!==owner||runEpoch!==epoch||sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sc!==pendingResponse())return;
+    if(state!==owner||runEpoch!==epoch||sceneCtx!==ctx||phase!=='EVENT_CHOICE'||sc!==pendingResponse()||
+        !current()||!responseAidRows(sc,owner).includes(a))return;
     this.bubble('me','',line);
     ctx.lines.push({who:'me',text:line,layoutHelp:sc.id});
     if(gesture){
