@@ -1,5 +1,6 @@
 // 全部资源来自工作树，所有剧情、妙言和复核回包由测试提供。禁止访问外网和真实存档。
 import assert from 'node:assert/strict';
+import {reportMobileFailure} from './rules-browser-fixture.mjs';
 import {existsSync} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
@@ -107,11 +108,9 @@ async function check(width,height){
     assert.deepEqual(errors,[]);
     console.log(width+'×'+height+' 拟稿、润色、重试、慢回包、编辑、发送、取消和收场通过');
   }catch(error){
-    console.error({width,height,errors,debug:await page.evaluate(()=>({phase,errors:document.querySelector('#errModal.on')?.innerText,
+    await reportMobileFailure(error,{page,width,height,errors},()=>({phase:typeof phase==='undefined'?null:phase,errors:document.querySelector('#errModal.on')?.innerText,
       actions:window.testChat?.actions.length,drafts:window.testChat?.drafts.length,
-      panel:document.querySelector('#chatOpts')?.innerText.slice(-160)}))});
-    if(process.env.HQY_SHOTS)await page.screenshot({path:resolve(process.env.HQY_SHOTS,width+'-chat-failure.png')});
-    throw error;
+      panel:document.querySelector('#chatOpts')?.innerText.slice(-160)}),'chat-failure.png');
   }finally{await page.close()}
 }
 try{

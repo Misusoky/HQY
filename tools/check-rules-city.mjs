@@ -1,5 +1,6 @@
 // 测试专用源只从本工作树供应静态文件，不接入真实接口或玩家存档。
 import assert from 'node:assert/strict';
+import {reportMobileFailure} from './rules-browser-fixture.mjs';
 import {existsSync} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
@@ -90,12 +91,10 @@ async function testSize(width,height){
       state.inventory.filter(x=>x.name==='出宫腰牌').length===1),true);
     assert.deepEqual(errors,[]);
     console.log(width+'×'+height+' 过门、取消、购买、听书、回宫、授牌和再出宫通过');
-  }catch(e){
-    console.error({width,height,errors,debug:await page.evaluate(()=>({phase,place:Game._place,
+  }catch(error){
+    await reportMobileFailure(error,{page,width,height,errors},()=>({phase:typeof phase==='undefined'?null:phase,place:typeof Game==='undefined'?null:Game._place,
       focus:document.activeElement?.outerHTML?.slice(0,95),dialogs:[...document.querySelectorAll('.on[id],dialog[open]')].map(x=>x.id),
-      guide:document.querySelector('.guide-head')?.textContent,info:document.querySelector('#errModal.on')?.textContent?.slice(0,140)}))});
-    if(process.env.HQY_SHOTS)await page.screenshot({path:resolve(process.env.HQY_SHOTS,width+'-city.png')});
-    throw e;
+      guide:document.querySelector('.guide-head')?.textContent,info:document.querySelector('#errModal.on')?.textContent?.slice(0,140)}),'city.png');
   }finally{await page.close()}
 }
 try{

@@ -1,5 +1,6 @@
 // 测试专用源只从本工作树供应静态文件，不接入真实接口或玩家存档。
 import assert from 'node:assert/strict';
+import {reportMobileFailure} from './rules-browser-fixture.mjs';
 import {existsSync} from 'node:fs';
 import {resolve,sep} from 'node:path';
 import {createRequire} from 'node:module';
@@ -106,9 +107,7 @@ async function testSize(width,height){
     assert.deepEqual(errors,[]);
     console.log(width+'×'+height+' 收针后撤回、合香、制药、厨房、六类修习取消与跳过均通过');
   }catch(error){
-    console.error({width,height,errors,debug:await page.evaluate(()=>({phase,focus:document.activeElement?.outerHTML?.slice(0,110),panes:[...document.querySelectorAll('.restmodal.on,#sheet.on,#panelGuide')].map(el=>el.id),text:document.querySelector('#sheetTitle')?.innerText}))});
-    if(process.env.HQY_SHOTS)await page.screenshot({path:resolve(process.env.HQY_SHOTS,width+'-workshop.png')});
-    throw error;
+    await reportMobileFailure(error,{page,width,height,errors},()=>({phase:typeof phase==='undefined'?null:phase,focus:document.activeElement?.outerHTML?.slice(0,110),panes:[...document.querySelectorAll('.restmodal.on,#sheet.on,#panelGuide')].map(el=>el.id),text:document.querySelector('#sheetTitle')?.innerText}),'workshop.png');
   }finally{await page.close()}
 }
 try{

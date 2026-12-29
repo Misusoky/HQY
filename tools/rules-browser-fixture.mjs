@@ -41,3 +41,15 @@ export async function checkMobile(check,sizes=[[320,640],[390,844]]){
     }
   }finally{await browser.close()}
 }
+
+// 页面可能尚未跑到游戏脚本。先保留原异常。二次采集也失败时，两个堆栈都交给调用者。
+export async function reportMobileFailure(error,{page,width,height,errors},inspect,shot){
+  console.error({width,height,errors,error});
+  try{
+    console.error({debug:await page.evaluate(inspect)});
+    if(process.env.HQY_SHOTS)await page.screenshot({path:resolve(process.env.HQY_SHOTS,width+'-'+shot)});
+  }catch(diagnostic){
+    throw new AggregateError([error,diagnostic],'浏览器验收与现场记录均失败',{cause:error});
+  }
+  throw error;
+}
