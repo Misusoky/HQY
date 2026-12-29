@@ -3203,7 +3203,7 @@ function hearCourtBeat(c,row,source,serial=xunSerial(state.time)){
   const allegation=row.title==='告发'&&!tip;
   const proof=!allegation&&(!tip||!!tip.proof);
   const speaker=tip?npcLifeName(tip.who):'';
-  const text=tip?speaker+'说，「'+(tip.quote||tip.line)+'。」':row.notice||row.fact;
+  const text=tip?speaker+'说，「'+completeNpcSpeech(tip.quote||tip.line)+'」':row.notice||row.fact;
   const storyKey=c.id+'/'+(event.key||c.trail.indexOf(row));
   const channel=tip?(proof?'亲述':'传闻'):source;
   const subjects=new Set(event.about);
@@ -3262,15 +3262,41 @@ function courtPrivateCue(who,choice='',opening=false){
       if(!courtHandler(c)||!c.trail.some(r=>r.notice&&r.heard!=null&&r.about.includes(id))||
         c.moves.destroy||c.trail.some(r=>r.proofKey===row.tip.key&&r.heard!=null)||
         typeof row.tip.key==='string'&&row.tip.key.startsWith('trace-')&&!c.traces.some(t=>row.tip.key==='trace-'+t.index&&
-          !t.lost&&courtTraceOrigin(c,t)&&t.holder===row.tip.who&&t.sign===row.tip.mark))continue;
+          !t.lost&&courtTraceOrigin(c,t)&&t.holder===row.tip.who&&t.sign===row.tip.mark&&(!row.tip.proof||t.checked===true)))continue;
     }
     if(row.tip.key==='splice'&&(c.proven||c.moves.destroy))continue;
     if(row.tip.key==='seal-proof'&&c.moves.destroy)continue;
     if(!opening&&!courtSubjectMention(c,choice)&&!/打听|近况|近来|内情|风声|后来|进展|案子|消息|线索|上回|上次|请印|花押|底稿|立储|议储|换页|急召|宫门|值门|薨|死因|身故|查到|有眉目|医案|三更|二更|那件事|那桩事/.test(choice)&&
        !String(choice).includes(npcLifeName(c.victim)))continue;
     const previous=c.trail.findLast(r=>r.tip?.heard!=null&&r.tip.who===id);
-    return {c,row,previous:previous?.tip.quote||previous?.tip.line};
+    const cue={c,row,previous:previous?.tip.quote||previous?.tip.line};
+    cue.signature=courtTipSignature(cue);
+    return cue;
   }
+}
+// 只给本次知情人提供可说的那一条。实际说了什么由本轮叙事或全场复核申报。
+function courtTipRef({c,row}){
+  const tip=row.tip;
+  return {caseId:c.id,tipKey:tip.key||'beat-'+c.trail.indexOf(row),firsthand:!!tip.proof};
+}
+function courtTipSignature(cue){
+  const {c,row}=cue,t=row.tip;
+  return JSON.stringify([state.turn,courtTipRef(cue),c.item,c.trail.length,c.trail.indexOf(row),t.who,t.mark,t.why,t.line,t.about]);
+}
+function courtTipReceipt(cue,ctx,v,rows){
+  const who=cue?.row?.tip?.who;
+  if(!who||!v||sceneUnverified(v)||v.confirmed===false||v.effective!==true||v.source!=='say'||v.stage!=='done'||
+     v.disclosed!==true||v.npc!==who||v.target!=null&&v.target!=='player'||!Game.aloneWithCourtWitness(ctx,who))return '';
+  const now=courtPrivateCue(who,'',true);
+  if(!now||now.c!==cue.c||now.row!==cue.row||now.signature!==cue.signature||
+     Object.entries(courtTipRef(now)).some(([k,x])=>x!==v[k]))return '';
+  const line=dialogueLineFor(rows,v.line,v.quote,r=>r.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===who);
+  if(!line)return '';
+  now.row.tip.quote=rows[dialogueIndex(line)].text;
+  if(!hearCourtBeat(now.c,now.row,'私话'))return '';
+  ctx.courtCaseId=now.c.id;
+  (ctx.courtQuotes??=[]).push({who,quote:now.row.tip.quote});
+  return now.row.tip.proof?'近来 · 已证实':'近来 · 传闻';
 }
 function courtCueBrief(cue,opening=false){
   if(!cue)return '';
@@ -3284,10 +3310,11 @@ function courtCueBrief(cue,opening=false){
   return '\n【私下见闻】'+npcLifeName(t.who)+'因'+t.why+'才知道这件事，和'+topic+'有关。'+
     (previous?'上次本人已对主控说过「'+previous+'」，只接下文。':'本人若首次提起，先解释这件事的由来和她如何知道，再说具体见闻。')+
     (opening?'确实私下接见时，可先流露这一桩心事。等候、拒见或有旁人在时一字不提。':'若主控打听此事，本人直接回应。')+
-    '提及时由本人用 say 说出「'+t.line+'」，前后语气按性情写。'+(t.proof?'只证实这一点。':'保留传闻语气。')+
+    '可说的内容为「'+t.line+'」，由本人按性情用自己的话说清，勿照读底本。'+(t.proof?'只证实这一点。':'说清是听来的，保留传闻语气。')+
+    (opening?'仅当本人确已向主控说清这条见闻，附 scene.courtTip='+JSON.stringify({npc:t.who,...courtTipRef(cue),stage:'done',source:'say',disclosed:true,effective:true,quote:'完整当场亲口原句'})+'。':'说到此事填 dialogueCheck:action。')+
     reluctance+'不能推知其余内情或断定死因，不另报 npcRumor、npcActivity 或待办。';
 }
-// 校验最终显示的本人说话。模型可以换语气、断句；时辰和经手凭据不可缺，不能拿选项或结构化回报代替。
+// 旧私话协议的离线兼容核验。新开场和逐轮对白统一经过 courtTipReceipt。
 function courtSpokenFact(c,t,text){
   const speech=String(text||'').replace(/[（(][^）)]*[）)]/g,'');
   const lines=speech.split(/(?<=[。！？；!?])/u).filter(Boolean);
@@ -10214,13 +10241,7 @@ function settleDialogueCourt(s,ctx,f,rows){
     }
     return text||'';
   };
-  if(f.kind==='courtTip'){
-    const cue=courtPrivateCue(who,'',true);
-    if(f.stage!=='done'||f.source!=='say'||!cue||ctx.courtTip?.row!==cue.row||cue.c.id!==f.caseId||cue.row.tip.key!==f.tipKey||
-       !Game.aloneWithCourtWitness(ctx,who)||f.disclosed!==true)return '';
-    cue.row.tip.quote=rows[i].text;
-    return receipt(hearCourtBeat(cue.c,cue.row,'私话')?(cue.row.tip.proof?'近来 · 已证实':'近来 · 传闻'):'');
-  }
+  if(f.kind==='courtTip')return receipt(courtTipReceipt(ctx.courtTip,ctx,f,rows));
   const c=f.caseId?courtCurrents(s).find(x=>x.id===f.caseId):null;
   if(f.caseId&&(!c||f.revision!==c.trail.length))return '';
   const heard=id=>c?.trail.some(r=>r.notice&&r.heard!=null&&r.about?.includes(id));
@@ -10325,7 +10346,7 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
   }
   const cue=ctx.courtTip;
   if(cue&&cue.row.tip.who===npc&&cue.row.tip.heard==null)
-    roles.tip={caseId:cue.c.id,tipKey:cue.row.tip.key,content:cue.row.tip.line};
+    roles.tip={...courtTipRef(cue),content:cue.row.tip.line};
   if(j&&j.host===FEAST_ME&&!ctx.banquet&&s.lastFestSerial!==j.serial){
     roles.office={serial:j.serial,lead:j.lead,second:j.second,eligible:feastAvailable(npc)&&!j.refused.includes(npc)};
   }

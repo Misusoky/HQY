@@ -7116,7 +7116,8 @@ const Game={
     this.receiveGuest(p,agenda);
     if(p._courtMove){sceneCtx.courtMove=true;sceneCtx.courtCaseId=p._courtCaseId}
     if(p._courtCue&&!['refused','away','waiting'].includes(p.visitReception)&&sceneCtx.who===p._courtCue.row.tip.who){
-      this.hearCourtVisit(p._courtCue,0);
+      sceneCtx.courtTip=p._courtCue;
+      if(!sceneUnverified(p)&&!sceneUnverified(sc))this.hearCourtVisit(p._courtCue,0,sc.courtTip);
     }
     if(p._taskEntries){
       this.dialogueTaskResult(p,p._taskEntries,'',sceneCtx);
@@ -7128,17 +7129,18 @@ const Game={
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
   },
   aloneWithCourtWitness(scene,who){
-    if(!scene||!who||scene.wantWho||scene.banquet||scene.scheme||scene.intrigue||
-        scene.investigation||scene.supplyHearing||canonicalSceneWho(scene.who)!==who)return false;
+    if(!dialogueActiveScene(scene)||!who||scene.wantWho||scene.banquet||scene.envoy||scene.pendingWork||
+        scene.chamber||canonicalSceneWho(scene.who)!==who)return false;
     // 在场但没说话的人也算。故人只在追述中被提到，不能据此把她当成旁听者。
     const present=(scene.cast||[]).some(id=>canonicalSceneWho(id)!==who&&!npcStoryExit(state,id));
     return !present&&!scene.lines.some(l=>l.who==='npc'&&canonicalSceneWho(l.name)!==who);
   },
-  hearCourtVisit(cue,since){
-    if(!cue||!this.aloneWithCourtWitness(sceneCtx,cue.row.tip.who)||
-        !hearCourtCue(cue,sceneCtx.lines.slice(since)))return;
-    sceneCtx.courtCaseId=cue.c.id;
-    this.bubble('sys','',cue.row.tip.proof?'近来 · 已证实':'近来 · 传闻');
+  hearCourtVisit(cue,since,report){
+    if(!sceneCtx||typeof report?.quote!=='string'||!report.quote.trim())return;
+    const rows=this.sceneItemReviewRows({lines:sceneCtx.lines.slice(since)});
+    const text=courtTipReceipt(cue,sceneCtx,report,rows);
+    if(!text)return;
+    this.bubble('sys','',text);
     syncActionState();
   },
   // 只登记本人确实说出的近况。开场没有玩家行时用结构化见闻和整句引文，
@@ -7153,7 +7155,7 @@ const Game={
        canonicalSceneWho(r.who)!==speaker||!dialogueQuoteMatches(rows,v.line,v.quote)||
        typeof v.value!=='string'||!v.value.trim()||v.value.length>80||!r.text.includes(v.value))return false;
     const fact=v.value.trim();
-    if(ctx.courtTip?.row?.tip?.who===speaker||ctx.courtMove||ctx.courtVisit&&ctx.courtVisit.who===speaker)return false;
+    if(ctx.courtTip?.row?.tip?.who===speaker||ctx.courtMove||ctx.courtQuotes?.some(x=>x.who===speaker&&x.quote===r.text))return false;
     if(v.kind==='rumor'){
       const from=v.firsthand===true?'本人亲见':typeof v.sourceText==='string'?v.sourceText.trim():'';
       if(!from||from.length>30||v.firsthand!==true&&!r.text.includes(from))return false;
@@ -8259,7 +8261,8 @@ const Game={
     const reporting=ownerId=>rows.some((r,i)=>i>lastPlayer&&['say','act'].includes(r.type)&&canonicalSceneWho(r.who)===ownerId);
     const inTransit=(state.pending||[]).some(({proxyGift:g})=>g&&(reporting(g.carrier)||reporting(g.target)));
     const openGift=ctx.incoming?.some(g=>!g.closed&&g.start<lastPlayer&&dialoguePlayerLine(rows,'L'+(lastPlayer+1),g.npc));
-    const checkCore=end||proposed||openGift||ctx.pendingGift||ctx.courtTip||rawProposal.scene?.counsel||ctx.itemSelections?.some(v=>v.basis===lastPlayer)||inTransit||prior?.pending||['action','uncertain'].includes(rawProposal.dialogueCheck||p.scene?.dialogueCheck);
+    const askTip=ctx.courtTip&&(rawProposal.dialogueCheck??p.scene?.dialogueCheck)!=='none';
+    const checkCore=end||proposed||openGift||ctx.pendingGift||askTip||rawProposal.scene?.counsel||ctx.itemSelections?.some(v=>v.basis===lastPlayer)||inTransit||prior?.pending||['action','uncertain'].includes(rawProposal.dialogueCheck||p.scene?.dialogueCheck);
     if(checkCore&&!same)for(const key of core)fields.add(key);
     if(checkCore&&!same&&state.pending?.some(x=>x.proxyGift?.item))fields.add('proxyReports');
     if(checkCore&&items.length){
@@ -8370,7 +8373,7 @@ const Game={
     const listener=freeTurn&&canonicalSceneWho(offerScene.who);
     const alone=listener&&this.aloneWithCourtWitness(offerScene,listener);
     const courtCue=alone?courtPrivateCue(listener,'',true):null;
-    if(courtCue)offerScene.courtTip=courtCue;
+    if(offerScene&&!endReq)offerScene.courtTip=courtCue;
     const replyDraft=endReq&&offerScene?.courtMove?courtReplyDraft():null;
     if(!endReq&&dialogueActiveScene(offerScene))
       msg+=courtCueBrief(courtCue)+dialogueCourtBrief(state,offerScene,canonicalSceneWho(gift?.who||perf?.who||offerScene.who));

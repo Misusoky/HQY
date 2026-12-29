@@ -77,3 +77,79 @@ test('险情必须能指回原加害人和实际受害人，回包后换案、�
     assert.equal(run('file().trail.length'),2);
   }
 });
+
+function visit(){
+  const f=file();
+  f.run(`const c=launch(),r=c.trail[0];state.npcMeets={[h]:7};state.relationships[h]=85;
+    r.heard=state.turn;
+    const cue=courtPrivateCue(h,'',true),quote='我没见着原册。收件的姐姐倒说，那方红印的左下边像叫虫蛀了一口。';
+    const report={npc:h,...courtTipRef(cue),quote,source:'say',stage:'done',effective:true,disclosed:true};
+    const notes=[];
+    Object.assign(Game,{applySceneBg(){},setChatBg(){},bubble(k,n,text){if(k==='sys'&&text!=='书房')notes.push(text)},quoteBubble(){},scrollChatEnd(){}});
+    Object.assign(UI,{markHtml:x=>x,closeSheet(){},syncGlobalBar(){},renderSheet(){},showBusy(){},hideBusy(){},actResult(){},errCard(){}});
+    const packet=(courtTip,details={})=>({scene:{state:'ongoing',who:h,where:'书房',courtTip,parts:[{type:'say',who:h,text:quote}],...details},
+      _courtCue:cue,_courtVisit:true,_visitId:h,hasEvent:true,changes:[],narrative:'',statePatch:{}});
+    const entries=()=>Object.values(state.npcs[h].activityByXun||{}).flat();
+    const news=()=>entries().filter(x=>x.storyKey===c.id+'/trace-0');
+    const lines=[{who:'me',listener:h,text:'那册子我心里一直犯嘀咕。'},{who:'npc',name:h,text:quote}];
+    const talk=()=>sceneCtx={who:h,lines,cast:[h],courtTip:cue};
+    const act={...report,kind:'courtTip',basis:'L1',line:'L2',target:'player'};
+    const tell=(proof=act)=>settleDialogueRoles(state,{dialogueFacts:[proof]},sceneCtx,Game.sceneItemReviewRows(sceneCtx));`);
+  return f;
+}
+
+test('私访开场本人可以换说法，同一件传闻按可见原话入档，不能兼报普通近况，读档不重听',()=>{
+  const {run,json}=visit();
+  const prompt=run('courtCueBrief(cue,true)');
+  assert.match(prompt,/scene\.courtTip/);
+  assert.match(prompt,/"firsthand":false/);
+  assert.doesNotMatch(prompt,/说出「/);
+  run(`Game.openScene(packet(report,{npcActivity:{speaker:h,who:h,quote,text:quote,scope:'ordinary',stage:'done',firsthand:true}}));
+    Game.hearCourtVisit(cue,0,report);`);
+  assert.deepEqual(json('[sceneCtx.courtCaseId,notes,news().length,news()[0]?.text,news()[0]?.proof]'),
+    [run('c.id'),['近来 · 传闻'],1,run("npcLifeName(h)+'说，「'+quote+'」'"),false]);
+  assert.equal(run("entries().some(x=>x.text===quote)"),false);
+  run('sceneCtx.courtTip=null');
+  assert.equal(run(`Game.witnessedNews(sceneCtx,Game.sceneItemReviewRows(sceneCtx),{...report,kind:'activity',line:'L1',
+    scope:'ordinary',value:quote,target:h,firsthand:true})`),false);
+  run('read();talk();Game.hearCourtVisit(cue,0,report)');
+  assert.deepEqual(json('[!!courtPrivateCue(h,"",true),news().length,tell(),notes.length]'),[false,1,[],1]);
+});
+
+test('没有申报也不按原句猜，开场各类缺证、旁听、转述或已换人均不记私话',()=>{
+  const {run,json}=visit();
+  run(`Game.openScene(packet(undefined,{parts:[{type:'say',who:h,text:cue.row.tip.line}]}));
+    Game.openScene(packet(report,{unverified:true}));
+    Game.openScene({...packet(report),visitReception:'waiting'});
+    for(const patch of [{caseId:'别案'},{npc:b},{target:a},{firsthand:true},{disclosed:false},{confirmed:false},
+        {effective:false},{stage:'refused'},{source:'act'},{quote:quote.slice(0,-1)},{tipKey:'trace-1'}, {rumor:true}]){
+      talk();Game.hearCourtVisit(cue,0,{...report,...patch});
+    }
+    for(const extra of [{cast:[h,b]},{wantWho:b},{banquet:{}},{pendingWork:{}},{envoy:h},{who:a},
+      {lines:[...lines,lines[1]]},{lines:[{who:'npc',name:h,text:quote,evidence:[{type:'say',to:a,text:quote}]}]},
+      {lines:[{...lines[1],unverified:true}]},{lines:[{...lines[1],closing:true}]}]){
+      Object.assign(talk(),extra);Game.hearCourtVisit(cue,0,report);
+    }
+    talk();r.tip.line+='传来的新说法';Game.hearCourtVisit(cue,0,report);
+    r.tip.proof=true;`);
+  assert.deepEqual(json('[notes,news(),r.tip.heard,!!courtPrivateCue(h,"",true)]'),[[],[],null,false]);
+});
+
+test('逐轮复核同样要求知情人、同案和对应来源。亲验后才在原卷订正，不把同一段再次报成线索',()=>{
+  const {run,json}=visit();
+  run('talk()');
+  for(const mistake of ['{firsthand:true}','{basis:"L2"}','{quote:"截取一句"}','{npc:a}','{line:"L3"}','{caseId:"旧案"}']){
+    assert.deepEqual(json('tell({...act,...'+mistake+'})'),[]);
+  }
+  assert.deepEqual(json('tell()'),[{op:'receipt',text:'近来 · 传闻'}]);
+  assert.deepEqual(json('tell()'),[]);
+  run(`state.turn++;c.traces[0].checked=true;
+    const tip=courtCaseTip(c,c.traces[0],true);
+    courtBeat(c,'取证','取回原件','待核','重新核验',[h,b],{tip});
+    read();const now=courtPrivateCue(h,'',true);
+    const verified='今日上手翻了原册，的确是左下那一角没印全。';
+    Object.assign(talk(),{courtTip:now,lines:[lines[0],{who:'npc',name:h,text:verified}]});`);
+  assert.deepEqual(json('tell()'),[]);
+  assert.deepEqual(json('tell({...act,firsthand:true,quote:verified})'),[{op:'receipt',text:'近来 · 已证实'}]);
+  assert.deepEqual(json('[news().length,news()[0].proof,news()[0].earlier.includes(quote),news()[0].text.includes(verified)]'),[1,true,true,true]);
+});
