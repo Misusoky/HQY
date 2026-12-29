@@ -166,10 +166,9 @@ function queueActionAutosave(){
     else if(typeof phase!=='undefined'&&phase==='FOCUS_SELECT')saveActionProgress();
   });
 }
-function currentXunCheckpoint(){
-  const start=typeof safePoint==='undefined'?null:safePoint;
-  if(!start?.state||!state||state.butterflyEnd||start.state.turn!==state.turn)return;
-  if(!sameSaveRun(start.state,state))return;
+function currentXunCheckpoint(s=state,start=typeof safePoint==='undefined'?null:safePoint){
+  if(!start?.state||!s||s.butterflyEnd||start.state.turn!==s.turn)return;
+  if(!sameSaveRun(s,start.state))return;
   return start;
 }
 function saveActionProgress(atStart=false,confirmedAid=false,acceptCurrentOnly=false){
@@ -247,6 +246,9 @@ function persistCurrent(){
   try{writeCurrentProgress(()=>localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state,history,xunStart:currentXunCheckpoint()})));return true}
   catch(e){toast('当前进度写入失败，请手动备份');return false}
 }
+function saveHistoryValid(records){
+  return Array.isArray(records)&&records.every(h=>h&&typeof h==='object'&&!Array.isArray(h));
+}
 function readSave(data,allowBare=false){
   if(data?.format==='hqy-court-1'||data?.format==='hqy-court-2'){
     if(!data.courtSave?.state?.courtTable)throw Error('自定义位份表缺失');
@@ -255,7 +257,7 @@ function readSave(data,allowBare=false){
   const s=data?.state??(allowBare?data:null);
   if(!s?.protagonist||typeof s.protagonist!=='object'||Array.isArray(s.protagonist))throw new Error('不是有效的存档');
   const records=data.history??[];
-  if(!Array.isArray(records)||records.some(h=>!h||typeof h!=='object'||Array.isArray(h)))throw new Error('存档历史格式异常');
+  if(!saveHistoryValid(records))throw new Error('存档历史格式异常');
   const start=data.xunStart;
   if(s.courtTable||start?.state?.courtTable){
     validateCourtSave(s);
@@ -264,7 +266,9 @@ function readSave(data,allowBare=false){
       if(JSON.stringify(start.state.courtTable)!==JSON.stringify(s.courtTable))throw Error('旬首位份表不一致');
     }
   }
-  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&sameSaveRun(s,start.state)&&Array.isArray(start.history)?{state:start.state,history:start.history}:null};
+  return {state:s,history:records,xunStart:start?.state?.turn===s.turn&&start?.state?.protagonist&&
+    typeof start.state.protagonist==='object'&&!Array.isArray(start.state.protagonist)&&
+    sameSaveRun(s,start.state)&&saveHistoryValid(start.history)?{state:start.state,history:start.history}:null};
 }
 function releaseFittingItems(s){
   if(typeof Wardrobe!=='undefined')Wardrobe.restore(s);
@@ -277,17 +281,23 @@ function loadCurrent(){
     return current;
   }catch(e){return null}
 }
-function restoreSave(p){
+function restoreSave(p,writeCurrent=true){
   const next=normalizeState(p.state);
-  releaseFittingItems(p.xunStart?.state);
+  // 没有精力字段的旧档会换算旬号。两份各换算一次，迁移后仍须同局同旬。
+  const start=p.xunStart;
+  if(start?.state&&!Object.hasOwn(start.state,'energy'))normalizeState(start.state);
+  const checkpoint=currentXunCheckpoint(next,start||null);
+  releaseFittingItems(checkpoint?.state);
   removeCompletedPlotItems(next);
   syncPregRate(next.protagonist.attributes);
-  localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history,xunStart:p.xunStart}));
+  // 封面继续只读已有进度。手动读档和导入必须先成功写入，失败则保留原档和原界面。
+  if(writeCurrent)localStorage.setItem(SV.cur,JSON.stringify({savedAt:Date.now(),state:next,history:p.history,xunStart:checkpoint}));
   cancelInFlight();
+  actionAutosaveWarned=false;
   state=next;
   history=p.history;
   if(typeof Fitting!=='undefined')Fitting.refreshAvatars();
-  safePoint=p.xunStart||cloneGameData({state,history});
+  safePoint=checkpoint||cloneGameData({state,history});
 }
 function saveToSlot(i,auto){
   if(!state)return false;

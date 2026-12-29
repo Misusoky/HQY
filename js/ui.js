@@ -2177,6 +2177,7 @@ const UI={
     Game._targetPick=null;
     Game._workshopDraft?.abort();
     Game.cancelForgeryDraft?.();
+    Game.cancelSaveImport?.();
     if($('#sheetTitle')?.textContent==='墨妙斋')studioResult=null;
     document.querySelectorAll('.tab.active').forEach(t=>t.classList.remove('active'));
     $('#scrim').classList.remove('on');$('#sheet').classList.remove('on');
@@ -2200,6 +2201,7 @@ const UI={
     if(typeof Game!=='undefined'){
       Game._workshopDraft?.abort();
       Game.cancelForgeryDraft?.();
+      Game.cancelSaveImport?.();
     }
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'}
     if(name==='局面')name='大事记';
@@ -3659,20 +3661,28 @@ const UI={
   paneSaves(){
     const cur=state?`<div class="sheet-note">当前：第 ${xunNo()} 旬 · ${esc(fmtTime())}</div>`:'';
     const slotHtml=(key,label,auto)=>{
-      let p=null;try{p=JSON.parse(localStorage.getItem(key))}catch(e){}
-      const t=p?new Date(p.savedAt).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+      let raw,p;
+      try{raw=localStorage.getItem(key)}
+      catch{return `<div class="slot"><div class="sl-head">${label}</div><div class="sl-log">暂时无法访问本机存储。</div></div>`}
+      const edit=`${auto?'':`<button onclick="Game.overwriteSlot('${key}')">覆盖</button>`}<button class="danger" onclick="Game.deleteSlot('${key}')">删除</button>`;
+      if(raw!==null){
+        try{p=JSON.parse(raw);readSave(p)}
+        catch{return `<div class="slot"><div class="sl-head">${label}</div><div class="sl-log">档案无法读取。${auto?'':'覆盖或'}删除将丢失原内容。</div><div class="sl-ops">${edit}</div></div>`}
+      }
+      const time=p?.savedAt!=null&&new Date(p.savedAt);
+      const t=time&&Number.isFinite(time.getTime())?time.toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'时间不详';
       if(!p)return auto?`<div class="slot empty"><div class="sl-head">${label}</div><div class="sl-log">空档位</div></div>`
         :`<div class="slot empty"><div class="sl-head">${label}</div><div class="sl-log">空档位</div>
         <div class="sl-ops"><button onclick="Game.overwriteSlot('${key}')">存入当前进度</button></div></div>`;
       return `<div class="slot"><div class="sl-head">${label}<span class="sl-time num">${t} · 第${p.turn==null?'?':xunNoOf(p.turn)}旬</span></div>
         <div class="sl-log">${esc(p.log||'（无摘要）')}</div>
-        <div class="sl-ops"><button onclick="Game.loadSlot('${key}',${auto?1:0})">读取</button>${auto?'':`<button onclick="Game.overwriteSlot('${key}')">覆盖</button>`}<button class="danger" onclick="Game.deleteSlot('${key}')">删除</button></div></div>`;
+        <div class="sl-ops"><button onclick="Game.loadSlot('${key}',${auto?1:0})">读取</button>${edit}</div></div>`;
     };
     return cur+`<div class="sec"><div class="sec-cap">自动档</div>${slotHtml(SV.auto,'自动存档',true)}</div>
       <div class="sec"><div class="sec-cap">手动档</div>${[1,2,3].map(i=>slotHtml(SV.manual(i),'档位 '+i,false)).join('')}</div>
       <div class="setbtns"><button class="btn btn-ghost" onclick="Game.exportSave()">导出当前档</button><button class="btn btn-line" onclick="Game.importSave()">导入 JSON</button></div>
       <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="Game.onImportFile(this)">
-      <div class="sheet-note">行动结算或结束对话后会自动存档，不必等到下一旬。导入会覆盖当前进度，请先备份。</div>`;
+      <div class="sheet-note">行动结算、普通会面确认交割及散场会自动保存。导入将覆盖当前进度，请先备份。</div>`;
   },
   sheetSettings(){
     return this.splitPanes('settings',[

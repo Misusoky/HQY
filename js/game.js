@@ -67,6 +67,7 @@ function cancelInFlight(){
   resetSessionNotes();
   Game._targetPick=null;
   Game.cancelForgeryDraft();
+  Game.cancelSaveImport();
   if(Game._visitGate){
     Game._visitGate=null;
     document.getElementById?.('visitGateModal')?.classList.remove('on');
@@ -2570,22 +2571,26 @@ const Game={
   /* 开局 */
   continueGame(){
     const cur=loadCurrent();
-    resetSessionNotes();
-    if(cur){state=normalizeState(cur.state);history=cur.history||[];toast('已恢复本机进度（第'+xunNo()+'旬）')}
-    else{state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));history=[];toast('已载入 v36 存档：'+fmtTime())}
-
-    syncActionState(false); // 读档本身不覆盖最近的自动档
-    safePoint=cur?.xunStart||cloneGameData({state,history});
+    if(!cur){refreshCoverContinue();toast('没有可继续的本机进度，可在设置中读取或导入存档。');return}
+    try{restoreSave(cur,false)}
+    catch(e){console.warn('[继续] 进度无法恢复',e);toast('进度无法读取，可在设置中读取其他存档。');return}
+    toast('已恢复本机进度（第'+xunNo()+'旬）');
+    this.resumeSavedGame(true);
+  },
+  // 直接恢复对应阶段，不能先执行旧面板的关闭回调或越过未完的开场。
+  resumeSavedGame(greet=false){
+    syncActionState(false); // 读档同步身份与终局，但不覆盖自动档。只接续迁移后仍有效的旬首。
+    safePoint=currentXunCheckpoint()||(state.butterflyEnd?null:cloneGameData({state,history}));
     const opening=state.tutorialOpening;
     this.enterMain(!!opening);
-    if(state.butterflyEnd||state.heqinFinale||collapsePending(state))return;
+    if(state.butterflyEnd||state.heqinFinale||state.layoutReveal||chamberCurrent()||collapsePending(state))return;
     if(opening?.phase==='heqin')this._heqinRender();
     else if(opening?.phase==='story'||opening?.phase==='heqin-destiny'){
       if(MAIN_LINE_IDS.includes(state.mainLine?.id))return this._dreamChoose(state.mainLine.id);
       Game._openingStoryPages=opening.pages||[];
       this._dreamStart();
     }else if(opening&&opening.phase==='interface')this._afterOpening();
-    else if(cur&&!opening&&!chamberCurrent()&&typeof RoomPan!=='undefined')RoomPan.greet(state);
+    else if(greet&&!opening&&typeof RoomPan!=='undefined')RoomPan.greet(state);
   },
   async pathFade(el,from,to,duration){
     if(!el.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -11386,9 +11391,13 @@ const Game={
       });
   },
   /* 存档操作 */
-  loadSlot(key,auto){if(loadFromSlot(key)){UI.closeSheet();this.enterMain();toast('读档完成')}else toast('读取失败')},
+  loadSlot(key){
+    if(![SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)].includes(key)||!loadFromSlot(key)){toast('读取失败');return}
+    this.resumeSavedGame();toast('读档完成');
+  },
   overwriteSlot(key){
-    const i=key===SV.manual(1)?1:key===SV.manual(2)?2:3;
+    const i=[1,2,3].find(i=>key===SV.manual(i));
+    if(!i)return;
     const ok=state?saveToSlot(i,false):copyCurrentToSlot(key);
     if(ok){UI.renderSheet('设置');toast('已保存')}
     else toast(state?'保存失败':'当前没有可保存的进度');
@@ -11396,30 +11405,57 @@ const Game={
   deleteSlot(key){
     const slots=[SV.auto,SV.manual(1),SV.manual(2),SV.manual(3)];
     const index=slots.indexOf(key);
-    if(index<0||localStorage.getItem(key)===null)return;
+    if(index<0)return;
+    try{if(localStorage.getItem(key)===null)return}
+    catch{toast('无法读取本机存档，未删除');return}
     const label=index===0?'自动存档':'档位 '+index;
     if(!confirm('确定删除「'+label+'」吗？删除后无法恢复。'))return;
-    localStorage.removeItem(key);UI.renderSheet('设置');toast('已删除');
+    try{localStorage.removeItem(key)}
+    catch{toast('删除失败，请检查本机存储');return}
+    UI.renderSheet('设置');toast('已删除');
   },
   exportSave(){
-    const save=state?{state,history,xunStart:safePoint}:loadCurrent();
+    const save=state?{state,history,xunStart:currentXunCheckpoint()}:loadCurrent();
     if(!save){toast('当前没有可导出的进度');return}
     const blob=new Blob([JSON.stringify(save.state.courtTable?{format:'hqy-court-2',courtSave:save}:{game:'带着系统去宫斗',saveVersion:'web-1',exportedAt:new Date().toISOString(),...save},null,2)],{type:'application/json'});
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`红墙引-第${xunNoOf(save.state.turn)}旬.json`;a.click();
+    const a=document.createElement('a'),url=URL.createObjectURL(blob);
+    a.href=url;a.download=`红墙引-第${xunNoOf(save.state.turn)}旬.json`;
+    try{a.click()}finally{setTimeout(()=>URL.revokeObjectURL(url),30000)}
   },
-  importSave(){const f=$('#importFile');if(f)f.click()},
+  cancelSaveImport(){
+    const job=this._saveImport;
+    this._saveImport=null;
+    if(job?.reader.readyState===1)job.reader.abort();
+  },
+  importSave(){this.cancelSaveImport();const f=$('#importFile');if(f)f.click()},
   onImportFile(input){
-    const file=input.files[0];if(!file)return;
+    if(!input?.isConnected||input!==$('#importFile')||!$('#sheet')?.classList.contains('on'))return;
+    this.cancelSaveImport();
+    const file=input.files?.[0];
+    if(!file)return;
+    input.value='';
     const reader=new FileReader();
-    reader.onload=()=>{try{
-      const p=JSON.parse(reader.result);
-      const save=readSave(p,true);
-      if(!confirm('导入将覆盖当前进度，确认？'))return;
-      restoreSave(save);
+    const job=this._saveImport={reader,owner:state,turn:state?.turn,epoch:runEpoch,phase};
+    const current=()=>this._saveImport===job&&job.owner===state&&state?.turn===job.turn&&job.epoch===runEpoch&&
+      job.phase===phase&&input.isConnected&&$('#importFile')===input&&$('#sheet')?.classList.contains('on');
+    const release=()=>{if(this._saveImport===job)this._saveImport=null};
+    reader.onload=()=>{
+      try{
+        if(!current())return;
+        const save=readSave(JSON.parse(reader.result),true);
+        if(!confirm('导入将覆盖当前进度，确认？')||!current())return;
+        release();
+        restoreSave(save);
+      }catch(e){toast('导入失败：'+e.message);return}
+      finally{release()}
       const autoSynced=copyCurrentToSlot(SV.auto);
-      UI.closeSheet();this.enterMain();toast(autoSynced?'导入完成':'导入完成，自动档未刷新，请备份当前进度');
-    }catch(e){toast('导入失败：'+e.message)}};
-    reader.readAsText(file);input.value='';
+      this.resumeSavedGame();
+      toast(autoSynced?'导入完成':'导入完成，自动档未刷新，请备份当前进度');
+    };
+    reader.onabort=release;
+    reader.onerror=()=>{if(current())toast('导入失败，文件无法读取');release()};
+    try{reader.readAsText(file)}
+    catch(e){release();toast('导入失败：'+e.message)}
   },
   /* 设置 */
   setTimePace(on){
