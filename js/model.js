@@ -151,7 +151,7 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
     out.inventory=items.map(it=>{
       const o={name:it.name,count:it.count,note:it.note?String(it.note).slice(0,40):undefined};
       if(it.plotId)o.plotId=it.plotId;
-      if(it.mat)o.mat=it.matKind||true;
+      if(it.mat){o.mat=it.matKind||true;if(text.includes(it.name)&&it.src)o.src=it.src}
       if(it.crafted){
         o.quality=it.quality;
         o.traits=Array.isArray(it.traits)?it.traits.slice(0,3):[];

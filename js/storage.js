@@ -1226,17 +1226,25 @@ function storyStock(raw){
     it.usable=it.pawnable=false;
   }
   if(it.src==='御赐')it.pawnable=false;
+  if(it.mat&&it.matKind==='食'&&Object.hasOwn(KITCHEN_MATERIALS,name)){
+    const meta=kitchenMetaOf(name);
+    it.matTags=meta.tags;it.matTier=meta.tier;
+  }
   return isStudioInventoryEcho(it,state,true)?null:it;
 }
 // 消耗必须命中唯一原件。同名但来源、备注或案号不同不能代扣，数量不足也不拆账。
-function consumeStoryStock(it){
-  const matches=state.inventory.filter(o=>o?.name===it.name&&(o.plotId||'')===(it.plotId||'')&&
+function storyStockRef(s,it){
+  const matches=s.inventory.filter(o=>o?.name===it.name&&(o.plotId||'')===(it.plotId||'')&&
     (!it.note||o.note===it.note)&&(!it.src||o.src===it.src));
   const item=matches.length===1&&matches[0];
   if(!item||item.displayed||item.equipped||item.pawned||item.pieceId||item.keepsake||
      item.rankGift||item.heqinRelic||item.hiddenFormula||item.durable||item.src==='御赐'||
-     isPointShopProp(item))return false;
-  return consumeInventoryRef(item,-it.count);
+     isPointShopProp(item)||!heldItemVisible(s,item)||item.count < -it.count)return null;
+  return item;
+}
+function consumeStoryStock(it){
+  const item=storyStockRef(state,it);
+  return !!item&&consumeInventoryRef(item,-it.count);
 }
 function sameStock(a,b){
   if(a.name!==b.name||(a.note||'')!==(b.note||'')||a.plotId!==b.plotId||

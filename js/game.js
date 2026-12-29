@@ -1141,18 +1141,7 @@ function guardDialoguePatch(p,ctx){
   for(const k of Object.keys(patch)){
     if(/^(?:items|protagonist\.(?:rank|silver|salary)|rankBreak|rankPush|palaceOffice|feastOffice|topGrant|courtRankChoice)(?:\.|$)/.test(k))delete patch[k];
     if(k==='inventory.add'){
-      const items=Array.isArray(patch[k])?patch[k]:[patch[k]];
-      const seen=new Set();
-      const unique=it=>{
-        const id=JSON.stringify([it.plotId,it.name]);
-        if(seen.has(id))return false;
-        seen.add(id);return true;
-      };
-      patch[k]=items.filter(it=>typeof it?.name==='string'&&it.plotId&&plotItemEligible(it)&&!it.pawnable&&
-        activePlots().some(x=>x.id===it.plotId&&[x.title,x.goal,x.next,x.note].some(t=>String(t||'').includes(it.name)))&&
-        !state.inventory?.some(x=>x.plotId===it.plotId&&x.name===it.name)&&unique(it)).map(it=>({
-          name:it.name,plotId:it.plotId,bag:'story',count:1,usable:false,pawnable:false,src:'剧情'
-        }));
+      patch[k]=ctx?stockOrders([patch[k]].flat()).map(it=>physicalPlotStock(p,it,ctx)).filter(Boolean):[];
     }
   }
 }
@@ -1511,7 +1500,8 @@ function actionMeetingBook(s,input){
     persons.set(id,courtPeopleGuard(s,[id]));
   const stock=new Map((s.inventory||[]).filter(it=>heldItemVisible(s,it)&&dialogueTransferable(it))
     .map(it=>[it,sceneStockMark(it)]));
-  return {input,persons,stock,owner:s,turn:s.turn};
+  const held=new Map((s.inventory||[]).filter(it=>craftIsMaterialItem(it)&&heldItemVisible(s,it)).map(it=>[it,JSON.stringify(it)]));
+  return {input,persons,stock,held,owner:s,turn:s.turn};
 }
 function actionMeetingPresent(book,id){
   const present=book?.persons.get(id);
@@ -1554,7 +1544,7 @@ function scenePlotAsk(ctx){
     '临场另提在办原单，须在该项另附 request 引用玩家当场提出此事的完整原话，evidence 只取这句话之后已展示的答复或实据。':'';
   if(!ids.length)return more;
   return (ctx.plotDirect?'玩家选「去办」的原单':'本场实际承接的原单')+JSON.stringify(ids)+
-    '。按整场实录逐件回写 statePatch.plots，以 evidence 逐字引述确认结果的完整一行，转述不作证。达到原条件才兑现，改期须写可核的新期限与缘由；暂缓、被拒或未着手不得虚构进展、代价或玩家答应。收尾旁白不能补证。'+more;
+    '。按整场实录逐件回写 statePatch.plots，以 evidence 逐字引述确认结果的完整一行，转述不作证。达到原条件才兑现，改期须写可核的新期限与缘由；暂缓、被拒或未着手不得虚构进展、代价或玩家答应。收尾旁白不能补证。若亲收在办原单指名的凭物，另填 statePatch["inventory.add"] 数组，每物 {action:"plot",stage:"done",name,count:1,plotId,evidence}，逐字引述点明原名且已展示的完整动作或旁白，不重复记已收物。'+more;
 }
 // 原单、实录和当场结果共同决定是否能推进。有效标记只保存在本轮内存，不能随回包伪造。
 const checkedPlotResults=new WeakMap(),plotMeritReasons=new WeakMap();
@@ -1645,7 +1635,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
   }
   return out;
 }
-// 行囊使用、茶钱与市集买卖都由玩家点击的入口结账。模型只补本次经历。
+// 日常成长与损伤按本次真实行动及完整结果复核。
 function guardActionGrowth(p,opts,effort,submitted){
   const patch=patchRecord(p.statePatch)?p.statePatch:(p.statePatch={});
   const proof=p.actionGrowth;
@@ -1685,6 +1675,85 @@ function guardActionGrowth(p,opts,effort,submitted){
     return true;
   }else if(fact==='受伤'&&Number.isSafeInteger(proposedHp)&&proposedHp<qi&&qi-proposedHp<=20){
     patch[hp]=proposedHp;
+  }
+}
+// 用行动原文和完整当轮实录核验物件。问价、拒绝、先前经历和专账不能用一张库存表自行入账。
+function stockQuantityWitness(n,quote){
+  // 只校对数量格式，不从字面猜在做什么。单件允许正文省略数词。
+  return n===1||[...quote.matchAll(/[0-9零〇一二两三四五六七八九十百千万亿]+/gu)].some(m=>cnNum(m[0])===n);
+}
+function physicalPlotStock(p,it,ctx,plan){
+  if(!it?.plotId||it.action!=='plot'||it.stage!=='done'||it.count!==1||sceneUnverified(it)||sceneUnverified(p)||
+      p._exitBlocked||typeof it.evidence!=='string'||!it.evidence.trim()||typeof it.name!=='string'||!it.name.trim()||
+      it.name!==it.name.trim()||!it.evidence.includes(it.name)||!storyStock(it))return;
+  const original=activeScenePlot(state,it.plotId);
+  if(!original||!(ctx?scenePlotIncludes(ctx,it.plotId):plan?.refs.includes(original))||
+     ![original.title,original.goal,original.next,original.note,original.win].some(t=>typeof t==='string'&&t.includes(it.name))||
+     state.inventory.some(x=>x.plotId===it.plotId&&x.name===it.name))return;
+  if(!plotWitnesses(p,ctx).some(r=>['narr','act'].includes(r.type)&&witnessQuoteMatches(r,it.evidence.trim())))return;
+  const stock={name:it.name,plotId:it.plotId,bag:'story',count:1,usable:false,pawnable:false,src:'剧情'};
+  if(!plotItemEligible(itemFlags({...stock})))return;
+  return {...stock,action:'plot',stage:'done',evidence:it.evidence.trim()};
+}
+// 重复报同一项一次。最终状态、件数、出处相斥则这一项不落账，别的原件照常核验。
+function stockOrders(rows){
+  const claims=new Map();
+  for(const it of rows){
+    if(!patchRecord(it)||typeof it.name!=='string'||!it.name.trim())continue;
+    const ref=it.action==='consume'&&storyStock(it)&&storyStockRef(state,it);
+    const key=JSON.stringify([it.name.trim(),it.plotId||'',it.action==='consume'?ref?.src||it.src||'':'',it.action==='consume'?ref?.note||it.note||'':'']);
+    const v=JSON.stringify([it.stage,it.action,it.count,it.quantity??it.count,it.qty??it.count,it.request,it.evidence,sceneUnverified(it)]);
+    const old=claims.get(key);
+    if(!old)claims.set(key,{v,it});
+    else if(old.v!==v)old.it=null;
+  }
+  return [...claims.values()].map(g=>g.it);
+}
+function actionMaterialStock(p,v,book,effort){
+  const it=storyStock(v);
+  if(!book||book.owner!==state||book.turn!==state.turn||!effort?.verified||!it||it.plotId||v.stage!=='done'||
+      sceneUnverified(v)||!Number.isSafeInteger(v.count)||v.request!==book.input||!book.input.includes(it.name)||
+      typeof v.evidence!=='string'||!v.evidence.includes(it.name)||!witnessQuoteMatches({type:'narr',text:p.narrative},v.evidence.trim())||
+      !stockQuantityWitness(Math.abs(it.count),v.evidence))return;
+  if(v.action==='consume'&&it.count<0){
+    const item=storyStockRef(state,it);
+    if(!item||!craftIsMaterialItem(item)||book.held.get(item)!==JSON.stringify(item))return;
+    return {name:item.name,count:it.count,src:item.src,note:item.note};
+  }
+  if(v.action!=='supply'||it.count<1)return;
+  const meta=Object.hasOwn(CRAFT_MATERIALS,it.name)?CRAFT_MATERIALS[it.name]:kitchenMetaOf(it.name);
+  if(!meta||HIDDEN_FORMULAS.some(f=>f.material===it.name||f.products.some(x=>x.name===it.name)))return;
+  return {name:it.name,count:it.count,mat:true,matKind:meta.kind,usable:false,src:'领料'};
+}
+const actionStockEvidence=new WeakMap();
+function guardActionStock(p,opts,plan,book,effort){
+  const patch=p?.statePatch;
+  if(!patchRecord(patch))return;
+  const silver=proposedField(patch,'protagonist.silver');
+  guardSceneSilver(p);
+  let invalid=silver!==undefined&&silver!==state.protagonist.silver;
+  const raw=patch['inventory.add'];
+  for(const key of Object.keys(patch))if(key==='inventory'||key.startsWith('inventory.')||key==='items'||key.startsWith('items.')){
+    if(key!=='inventory.add'&&patch[key]!=null)invalid=true;
+    delete patch[key];
+  }
+  if(raw!=null&&!p.hasEvent&&!p.scene&&!p._exitBlocked&&!sceneUnverified(p)&&!opts?._pendingWork){
+    const rows=[raw].flat(),orders=stockOrders(rows);
+    const accepted=[],proofs=[];
+    for(const row of orders){
+      const stock=row?.plotId?physicalPlotStock(p,row,null,plan):actionMaterialStock(p,row,book,effort);
+      if(stock){accepted.push(stock);proofs.push({name:stock.name,quote:row.evidence.trim()})}
+      else invalid=true;
+    }
+    if(accepted.length){
+      patch['inventory.add']=accepted;
+      actionStockEvidence.set(p,proofs);
+    }
+    if(rows.length&&!orders.length)invalid=true;
+  }else if(raw!=null&&!p.hasEvent&&!opts?._pendingWork)invalid=true;
+  if(invalid){
+    delete patch.log;
+    if(!p.hasEvent&&!opts?._pendingWork)recordCardNote(p,'有银物未核实，未记账。实际收支见本次回执。');
   }
 }
 function guardActionCosts(p,opts,plan){
@@ -1867,7 +1936,9 @@ function storyErrands(patch,payload,meta){
       changed.add(row);rows.update.push({...pendingReference(row),...fields,status:x.status});
     }else{
       const title=pendText(x).trim();
-      if(!title||title.length>80||x.id!=null||x.status!=='accepted'||x.actor!=='player'||
+      const sameStock=actionStockEvidence.get(payload)?.some(({name,quote})=>quote===x.evidence.trim()&&
+        (delivery?.name===name||title.includes(name)||x.next.includes(name)));
+      if(sameStock||!title||title.length>80||x.id!=null||x.status!=='accepted'||x.actor!=='player'||
          typeof x.request!=='string'||!x.request.trim()||typeof input!=='string'||!input.includes(x.request)||
          (state.pending||[]).some(r=>pendText(r)===title)||(state.dialogueTaskClosed||[]).some(r=>r.turn===state.turn&&r.topic===title))continue;
       rows.add.push({title,knownTo:[],...fields});
@@ -4584,7 +4655,7 @@ const Game={
     if(cityMarket)tips[kind]='在'+o.label+'闲逛，写沿街见闻与自然听到的闲话。只叙事，不成交、不扣银、不改库存；买货由逛铺子入口处理。不要凭空添重要宫廷人物。';
     const ctx=['出宫','宫外',o.label].concat(kind==='family'?['娘家','家族','家书']:cityMarket?['市集','市井']:kind==='temple'?['寺观','上香','求签']:['茶楼','听书','传闻']);
     const hits=matchLeads(ctx);
-    if(!cityMarket&&hits.length)tips[kind]+='只在本次亲手取得或交还原单实物时才填 inventory.add，写原 plotId 和 evidence（逐字引述完整旁白句或动作）。';
+    if(!cityMarket&&hits.length)tips[kind]+='在本次实际取得原单凭物后填 inventory.add，依物品规则写 plot 原单编号和亲收实据。交还办结由原单清账。';
     const phits=matchPending(ctx);
     const pendHint=pendingHint(phits);
     const msg=`第${xunNo()}旬第一轮：玩家已经在宫外，现在前往${o.label}（耗精力 ${o.cost}）。${gate}\n${tips[kind]}\n事毕仍在京城，回宫外街道再择去处；不要替玩家回宫，不改出宫资格，不另扣打点银两。不另开会面，按本次行程写眼前见闻。${pendHint}`;
@@ -6073,6 +6144,7 @@ const Game={
         }
       }
       this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
+      guardActionStock(p,opts,plotPlan,meetingBook,effort);
       const taught=settleLessonOpening(p,opts?.lesson);
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck){
         if(p.hasEvent&&p.scene){
