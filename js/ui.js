@@ -1027,12 +1027,12 @@ const UI={
         <div class="sheet-note">现有 ${silver} 两 · 束脩一次付清，换师另付。</div></div>`;
   },
   plotRow(p,adj){ // 要紧事一行：只标玩家看得懂的类别与期限；内部 line 不外露
-    if(!p)return '';
+    if(!p||retiredDestinyId(p.id))return '';
     const stale=!!(adj&&Array.isArray(adj.stale)&&adj.stale.some(s=>String(s.id)===String(p.id)));
     const soon=!!(adj&&Array.isArray(adj.due)&&adj.due.some(s=>String(s.id)===String(p.id)));
     const now=xunSerial(state.time);
     const overdue=plotTimeLeft(state,p)<0;
-    const tail=String(p.id)===DESTINY_PLOT_ID?'不设期限':(p.dueText||(p.latest!=null?'有期限':'缓图'));
+    const tail=p.dueText||(p.latest!=null?'有期限':'缓图');
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
     return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">详情›</span></button>`;
@@ -1064,12 +1064,14 @@ const UI={
     const left=plotTimeLeft(state,p);
     if(p.stage==='进行中'&&p.factionId&&!p.rivalry&&isFactionPlanNote(p.note))
       return back+'<div class="sheet-note">尚无已知进展。</div>';
-    if(p.stage==='已归档')return back+`<div class="sec"><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">已归档</div></div>`;
+    if(p.stage==='已归档'||retiredDestinyId(p.id)){
+      const status=p.stage==='已兑现'?'已了结':p.stage==='已作废'?'已作废':'已归档';
+      return back+`<div class="sec" data-guide-page="已结案"><div class="nd-nm">${esc(p.title)}</div><div class="nd-rk">${status}</div></div>`;
+    }
     const stageText=p.stage==='已兑现'?'已了结':(p.stage==='已作废'?'已作废':'进行中');
     const endShort=p.latest!=null?serialTimeText(p.latest).replace(/^.*?年/,''):'';
     const when=left!=null?(left<0?`已逾期 ${-left} 旬`:(left===0?'本旬截止':`${endShort||'本旬'}截止`)):(p.dueText?`${p.dueText}截止`:'不设期限');
     const supply=(state.schemes||[]).find(x=>x&&x.id===p.id&&x.supply&&x.clueAt<=now);
-    const destiny=p.id===DESTINY_PLOT_ID;
     const bucket=plotBucketOf(p,now);
     if(supply)return back+`<div class="sec" data-guide-page="${supply.done?'已结案':'份例案'}"><div class="nd-nm">${esc(p.title)}</div>
       <div class="nd-rk">${supply.done?'已结案':esc(when)}</div></div>`+this.supplyActionRows(supply,p);
@@ -1103,7 +1105,6 @@ const UI={
         ${!active?'':p.rivalry?'<div class="sheet-note" data-guide-page="两派争执">先找一方听听缘由，见面后再决定帮谁、劝和或告辞。双方都听见并回应了你的做法，才算插手。</div>':`<div class="sheet-note">也可在宫务·行事里自己安排。需交物时，当面说清原件与收取人，核对回执。</div>`}
         ${actions}
       </div>
-      ${destiny?`<div class="setbtns"><button class="btn btn-primary" onclick="UI.goSheet('命途')">绘卷</button></div>`:''}
       ${active?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="UI.dropPlot(this.dataset.id)">与实情不符，作废此条</button></div>`:''}`;
   },
   supplyActionRows(sc,plot){
@@ -1156,7 +1157,7 @@ const UI={
     if(!confirm(`作废「${p.title}」？作废后不再出现在「要紧事」与到期裁决里。`))return;
     p.stage='已作废';p.touch=xunSerial(state.time);
     const meta=ensurePlotMeta();meta.ackedMain=(Array.isArray(meta.ackedMain)?meta.ackedMain:[]).concat([p.id]); // 玩家自己作废的，不再弹「主线了结」
-    chronicleAdd(`${p.line}「${p.title}」：由你自行作罢`);
+    chronicleAdd(`${PLOT_BUCKETS[plotBucketOf(p)]}「${p.title}」：由你自行作罢`);
     syncActionState();UI.updateStatusbar();
     toast('已作废');
     this.sheetBack();
@@ -1168,7 +1169,7 @@ const UI={
   palaceWork(){
     const now=xunSerial(state.time);
     const visibleCases=new Set((state.schemes||[]).filter(sc=>sc?.supply&&!sc.done&&sc.clueAt<=now).map(sc=>sc.id));
-    const plots=(state.plots||[]).filter(p=>p&&p.stage==='进行中'&&!p.factionId&&(!p.schemeId||visibleCases.has(p.schemeId)));
+    const plots=activePlots(state).filter(p=>!p.factionId&&(!p.schemeId||visibleCases.has(p.schemeId)));
     const house=state.familyHouse;
     const letters=familyLetters(house).filter(({record})=>!record.resolved&&(state.turn||0)>=record.letterAt);
     const mail=(house?.mail||[]).filter(m=>typeof OutsideTalk!=='undefined'?OutsideTalk.visible(house,m):
@@ -1187,8 +1188,7 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
-    // 心愿在住处「绘卷」查看；这儿只从显示列表略去，原剧情账留档。
-    const active=plots.filter(p=>p.id!==DESTINY_PLOT_ID).sort((a,b)=>rank(a)-rank(b));
+    const active=plots.sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
@@ -2138,10 +2138,10 @@ const UI={
     $('#questTitle').textContent=isNew?'宫斗系统 · 要紧事':'宫斗系统 · 要紧事了结';
     const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
     const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
-    const cond=isNew?(q.win||(main?'':q.goal)):''; // 老档没有 win 时退一步用目标说事
+    const cond=isNew?(q.win||q.goal):''; // 老档没有 win 时退一步用目标说事
     const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
     const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    const tip=isNew?'详情在「宫务 · 行事」里，点开就能直接办理。':'已记入大事记。';
+    const tip=isNew?'到「宫务 · 行事」查看进展，点「去办」进入会面。':'确认后记入大事记。';
     $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'要紧事':(main?'长远目标了结':'了结')}</div>
       <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
       ${status}${goal}${row('办成条件',cond)}${due}

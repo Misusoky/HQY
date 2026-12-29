@@ -645,7 +645,7 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     if(k==='inventory.add'||k.startsWith('items.'))continue; // 同批剧情账核完再收物
     if(k==='plots'){ // 剧情台账按 id 增量合并；回写即记 touch=本旬（统一用 xunSerial 旬号，与发酵裁决同一单位）
       dedupePlots(state);
-      const wasActive=new Set(activePlots().filter(p=>!p.paid));
+      const wasActive=new Set(activePlots());
       const edits=[patch[k]].flat().filter(p=>patchRecord(p)&&
         (p.stage!=='已兑现'&&p.stage!=='已作废'||checkedPlotResults.get(p)===activeScenePlot(state,p.id)&&checkedPlotResults.has(p))&&
         !(state.schemes||[]).some(sc=>sc.id&&(sc.id===p.id||sc.id===p.schemeId)));
@@ -974,7 +974,7 @@ function turnCardChanges(payload,prior,stats,major){
   for(const [id,old] of prior.favor)if(state.npcs[id]?.known!==false)
     push(dispName(id)+' 帝宠',state.npcs[id]?.favor-old);
   for(const [plot,stage] of prior.plots){
-    if(plot.stage===stage||plot.schemeId||plot.id===DESTINY_PLOT_ID)continue;
+    if(plot.stage===stage||plot.schemeId||retiredDestinyId(plot.id))continue;
     if(plot.line==='主线'||plot.line==='敌对')major=true;
     if(plot.stage==='已兑现'||plot.stage==='已作废')changes.push('「'+(plot.title||plot.id)+'」'+plot.stage);
   }
@@ -1572,7 +1572,7 @@ function plotChangesFor(payload,ctx,action,leadIds=[],plan=null){
   const edits=[payload.statePatch.plots].flat(),proof=plotWitnesses(payload,ctx);
   const words=ctx?proof.filter(r=>r.type==='player').map(r=>r.text):[action];
   const open=activePlots(),known=new Set(state.plots?.map(p=>p?.id));
-  let space=PLOT_ACTIVE_CAP-open.filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry).length;
+  let space=PLOT_ACTIVE_CAP-open.filter(p=>!p.schemeId&&!p.factionId&&!p.rivalry).length;
   const accepted=[];
   for(const x of edits){
     if(!patchRecord(x)||!plotEditValid(x)||x.schemeId||(state.schemes||[]).some(sc=>sc?.id===x.id))continue;
@@ -2133,10 +2133,10 @@ function finalize(payload,meta){
     }
 
     for(const p of (state.plots||[]).filter(x=>x.line==='主线')){
-      if(p.id===DESTINY_PLOT_ID)continue; // 旧命途只做留存
+      if(retiredDestinyId(p.id))continue; // 旧命途只做留存
       const old=mainBefore.find(x=>x.id===p.id);
       if(old&&old.stage==='进行中'&&p.stage==='进行中'&&String(old.note||'')!==String(p.note||'')){
-        chronicleAdd(`主线「${p.title}」：${String(p.note||'').slice(0,160)}`,knownTo); // 每一步推进都进大事记
+        chronicleAdd(`长远目标「${p.title}」：${String(p.note||'').slice(0,160)}`,knownTo); // 每一步推进都进大事记
       }
     }
     if(!awaitsChoice&&!payload._exitBlocked){
@@ -2170,7 +2170,7 @@ function finalize(payload,meta){
 }
 
 function plotUrgency(){ // 只读视角：哪些到期、超期、搁置——不掷骰、不改账，专供面板显示
-  const active=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  const active=activePlots().filter(p=>!p.schemeId);
   return {
     ...plotSchedule(state,active),
     pendStale:stalePending(state)
@@ -3350,12 +3350,17 @@ const Game={
     if(Game._pendingXunPop){Game._pendingXunPop=false;this._xunStartPop();}
   },
   closeQuestNotice(){
-    if(!palaceNoticesActive())return;
-    const q=Game._questNotice;Game._questNotice=null;Game._questOpen=false;
+    if(!palaceNoticesActive()||!Game._questOpen||!Game._questNotice)return;
+    const shown=Game._questNotice,q=currentQuestNotice(shown);
+    Game._questNotice=null;Game._questOpen=false;
     $('#questModal').classList.remove('on');
-    if(q){
+    if(q&&!palaceNoticeReceipts(state).includes(palaceQuestReceipt(q))){
+      if(['title','note','goal','win','dueText'].some(k=>q[k]!==shown[k])){
+        UI.showQuestNotice(q);
+        return;
+      }
       markQuestNotice(q);
-      const kind=q.line==='主线'?'主线':'任务';
+      const kind=q.line==='主线'?'长远目标':'要紧事';
       if(q.kind==='new'||q.kind==='done')chronicleAdd(q.kind==='new'
         ?`${kind}发布：「${q.title}」——${q.note||q.goal||''}${q.dueText?`（期限：${q.dueText}）`:''}`
         :`${kind}${q.stage==='已作废'?'作废':'完成'}：「${q.title}」——${q.note||''}`);
@@ -5741,7 +5746,7 @@ const Game={
     const adj=adjudicatePlots(true); // skipDice：本旬剧情额度即此，不再另掷
     const schemeHit=!!(adj.schemeFire&&adj.schemeFire.length);
     // 到期引线在旬首单独开一场了结
-    const dueNow=[...(adj.overdue||[]),...(adj.due||[])].filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+    const dueNow=[...(adj.overdue||[]),...(adj.due||[])].filter(p=>!retiredDestinyId(p.id)&&!p.schemeId);
     // 旬首帝至：恩宠≥40、无缺席、上旬未有相处，且本旬不与发酵处置抢戏——掷骰决定帝是否主动相见（宠爱兑现成动静）
     const meta=ensurePlotMeta();
     const {ready,favor,gap,win}=imperialVisitWindow(state);

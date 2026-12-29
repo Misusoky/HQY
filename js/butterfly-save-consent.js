@@ -41,7 +41,7 @@ const ButterflySaveConsent=(()=>{
           return {事项:text(title,90),状态:status,日期:date};
         });
         // 不附暗流、派系私账或来信内容，即使面板已出现查证入口也只附常规事项。
-        const shown=list(s.plots).filter(x=>x?.stage==='进行中'&&x.id!==DESTINY_PLOT_ID&&!x.factionId&&!x.schemeId)
+        const shown=activePlots(s).filter(x=>!x.factionId&&!x.schemeId)
           .map(x=>({事项:text(sceneNameNow(x.title,s),90),状态:'进行中'}));
         const def=MAIN_LINES[s.mainLine?.id];
         data[label]={待办:active.concat(shown),命途:def?{入宫志向:def.name}:null};

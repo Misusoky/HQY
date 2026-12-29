@@ -316,7 +316,7 @@ function plotKeyOf(title){ // 旧档仅消去标点和空白，不能把标题�
 }
 function plotEditValid(raw){
   return !!raw&&typeof raw.id==='string'&&!!raw.id.trim()&&raw.id===raw.id.trim()&&
-    ![DESTINY_PLOT_ID,'__proto__','constructor','prototype'].includes(raw.id)&&
+    !retiredDestinyId(raw.id)&&!['__proto__','constructor','prototype'].includes(raw.id)&&
     (raw.stage===undefined||['进行中','已兑现','已作废'].includes(raw.stage));
 }
 function repeatedPlot(list,p){
@@ -389,7 +389,7 @@ function dedupePlots(s){ // 原单号是旧档唯一可靠的关联键，同题�
   return dropped;
 }
 function activeScenePlot(s,id){
-  return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&p.id!==DESTINY_PLOT_ID&&!plotPastGrace(s,p));
+  return s?.plots?.find(p=>p?.id===id&&p.stage==='进行中'&&!p.paid&&!p.schemeId&&!retiredDestinyId(p.id)&&!plotPastGrace(s,p));
 }
 function scenePlotIncludes(ctx,id,s=state){
   if(!id||!(ctx?.plotId===id||Array.isArray(ctx?.plotIds)&&ctx.plotIds.includes(id)))return false;
@@ -404,7 +404,10 @@ function sceneMayRaisePlot(ctx){
   return !!ctx?.lines?.some(r=>r.who==='me'&&!sceneUnverified(r)&&!r.closing&&!r.layoutHelp)&&
     !ctx.banquet&&!ctx.pendingWork&&!ctx.scheme&&!ctx.intrigue&&!ctx.rivalry&&!ctx.supplyHearing&&!ctx.investigation;
 }
-function activePlots(){return ((state&&state.plots)||[]).filter(p=>p.stage==='进行中')}
+function activePlots(s=state){
+  return (Array.isArray(s?.plots)?s.plots:[]).filter(p=>p?.stage==='进行中'&&!p.paid&&!retiredDestinyId(p.id));
+}
+function plotPromptLine(p){return p.line==='主线'?'目标':p.line}
 // 快进月上下旬同场到期。面板只读，与旬首判定共用同一个期限窗口。
 function plotTimeLeft(s,p){
   if(p.latest==null)return null;
@@ -417,6 +420,7 @@ function plotPastGrace(s,p){
 function plotSchedule(s,eligible){
   const now=xunSerial(s.time),due=[],overdue=[],stale=[];
   for(const p of eligible){
+    if(retiredDestinyId(p.id))continue;
     const left=plotTimeLeft(s,p);
     if(left===0)due.push(p);
     else if(left<0)overdue.push(p);
@@ -428,7 +432,7 @@ function plotSchedule(s,eligible){
 const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'正在办理',long:'长远目标',rumor:'传闻'};
 function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类；派系与未追查的线索归传闻，不占办理位
   if(!p)return 'doing';
-  if(String(p.id)===DESTINY_PLOT_ID||p.line==='主线')return 'long';
+  if(p.line==='主线')return 'long';
   const n=(now==null&&typeof xunSerial==='function'&&state&&state.time)?xunSerial(state.time):Number(now)||0;
   const dueSoon=p.latest!=null&&p.latest-n<=1;
   if(dueSoon||(p.line==='敌对'&&!p.factionId))return 'urgent';
@@ -439,7 +443,7 @@ function repairPlotTimes(s=state){
   if(!s?.time||!Array.isArray(s.plots))return;
   const now=xunSerial(s.time);
   for(const p of s.plots){
-    if(!p||p.stage!=='进行中'||p.schemeId||p.id===DESTINY_PLOT_ID)continue;
+    if(!p||p.stage!=='进行中'||p.schemeId||retiredDestinyId(p.id))continue;
     if(p.earliest!=null&&p.earliest>now)p.earliest=now;
     const t=String(p.dueText||'');
     // 旧档仅校准明确写了日历日期的矛盾。相对期限不能从每次读档或查看详情重新起算。
@@ -454,8 +458,9 @@ function repairPlotTimes(s=state){
   }
 }
 function describePlot(p){
+  if(retiredDestinyId(p.id))return '';
   p=factionPlotView(p);
-  const head=`「${p.title}」(${p.line}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''})`;
+  const head=`「${p.title}」(${plotPromptLine(p)}，${p.dueText||(p.latest!=null?'有期限':'缓图')}${p.tie?`，所系：${p.tie}`:''})`;
   const next=p.next?`下一步：${p.next}`:'';
   const plan=!!p.factionId&&isFactionPlanNote(p.note);
   const note=p.note?(plan?`；派系意向（尚未发生）：${String(p.note).slice(0,80)}`:`；前情：${String(p.note).slice(0,80)}`):'';
@@ -5598,7 +5603,7 @@ function plotEvidenceItems(inventory,plot,hay){
 function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗流发难。玩家自己安排的事和宴席不接管到期引线。
   repairPlotTimes();
   if(!mode){
-    const past=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&plotPastGrace(state,p));
+    const past=activePlots().filter(p=>!p.schemeId&&plotPastGrace(state,p));
     if(past.length)autoSettleDuePlots({overdue:past});
   }
   recallCourtScenes(state);
@@ -5608,7 +5613,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const festJoining=!!fest&&mode?.kind==='fest'&&state.lastFestSerial!==now&&!courtDetained(state); // 没有点赴宴，就不允许把日历当作主控出场
   for(const p of activePlots())if(p.touch==null)p.touch=now; // 旧档无 touch 字段：以本旬起算，避免一涌而上全判发酵
   const exits=storyExitAliases(state);
-  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
+  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&!p.schemeId&&(p.earliest==null||now>=p.earliest)); // 命途与暗流的时刻各自管，避免与到期台账双重触发
   const {due:dueAll,overdue:overdueAll,stale:staleAll}=plotSchedule(state,eligible);
   // 玩家自己安排的事、以及固定节宴，都不背到期引线的额度：引线改由旬首单独开一场兑现（_xunStartPop），
   // 这两类场次里它们只作旁白压力，不强制、不结账，免得「查账」变成「忽然又一场别人找上门」
@@ -5619,7 +5624,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   const overdue=parked?[]:overdueAll;
   const stale=parked?[]:staleAll;
   const pendStale=parked?[]:pendStaleAll;
-  const ledged=activePlots().filter(p=>p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!p.rivalry); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
+  const ledged=activePlots().filter(p=>!p.schemeId&&!p.factionId&&!p.rivalry); // 玩家要自己背的支线账（命途、暗流、派系各有各的账，不计入容量）
   const emp=adjudicateEmperor(now,{due,overdue,stale,pendStale,skipDice:!!skipDice,playerAct:!!(mode&&mode.kind==='act')}); // 恩宠账与剧情账并行裁决
   const sch=festJoining||cityTripActive(state)?{lines:[],fire:[],clues:[]}:adjudicateSchemes(now); // 暗流账：布子给征兆、发难必演；不靠模型自觉
   const schemeFire=sch.fire.length>0;
@@ -5691,7 +5696,7 @@ function matchLeads(ctxList){ // 只为主持人检索候选，不代表本次�
   const exits=storyExitAliases(state);
   return activePlots().filter(p=>{
     if([p.who,p.actor,p.title,p.next].some(t=>storyExitText(t,exits)))return false;
-    if(p.schemeId||p.paid||p.rivalry||p.id===DESTINY_PLOT_ID||plotPastGrace(state,p))return false; // 各专案只在自己的入口核验。
+    if(p.schemeId||p.rivalry||plotPastGrace(state,p))return false; // 各专案只在自己的入口核验。
     if((p.echoMiss||0)>=ECHO_MISS_MAX)return false; // 连续呼应无回写：不再借散步拜访硬凑交集，留待旬首发酵强制处置
     if((p.echoTotal||0)>=ECHO_LEAD_TOTAL)return false; // 总呼应次数到顶：交回旬首发酵/到期裁决，散步不再永远撞同一件事
     if(p.echo===now)return false; // 本旬已呼应过：同一引线不连演两场，免得每次闲逛都撞同一件事
@@ -5709,7 +5714,7 @@ function autoSettleDuePlots(adj){ // 模型漏写台账时由前端结账；当�
   const now=xunSerial(state.time);
   const settled=[],expired=[];
   for(const old of [...(adj.overdue||[]),...(adj.due||[])]){
-    if(String(old.id)===DESTINY_PLOT_ID)continue; // 旧命途只供回看，不再结账
+    if(retiredDestinyId(old.id))continue; // 旧命途只供回看，不再结账
     const cur=(state.plots||[]).find(p=>p.id===old.id);
     if(!cur||cur.stage!=='进行中'||cur!==old||cur.schemeId||cur.paid)continue;
     const snap=adj.before&&adj.before[old.id];
@@ -5743,7 +5748,7 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   if(!adj||!state)return [];
   const now=xunSerial(state.time);const expired=[];
   for(const p of (state.plots||[])){ // 传闻搁久了就自然错过：不催办，也不占办理位
-    if(!p||p.stage!=='进行中'||!p.rumor&&!p.rivalry||String(p.id)===DESTINY_PLOT_ID)continue;
+    if(!p||p.stage!=='进行中'||!p.rumor&&!p.rivalry||retiredDestinyId(p.id))continue;
     if(p.touch===now)continue;
     if(now-(p.touch??now)<RUMOR_EXPIRE_XUN)continue;
     p.stage='已作废';
@@ -5752,7 +5757,7 @@ function autoExpireStalePlots(adj){ // 发酵条目模型连续不理会：计 s
   }
 
   if(Array.isArray(adj.stale))for(const old of adj.stale){
-    if(String(old.id)===DESTINY_PLOT_ID)continue;
+    if(retiredDestinyId(old.id))continue;
     const p=(state.plots||[]).find(x=>x.id===old.id);
     if(!p||p.stage!=='进行中')continue;
     if(p.touch===now){p.staleMiss=0;continue} // 本旬已回写（兑现/改写/作废）：重置计数（touch 与 now 同为 xunSerial 旬号）
@@ -6908,9 +6913,9 @@ function schemeHostReluctant(s,who){
 }
 function sceneConflictContinuity(s,who='',authorized=false,recall=null){
   const aid=who?schemeHostReluctant(s,who):false;
-  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现'&&!p.schemeId&&(!recall||recall.mentions([p.title]))).slice(-5)
+  const closed=(s?.plots||[]).filter(p=>p?.stage==='已兑现'&&!p.schemeId&&!retiredDestinyId(p.id)&&(!recall||recall.mentions([p.title]))).slice(-5)
     .map(p=>[p.title,p.note].filter(Boolean).join('：').slice(0,120));
-  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&!sc.response&&sc.result!=='stood-down'&&sc.firedTurn!=null&&(!recall||recall.mentions([sc.methodName,sc.aim])))
+  const recent=(s?.schemes||[]).filter(sc=>sc?.done&&!sc.mainLine&&!sc.response&&sc.result!=='stood-down'&&sc.firedTurn!=null&&(!recall||recall.mentions([sc.methodName,sc.aim])))
     .slice(-4).map(sc=>[sc.who,sc.methodName||sc.aim,sc.method==='accounts'?'旧份例争端':''].filter(Boolean).join('·'));
   return '\n【冲突连续性】旧案不换个人再演一遍。若提已发生的发难，须承认上次结果；只有现场已给出的新证据或具体新利害才可推进，不得捏造。'+
     (authorized?'本场可演前端指定的那件冲突，但不能把已处理过的文书、扣信、对份例换个角色当新案。必要时用同一类手段的全新事件。':
@@ -9643,7 +9648,7 @@ function factionTick(){ // 旬首排期：一派一步，本旬当场演，不�
   if(meta.lastFactionMove!=null&&now-Number(meta.lastFactionMove)<3)return null; // 派系出手之间留两三旬，别一旬一场
   meta.factionGap=meta.factionGap||0;
   const exits=storyExitAliases(state);
-  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+  const eligible=activePlots().filter(p=>!exits.has(p.who)&&!exits.has(p.actor)&&![p.title,p.goal,p.next].some(t=>storyExitText(t,exits))&&!p.schemeId);
   const pending=plotSchedule(state,eligible);
   const softBlock=festivalOf(state.time)||pending.due.length||pending.overdue.length||pending.stale.length;
   if(softBlock){meta.factionGap++;if(meta.factionGap<2)return null}
@@ -9938,6 +9943,12 @@ function applyIntervention(ref,result,rows){
 }
 /* 入宫志向与旧档。p-destiny、stage、beats、旧章及其已领标记只留作历史凭据。 */
 const DESTINY_PLOT_ID='p-destiny';
+// 保留旧关目实际用过的编号。其他原单不能按标题、心愿或相似的编号误归档。
+function retiredDestinyId(id){
+  if(typeof id!=='string')return false;
+  return id===DESTINY_PLOT_ID||id.startsWith(DESTINY_PLOT_ID+'-')&&
+    /^(?:\d+|switch|final)$/.test(id.slice(DESTINY_PLOT_ID.length+1));
+}
 function mlAttr(s,k){return Number((((s||{}).protagonist||{}).attributes||{})[k])||0}
 function emperorRelKeyIn(s){ // 帝的关系键可能是「皇帝」，也可能是他的本名：两处都要认
   const rels=s?.relationships||{};
@@ -13907,7 +13918,23 @@ function schedulePalaceNotices(){
   });
 }
 // 旧章节即使曾排队，读档后也不再弹出。
-function currentScrollNotice(q){return !/^p-destiny(?:-|$)/.test(q?.id||'')}
+function currentScrollNotice(q){return !!q&&!retiredDestinyId(q.id)}
+function palacePlotNotice(p,s=state){
+  if(!p?.id||retiredDestinyId(p.id)||p.schemeId||p.factionId||p.rumor||p.rivalry)return null;
+  const kind=p.stage==='进行中'&&!p.paid&&!plotPastGrace(s,p)?'new':
+    p.stage==='已兑现'&&p.line==='主线'?'done':'';
+  if(!kind)return null;
+  const {id,title,line,note,goal,win,fail,dueText,stage}=p;
+  return {kind,id,title,line,note,goal,win,fail,dueText,stage};
+}
+// 排队期间原单可能已改期、办妥或撤回。呈现和签收都取当前原单，不用入队的旧快照。
+function currentQuestNotice(q,extras){
+  if(!currentScrollNotice(q))return null;
+  if(q.kind==='todo'||q.kind==='reply')
+    return (extras||palaceExtraNotices(state)).find(x=>x.id===q.id&&x.kind===q.kind);
+  const fresh=palacePlotNotice(state.plots?.find(p=>p?.id===q.id));
+  return fresh?.kind===q.kind?fresh:null;
+}
 function queueQuest(q){
   if(!q||!palaceNoticesActive()||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))return false;
   if(!currentScrollNotice(q))return false;
@@ -13937,9 +13964,8 @@ function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依�
   if(!palaceNoticesActive()||Game._questOpen)return false;
   const queue=Array.isArray(Game._questQueue)?Game._questQueue:[];
   const receipts=new Set(palaceNoticeReceipts(state));
-  const current=new Set(palaceExtraNotices(state).map(q=>q.id));
-  Game._questQueue=queue.filter(q=>currentScrollNotice(q)&&!receipts.has(palaceQuestReceipt(q))
-    &&(!['todo','reply'].includes(q.kind)||current.has(q.id)));
+  const extras=palaceExtraNotices(state);
+  Game._questQueue=queue.map(q=>currentQuestNotice(q,extras)).filter(q=>q&&!receipts.has(palaceQuestReceipt(q)));
   if(!Game._questQueue.length){Game._questWait?.disconnect();Game._questWait=null;return false;}
   const blockers=[...document.querySelectorAll('.restmodal, dialog, #chatview, #mapview, #cityview, #sheet')];
   if(phase!=='FOCUS_SELECT'||blockers.some(el=>el.open||el.classList.contains('on'))){
@@ -13960,7 +13986,7 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
   if(!palaceNoticesActive()||!Array.isArray(state.plots))return;
   const meta=ensurePlotMeta();
   initPalaceNotices(state);
-  const list=state.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId&&!p.factionId&&!['已作废','已归档'].includes(p.stage)); // 暗流镜像、派系棋、已作废一律不弹
+  const list=state.plots.map(p=>palacePlotNotice(p)).filter(Boolean);
   if(!meta.plotNoticeV1){ // 旧档升级：现有条目只记作已见，不补发历史弹窗；新档此时多为空账，日后新建照常提示
     meta.plotNoticeV1=true;
     meta.seenMain=list.map(p=>p.id);
@@ -13969,14 +13995,9 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
   }
   if(!Array.isArray(meta.seenMain))meta.seenMain=list.filter(p=>p.stage==='进行中').map(p=>p.id);
   if(!Array.isArray(meta.ackedMain))meta.ackedMain=list.filter(p=>p.stage!=='进行中').map(p=>p.id);
-  for(const p of list){
-    if(p.stage==='进行中'){
-      if(p.rumor)continue; // 传闻不是派给玩家的任务
-      if(!meta.seenMain.includes(p.id))queueQuest({kind:'new',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,fail:p.fail,dueText:p.dueText});
-    }else if(!meta.ackedMain.includes(p.id)){
-      if(p.line!=='主线')continue; // 支线了结只发一条积分提示，不再弹窗
-      queueQuest({kind:'done',id:p.id,title:p.title,line:p.line,note:p.note,goal:p.goal,win:p.win,dueText:p.dueText,stage:p.stage});
-    }
+  for(const q of list){
+    const seen=q.kind==='new'?meta.seenMain:meta.ackedMain;
+    if(!seen.includes(q.id))queueQuest(q);
   }
   for(const q of palaceExtraNotices(state)){
     if(!meta.palaceNoticeSeen?.includes(q.id))queueQuest(q);
@@ -13985,12 +14006,18 @@ function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公
 }
 
 function checkMainQuestNotices(){return checkPlotNotices()}
-function xunMainQuestCheck(){ // 旬首主线判定（每旬开头一次）：发布/了结弹窗＋逾期提醒
+const lastLongNotice=new WeakMap();
+function xunMainQuestCheck(){
   if(!palaceNoticesActive()||!Array.isArray(state.plots))return;
   checkMainQuestNotices();
-  const now=xunSerial(state.time);
-  const main=state.plots.find(p=>p.line==='主线'&&p.stage==='进行中'&&p.id!==DESTINY_PLOT_ID)||null;
-  if(main&&main.latest!=null&&now>main.latest)toast(`【宫斗系统】警示：主线任务「${main.title}」已逾期（期限：${main.dueText||'已过'}）。本旬务必了结；再搁置将按发酵处置。`,5200);
+  // 旧档里仍有可办的长远目标。快进整月同一个窗口，过了宽限期的交给原有过期流程。
+  const overdue=state.plots.filter(p=>p?.line==='主线'&&palacePlotNotice(p)?.kind==='new'&&plotTimeLeft(state,p)<0);
+  if(!overdue.length)return;
+  const key=JSON.stringify([state.turn,xunSerial(state.time),overdue.map(p=>p.id)]);
+  if(lastLongNotice.get(state)===key)return;
+  lastLongNotice.set(state,key);
+  const title=overdue.slice(0,2).map(p=>'「'+(p.title||p.id)+'」').join('、')+(overdue.length>2?'等 '+overdue.length+' 件':'');
+  toast(`长远目标${title}已过原定期限，可到「宫务 · 行事」查看进展。`,5200);
 }
 /* ============================================================ 恩宠账（帝感情线双轨）
    明面恩宠=relationships.皇帝.value（宠爱，面板可见）；内里知心=emperor.intimacy（不显示数字，只显阶段）。

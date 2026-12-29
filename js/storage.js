@@ -630,9 +630,9 @@ function archiveDestinyCases(s){
   else delete s.archivedDestinyCases;
   for(const sc of s.schemes)if(sc?.supply||sc?.response)ids.delete(sc.id);
   for(const p of Array.isArray(s.plots)?s.plots:[]){
-    if(!p||p.id!==DESTINY_PLOT_ID&&!ids.has(p.schemeId||p.id))continue;
+    if(!p||!retiredDestinyId(p.id)&&!ids.has(p.schemeId||p.id))continue;
     if(p.stage==='进行中')p.stage='已归档';
-    if(p.stage==='已归档'||p.id===DESTINY_PLOT_ID){p.latest=null;p.dueText=''}
+    if(p.stage==='已归档'||retiredDestinyId(p.id)){p.latest=null;p.dueText=''}
   }
 }
 function normalizeLayoutBook(s){
@@ -970,10 +970,10 @@ function normalizeState(s){
     }
   }
   s.plotMeta=s.plotMeta&&typeof s.plotMeta==='object'?s.plotMeta:{lastEventTurn:-99,lastBigTurn:-99};
-  if(!Array.isArray(s.plotMeta.seenMain))s.plotMeta.seenMain=s.plots.filter(p=>p.line==='主线'&&p.stage==='进行中').map(p=>p.id); // 首接：现有主线不补报；之后新发布的主线才弹窗
+  if(!Array.isArray(s.plotMeta.seenMain))s.plotMeta.seenMain=activePlots(s).filter(p=>p.line==='主线').map(p=>p.id); // 首接：现有主线不补报；之后新发布的主线才弹窗
   if(!s.plotMeta.plotNoticeV1){ // 首接：现有支线也不补报，此后新立／了结的任务才弹任务卡提示
     s.plotMeta.plotNoticeV1=true;
-    const vis=s.plots.filter(p=>p&&p.id!==DESTINY_PLOT_ID&&!p.schemeId);
+    const vis=s.plots.filter(p=>p&&!retiredDestinyId(p.id)&&!p.schemeId);
     s.plotMeta.seenMain=vis.filter(p=>p.stage==='进行中').map(p=>p.id);
     s.plotMeta.ackedMain=vis.filter(p=>p.stage!=='进行中').map(p=>p.id);
   }
@@ -1224,13 +1224,13 @@ function linkLegacyPlotItems(s){
     if(it.pieceId||it.plotId||!plotItemEligible(it)||it.pawnable||String(it.name).length<4)continue;
     if(/御赐|赏赐|所赐|太后|所赠|回礼|收藏|留念/.test([it.name,it.src,it.note].join(' ')))continue;
     const quotes=[`「${it.name}」`,`『${it.name}』`,`《${it.name}》`,`“${it.name}”`];
-    const matches=plots.filter(p=>p&&p.id&&['进行中','已兑现'].includes(p.stage)
+    const matches=plots.filter(p=>p&&p.id&&!retiredDestinyId(p.id)&&['进行中','已兑现'].includes(p.stage)
       &&[p.goal,p.win,p.next].some(text=>quotes.some(name=>String(text||'').includes(name))));
     if(matches.length===1)it.plotId=String(matches[0].id);
   }
 }
 function removeCompletedPlotItems(s){
-  const done=new Set((s.plots||[]).filter(p=>p&&p.stage==='已兑现').map(p=>String(p.id)));
+  const done=new Set((s.plots||[]).filter(p=>p&&p.stage==='已兑现'&&!retiredDestinyId(p.id)).map(p=>String(p.id)));
   if(!done.size||!Array.isArray(s.inventory))return;
   const removed=new Set(s.inventory.filter(it=>plotItemEligible(it)&&it.plotId&&done.has(it.plotId)));
   if(!removed.size)return;
@@ -1276,7 +1276,7 @@ function storyStock(raw){
     it.mat=true;it.matKind=meta.kind;it.matTags=[...(meta.tags||[])];it.matTier=meta.tier;it.usable=false;
   }
   if(it.plotId){
-    if(!state.plots?.some(x=>x.id===it.plotId&&x.stage==='进行中'))return null;
+    if(!activePlots(state).some(x=>x.id===it.plotId))return null;
     it.usable=it.pawnable=false;
   }
   if(it.src==='御赐')it.pawnable=false;
