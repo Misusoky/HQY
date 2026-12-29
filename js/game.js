@@ -2230,7 +2230,7 @@ function miaoyanDirectory(s){
   if(s?.emperor&&!s.emperor.dead&&!s.world?.emperor?.dead&&!Object.keys(npcs).some(id=>isEmperorInSave(s,id)))
     add('皇帝','皇帝',s.world?.emperor||s.emperor);
   for(const [id,n] of Object.entries(npcs)){
-    if(!n||['已故','离宫'].includes(npcStoryExit(s,id,n))||id===s?.protagonist?.name)continue;
+    if(!n||['已故','离宫','废黜'].includes(npcStoryExit(s,id,n))||id===s?.protagonist?.name)continue;
     if(children.has(id)&&['皇嗣','皇子','皇女','公主'].includes(n.rank))continue;
     if(!n.known&&!s?.servantIds?.includes(id)&&!s?.protagonist?.maids?.includes(id)&&
       !consorts.has(id)&&!Object.hasOwn(s?.relationships||{},id)&&!palaceStaffInfo(s,id)?.public&&

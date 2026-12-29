@@ -5934,8 +5934,7 @@ function courtCount(s,grade){
   if(grade==='正一品')return Number(same(s.protagonist.rank))+Number(!!occupyingQueen(s));
   return Number(same(s.protagonist.rank))+Object.entries(s.npcs||{}).filter(([id,n])=>
     // 未识、请假和暂时禁足仍有位号。能否正常走动不是空出名额的依据。
-    n&&isConsortNpc(id,n)&&same(n.rank)&&!npcStoryExit(s,id,n)&&
-      !['废为庶人','废黜','削籍'].includes(n.status)).length;
+    n&&isConsortNpc(id,n)&&same(n.rank)&&!npcStoryExit(s,id,n)).length;
 }
 function courtVacant(s,title){
   const grade=RANK_GRADE[title],row=s.courtTable?.[grade];
@@ -6363,8 +6362,7 @@ function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认�
 }
 function occupyingQueen(s){
   return Object.entries(s?.npcs||{}).find(([id,n])=>{
-    if(!n||n.dead||n.alive===false||n.lifeArc?.dead)return false;
-    if(/薨|病逝|殁|已故|亡故|废后|废黜|废为庶人/.test([n.status,n.state,n.health,n.rank].join(' ')))return false;
+    if(!n)return false;
     const title=rankTitleOf(n.rank);
     if(n.topGrant&&n.topGrant.office!=='中宫')return false;
     const hasQueenTitle=title==='皇后'||(!title&&/^(?:皇后|中宫)(?:$|[^妃嫔]*氏$)/.test(id));
@@ -9897,7 +9895,7 @@ function mlFavor(s){const r=((s||{}).relationships||{})[emperorRelKeyIn(s)];retu
 function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
 // 在册身份和可走动状态分开。争执、派系及相邀均沿用，和入宫志向无关。
-const FAN_OUT_MARK=/^(?:已|现|正|被|现已|奉旨)?(?:幽禁|圈禁|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势)(?:$|中|于|在|[（(]|[一二两三四五六七八九十百\d]+[天日旬月年])/;
+const FAN_OUT_MARK=/^(?:已|现|正|被|现已|奉旨)?(?:幽禁|圈禁|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势)(?:中|(?:于|在)[\p{Script=Han}]{1,10}(?:宫|殿|院|寺|庵|府|阁)|[一二两三四五六七八九十百\d]+[天日旬月年])?(?:[（(][^（）()。！？]{1,24}[）)])?[。.]?$/u;
 function suspendedFromCourt(s,id,n=s.npcs?.[id]){
   return [n?.status,n?.state,n?.health,n?.note,n?.profile?.note,
     ...npcRelationshipKeys(s,id,n).flatMap(k=>{
@@ -9922,8 +9920,10 @@ function npcStoryExit(s,who,n=s?.npcs?.[who]){
   if(records.some(npcRecordedDead)||isDowagerOf(s,who)&&dowagerUnavailable(s))return '已故';
   if(records.some(r=>npcExitFields(r).some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:幽禁|禁足|囚禁|中)?|(?:幽禁|废黜)[（(]冷宫[）)])(?:[（(][^（）()。！？]{1,24}[）)])?$/.test(t))))return '冷宫';
   // 只取身份状态。短暂外出、转述“离宫”和尚未到期的药效都不是永久退场。
-  if(n?.left===true||n?.servant?.status==='已遣出'||[n?.status,n?.state,n?.lifeArc?.status].some(x=>
+  const status=[n?.status,n?.state,n?.lifeArc?.status];
+  if(n?.left===true||n?.servant?.status==='已遣出'||status.some(x=>
     ['离宫','已离宫','已遣出','遣出宫','出宫归家','离宫为尼','削籍','逐出宫','逐出宫廷','出家为尼'].includes(x)))return '离宫';
+  if([...status,n?.rank].some(x=>typeof x==='string'&&/^(?:已|被|已被|奉旨)?(?:废为庶人|废黜|废后)$/.test(x.trim())))return '废黜';
   return '';
 }
 function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧称；已换人的同姓位号不能误杀新人。
@@ -13618,8 +13618,9 @@ function npcLifeRankReview(){
     const met=Number(favor>=gate.favor)+Number(fear>=rankFearNeed(n.rank,a.fearAfterPromotion))+
       Number(n.child===true||n.lifeArc?.pregnancy?.confirmed===true)+Number(credits.length>=gate.merit);
     // 与主控共用四项门槛与晋阶表；后位另议，普通册命不抢已占的专属位。
-    const occupied=title=>state.courtTable?!courtVacant(state,title):['贵妃','皇贵妃'].includes(title)&&(rankTitleOf(state.protagonist?.rank)===title||
-      Object.entries(state.npcs).some(([other,npc])=>npcLifeEligible(other,npc)&&rankTitleOf(npc.rank)===title));
+    // 原版仅后台晋位限制贵妃、皇贵妃的空缺。暂时不见客仍在位，名额和自定义表共用在册人数。
+    const occupied=title=>state.courtTable?!courtVacant(state,title):
+      ['贵妃','皇贵妃'].includes(title)&&courtCount(state,RANK_GRADE[title])>0;
     const steps=rankPromotionRungs(state).filter(title=>title!==TOP_PEER&&title!=='皇后'&&courtStanding(title)>courtStanding(n.rank));
     const dest=steps.slice(0,met).filter(title=>!occupied(title)).at(-1);
     if(dest)qualified.push({id,higher:dest,score:met,favor,fear});
@@ -16380,7 +16381,7 @@ function npcVisitStatus(s,id){
   const n=s?.npcs?.[id],dg=disguiseActive(s);
   if(dg&&(id===dg.who||id===dg.name))return {hidden:true,block:'不便拜访'};
   const exit=npcStoryExit(s,id,n);
-  if(exit)return {hidden:true,block:exit==='冷宫'?'此人已入冷宫，无法拜访':exit==='离宫'?'此人已离宫，无法拜访':'此人已故，无法拜访'};
+  if(exit)return {hidden:true,block:'此人'+(exit==='冷宫'?'已入冷宫':exit==='已故'?exit:'已'+exit)+'，无法拜访'};
   if(courtInPeril(id,s))return {peril:true,block:'病危谢客'};
   if(isEmperorInSave(s,id))return {block:activeEmperor(s)&&!s.emperor?.absence?'':'圣驾暂不接见'};
   if(!n||n.servant||s.servantIds?.includes(id)||heirDialogueAge(s,id)!=null||

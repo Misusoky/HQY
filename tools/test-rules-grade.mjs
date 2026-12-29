@@ -190,3 +190,36 @@ test('旧联署同时记录本系与另一位具名协办，只认已有任命�
   assert.equal(run("state.npcs[a].faction='另一系';officeCoSigner(state)"),'');
   assert.equal(run("state.npcs[a].faction='';state.factions[0].defunct=true;officeCoSigner(state)"),'');
 });
+
+test('原版后台审位按在册人数看贵妃与皇贵妃空缺。禁足、失势、未识均占位，废黜及离宫后才让出',()=>{
+  for(const [from,to] of [['贤妃','贵妃'],['贵妃','皇贵妃']])for(const [tag,keeps] of [
+    ['禁足中',true],['失势',true],['待罪',true],['',true],['废黜',false],['已废为庶人',false],['已离宫',false],['已故',false]
+  ]){
+    const {run}=setup();
+    run(`na.rank=rankWithGrade('${from}');na.fear=1;na.favor=90;nb.fear=nc.fear=1;
+      nb.rank=rankWithGrade('${to}');nb.status='${tag}';nb.known=false;
+      const count=()=>courtCount(state,RANK_GRADE['${to}'])`);
+    assert.equal(run('count()'),Number(keeps),to+tag);
+    run('npcLifeRankReview();npcLifeRankReview()');
+    assert.equal(run('rankTitleOf(na.rank)'),keeps?from:to,to+tag);
+    assert.equal(run('count()'),1);
+  }
+});
+
+test('皇后健康栏与诸人备注提及他人丧事、猜测令旨不动席。真废黜按在册状态收回宫室与职权',()=>{
+  const {run,json}=setup();
+  run(`na.rank=rankWithGrade('皇后');na.residence='椒房殿正殿';na.lifeArc.office='宴仪协理';na.known=true;
+    na.health='为已故的兄长守丧，尚健';na.note='听说她可能被废黜。';nb.note='出宫在即，尚候准信。';
+    state.courtTable=defaultCourtTable();state.gardenMeetWhom=a;na.spy={active:true};
+    const top=()=>[occupyingQueen(state),courtCount(state,'正一品'),residenceLiving(state,a),npcVisitBlock(state,a)];`);
+  assert.deepEqual(json('top()'),[run('a'),1,true,'']);
+  assert.equal(run('mlFanActiveOf(state,b,nb)'),true);
+  run("na.status='禁足两旬';syncPalaceRoster(state,a)");
+  assert.deepEqual(json('top()'),[run('a'),1,true,'暂不见客']);
+  run("na.status='废后';syncPalaceRoster(state,a)");
+  assert.deepEqual(json('top()'),['',0,false,'此人已废黜，无法拜访']);
+  assert.deepEqual(json('[na.spy.active,!!na.lifeArc.office,!!state.gardenMeetWhom]'),[false,false,false]);
+  run('state=normalizeState(JSON.parse(JSON.stringify(state)))');
+  assert.deepEqual(json('top()'),['',0,false,'此人已废黜，无法拜访']);
+  assert.equal(run('state.npcs[a].dead'),undefined);
+});
