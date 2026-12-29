@@ -381,3 +381,42 @@ test('具名委办的主动问询与约期问询共享原话和布尔值核查�
   }
   assert.ok(run("check('我交了。','素心答道：「我交了。」').every(r=>r.success&&r.status==='done')"));
 });
+
+test('读档只清退役票据，不误删调查标题、实物线索、题作或已经承领的旧单',()=>{
+  const {run,json}=orders();
+  run(`const ticket='安神香当票已逾期',caseFile='追查母亲旧衣中的当票',receipt='赎当的账为何有两份';
+    state.pending=[ticket,{t:caseFile},{t:receipt},{t:'旧信已逾期'},{
+      t:ticket,id:'issued',work:{who:'素心',next:'问来处',due:11},
+      dialogueTask:{npc:'素心',actor:'npc',scope:'inquiry',request:'请你去查'}},
+      {id:'lost',t:ticket,unverifiedOrder:{t:ticket}}];
+    state.inventory=[{name:'当票：安神香',src:'当铺',count:0},{name:'当票：古琴',plotId:'clue',count:1},
+      {name:'红楼当票图',src:'墨妙斋',crafted:true,quality:'精巧',count:1}];
+    state.plots=[{id:'clue',stage:'进行中',title:'古琴旧事'}];reset();state.turn++;reset();`);
+  assert.deepEqual(json('titles()'),json("[caseFile,receipt,'旧信已逾期',ticket,ticket]"));
+  assert.deepEqual(json("all().slice(-2).map(x=>[x.id,!!x.unverifiedOrder])"),[['issued',false],['lost',true]]);
+  assert.equal(run("pendingExact({id:'issued'}).work.due"),11);
+  assert.deepEqual(json("state.inventory.map(x=>x.name)"),['当票：古琴','红楼当票图']);
+  run("state.pending=[];applyPendingPatch({add:[ticket,caseFile,receipt]})");
+  assert.deepEqual(json("titles()"),json("[caseFile,receipt]"));
+});
+
+test('个人已核承领不凭题面冒充派系、宴务、和亲或当铺原单，分类冲突与拒绝不建账',()=>{
+  const {run,json}=orders();
+  run(`state.openingRoute={id:'heqin',secretVersion:HEQIN_SECRET_VERSION};
+    const cases=['核对已逾期的账簿','回看旧时入系邀请的答复','查掌宴席签样式','比对雁国家书递送章程的纸纹'];
+    const asks=cases.map(t=>'我自己'+t+'。'),done=cases.map(t=>'你记下要'+t+'。');
+    const rows=cases.map((title,i)=>({title,scope:'ordinary',actor:'player',status:'accepted',
+       request:asks[i],evidence:done[i],next:'去问掌事'}));
+    const reply=(add)=>post({pending:{add}},done.join(''),{},{opts:{mode:{kind:'act',text:asks.join('')}}});
+    for(const bad of [{scope:'faction'},{scope:'gift'},{accepted:false},{goalReached:true},{success:false},{proxyGift:{}}])
+      reply([{...rows[0],...bad}]);
+    const before=titles();reply(rows);const ids=all().map(x=>x.id);state.turn++;reset();reset();`);
+  assert.deepEqual(json('before'),[]);
+  assert.deepEqual(json('titles()'),json('cases'));
+  assert.deepEqual(json("all().map(x=>x.id)"),json('ids'));
+  assert.equal(run("all().every(r=>ordinaryErrand(r)&&!dialogueTaskManaged(r)&&!heqinCharterTask(r,state))"),true);
+  assert.equal(run("factionInvitationReplyPending(state)"),false);
+  run(`const del=all().map(x=>field(x));post({pending:{remove:[{...del[0],success:false},
+    {...del[1],status:'failed',success:true},{...del[2],accepted:false},del[3]]}});reset()`);
+  assert.deepEqual(json("titles()"),json("cases.slice(0,3)"));
+});

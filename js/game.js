@@ -1912,7 +1912,9 @@ function storyErrands(patch,payload,meta){
   const story=typeof payload.narrative==='string'?payload.narrative:'';
   const input=meta.opts.mode?.text;
   const rows={add:[],update:[],remove:[]};
-  const valid=x=>errandFlagsValid(x)&&typeof x.evidence==='string'&&
+  const valid=x=>errandFlagsValid(x)&&(!Object.hasOwn(x,'scope')||x.scope==='ordinary')&&
+    !x.dialogueTask&&!x.dialogueGift&&!x.proxyGift&&!x.spyLeverage&&!x.factionTalk&&!x.allyVisit&&
+    typeof x.evidence==='string'&&
     witnessQuoteMatches({type:'narr',text:story},x.evidence.trim());
   const change=x=>{
     if(!valid(x))return;
@@ -1923,14 +1925,16 @@ function storyErrands(patch,payload,meta){
   const closed=new Set();
   for(const x of raw.remove){
     const row=change(x);
-    if(!row||closed.has(row)||!['done','failed','withdrawn','plot'].includes(x.status))continue;
+    if(!row||closed.has(row)||!['done','failed','withdrawn','plot'].includes(x.status)||
+       x.status==='done'&&(x.success===false||x.goalReached===false||x.accepted===false)||
+       x.status!=='done'&&(x.success===true||x.goalReached===true))continue;
     if(x.status==='plot'&&!patch.plots?.some(p=>p.id===x.plotId&&p.stage==='进行中'&&p.tie&&p.next))continue;
     if(x.status==='withdrawn'&&(typeof x.request!=='string'||!x.request.trim()||typeof input!=='string'||!input.includes(x.request)))continue;
     closed.add(row);rows.remove.push(pendingReference(row));
   }
   const changed=new Set();
   for(const op of ['update','add'])for(const x of raw[op]){
-    if(!valid(x)||typeof x.next!=='string'||!x.next.trim()||x.wait!=null&&
+    if(!valid(x)||x.accepted===false||x.success===false||x.goalReached===true||typeof x.next!=='string'||!x.next.trim()||x.wait!=null&&
         (!Number.isInteger(x.wait)||x.wait<1||x.wait>3))continue;
     const delivery=normalizePendingDelivery(x.delivery);
     if(x.delivery!=null&&(delivery===undefined||delivery?.invalid))continue;
@@ -1947,7 +1951,7 @@ function storyErrands(patch,payload,meta){
       if(sameStock||!title||title.length>80||x.id!=null||x.status!=='accepted'||x.actor!=='player'||
          typeof x.request!=='string'||!x.request.trim()||typeof input!=='string'||!input.includes(x.request)||
          (state.pending||[]).some(r=>pendText(r)===title)||(state.dialogueTaskClosed||[]).some(r=>r.turn===state.turn&&r.topic===title))continue;
-      rows.add.push({title,knownTo:[],...fields});
+      rows.add.push({title,knownTo:[],...fields,...(x.scope==='ordinary'?{scope:x.scope}:{})});
     }
   }
   if(rows.remove.length||rows.update.length||rows.add.length)patch.pending=rows;

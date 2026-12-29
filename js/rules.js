@@ -280,7 +280,7 @@ function migratePlotLedger(s){ // 一次性迁移：pending/npcGoalCards → 结
     else if(/子嗣/.test(t))add({title:'子嗣线',line:'主线',note:'缘符随身，等待中'});
     else keep.push(x);
   }
-  s.pending=keep; // pending 降级为非剧情琐事（当票、节令预备、回礼等）
+  s.pending=keep; // 非剧情琐事（节令预备、回礼等）
   for(const name in (s.npcGoalCards||{})){
     if(plots.some(p=>p.title.indexOf(name)>-1))continue;
     add({title:name+'动向',line:'目标',note:String(s.npcGoalCards[name]).slice(0,100)});
@@ -470,6 +470,15 @@ function pendingIdentity(x){
   return JSON.stringify([pendText(x).trim(),d?.npc||x?.work?.who,d?.actor,d?.target,d?.scope,
     d?.direction,d?.item?.name||d?.item,d?.count,d?.amount,d?.carrier,d?.origin]);
 }
+// v36 当铺只留下无编号的旧提醒。现行委托、在途交割和调查标题即使提到旧票也照常保留。
+function retiredPawnReminder(x){
+  if(!x||x.id||x.createdTurn!=null||x.work||x.note||x.next||x.delivery||x.dialogueTask||x.dialogueGift||
+     x.proxyGift||x.factionTalk||x.allyVisit||x.spyLeverage||x.unverifiedOrder||x.scope)return false;
+  return /^(?:[^。！？：:]{1,24}当票已逾期|当票[：:][^。！？]{1,60}(?:已逾期|赎当须加价))[。！]?$/.test(pendText(x).trim());
+}
+function ordinaryErrand(row){
+  return row?.scope==='ordinary'&&(row.id==null||typeof row.id==='string'&&row.id.startsWith('errand-'));
+}
 function nextErrandId(s){
   const turn=Number(s.turn)||0;
   let i=Number.isSafeInteger(s.errandSeq)&&s.errandSeq>=0&&s.errandSeq<Number.MAX_SAFE_INTEGER-(s.pending?.length||0)-1?s.errandSeq:0;
@@ -486,7 +495,7 @@ function heqinPendingMatches(text,s=state){
 function heqinCharterTask(row,s=state){
   if(s?.openingRoute?.id!=='heqin')return false;
   if(row?.id===HEQIN_LETTER_ID)return true;
-  if(row?.dialogueTask&&ordinaryDutyScope(row.dialogueTask.scope))return false; // 新单有明确类别，不再从标题猜章程。
+  if(ordinaryErrand(row)||row?.dialogueTask&&ordinaryDutyScope(row.dialogueTask.scope))return false; // 新单有明确类别，不再从标题猜章程。
   const t=[pendText(row),row?.work?.next||row?.next].filter(Boolean).join(' ');
   return /(?:[雁燕]国.{0,8}家书.{0,18}(?:章程|规程)|(?:家书|两国书信).{0,9}(?:章程|规程)|(?:章程|规程).{0,9}[雁燕]国家书)/.test(t)&&
     !/(?:新拟|修订|重订|改订|修正|另拟)(?:一份|一条|旧例|新条|新的)?(?:的)?(?:家书|递送|送信|章程)/.test(t);
@@ -559,7 +568,7 @@ function heqinClearSubmittedCharter(s){
   const removed=(s.pending||[]).filter(row=>heqinCharterTask(row,s));
   const hadActive=removed.some(row=>row.id===HEQIN_LETTER_ID&&row.work);
   s.pending=(s.pending||[]).filter(row=>!removed.includes(row)&&
-    !(hadActive&&!row.proxyGift&&!row.factionTalk&&!row.allyVisit&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(row))));
+    !(hadActive&&!row.id&&!row.dialogueTask&&!row.dialogueGift&&!row.proxyGift&&!row.factionTalk&&!row.allyVisit&&/^(?:等|候)(?:待|候)?御前回话[。！]?$/.test(pendText(row))));
   if(heqinCharterTask(s.nextStep,s))delete s.nextStep;
 }
 function legacyPendingWait(text){
@@ -819,12 +828,15 @@ function addPending(text,knownTo=null){ // 只登记新事。已有进展以 upd
   const data=typeof text==='object'?text:null;
   const t=pendText(text).trim();if(!t)return false;
   if(heirRiteTitleMatches(state,t))return false;
-  if((state.openingRoute?.letterRulesSubmitted||heqinSecret(state))&&heqinCharterTask(text,state))return false;
+  const ordinary=ordinaryErrand(data);
+  if(ordinary&&t===HEQIN_LETTER_TITLE&&state.openingRoute?.id==='heqin')return false;
+  if(!ordinary&&(state.openingRoute?.letterRulesSubmitted||heqinSecret(state))&&heqinCharterTask(text,state))return false;
   state.pending=state.pending||[];
   const title=t.slice(0,80);
-  if(data?.id!=null||pendingExact({text:title})||state.pending.some(x=>pendText(x)===title))return false;
+  if(data?.id!=null||!ordinary&&pendingExact({text:title})||state.pending.some(x=>pendText(x)===title))return false;
   const item={t:title,touch:Number(state.turn)||0,createdTurn:Number(state.turn)||0,staleMiss:0};
-  if(heqinPendingMatches(t)){
+  if(ordinary)item.scope='ordinary';
+  else if(heqinPendingMatches(t)){
     item.id=HEQIN_LETTER_ID;item.t=HEQIN_LETTER_TITLE;
     if(!data&&t!==item.t)pendingRecord(item,{next:t});
   }
@@ -5413,7 +5425,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
     const t=pendText(x).trim();
     // 原单号优先，允许同一个题名下有多位承办人。标题不能与别人的单号碰撞。
     const rowKey=pendingIdentity(x);
-    if(!t||rows.has(rowKey)&&(rows.get(rowKey).work||!x.work))continue;
+    if(!t||retiredPawnReminder(x)||rows.has(rowKey)&&(rows.get(rowKey).work||!x.work))continue;
     const proxyGift=x.proxyGift!=null&&normalizeProxyGift(x.proxyGift);
     const dialogueGift=x.dialogueGift!=null&&normalizeGiftOrder(x);
     // 有冲突的交割保留本地原件以供恢复。不得把它当一件普通差事发给其他人或由文字补齐。
@@ -5426,6 +5438,7 @@ function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
       t,touch:Number.isFinite(x.touch)?x.touch:turn,staleMiss:Number(x.staleMiss)||0,
       ...(typeof x.id==='string'&&x.id?{id:x.id}:{}),
       ...(Number.isInteger(x.createdTurn)?{createdTurn:x.createdTurn}:{}),
+      ...(ordinaryErrand(x)?{scope:'ordinary'}:{}),
       ...(Array.isArray(x.knownTo)?{knownTo:x.knownTo.filter(id=>typeof id==='string'&&id)}:{}),
       ...(normalizeSpyLeverage(x.spyLeverage)?{spyLeverage:normalizeSpyLeverage(x.spyLeverage)}:{}),
       ...(proxyGift?{proxyGift}:{}),
@@ -5491,11 +5504,13 @@ function applyPendingPatch(patch){
   }
   for(const x of add){
     const text=pendText(x).trim();
-    if(hospitalCareRow(x)||feastDutyPending(x)||feastJob()&&/掌宴|宴差|核签引座|席签|掌席女史/.test(text))continue;
-    if(heirRiteTitleMatches(state,text))continue; // 皇嗣礼仪由日程维护，模型不得补回旧待办。
-    if(factionInvitationReplyTopic(text+' '+(x?.next||'')))continue; // 入系答复只由整场台词审查登记。
+    if(hospitalCareRow(x)||feastDutyPending(x)||heirRiteTitleMatches(state,text))continue;
+    if(!ordinaryErrand(x)){ // 仅兼容旧版无类别补丁，已核实的个人事项不再从字面推断所属玩法。
+      if(retiredPawnReminder(x)||feastJob()&&/掌宴|宴差|核签引座|席签|掌席女史/.test(text)||
+        factionInvitationReplyTopic(text+' '+(x?.next||'')))continue;
+    }
     const item=pendingExact(x);
-    if(text&&!dialogueTaskManaged(item)&&!item?.dialogueTask&&!gone.has(item)&&!/当票|赎当|已逾期/.test(text))addPending(x,x?.knownTo);
+    if(text&&!dialogueTaskManaged(item)&&!item?.dialogueTask&&!gone.has(item))addPending(x,x?.knownTo);
   }
   if(gone.size)state.pending=(state.pending||[]).filter(x=>!gone.has(x));
 }
@@ -17640,7 +17655,7 @@ function heqinFavorCap(s){return heqinSecret(s)?120:100}
 function retiredHeqinOrder(s,row){
   if(!row||!heqinSecret(s))return false;
   if(row.id===HEQIN_LETTER_ID||row.id===HEQIN_LETTER_ID+'-submitted'||row.id===HEQIN_LETTER_ID+'-approved')return true;
-  if(row.dialogueTask||row.dialogueGift||row.proxyGift||row.factionTalk||row.allyVisit)return false;
+  if(ordinaryErrand(row)||row.dialogueTask||row.dialogueGift||row.proxyGift||row.factionTalk||row.allyVisit)return false;
   const text=typeof row==='string'?row:row.t||row.title||row.text||row.log||'';
   return heqinCharterTask({t:text,next:row.next||row.work?.next||row.goal},s);
 }

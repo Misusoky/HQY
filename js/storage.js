@@ -903,10 +903,9 @@ function normalizeState(s){
         if(it)s.inventory.push(it);
       }
     }
-    if(s.items&&s.items.pawned)s.inventory.push({name:'当票：'+String(s.items.pawned),count:0,note:'已送出典卖之物，赎当须加价',pawnable:false,usable:false,src:'当铺'});
   }
   releaseFittingItems(s);
-  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&(!isRemovedFabric(it)||typeof Wardrobe!=='undefined'));
+  s.inventory=s.inventory.filter(it=>it&&it.name!=='易容膏'&&it.name&&!retiredPawnSlip(it)&&(!isRemovedFabric(it)||typeof Wardrobe!=='undefined'));
   if(Array.isArray(s.market?.items))s.market.items=s.market.items.filter(it=>it&&it.name!=='易容膏'&&it.name!=='出宫腰牌'&&!isRemovedFabric(it));
   delete s.items; // 旧分类行囊已并入 inventory
   if(!s.pawnFix1){for(const it of s.inventory)if(typeof it.pawnable!=='boolean')it.pawnable=guessPawnable(it.name,it.note);s.pawnFix1=true}
@@ -968,8 +967,6 @@ function normalizeState(s){
   if(!s.readMindV1)s.readMindV1=true; // 读心笺已入常备货架，由 refreshShop 统一上架
   refreshShop(s); // 商城货色按旬轮换：旧档读入即对齐到当前轮次与新版价目
   if(!s.meetCardV1)s.meetCardV1=true; // 邂逅笺已入轮换珍品池，不必再单独补一件
-  s.pending=(s.pending||[]).filter(x=>!/当票|赎当|已逾期/.test(pendText(x))); // 典当银货两讫、当场结清：不留逾期话口
-  s.inventory=(s.inventory||[]).filter(it=>!/当票/.test(String(it.name||''))); // 旧档当票条目一并清除
   for(const key of ['appearance','wardrobe','wardrobeFabrics'])delete s.protagonist[key];
   delete s.protagonist.avatar; // 主角头像只从本档已穿戴的立绘生成。
   initFamilyHouse(s);
@@ -1006,6 +1003,10 @@ function parseLegacyItem(x,src){ // 旧档条目解析：剥离「×N」与（�
   return itemFlags({name:s,count,note,pawnable:null,usable:null,src});
 }
 const USABLE_RE=/药|丸|散|膏|丹|汤|茶|香|露|酒|糖|羹|粥|饼|酥|糕|点心|蜜饯|果脯|藕粉|月饼|元宵|粽|汤圆|馄饨|饺|包子|馒头|汤面|面条|酪|果|符|珠|笺|玉容|益气|静心|驻颜|子嗣|免罪|藏锋|传声/;
+function retiredPawnSlip(it){
+  return !!it&&!it.plotId&&!it.pieceId&&!it.crafted&&!it.keepsake&&/^当票[：:]/.test(it.name)&&
+    (it.src==='当铺'||it.pawned===true||Number(it.count)===0);
+}
 function guessUsable(name,note){ // 只有能实际消耗/生效的东西才可"使用"；信物、文书、衣饰、摆件只能收藏或转赠
   return USABLE_RE.test(String(name||'')+String(note||''));
 }
