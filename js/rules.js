@@ -2873,7 +2873,7 @@ function resolveCourtPlan(book){
     const checked=checkCourtPlan(d.proposal,d,c);
     const choice=checked.reject?courtLocalPlan(d,c,d.reason||checked.reject):checked;
     if(choice)courtReviewOutcome(c,choice,d);
-    return;
+    return !checked.reject;
   }
   if(d.id&&(!c||c.closed!=null||c.inquest||c.claim||c.hazard||c.due>turn))return;
   if(!d.id&&(courtCurrents().some(x=>x.closed==null)||courtAftermathActive()))return;
@@ -2893,6 +2893,7 @@ function resolveCourtPlan(book){
   if(!c)c=courtOpenPlan(d,p);
   courtMoveOutcome(c,p,d.roll);
   c.trail.at(-1).channel=d.channel;
+  return !checked.reject;
 }
 
 function rewardCourtPosition(won,lost){
@@ -11630,7 +11631,7 @@ function applyTalkFactionLetter(s,row,letter){
     quote&&quote.length<=120&&letter.decision;
   if(!['refuse','leave','join'].includes(decision)||decision==='join'&&(!f.to||own?.name!==f.to))
     return failDueFactionReply(s,row,'这次未收到能定下去留的答复，商议到此为止。派系归属不变。');
-  return closeTalkFaction(s,row,decision,quote,{letter:true});
+  return {...closeTalkFaction(s,row,decision,quote,{letter:true}),letter:true};
 }
 function dialogueGiftAlive(s,id){
   const n=s.npcs?.[id];
@@ -12787,6 +12788,7 @@ function resolveCourtDispatch(book){
   if(!text||text===r.notice)return;
   const tail=r.breakAt?r.notice.length-r.breakAt:0;
   updateCourtBulletin(state,entry,r,text,tail?'模型写查验经过':'模型撰写',tail?text.length-tail:0);
+  return true;
 }
 
 function courtPlanRequest(channel){
@@ -12822,7 +12824,9 @@ function shortCourtPlan(plan){
   }
   return out;
 }
-function npcLifeStage(rows,plan,reason){
+// 旧档分写近况有时要等份例案收场才落账。只跟随这一批原始提案，读档、作废不续扣。
+const npcLifeStageInk=new WeakMap();
+function npcLifeStage(rows,plan,reason,acceptInk){
   const book=npcLifeBook(),turn=state.turn||0;
   if(book.turn!==turn||book.resolved===turn||book.staged===turn)return;
   book.staged=turn;
@@ -12834,6 +12838,7 @@ function npcLifeStage(rows,plan,reason){
     if(d.channel)d.proposal=shortCourtPlan(plan);
   }
   book.proposals=Array.isArray(rows)?rows.slice(0,8):[];
+  if(acceptInk)npcLifeStageInk.set(book.proposals,acceptInk);
 }
 function npcLifeResolve(){
   const book=npcLifeBook(),turn=state.turn||0;
@@ -12846,10 +12851,12 @@ function npcLifeResolve(){
     if(npcLifeAdvanceFixed(id,story)&&starting)book.fixedStarts=(book.fixedStarts||0)+1;
     slots.delete(id);
   }
+  let written=false;
   for(const row of book.proposals||[]){
     if(!row||!slots.has(row.npc))continue;
     const starting=!state.npcs[row.npc].lifeArc?.next;
     if(npcLifeApplyStep(row.npc,row)){
+      written=true;
       if(starting)book.freeStarts=(book.freeStarts||0)+1;
       slots.delete(row.npc);
     }
@@ -12860,11 +12867,12 @@ function npcLifeResolve(){
     const a=n.lifeArc??(n.lifeArc={});
     a.due=turn+2;a.touched=turn;
   }
-  resolveCourtPlan(book);
-  resolveCourtDispatch(book);
+  const planned=resolveCourtPlan(book);
+  const dispatched=resolveCourtDispatch(book);
   courtCounselNews(book);
   npcJournalBulletin(book);
   book.resolved=turn;
+  if(written||planned||dispatched)void npcLifeStageInk.get(book.proposals)?.();
   delete book.proposals;
   npcLifeRankReview();
 }
@@ -19653,7 +19661,8 @@ async function workshopResult(userMsg,prompt,session,kind,job){
     signal.addEventListener('abort',onAbort,{once:true});
   });
   try{
-    const request=callModel(userMsg,{messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
+    const ink={};
+    const request=callModel(userMsg,{deferInk:ink,messages:[{role:'system',content:prompt},{role:'user',content:userMsg}],
       maxTokens:700,expect:'craft',signal});
     const choice=session?.result.then(value=>{
       if(value==null||(['食','药'].includes(kind)&&value!==true))throw cancelled();
@@ -19666,7 +19675,7 @@ async function workshopResult(userMsg,prompt,session,kind,job){
     const result=Promise.all([output,choice]);
     const rows=await (abort?Promise.race([result,abort]):result);
     if(signal?.aborted)throw cancelled();
-    return rows;
+    return [...rows,ink.acceptInk];
   }catch(e){
     if(signal?.aborted)throw cancelled();
     throw e;
@@ -19687,7 +19696,7 @@ async function craftMake(input,stitches=null,incense=null,press=null,job=null){
   const gate=isIncense?incense:data.materials[0].kind==='药'?press:null;
   const prompt=isStitching?CRAFT_SYSTEM+'\n本次绣作的品质由程序判定，quality 字段可写寻常；只写纹样、用色和形貌，不评针脚工整与否。':isIncense?CRAFT_SYSTEM+'\n本次先闻、留香与实际效用由玩家和程序决定，只写香品形貌和整体气息，不规定香气的先后，也不编功效。':CRAFT_SYSTEM;
   const session=isStitching?stitches:gate;
-  const [raw,result]=await workshopResult(userMsg,prompt,session,data.materials[0].kind,job);
+  const [raw,result,acceptInk]=await workshopResult(userMsg,prompt,session,data.materials[0].kind,job);
   if(session?.signal?.aborted)throw Object.assign(new Error('已取消制作'),{name:'AbortError',craftCancelled:true});
   checkWorkshopOrder(ticket,input,job);
   const parsed=craftParse(raw,data);
@@ -19698,7 +19707,9 @@ async function craftMake(input,stitches=null,incense=null,press=null,job=null){
   }
   const order=isIncense?result:null;
   if(job)job.accepted=true;
-  return craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials,order),s);
+  const product=craftCommit(data,craftAssignOutcome(parsed,s,Math.random,Math.random,data.materials,order),s);
+  void acceptInk?.();
+  return product;
 }
 const Craft={ // 后端公开接口：供手作面板与调试台调用
   quality:CRAFT_QUALITY,
@@ -19899,12 +19910,14 @@ async function cookMake(input,catching=null,job=null){
   const payload=cookBuildPayload(data);
   const userMsg='请按规则裁定这道菜。输入：'+JSON.stringify(payload);
   const session=data.cook?null:catching;
-  const [raw]=await workshopResult(userMsg,COOK_SYSTEM,session,'食',job);
+  const [raw,,acceptInk]=await workshopResult(userMsg,COOK_SYSTEM,session,'食',job);
   if(session?.signal?.aborted)throw Object.assign(new Error('已取消下厨'),{name:'AbortError',cookCancelled:true});
   checkWorkshopOrder(ticket,input,job);
   const parsed=cookParse(raw,data);
   if(job)job.accepted=true;
-  return cookCommit(data,parsed,s);
+  const product=cookCommit(data,parsed,s);
+  void acceptInk?.();
+  return product;
 }
 const Cook={
   quality:COOK_QUALITY,
@@ -21223,13 +21236,13 @@ function marketCarryStock(rows,previous){
       price:Number.isFinite(old.price)?old.price:row.price};
   });
 }
-async function marketGenerate(ym,signal){
+async function marketGenerate(ym,signal,deferInk){
   if(abortCtrl&&!abortCtrl.signal?.aborted)throw new Error('已有请求正在进行，稍候再采买');
   const s=state,t=s.time||{};
   const input={time:fmtTime(t),season:marketSeason(t.month)};
   const msg='请只生成本月五件吃食与小玩意。输入：'+JSON.stringify(input);
   const raw=await callModel(msg,{messages:[{role:'system',content:MARKET_SYSTEM},{role:'user',content:msg}],
-    maxTokens:800,noRetry:true,expect:'market',signal});
+    maxTokens:800,noRetry:true,expect:'market',signal,deferInk});
   if(state!==s||marketKey()!==ym)throw new Error('采买期间存档或月份改变，货单未落地');
   const {p}=parseModelObject(raw);
   return marketNormalize(p.items,ym,s.protagonist?.name||'');

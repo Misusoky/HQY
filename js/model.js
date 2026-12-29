@@ -911,7 +911,7 @@ function modelText(message){ // content 可能是字符串、分段数组（部�
   return '';
 }
 // 梳妆单独请求，只传当值人姓名、这件首饰的外观资料和单一部位的候选。无剧情回写。
-async function requestDressing(maid,part,item,choices,signal){
+async function requestDressing(maid,part,item,choices,signal,deferInk){
   const accessory={name:String(item.name).slice(0,60)};
   for(const key of ['color','material','quality','description','note','traits']){
     if(item[key]&&!(item.pieceId&&key==='note'))accessory[key]=String(item[key]).slice(0,80);
@@ -920,7 +920,7 @@ async function requestDressing(maid,part,item,choices,signal){
     {role:'system',content:DRESSING_PROMPT},
     {role:'user',content:JSON.stringify({maid,part,accessory,choices})}
   ];
-  const raw=await callModel('',{messages,expect:'dressing',modelLane:'other',signal,
+  const raw=await callModel('',{messages,expect:'dressing',modelLane:'other',signal,deferInk,
     maxTokens:512,timeoutMs:45000,noRetry:true});
   let reply;
   try{reply=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{}
@@ -1951,7 +1951,11 @@ async function callModel(userMsg,opts){
       const correction=(canRetry||strict)&&opts?.review?.(payload);
       if(correction&&!canRetry)throw new Error(opts?.reviewError||'这次所见弄反了人物或位份，读心笺已退回');
       if(!correction){
-        if(inkAction&&!opts?.inkAction)void settleTrialInk(inkAction,raw);
+        if(inkAction&&!opts?.inkAction){
+          // 通过响应格式校验后，原人、物、差事或草稿仍可能作废。调用者在采用结果时才交回本次凭据。
+          if(opts?.deferInk)opts.deferInk.acceptInk=()=>settleTrialInk(inkAction,raw);
+          else void settleTrialInk(inkAction,raw);
+        }
         return raw;
       }
       if(opts?.sceneBudget)opts.sceneBudget.retried=true;

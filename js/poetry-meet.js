@@ -212,7 +212,7 @@ const PoetryMeet=(()=>{
     let channel='其他用途',r;
     const onPoetryRoute=(route,status)=>{channel=route+(status?' HTTP '+status:'')};
     try{
-      const raw=await callModel('',{expect:'poetryGrade',onPoetryRoute,modelLane:'other',background:true,noStream:true,noRetry:true,maxTokens:260,timeoutMs:22000,
+      const raw=await callModel('',{expect:'poetryGrade',deferInk:req,onPoetryRoute,modelLane:'other',background:true,noStream:true,noRetry:true,maxTokens:260,timeoutMs:22000,
         signal:req.cancel.signal,messages:[{role:'system',content:rubric},{role:'user',content:JSON.stringify({令字:theme.word,原句:line})}]});
       if(!stillHere())return;
       if(stamp()!==req.book){note.textContent='席上已有变化，这句没有记分。';return}
@@ -231,6 +231,7 @@ const PoetryMeet=(()=>{
     if(m.lines<linesPerWord)npcLine(m);
     advance(m);
     syncActionState();box.value='';note.textContent='';paint(m);
+    void req.acceptInk?.();
     if(m.result)el('poetryClose').focus({preventScroll:true});
   }
   function reset(){if(owner)detach()}

@@ -242,15 +242,15 @@ const Fitting=(()=>{
     if(!ready()){suggestionNote='饰品或差事已变动';updateSuggestion();return}
     const choices=Dressing.choices(key,draft[key],item);
     if(!choices.length)return;
-    const controller=pending=new AbortController();
+    const controller=pending=new AbortController(),ink={};
     suggestionNote='';
     const live=()=>controller===pending&&s===owner&&s===state&&turn===s.turn&&epoch===runEpoch;
     updateState();
     try{
-      const id=await requestDressing(who.n.name||who.id,headLabels[key],item,choices,controller.signal);
+      const id=await requestDressing(who.n.name||who.id,headLabels[key],item,choices,controller.signal,ink);
       if(!live())return;
       if(!ready()){suggestionNote='饰品或差事已变动';return}
-      choose(id);
+      if(choose(id))void ink.acceptInk?.();
     }catch(err){
       if(live())suggestionNote=err.noKey?'请先设置 API':err.invalidJson?'款式不符，请重试':
         err.timeout?'请求超时，请重试':'梳妆失败，请重试';
@@ -491,7 +491,7 @@ const Fitting=(()=>{
       if(inspected!==id){inspected=id;render();return}
       if(part!=='full')draft.full=null;
     }
-    draft[part]=id;inspected=null;render();reveal();
+    draft[part]=id;inspected=null;render();reveal();return true;
   }
   function reset(){
     if(!owner)return;
