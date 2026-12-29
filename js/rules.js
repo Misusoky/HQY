@@ -21298,13 +21298,23 @@ function witnessQuoteMatches(r,quote){
 }
 function sceneEntered(p,who){
   const sc=p?.scene;
-  if(!sc||sceneUnverified(sc)||!who||canonicalSceneWho(sc.entered)!==who||npcStoryExit(state,who))return false;
+  if(!sc||sceneUnverified(p)||sceneUnverified(sc)||!who||canonicalSceneWho(sc.entered)!==who||npcStoryExit(state,who))return false;
   const parts=Array.isArray(sc.parts)?sc.parts:[];
-  const proof=sc.entryQuote;
-  if(typeof proof!=='string'||!proof.trim()||![p.narrative,...parts.filter(x=>x?.type==='narr'&&!sceneUnverified(x)).map(x=>x.text)]
-    .some(text=>witnessQuoteMatches({type:'narr',text},proof.trim())))return false;
-  return parts.some(x=>x?.type==='say'&&!sceneUnverified(x)&&canonicalSceneWho(x.who)===who&&x.text?.trim())||
-    !parts.length&&!!sc.line&&canonicalSceneWho(sc.who)===who;
+  const proof=typeof sc.entryQuote==='string'?sc.entryQuote.trim():'';
+  if(!proof)return false;
+  // 正文有入场原文时会先显示，若已在分段出现则只按实际分段顺序取证。
+  const at=parts.findIndex(x=>x?.type==='narr'&&!sceneUnverified(x)&&witnessQuoteMatches(x,proof));
+  if(at<0&&!witnessQuoteMatches({type:'narr',text:p.narrative},proof))return false;
+  if(!parts.length)return !!sc.line&&canonicalSceneWho(sc.who)===who;
+  let spoke=false;
+  for(let i=0;i<parts.length;i++){
+    const x=parts[i];
+    if(!['act','say'].includes(x?.type)||sceneUnverified(x))continue;
+    const speaker=canonicalSceneWho(x.who||sc.who);
+    if(i<at&&(speaker===who||canonicalSceneWho(x.to)===who))return false;
+    if(x.type==='say'&&canonicalSceneWho(x.who)===who&&x.text?.trim())spoke=true;
+  }
+  return spoke;
 }
 function sceneEnvoyBrief(scene){
   const e=scene?.envoy;
@@ -21312,34 +21322,40 @@ function sceneEnvoyBrief(scene){
   const sender=dispName(e.from);
   return '\n【当场】说话的是'+e.who+'，奉'+sender+'之命来。'+sender+'本人不在场。来人只知交代给自己的话和眼前所见，只能代为转达。转引原话用 quote 标原主。此刻不替原主表态、承诺或结算私交。';
 }
-function sceneDepartures(sc,parts){
+function departureCheck(sc,parts){
   const gone=new Set();
-  if(sceneUnverified(sc)||!Array.isArray(sc?.departures)||!Array.isArray(parts))return gone;
+  if(sceneUnverified(sc)||!Array.isArray(sc?.departures)||!Array.isArray(parts))return {gone};
+  let conflict=false;
   for(const row of sc.departures){
     const id=canonicalSceneWho(row?.who),proof=row?.quote;
     if(!id||sceneUnverified(row)||typeof proof!=='string'||!proof.trim())continue;
     const at=parts.findIndex(p=>p?.type==='narr'&&!sceneUnverified(p)&&p.text?.trim()===proof.trim());
-    if(at<0||parts.slice(at+1).some(p=>!sceneUnverified(p)&&['act','say'].includes(p?.type)&&
-        (canonicalSceneWho(p.who)===id||canonicalSceneWho(p.to)===id)))continue;
+    if(at<0)continue;
+    if(parts.slice(at+1).some(p=>p&&!sceneUnverified(p)&&['act','say'].includes(p.type)&&
+        (canonicalSceneWho(p.who||sc.who)===id||canonicalSceneWho(p.to)===id))){conflict=true;continue}
     gone.add(id);
   }
-  return gone;
+  return {gone,conflict};
 }
+function sceneDepartures(sc,parts){return departureCheck(sc,parts).gone}
 function scenePresenceIssue(p,ctx,parts){
   if(!ctx||!Array.isArray(parts))return '';
-  const sc=p.scene,here=new Set([ctx.who,...(ctx.cast||[])].map(canonicalSceneWho).filter(Boolean));
-  const gone=sceneDepartures(sc,parts);
-  const entering=canonicalSceneWho(sc.entered);
-  if(entering&&sceneEntered(p,entering))here.add(entering);
-  for(const part of parts){
-    if(!part||!['act','say'].includes(part.type)||part.unverified)continue;
+  const sc=p.scene,here=new Set([ctx.who,ctx.envoy?.who,...(ctx.cast||[])].map(canonicalSceneWho).filter(Boolean));
+  const {gone,conflict}=departureCheck(sc,parts);
+  if(conflict)return '已写明退场后不能再让此人说话、听见或经手。请核对本轮先后。';
+  const entering=canonicalSceneWho(sc.entered),arrived=entering&&sceneEntered(p,entering);
+  if(arrived)here.add(entering);
+  const actual=parts.length?parts:sc.line&&!sceneUnverified(sc)?[{type:'say',who:sc.who}]:[];
+  for(const part of actual){
+    if(!part||!['act','say'].includes(part.type)||sceneUnverified(part))continue;
     const id=canonicalSceneWho(part.who)||(!part.who?canonicalSceneWho(sc.who||ctx.who):'');
     for(const actor of [id,canonicalSceneWho(part.to)]){
       if(!actor)continue;
-      if(npcStoryExit(state,actor)||ctx.departed?.includes(actor)&&!(actor===entering&&sceneEntered(p,actor)))
+      if(npcStoryExit(state,actor)||ctx.departed?.includes(actor)&&!(actor===entering&&arrived))
         return '退场者不能说话、听见或经手。重新入场须有本人开口和可见的入场原文。';
       // 开场与公开席面有各自的到场校验。私下不得用一份新名单绕开入场手续。
-      if(!ctx.banquet&&!ctx.envoy&&dialogueActiveScene(ctx)&&here.size&&!here.has(actor))
+      if(ctx.envoy?.from===actor&&!(actor===entering&&arrived))return sceneEnvoyBrief(ctx);
+      if(!ctx.banquet&&dialogueActiveScene(ctx)&&(here.size||ctx.envoy)&&!here.has(actor))
         return '场外人不能冒领或插话。确实到场才写 entered、entryQuote 和本人当面的话。';
     }
   }

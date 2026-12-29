@@ -358,3 +358,48 @@ test('有明确动作人时，句首代词也可能指另一人，保持原句�
   assert.doesNotMatch(run('Game.sceneContextBlock()'),/退开|名单/);
   assert.match(run("sceneLinesForListener(sceneCtx.lines,'乌总领').map(x=>x.text).join('')"),/退开.*名单/);
 });
+
+test('使者在场不等于第三人也在场。显式听者、旧单句、退场后续言和次序倒置都不能递交证据',()=>{
+  const {run}=meeting();
+  run(`const from='章美人',who='章美人之侍女',outsider='陆贵人';
+    sceneCtx={who,envoy:{who,from},cast:[who],lines:[]};
+    const text='将花签交给我便是。';
+    const speech=(who,to='player')=>({type:'say',who,to,text});
+    const entered={type:'narr',text:'章美人推门进来。'};
+    const arrival=parts=>({scene:{who:from,entered:from,entryQuote:entered.text,parts}});
+    const check=(scene)=>guardScenePresence({scene},sceneCtx);`);
+  for(const invalid of [
+    'check({who:outsider,line:text})','check({who,parts:[speech(outsider)]})','check({who,parts:[speech(who,outsider)]})',
+    'check({who,parts:[speech(who,from)]})','guardScenePresence(arrival([speech(from),entered]),sceneCtx)',
+    'guardScenePresence(arrival([speech(who,from),entered,speech(from)]),sceneCtx)']){
+    assert.match(run(invalid),/本人不在场|场外人/,invalid);
+  }
+  assert.equal(run('check({who,parts:[speech(who),{type:"quote",who:from,text}]})'),'');
+  assert.equal(run('guardScenePresence(arrival([entered,speech(from)]),sceneCtx)'),'');
+  assert.equal(run('sceneEntered({rumor:true,...arrival([entered,speech(from)])},from)'),false);
+  run(`const bye={type:'narr',text:'她携侍女退了出去。'};
+    sceneCtx.cast.push(from);delete sceneCtx.envoy;
+    const after=part=>check({who,departures:[{who:from,quote:bye.text}],parts:[bye,part]});`);
+  assert.match(run('after(speech(from))'),/退场/);
+  assert.match(run('after(speech(who,from))'),/退场/);
+  assert.equal(run('after({type:"quote",who:from,text})'),'');
+});
+
+test('使者的转述不让主人解锁初见，亲口在入场后说话才登记一次会面',()=>{
+  const {run}=meeting();
+  run(`const from='章美人',who='章美人之侍女',n=state.npcs[from];
+    n.known=false;n.profile={depth:'听说',traits:[],biography:[],impressions:[],recent:[]};delete n.metAt;
+    sceneCtx={who,visitId:from,envoy:{who,from},cast:[who],lines:[]};
+    const prior=state.npcMeets[from]||0;
+    const relay={scene:{who,parts:[{type:'quote',who:from,text:'你喜欢何种香？'}]}};
+    Game.sceneAttendance(relay,relay.scene.parts);
+    const words='章美人挑帘入内。';
+    const came={scene:{who:from,entered:from,entryQuote:words,parts:[{type:'narr',text:words},{type:'say',who:from,text:'叨扰。',to:'player'}]}};
+    const visit=()=>{Game.sceneAttendance(came,came.scene.parts);Game.followSceneSpeaker(came,came.scene.parts)};`);
+  assert.equal(run('n.known'),false);
+  assert.equal(run('state.npcMeets[from]||0'),run('prior'));
+  run('visit();visit()');
+  assert.equal(run('sceneCtx.who'),run('from'));
+  assert.equal(run('!!n.known&&!!n.metAt&&!sceneCtx.envoy'),true);
+  assert.equal(run('state.npcMeets[from]-prior'),1);
+});

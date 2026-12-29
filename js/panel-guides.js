@@ -175,7 +175,7 @@ const PanelGuides=(()=>{
     const court=sceneCtx?.intrigue||sceneCtx?.scheme||courtVisitCase();
     return [input,
       tip('#chatDraft .go','写好再发',court?'点「发送」才会开口。先听她如何回应，再接着问。若只是打听，写明想问的事就行。':'拜访时可以问一句“平日爱吃什么点心？”再点「发送」。对方若亲口说了喜欢的口味，往后就能在「宫谱」里查到，送礼时也好挑。'),
-      tip('#chatEnd','说完了怎么回去？','说定的差事和交到手的东西当场记下。点「结束对话」再点「确定结束」，会按整场补核。看完点「继续」返回。')
+      tip('#chatEnd','说完了怎么回去？','当面办成的事看系统回执。「没有新答复」时可接着说。点「结束对话」再点「确定结束」会按实录补核，看完点「继续」返回。')
     ];
   }
   function hearingHelp(){

@@ -645,3 +645,65 @@ test('伪造对象、把柄列表与详情对同名同位的妃嫔沿用妙言�
   assert.equal(run('UI.sheetLeverageDetail(made.id).includes(esc(name))'),true);
   assert.equal(run('dispName(second).includes("（2）")'),false);
 });
+
+function envoyTalk(){
+  const f=invoiceTalk();
+  f.run(`const maid='沅儿',holder=state.npcs[id],replyLog=[];
+    state.npcs[maid]={name:maid,known:true,rank:'宫女',servant:{role:'随侍'}};
+    state.npcs[other].known=true;
+    sceneCtx={who:maid,cast:[maid],envoy:{who:maid,from:id},round:2,lines:[
+      {who:'npc',name:maid,text:'主子叫我来问一声。'},{who:'me',text,listener:maid}]};
+    Game.bubble=(side,name,text,segs)=>replyLog.push([side,name,text||segs?.map(x=>x.text||x.act).join('')]);
+    Game.renderActChip=()=>{};
+    const watch=()=>[state.protagonist.silver,state.npcs[id].silver,state.pending.length,
+      sceneCtx.lines.filter(x=>x.who==='npc').length,phase,!!lastRequest];`);
+  const from=f.run('id');
+  const send=(who=from,text='那银子我收了。')=>f.reply({scene:{who,state:'ongoing',parts:[{type:'say',who,to:'player',text}]},
+    dialogueCheck:'action',payments:[{status:'paid',line:'L3',basis:'L2',amount:2,target:'recipient',gift:true}]});
+  return {...f,send};
+}
+test('使者不能替缺席的主人受领。两份候选均错人时没有虚构承诺、历史复核或等待扣墨',async()=>{
+  for(const mode of ['absent','stranger','newActor','newSender','valid']){
+    const {run,json,send,calls,payments,receipt,reply}=envoyTalk();
+    const job=run('start()');
+    if(mode==='newActor')run('state.npcs[id]={...holder}');
+    if(mode==='newSender')run('sceneCtx.envoy.from=other');
+    send(mode==='stranger'?run('other'):undefined);
+    await drain();
+    const changed=mode.startsWith('new');
+    assert.equal(calls.length,changed?1:2,mode+JSON.stringify(json('errors')));
+    if(mode==='valid')reply({scene:{state:'ongoing',who:run('maid'),parts:[{type:'say',who:run('maid'),to:'player',
+      text:'这银子请您留着。'}]},dialogueCheck:'none'});
+    else if(!changed)send();
+    await drain();
+    assert.equal(calls.length,changed?1:2,mode);
+    await job;
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('watch()'),[12,3,0,mode==='valid'?2:1,'EVENT_CHOICE',false],mode);
+    assert.deepEqual(payments,mode==='valid'?[receipt(1)]:[],mode);
+    const line=json('replyLog.map(x=>x[2])');
+    if(mode==='valid')assert.ok(line.includes('这银子请您留着。'));
+    else{
+      assert.match(line.join(''),changed?/原单有变/:/没有新答复/);
+      assert.equal(run("replyLog.some(([side])=>side==='npc')"),false);
+    }
+    run('Game.retry()');
+    assert.equal(calls.length,changed?1:2);
+  }
+});
+
+test('错人回包不能凭早先的话补结选物。原件和玩家行仍可供下一轮核验',async()=>{
+  const {run,json,calls,reply,payments}=envoyTalk();
+  run(`state.inventory=[{name:'方胜香囊',count:2,kind:'礼物'}];sceneCtx.lines.pop()`);
+  const job=run("Game.giftItem(0,'这只香囊请你递给她。')");
+  reply({scene:{state:'ongoing',who:run('id'),parts:[{type:'say',who:run('id'),text:'我收下了。'}]},
+    itemOutcome:'gifted',dialogueCheck:'action'});
+  await drain();
+  assert.equal(calls.length,1);
+  await job;
+  assert.deepEqual(json('errors'),[]);
+  assert.deepEqual(json('watch()'),[12,3,0,1,'EVENT_CHOICE',false]);
+  assert.deepEqual(json('[!!sceneCtx.giftBusy,sceneCtx.itemSelections.length,sceneCtx.itemSelections[0].item===state.inventory[0],state.inventory[0].count]'),
+    [false,1,true,2]);
+  assert.deepEqual(payments,[]);
+});

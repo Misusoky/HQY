@@ -2475,7 +2475,7 @@ function finishNpcJournal(force=false){
 
 // 同一局、同一旬也可能换人、迁宫或改变接见资格。只核本场相关人员，不锁住其他人的独立事务。
 function dialogueCastGuard(s,ctx){
-  const names=new Set([ctx.who,ctx.wantWho,...(ctx.cast||[]),...(ctx.departed||[])]);
+  const names=new Set([ctx.who,ctx.wantWho,ctx.visitId,ctx.envoy?.from,ctx.envoy?.who,...(ctx.cast||[]),...(ctx.departed||[])]);
   for(const r of ctx.lines||[]){
     if(r.who==='npc'){names.add(r.name);if(r.to&&r.to!=='player')names.add(r.to)}
     if(r.who==='me')for(const w of Array.isArray(r.listeners)?r.listeners:[r.listener])names.add(w);
@@ -2485,7 +2485,7 @@ function dialogueCastGuard(s,ctx){
   const aidVisit=()=>ctx.visitId&&responseVisitorFor(s,ctx);
   const visitor=aidVisit(),sc=visitor&&pendingResponse(s),order=sc?.response;
   const record=()=>JSON.stringify([visitor&&[sc.id,sc.who,sc.firedTurn,order.kind,order.identified,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,
-    ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,s.world?.residence]);
+    ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,ctx.visitId,ctx.envoy?.from,ctx.envoy?.who,s.world?.residence]);
   const start=record();
   return ()=>visitor===aidVisit()&&(!visitor||pendingResponse(s)===sc&&sc.response===order)&&samePeople()&&record()===start;
 }
@@ -6808,7 +6808,7 @@ const Game={
        ctx.romance||ctx.night||payload?._exitBlocked||!sc)return;
     const id=canonicalSceneWho(ctx.visitId||ctx.who);
     if(!id||!state.npcs?.[id]||isEmperorInSave(state,id)||npcStoryExit(state,id)||ctx.departed?.includes(id))return;
-    const seen=parts?.some(x=>!x.unverified&&['act','say'].includes(x.type)&&canonicalSceneWho(x.who||sc.who)===id)||
+    const seen=parts?.some(x=>!sceneUnverified(x)&&['act','say'].includes(x.type)&&canonicalSceneWho(x.who||sc.who)===id)||
       !parts?.length&&canonicalSceneWho(sc.who)===id&&(sc.line||payload.visitReception==='met');
     if(!seen)return;
     ctx.meetingCounted=id;
@@ -6826,7 +6826,7 @@ const Game={
     this.noteCast(actors);
     if(!payload._exitBlocked)for(const who of actors){
       const id=canonicalSceneWho(who),n=state.npcs?.[id];
-      if(!n||ctx.envoy?.from===id||ctx.departed?.includes(id)||npcStoryExit(state,id))continue;
+      if(!n||ctx.envoy?.from===id&&!sceneEntered(payload,id)||ctx.departed?.includes(id)||npcStoryExit(state,id))continue;
       if(n.known===false)unlockNpc(id,'初识');
       if(n.profile?.depth==='听说')n.profile.depth='初识';
       if(!n.metAt)n.metAt=fmtTime();
@@ -7511,7 +7511,7 @@ const Game={
   // 不从场景摘要、自动旁白或旧轮次猜玩家说过什么。互动只取本轮附带的那一句。
   // 受话人需要场上本人的言行作证，转述、传闻和远处的口信主人不能成为受话人。
   audienceNote(){
-    return '由整场语境辨认本轮真正受话者。多人或转向别人时，scene.listeners 列出本人向玩家实际回应的在场者键，不列仅被提到的旁人和未到场的收件人。有人确已入场用 scene.entered 和入场旁白原文 scene.entryQuote，换成实际接话人用 scene.focus。口信主人未亲至不能代答。';
+    return '由整场语境辨认本轮真正受话者。多人或转向别人时，scene.listeners 列出本人向玩家实际回应的在场者键，不列仅被提到的旁人和未到场的收件人。确已入场填 scene.entered 和旁白原文 scene.entryQuote，先到场再开口或听话。更换接话人用 scene.focus。口信主人未亲至不能代答。';
   },
   dialogueAudience(ctx,sc,parts,p={scene:sc}){
     const row=ctx?.lines.at(-1);
@@ -7764,18 +7764,19 @@ const Game={
     if(!deferFocus)this.sceneDepart(sc,parts);
   },
   // 选物只锁原件和玩家行。按实录逐一绑定真正受话人，尚无人承领不等于交付。
+  rememberSelectedGift(gift){
+    const ctx=sceneCtx,rows=this.sceneItemReviewRows(ctx),basis=rows.findLastIndex(r=>r.type==='player');
+    const ids=rows[basis]?.listeners??[canonicalSceneWho(rows[basis]?.listener||gift.who)];
+    for(const who of ids)if(basis>=0&&who){
+      (ctx.itemSelections??=[]).push({basis,item:gift.item,who,canTransfer:gift.canTransfer,
+        mark:sceneStockMark(gift.item),authorization:rows[basis].text});
+      ctx.dialogueAction=true;
+    }
+  },
   displayInteraction(p,gift,perf){
     const ctx=sceneCtx,sc=p.scene||{},parts=this.sceneParts(sc);
     const narr=filterText(p.narrative||'').trim();
-    if(gift){
-      const rows=this.sceneItemReviewRows(ctx),basis=rows.findLastIndex(r=>r.type==='player');
-      const ids=rows[basis]?.listeners??[canonicalSceneWho(rows[basis]?.listener||gift.who)];
-      for(const who of ids)if(basis>=0&&who){
-        (ctx.itemSelections??=[]).push({basis,item:gift.item,who,canTransfer:gift.canTransfer,
-          mark:sceneStockMark(gift.item),authorization:rows[basis].text});
-        ctx.dialogueAction=true;
-      }
-    }
+    if(gift)this.rememberSelectedGift(gift);
     if(gift||perf?.kind==='incense')this.mergeLedger(sc);
     // 献艺等仍向本轮原对象核验资格和精力；结完这一手才把下一轮交给别人。
     this.playSceneReply(p,parts,narr,!!perf&&!ctx.night);
@@ -8474,7 +8475,7 @@ const Game={
         lastRequest=null;this.chatBusy(false);this.sceneDone();return;
       }
       const parseScene=text=>parsePayload(text,req.inkAction&&req.storyAction);
-      let p=parseScene(raw),paceHeld=false,acceptedInkReply=raw;
+      let p=parseScene(raw),acceptedInkReply=raw;
       const diagnose=q=>{
         if(crossing(q))return {echo:'',handoff:''};
         const handoff=guardScenePresence(q,offerScene);
@@ -8508,12 +8509,16 @@ const Game={
         !this.sceneParts(p.scene||{})?.length&&!p.scene?.line?.trim()&&!String(p.narrative||'').trim()))
         throw new Error('这次没有收到有效的当面回应，未扣精力或物件。');
       if(issue.handoff||issue.echo&&!scenePaceEffect(p)){
-        p=scenePaceHold();paceHeld=true;acceptedInkReply=null;
-        if(issue.handoff&&offerScene.envoy){
-          const e=offerScene.envoy;
-          p.scene={who:e.who,state:endReq?'resolve':'ongoing',parts:[{type:'say',who:e.who,
-            text:'主子没交代这层意思，我不敢替她作主。您的话，我会照实带到。'}]};
+        if(!endReq){
+          // 保留玩家的原话和所选原件，不能替使者承诺或拿旧答话补结本轮。
+          lastRequest=null;phase='EVENT_CHOICE';
+          if(gift){offerScene.giftBusy=false;this.rememberSelectedGift(gift)}
+          this.bubble('sys','','这一轮没有新答复。可以换个方向，也可以结束对话。');
+          this.renderSceneOpts(offerScene.lastOptions||[]);this.scrollChatEnd();
+          return;
         }
+        // 玩家已经要求散场，仍按此前实录复核。被弃用的收尾不提供台词或回执。
+        p=scenePaceHold();acceptedInkReply=null;
       }
       // 等同轮交物、互动和原单全部处理完再写一次。互动有自己的成本，不能借确认差事的标记改动对白规则。
       let recorded=true;
@@ -8543,7 +8548,7 @@ const Game={
         offerScene.endingAtThreshold=true;
         taskReview=this.sceneItemReviewRows(offerScene);
         itemReview=this.sceneItemCandidates(offerScene,taskReview);
-      }else if(!endReq&&!paceHeld&&!p._exitBlocked)this.dialogueAudience(offerScene,sc,parts,p);
+      }else if(!endReq&&!p._exitBlocked)this.dialogueAudience(offerScene,sc,parts,p);
       if((endReq||threshold)&&taskEnabled){
         const review=await this.reviewDialogue(p,offerScene,taskReview,taskEntries,itemReview,true);
         if(!requestCurrent(review))return;
@@ -8618,8 +8623,7 @@ const Game={
       }
       if(sceneCtx!==offerScene||offerScene.courtMove&&this.showCourtEnding())return;
       const hasText=!!(parts||sc.line||narr);
-      if(paceHeld||issue.handoff)this.bubble('sys','','这一轮没有新答复。可以换个方向，也可以结束对话。');
-      if(!paceHeld&&!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
+      if(!hasText&&!sopts.length)toast('对方没有答话，接一句或点「结束对话」',2600); // 空输出不偷偷收场
       this.renderSceneOpts(sopts);
       this.scrollChatEnd();
       if(!hasText&&!sopts.length)acceptedInkReply=null;
