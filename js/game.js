@@ -6145,7 +6145,6 @@ const Game={
           p.options=[];delete p.scene;
         }
       }
-      this.dedupeNpcOpening(p,canonicalSceneWho(meetingWho));
       guardActionStock(p,opts,plotPlan,meetingBook,effort);
       const taught=settleLessonOpening(p,opts?.lesson);
       if(!opts?._pendingWork?.finalReply&&!opts?._pendingWork?.activeCheck){
@@ -6393,8 +6392,18 @@ const Game={
   // 开场语义由同次回包声明。只检验在场原话与存档记载，不根据一句客套话猜请托。
   visitOpeningClaimIssue(p,who,opts){
     const sc=p?.scene,id=canonicalSceneWho(who),claim=sc?.openingClaim;
-    if(!id||!claim||!p.hasEvent||sc.state==='resolve'||isEmperorInSave(state,id))return '';
-    if(canonicalSceneWho(claim.who)!==id||typeof claim.quote!=='string'||!claim.quote.trim())return '';
+    if(!id||!sc||!p.hasEvent||sc.state==='resolve'||isEmperorInSave(state,id))return '';
+    // 仅校验本次开场是否整句照搬已亲闻的本人旧话，不改写台词、另造邀约或替玩家选答。
+    const prior=state.npcs?.[id]?.lastActivityTell||state.npcs?.[id]?.lastLifeDisclosure;
+    if(prior&&!opts?.freeAction&&!opts?._pendingWork&&canonicalSceneWho(sc.who)===id){
+      const seen=new Set([prior.quote,prior.text].map(timelineTextKey).filter(k=>k.length>=8));
+      const spoken=(this.sceneParts(sc)||[]).filter(x=>x.type==='say'&&dialogueWitnessFor(x)&&
+        canonicalSceneWho(x.who||sc.who)===id);
+      const repeated=x=>seen.has(timelineTextKey(x.text));
+      if(spoken.length&&(spoken.every(repeated)||spoken.some(x=>repeated(x)&&x.text===sc.npcActivity?.quote)))
+        return '【旧话】上回本人已说过这句近况。本轮依眼前来意重新开场，可平常见礼。有新进展才说，不为避重另造邀约或选项。';
+    }
+    if(!claim||canonicalSceneWho(claim.who)!==id||typeof claim.quote!=='string'||!claim.quote.trim())return '';
     const spoken=this.sceneParts(sc)?.some(x=>x.type==='say'&&!x.unverified&&canonicalSceneWho(x.who||sc.who)===id&&x.text.includes(claim.quote.trim()));
     if(!spoken)return '';
     const tier=relTier(id);
@@ -7117,31 +7126,6 @@ const Game={
     $('#chatview').classList.add('on');
     UI.syncGlobalBar();
     this.renderSceneOpts(sceneCtx.lastOptions); // 不再因模型写了 resolve 就开场即收场：聊不聊由玩家决定
-  },
-  dedupeNpcOpening(payload,who){
-    const sc=payload.scene,npc=state.npcs?.[who];
-    const prior=npc?.lastActivityTell||npc?.lastLifeDisclosure;
-    if(!sc||!prior||canonicalSceneWho(sc.who)!==who)return;
-    const known=new Set([prior.text,prior.quote].map(timelineTextKey).filter(key=>key.length>=8));
-    if(!known.size)return;
-    let removed=false;
-    const clean=value=>String(value||'').split(/(?<=[。！？；])/).filter(sentence=>{
-      if(!known.has(timelineTextKey(sentence)))return true;
-      removed=true;
-      return false;
-    }).join('').trim();
-    if(Array.isArray(sc.parts)){
-      sc.parts=sc.parts.map(part=>{
-        if(part?.type!=='say'||(part.who&&canonicalSceneWho(part.who)!==who)||typeof part.text!=='string')return part;
-        const text=clean(part.text);
-        return text?{...part,text}:null;
-      }).filter(Boolean);
-    }
-    if(sc.line)sc.line=clean(sc.line);
-    if(!removed||sc.line||sc.parts?.some(part=>part?.type==='say'))return;
-    sc.parts=[...(sc.parts||[]),{type:'say',who,text:'今儿难得碰见你，可要坐一会儿？'}];
-    payload.options=[{text:'好，且坐一会儿。'},{text:'（略说两句，便向她告辞）'}];
-    delete sc.npcActivity;
   },
   aloneWithCourtWitness(scene,who){
     if(!scene||!who||scene.wantWho||scene.banquet||scene.scheme||scene.intrigue||
@@ -8774,10 +8758,13 @@ const Game={
       return;
     }
     if(sceneCtx.local&&!said&&!sceneCtx.scheme){
-      const hon=consortHonorific(state&&state.protagonist&&state.protagonist.rank);
-      const bye=[`“奴婢省得，${hon}早些安置。”她福身退下，帘子轻轻一落，屋里静下来。`,`“那奴婢不打扰${hon}了。”她敛衽一礼，悄声退出去。`,`“${hon}若有事，再唤奴婢。”她放下帘子，退了出去。`][Math.floor(Math.random()*3)];
       phase='RESOLVING';
-      this.sayLine(bye); // 收尾台词同样拆开引号内外的旁白
+      const who=sceneCtx.visitId;
+      if(who&&sceneCtx.who===who&&servingHere(who)){
+        const {self,call}=courtAddressBetween(courtSpeaker(state,who),courtSpeaker(state,'player'));
+        this.sayParts([{type:'say',who,to:'player',text:self+'告退，'+call+'有事再唤一声便是。'},
+          {type:'act',who,to:'player',text:'行过礼，轻轻放下帘子。'}],who,true);
+      }
       $('#chatOpts').innerHTML='<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
       return;
     }
