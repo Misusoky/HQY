@@ -1051,8 +1051,17 @@ function independentDialogueDecisions(list,identify){
   }
   return kept.sort((a,b)=>last(a)-last(b));
 }
-function parseDialogueReview(raw,fields,rows=[],proposals=[]){
+function parseDialogueReview(raw,fields,rows=[],proposals=[],report){
   const {p,fail}=parseModelObject(raw);
+  // 分清确实核过、没有变化，和候选全部因错误格式或无效证词被剔除。
+  if(report)report.quiet=fields.length>0&&fields.every(key=>{
+    const list=p?.[key];
+    if(key==='residenceMove'&&list===null)return true;
+    if(!Array.isArray(list))return false;
+    if(!list.length)return key!=='pendingOutcome';
+    if(key==='payments')return list.every(v=>v?.status==='pending'&&v.handed!==true&&v.accepted!==true);
+    return key==='deliveryResults'&&list.every(v=>v?.status==='unchanged'&&report.orders.some(d=>d.deliveryId===v.deliveryId&&d.stage==='working'));
+  });
   const result={};
   for(const key of fields){
     const v=p?.[key]; // 复核只取约定顶层字段，不把内嵌剧情或补丁当作核准结果。
@@ -1664,7 +1673,8 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify(data)}],
     expect:'dialogueReview',modelLane:'other',maxTokens:Math.min(3200,1100+120*(proposals.length+entries.length+itemOrders.length+deliveries.length)),noStream:true,noRetry:true,inkAction:action});
   if(!live())return {};
-  const result=parseDialogueReview(raw,fields,rows,data.proposals);
+  const report={orders:deliveries};
+  const result=parseDialogueReview(raw,fields,rows,data.proposals,report);
   dialogueTrace('task-input',{proposed:proposals.filter(x=>x.op||x.kind==='matter').length,
     tasks:result.taskUpdates?.length,matters:result.dialogueFacts?.filter(x=>x?.kind==='matter').length});
   const correct=dialogueCorrection(action,live);
@@ -1684,7 +1694,8 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
   if(held?.length)result.dialogueFacts=result.dialogueFacts.filter(v=>v?.kind!=='silver'||v.payer!=='player'||
     v.carrier||v.stage!=='done'||!held.some(h=>dialogueIndex(h.basis)===dialogueIndex(v.basis)&&
       dialogueIndex(h.line)===dialogueIndex(v.line)&&!(h.part&&v.part&&h.part!==v.part)));
-  return {result,raw:giftCorrection||closureCorrection||deliveryCorrection||corrected||raw,action};
+  const amended=giftCorrection||closureCorrection||deliveryCorrection||corrected;
+  return {result,raw:amended||raw,action,quiet:report.quiet&&!amended};
 }
 async function reviewProxyReport(entry,narrative,action){
   if(typeof narrative!=='string'||!narrative.trim())throw new Error('未取得复命原文');

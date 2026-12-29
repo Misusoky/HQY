@@ -340,3 +340,93 @@ test('四种复核缺口同场只补一次，交物和退款各归原行，另�
     assert.ok(r.taskUpdates.some(t=>t.topic==='问膳房'));
   }
 });
+
+function invoiceTalk(){
+  const f=withInk();
+  f.run(`state.inventory=[];state.turn=7;state.protagonist.silver=12;
+    state.npcs[id].silver=3;state.pending=[];
+    phase='EVENT_CHOICE';
+    const errors=[],text='这两两银子给你。';
+    sceneCtx={who:id,cast:[id],lines:[{who:'me',listener:id,text}],round:1};
+    Game.scrollChatEnd=Game.renderSceneOpts=Game.bubble=Game.chatBusy=UI.flashDeltas=()=>{};
+    Game.handleCallErr=e=>errors.push(e.stack);
+    const start=()=>Game.requestScene('当面给钱',text,MAX_OUTPUT_TOKENS,true,true);
+    const stats=()=>[state.protagonist.silver,state.npcs[id].silver,sceneCtx.stopped?.length||0];`);
+  const who=f.run('id');
+  const answer=(line='这银子我收下了。')=>f.reply({dialogueCheck:'action',scene:{state:'ongoing',who,listeners:[who],
+    parts:[{type:'say',who,to:'player',text:line}]}});
+  const blank=()=>{
+    const data=JSON.parse(f.calls.at(-1).form.messages.at(-1).content);
+    return Object.fromEntries(data.fields.map(k=>[k,k==='residenceMove'?null:[]]));
+  };
+  return {...f,who,answer,blank};
+}
+
+test('真实对话结账区分空核对、未定、拒收、实交、混合有效和完全错引，错误和重复确认不收费',async()=>{
+  for(const mode of ['empty','pending','paid','declined','partial','line','speaker','badAmount','invalid','aborted','failed']){
+    const {run,json,calls,payments,answer,reply,receipt,blank,who}=invoiceTalk();
+    if(mode==='failed')run('settleAtXun=()=>false');
+    const pending=run('start()');
+    answer(['paid','partial'].includes(mode)?'这银子我收下了。':mode==='declined'?'你留着吧，我不能收。':'我先看看。');
+    await drain();
+    assert.equal(calls.length,2,mode+JSON.stringify(json('errors')));
+    assert.equal(payments.length,0);
+    const valid={status:'paid',line:'L2',basis:'L1',target:'recipient',amount:2,gift:true};
+    const review=blank();
+    if(mode==='pending')review.payments=[{status:'pending'}];
+    if(mode==='declined')review.payments=[{status:'refused',line:'L2',basis:'L1',npc:who,amount:2}];
+    if(mode==='paid'||mode==='partial')review.payments=[valid];
+    if(mode==='partial'||mode==='line')review.payments.push({...valid,part:2,line:'L80'});
+    if(mode==='speaker')review.payments=[{...valid,npc:run('other')}];
+    if(mode==='badAmount')review.payments=[{...valid,amount:-2}];
+    if(mode==='aborted')run('sceneCtx.who=other');
+    reply(mode==='invalid'?{dialogueFacts:[{kind:'silver',source:'say',line:'L3'}]}:review);
+    await pending;await drain();
+    assert.deepEqual(json('errors'),[],mode);
+    assert.equal(calls.length,2,mode);
+    const paid=['paid','partial'].includes(mode),accepted=paid||['empty','pending','declined'].includes(mode);
+    assert.deepEqual(json('stats()'),[paid?10:12,paid?5:3,Number(mode==='declined')],mode);
+    assert.deepEqual(payments,['aborted','failed'].includes(mode)?[]:accepted?[receipt(1),receipt(0)]:[receipt(0)],mode);
+    run('Game.retry()');
+    assert.equal(calls.length,2);
+  }
+});
+
+test('夜话中途失去原件不采用旧回包。写入当前档后自动档失败不重演，当前档写入失败不确认笔墨',async()=>{
+  for(const mode of ['late','failed','backup','saved']){
+    const {run,json,calls,payments,reply,receipt,blank}=invoiceTalk();
+    run(`delete state.tutorialOpening;state.pregnancy=null;state.postpartumUntil=0;state.nightForce=state.turn;
+      state.inventory=[{name:'暖玉佩',kind:'首饰',count:2,note:'太湖所购'}];
+      const n=resolveNight(state.turn);n.phase='together';n.step=2;
+      n.lines=[{who:'npc',name:'皇帝',text:'又在看什么？',evidence:[{type:'say',text:'又在看什么？'}]}];n.ledger=[];
+      Game.setChatBg=Game.setChatSpeaker=UI.syncGlobalBar=()=>{};
+      Game.renderSceneOpts=()=>{phase='EVENT_CHOICE'};
+      Game.resumeChamber(n);Game.saveChamber();
+      const write=localStorage.setItem;
+      localStorage.setItem=(k,v)=>{
+        if(k===SV.cur&&${mode==='failed'}||k===SV.auto&&${mode==='backup'})throw Error('空间不足');
+        write(k,v);
+      };
+      const restart=()=>{cancelInFlight();sceneCtx=null;state=normalizeState(loadCurrent().state);Game.resumeChamber(chamberCurrent())};`);
+    const pending=run("Game.giftItem(0,'这玉佩就送给您。')");
+    if(mode==='late')run('state.inventory[0]={...state.inventory[0]}');
+    reply({narrative:'',itemOutcome:'gifted',dialogueCheck:'action',scene:{who:'皇帝',state:'ongoing',
+      parts:[{type:'say',who:'皇帝',text:'朕收下了。'}],chamber:{phase:'together',action:'none',player:'none',emperor:'none',
+      mood:'想再说会话',actions:['hand','hug','share']}}});
+    await drain();
+    if(mode!=='late'){
+      assert.equal(calls.length,2,mode+JSON.stringify(json('notices')));
+      const data=JSON.parse(calls[1].form.messages.at(-1).content);
+      const selected=data.selections[0];
+      reply({...blank(),playerItemTransfers:[{item:'暖玉佩',count:1,id:selected.id,recipient:'皇帝',line:selected.line,
+        answerLine:data.rows.at(-1).line,status:'accepted',gift:true}]});
+    }
+    await pending;
+    const saved=mode==='saved'||mode==='backup';
+    assert.deepEqual(payments,saved?[receipt(1),receipt(0)]:[],mode);
+    run('localStorage.setItem=write;restart();Game.retry();restart()');
+    assert.equal(run('state.inventory[0].count'),saved?1:2,mode);
+    assert.equal(calls.length,mode==='late'?1:2,mode);
+    assert.equal(run('chamberCurrent().step'),saved?3:2);
+  }
+});

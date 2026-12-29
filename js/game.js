@@ -2392,6 +2392,25 @@ const dialogueAudits=new WeakMap();
 // 只由本地求师按钮授权，模型传回的同名字段无效。
 const paidLessons=new WeakMap();
 const reviewedDialoguePayloads=new WeakSet();
+// 复核与剧情是两个独立行动。复核必须有采用的结论，并等本次应用完成才确认，失败重试不沿用旧回执。
+const dialogueInk=new WeakMap();
+function rememberDialogueInk(p,ctx,action,raw,quiet){
+  const stamp=()=>JSON.stringify([ctx.stopped?.length||0,ctx.draftLimits?.length||0,
+    ctx.incoming?.map(r=>r.closed||r.start)||[],sceneWaitingGoods(ctx).map(g=>[g.who,g.basis,g.part])]);
+  const before=stamp();
+  dialogueInk.set(p,{action,raw,used:quiet,changed:()=>before!==stamp()});
+}
+function usedDialogueReview(p){
+  const review=dialogueInk.get(p);
+  if(review)review.used=true;
+}
+function acceptDialogueInk(p){
+  const review=dialogueInk.get(p);
+  if(!review)return;
+  dialogueInk.delete(p);
+  if(!p._exitBlocked&&(review.used||review.changed()||p.pendingOutcome&&!p.pendingOutcome.unresolved&&pendingWorkReceipts.has(p)))
+    void settleTrialInk(review.action,review.raw);
+}
 const STALE_DIALOGUE_REVIEW=Symbol('过期的对白复核');
 const Game={
   _sceneBookings:new WeakMap(), // 简报和收场共享这次裁决，本地会面不继承上次暗流和到期原单。
@@ -3219,7 +3238,7 @@ const Game={
     n.stopped=(ctx.stopped||[]).slice();
     n.paymentScene=ctx.paymentScene;
     syncActionState(false);
-    return saveActionProgress(false,'chamber');
+    return saveActionProgress(false,'chamber',true);
   },
   resumeChamber(n,opening){
     this._dawnPending=true;
@@ -3397,8 +3416,9 @@ const Game={
     }
     ctx.round=n.step;
     this.renderSceneOpts([]);
-    this.saveChamber();
+    const saved=this.saveChamber();
     this.scrollChatEnd();
+    return saved;
   },
   async requestChamberTurn(text,{asked='',gift,perf}={}){
     const ctx=sceneCtx,n=ctx?.night;
@@ -3450,9 +3470,12 @@ const Game={
         // 只有普通交谈可作为知心变动的依据。互动、犹豫、拒绝或撤回都不奖惩。
         if(talk&&!posted.length&&reaction.action==='none'&&reaction.player==='none'&&reaction.emperor==='none')player.talk=true;
         chamberReact(n,reaction);
-        this.chamberContinue(n);
+        return this.chamberContinue(n);
       });
-      if(accepted!==false&&req.inkAction)void settleTrialInk(req.inkAction,raw);
+      if(accepted!==false){
+        acceptDialogueInk(p);
+        if(req.inkAction)void settleTrialInk(req.inkAction,raw);
+      }
     }catch(e){
       if(!live())return;
       // 回到最后一次成功的气泡，允许重写或直接分寝；请求失败不扣精力或物品。
@@ -7654,7 +7677,7 @@ const Game={
         !dialogueActorAvailable(state,who)||who!==offer.carrier&&(v.status!=='received'||who!==offer.target)||
         !dialogueQuoteMatches(rows,v.line,v.quote))continue;
       if(this.finishProxyGift(row,{...v,quote:proof.text,narrative:proof.text},{inScene:true})){
-        ctx.confirmedDialogue=true;
+        usedDialogueReview(p);ctx.confirmedDialogue=true;
         trackSilverParties(ctx,offer.carrier,offer.target);
       }
     }
@@ -7954,7 +7977,7 @@ const Game={
       })};
     }
     if(waiting.length||ctx.pendingGift)keepWaitingGoods(ctx,waiting);
-    if(out.length||knowledgeChanged){syncActionState();UI.updateStatusbar()}
+    if(out.length||knowledgeChanged){usedDialogueReview(p);syncActionState();UI.updateStatusbar()}
     return out;
   },
   dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null}={}){
@@ -7993,7 +8016,7 @@ const Game={
     }
     const roles=settleDialogueRoles(state,p,ctx,witnessed);
     if(ctx&&Array.isArray(p.dialogueFacts))for(const v of p.dialogueFacts.slice(0,32)){
-      if(this.witnessedNews(ctx,witnessed,v,ctx.lifeMeeting||ctx.lifeCandidate))ctx.confirmedDialogue=true;
+      if(this.witnessedNews(ctx,witnessed,v,ctx.lifeMeeting||ctx.lifeCandidate)){usedDialogueReview(p);ctx.confirmedDialogue=true}
     }
     const gifts=!storyOnly&&ctx&&!ctx.pendingWork&&!ctx.intrigue&&!ctx.scheme&&!ctx.supplyHearing&&!ctx.investigation
       ?dialogueGiftPromises(state,ctx,p.dialogueGifts,witnessed):[];
@@ -8012,6 +8035,7 @@ const Game={
       if(ctx)this.bubble('sys','',text);
       else recordCardNote(p,text);
     }
+    if(events.length||receipts.length||residenceNote)usedDialogueReview(p);
     if(events.length||receipts.length||residenceNote||ctx?.confirmedDialogue){
       syncActionState();UI.updateStatusbar();
       if(ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.investigation&&!ctx.supplyHearing){
@@ -8088,7 +8112,7 @@ const Game={
           ...list('dialogueGifts').map(x=>({...x,kind:'gift'})),
           ...list('payments').map(x=>({...x,kind:'silver'}))].filter(Boolean);
         dialogueTrace(end?'close-request':'turn-request',{rows:rows.length,proposals:proposals.length});
-        const {result,action,raw}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals,live);
+        const {result,action,raw,quiet}=await reviewDialogueRecord(owner,ctx,rows,entries,items,[...fields],proposals,live);
         if(!live()){dialogueTrace('stale');return STALE_DIALOGUE_REVIEW}
         stage='binding';
         dialogueTrace('parsed',{gifts:result.dialogueFacts?.filter(x=>x?.kind==='gift').length,outcomes:result.deliveryResults?.length,tasks:result.taskUpdates?.length,payments:result.payments?.length,paid:result.payments?.filter(x=>x?.status==='paid').length,held:result.dialogueFacts?.filter(x=>x?.status==='held').length,silver:result.dialogueFacts?.filter(x=>x?.kind==='silver').length});
@@ -8114,7 +8138,7 @@ const Game={
           !['working','done'].includes(x.stage)||x.authorized===true&&x.handed===true&&x.basis&&
           typeof x.gift==='boolean'&&silverAmountValid(x.amount)&&x.target))
           dialogueAudits.set(ctx,{stamp,result:answer,closed:end,pending,castCurrent});
-        if(action)void settleTrialInk(action,raw);
+        if(action)rememberDialogueInk(p,ctx,action,raw,quiet);
       }catch(e){
         if(!live()){dialogueTrace('stale');return STALE_DIALOGUE_REVIEW}
         dialogueTrace(e.invalidJson?'invalid-json':e.name==='AbortError'?'aborted':stage+'-error',{type:e.name==='TypeError'?'type':e.name==='ReferenceError'?'reference':'other'});
@@ -8295,6 +8319,7 @@ const Game={
       const accept=()=>{
         if(state!==owner||epoch!==runEpoch||lastRequest!==request)return;
         lastRequest=null;
+        acceptDialogueInk(p);
         if(req.inkAction&&acceptedInkReply&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)
           void settleTrialInk(req.inkAction,acceptedInkReply);
       };
@@ -8375,10 +8400,10 @@ const Game={
         const review=await this.reviewDialogue(p,offerScene,rows,taskEntries,items);
         if(!requestCurrent(review))return;
         phase='EVENT_CHOICE';
-        settleAtXun(()=>{
+        if(settleAtXun(()=>{
           this.settleSceneItemReview(p,sceneCtx,items,rows);
           return this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
-        });
+        })===false)return;
       }
       if(sceneCtx!==offerScene||offerScene.courtMove&&this.showCourtEnding())return;
       const hasText=!!(parts||sc.line||narr);
