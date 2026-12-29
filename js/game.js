@@ -1375,16 +1375,17 @@ function pendingTaskProgress(item){
   return item?.work?.note||'';
 }
 // 待办可经由直接回话或一整场对白完成。两条路径共用提交时的原件、原单与经手人。
-const pendingWorkTickets=new WeakMap(),pendingWorkReceipts=new WeakMap();
+const pendingWorkTickets=new WeakMap(),pendingWorkReceipts=new WeakMap(),legacyOrderChecks=new WeakMap();
 function errandReceipt(p,act,status,note=''){
   const line='「'+act.text+'」'+status+'。'+note;
   pendingWorkReceipts.set(p,line);
   return line;
 }
 function bindPendingWork(act,item){
-  const id=act.order?.npc||canonicalSceneWho(item.work?.who);
-  const actor=id&&state.npcs?.[id],it=act.delivery?.it;
-  const ticket={owner:state,turn:state.turn,epoch:runEpoch,item,id,actor,who:actor?.realName,name:actor?.name,rank:actor?.rank,
+  const order=act.order||dialogueWorkOrder(item),id=order?.npc||canonicalSceneWho(item.work?.who);
+  const people=new Set([id,order?.target,legacyResidenceProof.get(item)?.target]);
+  const it=act.delivery?.it,castCurrent=courtPeopleGuard(state,people,false);
+  const ticket={owner:state,turn:state.turn,epoch:runEpoch,item,id,castCurrent,
     signature:JSON.stringify(item),it,stock:it&&JSON.stringify(it),cost:act.cost};
   pendingWorkTickets.set(act,ticket);
 }
@@ -1393,7 +1394,7 @@ function pendingWorkLive(act){
   if(!t)return true;
   return state===t.owner&&state.turn===t.turn&&t.epoch===runEpoch&&pendingByKey(act.key)===t.item&&
     t.signature===JSON.stringify(t.item)&&t.cost===act.cost&&(!t.cost||Number.isFinite(+state.energy)&&+state.energy>=t.cost)&&
-    (!t.id||t.actor===state.npcs?.[t.id]&&t.who===t.actor?.realName&&t.name===t.actor?.name&&t.rank===t.actor?.rank&&dialogueActorAvailable(state,t.id))&&
+    t.castCurrent()&&(!t.id||dialogueActorAvailable(state,t.id))&&
     (!t.it||t.it===act.delivery?.it&&t.stock===JSON.stringify(t.it)&&pendingDeliveryOptions(t.item).some(x=>x.it===t.it));
 }
 function errandWorkGuide(act){
@@ -1455,10 +1456,15 @@ function finalPendingReply(act,item,payload,played=null){
   return {unresolved:true,missed:incomplete,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
 }
 function finalPendingReplyMessages(msg,extra='',order=null){
+  const who=order?.npc,target=order?.target;
+  const address=who&&sceneAddress(who);
+  const roles=address?'\n身份键只用来对账。按当前身份行文，提及的人不在场，不替其表态。'+JSON.stringify({
+    回话人:{现称:npcLifeName(who,state),自称:address.对方自称,称你:address.callMe},
+    提及:target&&target!==who&&target!=='player'?{现称:npcLifeName(target,state),退场:npcStoryExit(state,target)||undefined}:undefined}):'';
   return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
 以本单的事项名与承办人为唯一回话主题。若先前引文同时列出其他差事，其他差事只是历史语境，不能由此推断其已执行或犹在办理；尤其不要写先前已取消、未获准或无关事项的行踪。用一两句写清承办人已经确认的具体结论：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
 只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true,"completionEvidence":"逐字照抄正文中确认结果的完整原话"}}。有原单时同时照抄其所有身份和数量字段。没办成用布尔值 false，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。仅当原委办对应实际迁居时，按照附加迁居契约给出 residenceMove。`},
-    {role:'user',content:msg+(extra||'')+dialogueWorkGuide(order)}];
+    {role:'user',content:msg+(extra||'')+roles+dialogueWorkGuide(order)}];
 }
 // 暗流收场只接受旁证与台词，不让另一份整表或点路径补丁覆盖本地扣减。
 function keepCourtSettlement(payload){
@@ -2283,20 +2289,26 @@ function dialogueCastGuard(s,ctx){
     if(r.who==='me')for(const w of Array.isArray(r.listeners)?r.listeners:[r.listener])names.add(w);
     if(Array.isArray(r.evidence))for(const e of r.evidence)if(e?.to&&e.to!=='player')names.add(e.to);
   }
-  const seats=[...names].filter(w=>typeof w==='string'&&w).map(w=>{
+  const samePeople=courtPeopleGuard(s,names);
+  const aidVisit=()=>ctx.visitId&&responseVisitorFor(s,ctx);
+  const visitor=aidVisit(),sc=visitor&&pendingResponse(s),order=sc?.response;
+  const record=()=>JSON.stringify([visitor&&[sc.id,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,
+    ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,s.world?.residence]);
+  const start=record();
+  return ()=>visitor===aidVisit()&&(!visitor||pendingResponse(s)===sc&&sc.response===order)&&samePeople()&&record()===start;
+}
+// 身份键可以沿用，人物、现称和在册状态不能偷换。委办本身可能安排迁居，只在会面里锁定原地点。
+function courtPeopleGuard(s,names,atScene=true){
+  const seats=[...names].filter(w=>typeof w==='string'&&w&&w!=='player').map(w=>{
     const id=courtNpcKey(s,w);
     return {w,id,ref:s.npcs?.[id]};
   });
   const p=s.protagonist,king=seats.some(r=>isEmperorInSave(s,r.id)),emperor=king&&s.world?.emperor;
-  const aidVisit=()=>ctx.visitId&&responseVisitorFor(s,ctx);
-  const visitor=aidVisit(),sc=visitor&&pendingResponse(s),order=sc?.response;
-  const record=()=>JSON.stringify([visitor&&[sc.id,dialogueAidOptions(s,ctx,visitor)],s.location,s.outsidePalace,s.time,ctx.meta?.where,ctx.meta?.when,ctx.cast,ctx.departed,
-    p?.name,p?.rank,p?.rankEpithet,p?.dead,p?.alive,s.world?.residence,
+  const record=()=>JSON.stringify([p?.name,p?.rank,p?.rankEpithet,p?.dead,p?.alive,
     king&&[emperor?.name,emperor?.dead,s.emperor?.absence,s.emperor?.dead],
-    seats.map(({id,ref:n})=>n&&[n.name,n.realName,n.rank,n.rankEpithet,n.residence,n.servant?.status,npcStoryExit(s,id,n)])]);
+    seats.map(({id,ref:n})=>n&&[n.name,n.realName,n.rank,n.rankEpithet,atScene&&n.residence,n.servant?.status,npcStoryExit(s,id,n)])]);
   const start=record();
-  return ()=>visitor===aidVisit()&&(!visitor||pendingResponse(s)===sc&&sc.response===order)&&
-    s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
+  return ()=>s.protagonist===p&&(!king||s.world?.emperor===emperor)&&seats.every(({w,id,ref})=>
     s.npcs?.[id]===ref&&courtNpcKey(s,w)===id)&&record()===start;
 }
 const dialogueAudits=new WeakMap();
@@ -9089,21 +9101,26 @@ const Game={
     }
     const {note,next,due}=item.work;
     if(due!=null&&due>(state.turn||0))return;
-    if(unclassifiedDuty(item)){
+    const cached=legacyOrderChecks.get(item);
+    if(unclassifiedDuty(item)&&!(cached&&pendingWorkLive(cached)&&residenceLegacyOrder(state,item))){
+      legacyResidenceProof.delete(item);legacyOrderChecks.delete(item);
       const owner=state,turn=state.turn,d=item.dialogueTask,epoch=runEpoch,request=lastRequest;
-      const signature=JSON.stringify([d,item.work]);
+      const check={key,order:dialogueWorkOrder(item)},ink={},roster=new Map(Object.entries(owner.npcs||{}));
+      bindPendingWork(check,item);
       const current=()=>state===owner&&epoch===runEpoch&&request===lastRequest;
       const live=()=>current()&&turn===state.turn;
       if(!dialogueActorAvailable(owner,d.npc)){toast('原当事人眼下无法核实这件事。');return}
       let review;
       phase='NARRATING';UI.showBusy('核对旧约','正在核实原来的约定……');
-      try{review=await reviewLegacyDuty(owner,item)}
+      try{review=await reviewLegacyDuty(owner,item,ink)}
       catch(e){dialogueTrace('task-legacy-unresolved')}
       finally{
         if(current()&&phase==='NARRATING'){UI.hideBusy();phase='FOCUS_SELECT'}
       }
-      if(!live()||phase!=='FOCUS_SELECT'||pendingByKey(key)!==item||item.dialogueTask!==d||
-         !dialogueActorAvailable(state,d.npc)||signature!==JSON.stringify([d,item.work]))return;
+      if(!live()||phase!=='FOCUS_SELECT')return;
+      if(!pendingWorkLive(check)||item.dialogueTask!==d){
+        toast('原单或承办人已有变化，请重新核对。');return;
+      }
       if(!review){toast('暂未核实旧约，原记录保留，未扣精力。');return}
       if(review.effective&&ordinaryDutyScope(review.scope)){
         // 只归档旧记录中已经完成的普通原单。不重跑差事，不发物、不收费、不批准请示。
@@ -9111,7 +9128,7 @@ const Game={
         if(previous!=null){
           const proof=typeof previous.completionEvidence==='string'?previous.completionEvidence:'';
           if(d.actor!=='npc'||!proof.trim()||proof!==note||previous.status!=='done'||typeof previous.success!=='boolean'||
-             previous.effective===false||previous.goalReached!=null&&previous.goalReached!==previous.success||
+             !errandFlagsValid(previous)||previous.accepted===true||previous.goalReached!=null&&previous.goalReached!==previous.success||
              previous.id!==(item.id||pendingKey(item))||previous.npc!==d.npc||item.work.delivery||item.delivery){
             toast('未能确认原有回话，旧待办保留，未扣精力。');return;
           }
@@ -9121,23 +9138,31 @@ const Game={
             rememberDialogueTaskClose(state,item,previous.success,result);
             chronicleAdd('「'+text+'」'+(previous.success?'办结':'未成')+'。'+result,[d.npc]);
             syncActionState();UI.closeSheet();
-          })!==false)toast('已按旧回话归档，未重复办理。');
+          })!==false){
+            void ink.acceptInk?.();
+            toast('已按旧回话归档，未重复办理。');
+          }
           return;
         }
         d.scope=review.scope;
+        syncActionState();
       }else{
-        legacyResidenceProof.delete(item);
         const {speaker,target,palace,quote}=review;
         if(review.effective&&review.scope==='residence'&&d.actor==='npc'&&due!=null&&
-           (speaker==='player'||speaker===d.npc)&&typeof quote==='string'&&quote.trim()&&
+           (speaker==='player'||speaker===d.npc)&&(!d.target||d.target===target)&&typeof quote==='string'&&quote.trim()&&
+           (target==='player'||roster.has(target)&&roster.get(target)===owner.npcs[target])&&
            quote===(speaker==='player'?d.request:note)&&typeof target==='string'&&typeof palace==='string'){
           legacyResidenceProof.set(item,{speaker,target,palace,quote});
         }
         if(!residenceLegacyOrder(owner,item)){
           dialogueTrace('task-legacy-restricted');
+          legacyResidenceProof.delete(item);
           toast('原约未能核实或须另获正式授权，未办理、未扣精力。可移出这条旧待办。',3600);return;
         }
+        bindPendingWork(check,item);
+        legacyOrderChecks.set(item,check);
       }
+      void ink.acceptInk?.();
     }
     const {cost,need,listening,activeCheck}=pendingWorkStep(item);
     let delivery=null;
@@ -9170,14 +9195,18 @@ const Game={
   },
   async requestFinalPendingReply(msg,focus,opts,retryInk=null){
     const act=opts._pendingWork,item=pendingByKey(act.key),origin=state,turn=state.turn,epoch=runEpoch;
-    if(!item?.work||!pendingWorkStep(item).listening||item.work.due>turn||!pendingWorkLive(act))return;
-    if(!pendingWorkLive(act)){this.errBackHome();toast('原单或经手人有变，请重新确认');return}
-    const order=dialogueWorkOrder(item),signature=JSON.stringify([order,item.work]);
-    if(order&&!dialogueActorAvailable(state,order.npc))return;
+    const order=dialogueWorkOrder(item);
+    if(!item?.work||!pendingWorkStep(item).listening||item.work.due>turn||!pendingWorkLive(act)||
+       order&&!dialogueActorAvailable(state,order.npc)){
+      if(phase==='NARRATING')this.errBackHome();
+      toast('原单或经手人有变，请重新确认');return;
+    }
+    if(!pendingWorkTickets.has(act))bindPendingWork(act,item);
+    const signature=JSON.stringify([order,item.work]);
     const inkAction=storyInk('other',retryInk);
     const request=lastRequest={type:'r1',msg,focus,cost:0,opts,run:()=>{
-      if(state===origin&&runEpoch===epoch&&state.turn===turn&&pendingByKey(act.key)===item)
-        return this.requestFinalPendingReply(msg,focus,opts,inkAction);
+      if(state!==origin||runEpoch!==epoch||state.turn!==turn)return;
+      return this.requestFinalPendingReply(msg,focus,opts,inkAction);
     }};
     phase='NARRATING';UI.showBusy('听回话','正在听取回话……',true);
     try{
@@ -9203,7 +9232,8 @@ const Game={
             result.success=false;result.note='原迁居安排未获实际核准，本次未迁居。';
             result.noReply=true;
           }
-          this.settlePendingResult({narrative:payload.narrative},{...act,checkedReply:result,cost:0});
+          act.checkedReply=result;
+          this.settlePendingResult({narrative:payload.narrative},act);
           logXunAction(focus);syncActionState();UI.updateStatusbar();
         })===false)return;
       }

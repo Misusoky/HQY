@@ -15,7 +15,8 @@ function withInk(){
     }
     assert.equal(path,'/api/trial/chat');
     const inkReceipt='r'+calls.length;
-    return new Promise(resolve=>calls.push({form,inkReceipt,reply:payload=>resolve(Response.json({
+    return new Promise(resolve=>calls.push({form,inkReceipt,fail:()=>resolve(Response.json({message:'离线故障'},{status:503})),
+      reply:payload=>resolve(Response.json({
       choices:[{message:{content:JSON.stringify(payload)},finish_reason:'stop'}],inkReceipt}))}));
   };
   f.run(`globalThis.Trial={scope:true,usesInk:()=>true,routeType:()=>'hui',routeModel:()=>'offline',
@@ -164,5 +165,120 @@ test('非合写近况分开暂存与采用。只有切实续写入册才结算�
     run('npcLifeResolve();npcLifeResolve()');
     assert.equal(run("!!state.npcs[id].lifeArc?.facts?.length"),mode==='valid');
     assert.deepEqual(payments,mode==='valid'?[receipt(0)]:[]);
+  }
+});
+
+test('旧委办补档校验原人、回话、事项、实际成败与确认标记。作废无费用，按旧答复归档只扣一次复核笔墨',async()=>{
+  for(const mode of ['actor','title','late','invalid','contradiction','wrong','ok','failed']){
+    const {run,reply,payments,receipt}=withInk();
+    run(`state.turn=7;state.energy=40;
+      const row={id:'old',t:'请核对花名册',work:{note:'已把花名册按籍核对过。',due:7},dialogueTask:{actor:'npc',npc:id}};
+      state.pending=[row];UI.closeSheet=()=>{};Game.round1=()=>{throw Error('不能重办')};`);
+    const pending=run("Game.pendingAction('old')");
+    const valid=['ok','failed'].includes(mode);
+    if(mode==='actor')run('state.npcs[id]={...state.npcs[id]}');
+    if(mode==='title')run("row.t='代为递送花名册'");
+    if(mode==='late')run('row.work.due++');
+    const proof={id:mode==='wrong'?'other':'old',npc:run('id'),status:'done',success:mode!=='failed',completionEvidence:run('row.work.note')};
+    if(mode==='invalid')proof.confirmed=false;
+    if(mode==='contradiction'){proof.accepted=true;proof.success=false}
+    reply({effective:true,scope:'ordinary',previousOutcome:proof});await pending;
+    assert.equal(run('state.pending.length'),valid?0:1,mode);
+    assert.equal(run('state.energy'),40);assert.deepEqual(payments,valid?[receipt(0)]:[],mode);
+    assert.equal(run('state.dialogueTaskClosed?.length||0'),valid?1:0);
+  }
+});
+test('听回话失败重试碰到改期、撤回或换人，会收回等待界面，不重发请求或扣墨',async()=>{
+  for(const mode of ['postpone','cancel','replace','order','title']){
+    const {run,reply,payments,calls}=withInk();
+    run(`state.turn=7;state.energy=40;state.pending=[];
+      const row={id:'check',t:'核对名册',work:{note:'已让人查问。',due:7},dialogueTask:{actor:'npc',npc:id,scope:'inquiry'}};
+      state.pending=[row];Game.handleCallErr=()=>$('#errModal').classList.add('on');
+      Game.errBackHome=()=>{lastRequest=null;phase='FOCUS_SELECT'};`);
+    const pending=run("Game.pendingAction('check')");
+    calls.at(-1).fail();await pending;
+    assert.ok(run("$('#errModal').classList.contains('on')"));
+    if(mode==='postpone')run('row.work.due++');
+    if(mode==='cancel')run('state.pending=[]');
+    if(mode==='replace')run('state.npcs[id]={...state.npcs[id]}');
+    if(mode==='order')run('state.pending[0]={...row}');
+    if(mode==='title')run("row.t='把名册拿过来'");
+    run("Game.errRetry()");
+    assert.equal(calls.length,1);
+    assert.equal(run('phase'),'FOCUS_SELECT',mode);
+    assert.equal(payments.length,0);assert.equal(run('state.energy'),40);
+  }
+});
+
+test('查问只用委办人当下的自称。核对第三人身份和现状，变动不承认旧回话也不计作拖延',async()=>{
+  for(const change of ['state.npcs[other]={...state.npcs[other]}','state.npcs[other].dead=true',
+    "state.npcs[other].rank='正三品 妃'","state.npcs[other].rankEpithet='静'",'']){
+    const {run,calls,reply,payments,receipt}=withInk();
+    run(`state.turn=7;
+      const row={id:'verify',t:'查问上旬出入',work:{note:'已让人查问。',due:7},
+        dialogueTask:{actor:'npc',npc:id,scope:'inquiry',target:other}};
+      state.npcs[other].known=true;state.npcs[other].rank='正六品 美人';state.npcs[other].rankEpithet='荣';
+      state.pending=[row];UI.actResult=UI.flashDeltas=()=>{};Game.backHome=()=>phase='FOCUS_SELECT';
+      const replyLine='我问过了，那天只有她去过一趟。';
+      const result={narrative:replyLine,pendingOutcome:{...dialogueWorkOrder(row),status:'done',success:true,completionEvidence:replyLine}};`);
+    const pending=run("Game.pendingAction('verify')");
+    const input=calls[0].form.messages.at(-1).content;
+    assert.ok(input.includes(run('npcLifeName(other,state)')));
+    assert.ok(input.includes(run("sceneAddress(id).对方自称")));
+    if(change)run(change);
+    reply(run('result'));await pending;
+    assert.equal(run('state.pending.length'),change?1:0,change);
+    assert.equal(run('row.work.replyMisses||0'),0);assert.deepEqual(payments,change?[]:[receipt(0)],change);
+  }
+});
+
+test('旧迁居原单核准后只复核一次。回话串号不搬，重试取得本人原令才履行，读档保留新住处',async()=>{
+  const {run,reply,payments,calls,receipt}=withInk();
+  run(`state.turn=9;state.energy=63;
+    const king=emperorKey(),old=state.world.mainPalace;
+    const palace=residenceOptions(state,'player').find(x=>x!==old);
+    const note='朕准你迁往'+palace+'。',line='已照旨办妥。';
+    const row={id:'old-move',t:'移居',work:{note,due:9},dialogueTask:{actor:'npc',npc:king}};
+    const review={scope:'residence',effective:true,speaker:king,target:'player',palace,quote:note};
+    state.pending=[row];UI.closeSheet=UI.actResult=UI.flashDeltas=()=>{};Game.backHome=()=>phase='FOCUS_SELECT';
+    const result={narrative:line,pendingOutcome:{...dialogueWorkOrder(row),status:'done',success:true,completionEvidence:line}};`);
+  const first=run("Game.pendingAction('old-move')");
+  reply(run('review'));await drain();
+  assert.equal(calls.length,2);assert.deepEqual(payments,[receipt(0)]);
+  assert.ok(calls[1].form.messages.at(-1).content.includes(run('note')));
+  reply(run("({...result,pendingOutcome:{...result.pendingOutcome,id:'串单'}})"));await first;
+  assert.equal(run('state.world.mainPalace'),run('old'));assert.equal(run('state.pending.length'),1);
+  const second=run("Game.pendingAction('old-move')");
+  assert.equal(calls.length,3);assert.ok(calls[2].form.messages.at(-1).content.includes(run('note')));
+  reply(run('result'));await second;
+  assert.equal(run('state.pending.length'),0);
+  assert.equal(run('state.world.mainPalace'),run('palace'));
+  assert.deepEqual(payments,[receipt(0),receipt(2)]);
+  run("state=normalizeState(JSON.parse(JSON.stringify(state)));Game.pendingAction('old-move')");
+  assert.equal(run('state.world.mainPalace'),run('palace'));
+  assert.equal(calls.length,3);assert.equal(run('state.energy'),63);
+});
+
+test('旧迁居指向第三人时，复核与答复之间任一处同键换人都不挪住户',async()=>{
+  for(const point of ['check','reply']){
+    const {run,calls,reply,payments,receipt}=withInk();
+    run(`state.turn=9;
+      const king=emperorKey(),old=residenceOf(state,id);
+      const palace=residenceOptions(state,id).find(x=>!old.includes(x));
+      const note='朕准她迁往'+palace+'。',line='已照旨办妥。';
+      const row={id:'legacy',t:'迁居',work:{note,due:9},dialogueTask:{actor:'npc',npc:king}};
+      const review={scope:'residence',effective:true,speaker:king,target:id,palace,quote:note};
+      state.pending=[row];UI.closeSheet=UI.actResult=UI.flashDeltas=()=>{};Game.backHome=()=>phase='FOCUS_SELECT';
+      const result={narrative:line,pendingOutcome:{...dialogueWorkOrder(row),status:'done',success:true,completionEvidence:line}};`);
+    assert.ok(run('palace'));
+    const pending=run("Game.pendingAction('legacy')");
+    if(point==='check')run('state.npcs[id]={...state.npcs[id]}');
+    reply(run('review'));await drain();
+    assert.equal(calls.length,point==='check'?1:2);
+    if(point==='reply'){run('state.npcs[id]={...state.npcs[id]}');reply(run('result'))}
+    await pending;
+    assert.equal(run('state.pending.length'),1);
+    assert.equal(run('residenceOf(state,id)'),run('old'));
+    assert.deepEqual(payments,point==='check'?[]:[receipt(0)]);
   }
 });

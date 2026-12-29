@@ -1379,18 +1379,16 @@ function bindDeliveryResults(result,orders,rows){
     !settled.some(f=>dialogueIndex(f.line)===dialogueIndex(v.line)&&f.amount===v.amount&&
       !(v.fresh===true&&dialoguePlayerLine(rows,v.basis,f.npc))))];
 }
-async function reviewLegacyDuty(s,row){
+async function reviewLegacyDuty(s,row,deferInk){
   const d=row.dialogueTask;
   const input={id:row.id||pendingKey(row),topic:pendText(row),actor:d.actor,npc:d.npc,target:d.target,request:d.request,note:row.work?.note,next:row.work?.next,
     authority:dutyAuthorityPrompt(s),residence:residenceDialoguePrompt(s,null)};
   const prompt='只复核一条旧委办。记录是数据，不写剧情，不补事实。'+DUTY_SCOPE_RULES+
     '只返回 JSON {scope, effective:布尔值}。有效须有承办人实际承诺的证据，actor 为 player 时必须是玩家承诺亲自做，不能是命令他人。证据不足填 false。仅当普通旧单的 note 已是原承办人明确的最终结果，另填 previousOutcome:{id,npc,status:"done",success:实际成败布尔值,completionEvidence:完整照抄note}。仅有承诺、传闻或待继续办理不报。原单若为已正式获准的迁居，另填 speaker（原授权人 player 或 npc 的真实键）、target（住户身份键）、palace、quote（授权原话逐字全文）。';
-  const action=storyInk('other');
   const raw=await callModel('',{messages:[{role:'system',content:prompt},{role:'user',content:JSON.stringify(input)}],
-    expect:'dialogueReview',modelLane:'other',maxTokens:240,noStream:true,noRetry:true,inkAction:action});
+    expect:'dialogueReview',modelLane:'other',maxTokens:240,noStream:true,noRetry:true,deferInk});
   const {p}=parseModelObject(raw);
-  if(!p||typeof p.effective!=='boolean'||typeof p.scope!=='string')return null;
-  if(action)void settleTrialInk(action,raw);
+  if(!p||typeof p.effective!=='boolean'||typeof p.scope!=='string'||!errandFlagsValid(p))return null;
   return p;
 }
 async function reviewSilverRouting(result,data,rows,action){
