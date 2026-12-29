@@ -15,6 +15,7 @@ await checkMobile(async({page,width,height,inside,tap})=>{
   await fill('#createBody input[maxlength="8"]','江洄');
   await tap('#screen-create button:text-is("下一步")');
   await inside('#crEmpPersona');
+  assert.match(await page.locator('#courtRank').textContent(),/随机初封.*起始忌惮 \d+/);
   await tap('#courtPresets summary');
   await inside('#courtChips button[data-i="9"]');
   await tap('#courtChips button[data-i="9"]');
@@ -58,9 +59,11 @@ await checkMobile(async({page,width,height,inside,tap})=>{
   await page.evaluate(()=>answers[3].resolve({grade:'正九品',family:[]}));
   await page.locator('#courtRankResult:has-text("尚仪")').waitFor();
   await inside('#courtRankResult');
+  assert.match(await page.locator('#courtRankResult').textContent(),/起始忌惮 8\D/);
   assert.match(await page.locator('#courtRankResult').textContent(),/尚仪（正九品）.*2 位已故/);
   await tap(confirm);
   await page.locator('#dreamModal.on #dreamOps button').first().waitFor();
+  assert.equal(await page.evaluate(()=>state.protagonist.attributes.忌惮),8);
   assert.deepEqual(await page.evaluate(()=>[state.protagonist.name,state.protagonist.rank,state.courtTable.正九品.names,
     !!state.openingRoute,noOpeningGift(state),state.familyHouse.people.map(k=>k.status),familyResidenceAvailable(state),
     state.world.emperor.persona,state.tutorialOpening.phase]),

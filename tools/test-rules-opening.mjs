@@ -154,3 +154,35 @@ test('拉拢旧纪事原样保存，当前命途按实际窗口显示且不续�
   assert.equal(run("openingWooActive()&&state.openingWoo.until===until"),true);
   assert.equal(run("state.time.month+=2;openingWooActive()"),false);
 });
+
+test('六种默认家世的忌惮只随册命品级，预览、确认和建档同值，旧档不重算',()=>{
+  const {run,json,node}=fixture();
+  run(`$('#screen-court').classList.add('active');Game.readCourt=()=>null;
+    crRollAll();Game.startWorldGen=()=>{};
+    const withFamily=i=>{cr.family=i;crRollAttrs();Game.updateOpeningRank();Game.confirmCreate();
+      const card=Game._createdProtagonist;
+      const s=buildOpeningWorld(card).state,known=s.protagonist.attributes.忌惮;
+      s.protagonist.attributes.忌惮=0;
+      return [CR_FAMILIES[i].fear,cr.attrs.忌惮,card.attributes.忌惮,known,normalizeState(s).protagonist.attributes.忌惮]};`);
+  const levels=[5,8,11,17,20,20];
+  assert.equal(run('CR_FAMILIES.length'),levels.length);
+  for(const [i,value] of levels.entries()){
+    assert.deepEqual(json('withFamily('+i+')'),[value,value,value,value,0]);
+    assert.ok(node('#courtRank').textContent.includes('起始忌惮 '+value+'。'));
+  }
+});
+
+test('自拟改封与清空重选只取本次实际品阶，和亲专档不沿用旧草稿值',()=>{
+  const {run,json}=fixture();
+  run(`$('#screen-court').classList.add('active');Game.readCourt=()=>null;Game.startWorldGen=()=>{};
+    crRollAll();cr.family=5;crRollAttrs();cr.name='江洄';
+    const story='自幼随父远行。';$('#courtFamilyStory').value=story;
+    Game._openingRank={story,player:cr.name,grade:'正九品',rank:'正九品采女',family:[]};
+    Game.confirmCreate();
+    const draft=Game._createdProtagonist;
+    const original=buildOpeningWorld(draft).state;
+    $('#courtFamilyStory').value='';Game.updateOpeningRank();Game.confirmCreate();
+    const next=Game._createdProtagonist;`);
+  assert.deepEqual(json('[draft.attributes.忌惮,original.protagonist.attributes.忌惮,next.attributes.忌惮]'),[8,8,20]);
+  assert.equal(run('buildHeqinOpening().protagonist.attributes.忌惮'),run("openingFearByRank('妃')"));
+});

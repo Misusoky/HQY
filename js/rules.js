@@ -17913,13 +17913,13 @@ function avatarHtml(who,cls){
 /* ============================================================ 捏主控（本地随机生成） */
 const CR_SURNAMES='李 王 张 刘 陈 杨 赵 黄 周 吴 徐 孙 胡 朱 高 林 何 郭 马 罗 梁 宋 郑 谢 韩 唐 冯 董 萧 程 曹 袁 邓 许 傅 沈 曾 彭 吕 苏 顾 陆 卫 秦 温 姜 戚 阮 叶 江 梅 乔 段 钟 邢 岑 翟 严 华 金'.split(' ');
 const CR_GIVEN='明蘅 令仪 婉宁 昭华 静姝 柔嘉 清如 砚秋 佩兰 纫秋 惠然 采薇 文茵 琼华 疏影 惊鸿 望舒 兰因 素问 知夏 南絮 初晴 栖迟 静婉 含章 稚鱼 雪君 妙仪 徽音 攸宁 陶然 灵均 云韶 书瑶 芃芃 舜华 清欢 知微 见月 听雪 疏桐 揽星 衔月 望春 拾翠 纫蕙 语棠 枕书 酌月 漱玉 停云 拾萤 衔霜 照水 映棠 依梅 素心 素衣 锦书 玉簪 珠帘 翠微 令昭 令月 怡然 恬宁 婉柔 柔止 温言 温如 清和 清妍 清芷 清漪 清婉 雪晴 雪芝 云舒 云卿 云初 照影 灼华 夭夭 若兰 若薇 若初 含烟 湘君 湘灵 听澜 昭月 明溪 明妆 静言 婉兮 芷若 凝霜 凝之 映月 弄月 邀月 揽月 步月 待月 问月 栖月 枕月 听风 听雨 听松 听琴 疏雨 疏星 采葛 采莲 采菱 小满 玉京 玉茗 素娥 素秋 素月 清商 清徽 清弦 清霜 清露 清晓 云岫 云萝 云屏 云和 雪衣 梅英 梅影 梅妆 荷衣 荷珠 桂魄 菊英 月娥 盈盈 脉脉 纤纤 燕绥 静好 嘉禾 嘉树 令姿 令淑 令婉 柔则 徽月 照夜 横波 解语'.split(' ');
-const CR_FAMILIES=[ // 家世六档：决定初始位份、体己银与开局忌惮
-  {k:'平民',d:'市井人家，父为匠户',rank:'官女子（从九品）',silver:40,fear:5},
-  {k:'商贾',d:'绸缎起家，资财殷实',rank:'采女（正九品）',silver:65,fear:5},
-  {k:'小吏',d:'父为县丞，官微人熟',rank:'更衣（从八品）',silver:50,fear:10},
-  {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:75,fear:10},
-  {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:100,fear:15},
-  {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:85,fear:15}];
+const CR_FAMILIES=[ // 家世给默认初封与体己银。旧入口读取的忌惮由该初封推得。
+  {k:'平民',d:'市井人家，父为匠户',rank:'官女子（从九品）',silver:40},
+  {k:'商贾',d:'绸缎起家，资财殷实',rank:'采女（正九品）',silver:65},
+  {k:'小吏',d:'父为县丞，官微人熟',rank:'更衣（从八品）',silver:50},
+  {k:'官员',d:'父任五品刺史，清贵之门',rank:'答应（从七品）',silver:75},
+  {k:'勋贵',d:'祖上有军功，门第煊赫',rank:'常在（正七品）',silver:100},
+  {k:'宗室',d:'远支宗女，血统尊贵而势孤',rank:'常在（正七品）',silver:85}].map(family=>({...family,get fear(){return openingFearByRank(this.rank)}}));
 const FAMILY_STORIES=[
   {origin:'家道中落的嫡女',kin:['母亲','兄长'],title:'典契将满',
     ties:['操持家中用度','想靠手艺养家'],
@@ -18758,7 +18758,7 @@ function crSkillSpent(){return Object.keys(cr.skills||{}).reduce((n,k)=>n+(Numbe
 function crSkillCount(){return Object.keys(cr.skills||{}).filter(k=>(Number(cr.skills[k])||0)>0).length}
 function crRollAttrs(){
   const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
-  cr.attrs={'体质':CR_ATTR_BASE,'才华':CR_ATTR_BASE,'外貌':CR_ATTR_BASE,'忌惮':Number(fam.fear)||5};
+  cr.attrs={'体质':CR_ATTR_BASE,'才华':CR_ATTR_BASE,'外貌':CR_ATTR_BASE,'忌惮':fam.fear};
   cr.constitutionBase=CR_ATTR_BASE;
   syncPregRate(cr.attrs);
 }
@@ -18971,7 +18971,7 @@ function clampStateAttrs(){ // 整块回写后兜底：才华可过百、其余�
   if(base>0)at['体质']=Math.min(at['体质'],base);
   syncPregRate(at);
 }
-const ATTR3=['外貌','才华','体质']; // 可分配的三项；忌惮随家世与行事单记
+const ATTR3=['外貌','才华','体质']; // 可分配的三项；忌惮按初封与后续行事单记
 function setPath(obj,path,val){
   const ks=path.split('.');let o=obj;
   for(let i=0;i<ks.length-1;i++){if(o[ks[i]]==null||typeof o[ks[i]]!=='object')o[ks[i]]={};o=o[ks[i]]}
@@ -21494,7 +21494,7 @@ function buildHeqinOpening(table=null,emperorPersona=''){
   const rank=rankWithGrade('妃');
   const skills=Object.fromEntries(shuffled(ART_SKILLS).slice(0,4).map(skill=>[skill,30]));
   const s=buildOpeningWorld({emperorPersona,name:'闻人令仪',adult:true,rank,family:'雁国遗族：父母殁于国破，兄长在逃',origin:'雁国都城',
-    attributes:{体质:60,才华:65,外貌:65,忌惮:20},constitutionBase:60,skills,
+    attributes:{体质:60,才华:65,外貌:65},constitutionBase:60,skills,
     silver:80,points:100,health:'康健',maids:[]},table).state;
   // 妃位已通过与普通开局相同的名册安置在正殿。
   const grantedTitle=HEQIN_EPITHET+courtLabel('妃','',s);

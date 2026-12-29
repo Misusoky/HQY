@@ -2714,7 +2714,7 @@ const Game={
     }
     $('#courtRankConfirm').disabled=!story||active;
     $('#courtRankResult').textContent=result;
-    const preview=!randomRank?'':invalid?'请核对位份表：'+invalid+'。':'随机初封：'+courtLabel(randomRank,'',{courtTable:table})+'。';
+    const preview=!randomRank?'':invalid?'请核对位份表：'+invalid+'。':'随机初封：'+courtLabel(randomRank,'',{courtTable:table})+' · 起始忌惮 '+openingFearByRank(randomRank)+'。';
     $('#courtRank').textContent=preview+'入宫后本档不可改表。';
   },
   async generateOpeningRank(){
@@ -2934,7 +2934,7 @@ const Game={
       family:`${fam.k}：${fam.d}`,origin:cr.origin,
       familyBackstory:story||undefined,
       openingFamilyRoster:story?this._openingRank.family:undefined,
-      attributes:Object.assign({},cr.attrs),skills:Object.assign({},cr.skills),
+      attributes:{...cr.attrs,忌惮:openingFearByRank(rank)},skills:Object.assign({},cr.skills),
       constitutionBase:cr.attrs['体质']||CR_ATTR_BASE,
       silver:fam.silver,points:100,health:'康健',maids:[],
       emperorPersona:String(cr.emperorPersona||'').trim().slice(0,1000)};
