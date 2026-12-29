@@ -2357,6 +2357,37 @@ function sceneActionGuard(s,ctx){
   const same=romance?()=>romance===ctx.romance&&(!romance.session||Romance.ongoing(s,romance.session)):dialogueCastGuard(s,ctx);
   return ()=>ctx.who===who&&ctx.wantWho===wantWho&&ctx.lines===rows&&rows?.at(-1)===tail&&ctx.round===round&&same();
 }
+function sceneGoodsGuard(s,refs){
+  const marks=refs.map(({item})=>[item,JSON.stringify(item)]);
+  return ()=>marks.every(([it,mark])=>heldItemVisible(s,it)&&JSON.stringify(it)===mark);
+}
+// 读档会按兼容规则补齐物品标签、价格和用途，使用原有来历和实物特征找回原件。
+function sceneStockMark(it){
+  if(!it)return '';
+  return JSON.stringify([it.name,it.src,it.note,it.pieceId,it.quality,it.maker,it.workType,it.inscription,it.plotId,
+    it.form,it.paper,it.traits,!!it.crafted,!!it.cook]);
+}
+function selectionMatches(v,item,who,rows){
+  return v.who===who&&v.item===item&&v.canTransfer===true&&!v.closed&&
+    (v.mark===undefined||sceneStockMark(item)===v.mark)&&
+    (v.authorization==null||rows[v.basis]?.text===v.authorization);
+}
+// 一份待收只认原件、玩家原话、接手人和分项。旧夜话档曾只记最后一份的行号。
+function sceneWaitingGoods(ctx){
+  return ctx?.waitingGoods??(ctx?.pendingGift?[ctx.pendingGift]:[]);
+}
+function waitingGoodAvailable(g){
+  return heldItemVisible(state,g.item)&&dialogueTransferable(g.item)&&(!g.mark||g.mark===sceneStockMark(g.item));
+}
+function keepWaitingGoods(ctx,offers){
+  ctx.waitingGoods=offers.filter(g=>waitingGoodAvailable(g)&&
+    dialogueActorAvailable(state,g.who)&&!ctx.gifts?.some(r=>r.removed&&r.authorization===g.basis&&
+      (r.recipient||r.who)===g.who&&(r.item?r.item===g.item:r.name===g.item.name)));
+  ctx.pendingGift=ctx.waitingGoods.at(-1)||null;
+}
+function waitingGoodsFor(ctx,who){
+  return sceneWaitingGoods(ctx).filter(g=>g.who===who&&waitingGoodAvailable(g));
+}
 const dialogueAudits=new WeakMap();
 // 只由本地求师按钮授权，模型传回的同名字段无效。
 const paidLessons=new WeakMap();
@@ -3174,14 +3205,17 @@ const Game={
   saveChamber(){
     const ctx=sceneCtx,n=ctx?.night;
     if(!n||n!==chamberCurrent())return false;
-    n.lines=ctx.lines.slice();
+    n.lines=cloneGameData(ctx.lines);
     n.ledger=ctx.ledger.slice(-12);
     // 实物编号和交付回执跟随原件。已出囊的编号留空，不能让后一件顶替。
-    const ref=item=>({index:state.inventory.indexOf(item),name:item?.name,pieceId:item?.pieceId});
+    const ref=item=>({index:state.inventory.indexOf(item),name:item?.name,pieceId:item?.pieceId,mark:sceneStockMark(item),qty:item?.count});
     n.itemRefs=(ctx.itemRefs||[]).map(ref);
     n.gifts=(ctx.gifts||[]).map(({item,...record})=>record);
-    n.selections=(ctx.itemSelections||[]).map(({item,...record})=>({...record,...ref(item)}));
+    const rows=this.sceneItemReviewRows(ctx);
+    n.selections=(ctx.itemSelections||[]).map(({item,...record})=>({...ref(item),...record,
+      authorization:record.authorization??rows[record.basis]?.text}));
     n.pendingBasis=ctx.pendingGift?.basis;
+    n.waitingGoods=sceneWaitingGoods(ctx).map(({item,...offer})=>({...offer,...ref(item),authorization:rows[offer.basis]?.text}));
     n.stopped=(ctx.stopped||[]).slice();
     n.paymentScene=ctx.paymentScene;
     syncActionState(false);
@@ -3197,18 +3231,41 @@ const Game={
     $('#dawnModal').classList.remove('on');
     this._chamberReport=null;
     const who=emperorKey();
-    const lines=n.lines.slice();
-    const restore=({index,name,pieceId})=>{
+    const lines=cloneGameData(n.lines);
+    const rows=this.sceneItemReviewRows({lines});
+    const restore=({index,name,pieceId,mark,qty})=>{
+      if(!Number.isSafeInteger(index)||index<0||!name)return null;
       const item=state.inventory[index];
-      return item&&item.name===name&&item.pieceId===pieceId?item:null;
+      const fits=it=>it&&it.name===name&&it.pieceId===pieceId&&(mark===undefined||sceneStockMark(it)===mark)&&(qty===undefined||it.count===qty);
+      if(fits(item))return item;
+      if(!mark)return null;
+      const moved=state.inventory.filter(fits);
+      return moved.length===1?moved[0]:null;
     };
     sceneCtx={who,cast:[who],standalone:true,chamber:true,chamberWhere:n.where,night:n,logged:true,
       brief:{kind:'chamber'},round:n.step,lines,ledger:n.ledger.slice(),lastOptions:[],offered:[],
       meta:{where:n.where,when:chamberTime(n)},gifts:(n.gifts||[]).slice(),
       itemRefs:(n.itemRefs||[]).map(restore),stopped:(n.stopped||[]).slice(),paymentScene:n.paymentScene,
-      itemSelections:(n.selections||[]).map(v=>({basis:v.basis,who:v.who,canTransfer:v.canTransfer,closed:v.closed,item:restore(v)}))};
-    const pending=sceneCtx.itemSelections.find(v=>v.basis===n.pendingBasis&&!v.closed&&v.item&&v.canTransfer);
-    if(pending)sceneCtx.pendingGift={item:pending.item,who,basis:pending.basis};
+      itemSelections:(n.selections||[]).map(v=>({basis:v.basis,who:v.who,mark:v.mark,authorization:v.authorization,
+        canTransfer:v.canTransfer===true&&(v.authorization===undefined||v.authorization===rows[v.basis]?.text)&&
+          !!dialoguePlayerLine(rows,v.basis+1,who),closed:v.closed,item:restore(v)}))};
+    if(Array.isArray(n.waitingGoods)){
+      const waiting=[];
+      for(const v of n.waitingGoods){
+        if(!Number.isSafeInteger(v?.basis)||v.basis<0||v.authorization!==rows[v.basis]?.text||
+           !dialoguePlayerLine(rows,v.basis+1,who)||!isEmperorInSave(state,v.who))continue;
+        const item=restore(v),sel=dialogueSelection(sceneCtx.itemSelections,v.basis,who);
+        const part=v.part??1,count=dialogueQuantity(v);
+        if(!item||!dialogueTransferable(item,count)||!Number.isSafeInteger(part)||part<1||part>16||
+           sel&&!selectionMatches(sel,item,who,rows))continue;
+        waiting.push({basis:v.basis,item,who,mark:sceneStockMark(item),part,count,stage:v.stage==='handed'?'handed':'offered',
+          proxy:!!v.proxy,target:canonicalSceneWho(v.target),gift:typeof v.gift==='boolean'?v.gift:undefined});
+      }
+      keepWaitingGoods(sceneCtx,waiting);
+    }else{
+      const old=sceneCtx.itemSelections.find(v=>v.basis===n.pendingBasis&&!v.closed&&v.item&&v.canTransfer);
+      if(old)keepWaitingGoods(sceneCtx,[{item:old.item,who,basis:old.basis}]);
+    }
     sceneWhoHint=null;
     this.setChatBg(n.where);
     this.setChatSpeaker(who);
@@ -3348,6 +3405,8 @@ const Game={
     if(!chamberAvailable(n)||n.phase!=='together'||phase!=='EVENT_CHOICE'||this._nightRequest)return;
     ctx.miaoyan?.controller?.abort();
     const owner=state,epoch=runEpoch,step=n.step;
+    const giftLive=sceneGoodsGuard(owner,gift?[gift]:[]),sameCast=dialogueCastGuard(owner,ctx);
+    const spoken=JSON.stringify(ctx.lines);
     const player=ctx.lines.at(-1);
     const req=lastRequest=this._nightRequest={controller:new AbortController(),inkAction:storyInk('story')};
     const live=()=>this._nightRequest===req&&lastRequest===req&&owner===state&&epoch===runEpoch&&
@@ -3368,6 +3427,7 @@ const Game={
         expect:gift?'sceneItem':'payload',canTransfer:gift?.canTransfer,signal:req.controller.signal,
         noStream:true,maxTokens:1500,timeoutMs:35000});
       if(!live())return;
+      if(!giftLive()||!sameCast()||spoken!==JSON.stringify(ctx.lines)||!chamberAvailable(n))throw new Error('本轮夜话情形已变');
       const p=parsePayload(raw),reaction=chamberResponse(p,n,asked);
       if(!reaction)throw new Error('本轮夜话未能确认');
       // 普通补丁、临时收场、换人、考较等字段均无效。实物和承诺仍须通过原对白复核。
@@ -3381,7 +3441,7 @@ const Game={
       const rows=this.sceneItemReviewRows(ctx),items=this.sceneItemCandidates(ctx,rows);
       const review=await this.reviewDialogue(p,ctx,rows,entries,items);
       if(!live())return;
-      if(review===STALE_DIALOGUE_REVIEW||!chamberAvailable(n)||perf&&interactionIssue(state,ctx,perf))throw new Error('本场记录有变');
+      if(review===STALE_DIALOGUE_REVIEW||!giftLive()||!chamberAvailable(n)||perf&&interactionIssue(state,ctx,perf))throw new Error('本场记录有变');
       const accepted=settleAtXun(()=>{
         const posted=this.settleSceneItemReview(p,ctx,items,rows);
         if(gift)this._giftResolve(p,gift,posted);
@@ -7508,7 +7568,8 @@ const Game={
       const rows=this.sceneItemReviewRows(ctx),basis=rows.findLastIndex(r=>r.type==='player');
       const ids=rows[basis]?.listeners??[canonicalSceneWho(rows[basis]?.listener||gift.who)];
       for(const who of ids)if(basis>=0&&who){
-        (ctx.itemSelections??=[]).push({basis,item:gift.item,who,canTransfer:gift.canTransfer});
+        (ctx.itemSelections??=[]).push({basis,item:gift.item,who,canTransfer:gift.canTransfer,
+          mark:sceneStockMark(gift.item),authorization:rows[basis].text});
         ctx.dialogueAction=true;
       }
     }
@@ -7562,7 +7623,6 @@ const Game={
       return false;
     }
     if(!dialogueTransferable(it,count)||!state.inventory?.includes(it)||!Keepsakes.canMove(state,it)||!consumeInventoryRef(it,count))return false;
-    if(sceneCtx.pendingGift?.item===it)sceneCtx.pendingGift=null;
     const now=state.turn||0, name=it.name, person=dispName(target), carrier=dispName(carrierId);
     state.pending=state.pending||[];
     const seq=nextDialogueSequence(state);
@@ -7793,10 +7853,10 @@ const Game={
     // 编号跟着本场原件走；前一件出囊后，下一件不能复用其编号。
     const refs=ctx.itemRefs??=[];
     return inventory.flatMap(item=>{
-      if(!dialogueTransferable(item)||ctx.pendingWork?.delivery?.it===item)return [];
+      if(!dialogueTransferable(item)||!heldItemVisible(state,item)||ctx.pendingWork?.delivery?.it===item)return [];
       let i=refs.indexOf(item);
       if(i<0)i=refs.push(item)-1;
-      return [{id:'I'+(i+1),item,recent:made?.name===item.name&&made.turn>=state.turn-1}];
+      return [{id:'I'+(i+1),item,current:sceneGoodsGuard(state,[{item}]),recent:made?.name===item.name&&made.turn>=state.turn-1}];
     });
   },
   sceneItemReviewPrompt(candidates){
@@ -7805,17 +7865,24 @@ const Game={
   },
   settleSceneItemReview(p,ctx,candidates,rows){
     if(!ctx||ctx.heirFamily||p._exitBlocked||!reviewedDialoguePayloads.has(p)||!Array.isArray(p.sceneItemTransfers))return [];
+    // 复核期间某件来历、数量发生变化不牵连其余物件或其他独立事项。
+    candidates=candidates.filter(x=>!x.current||x.current());
+    const waiting=sceneWaitingGoods(ctx).slice();
     for(const v of p.sceneItemOffers||[]){
       const item=candidates.find(x=>x.id===v.id)?.item,who=canonicalSceneWho(v.recipient),basis=dialogueIndex(v.basis);
-      if(v.closed&&!(item&&who&&dialogueStop(ctx,rows,v,'item',who,v.id)))continue;
-      if(!v.closed&&dialogueStopped(ctx,'item',who,v.basis,v.part,v.id))continue;
-      const selection=dialogueSelection(ctx.itemSelections,basis,who);
-      if(!item||!selection||selection.who!==who||selection.item!==item||!selection.canTransfer)continue;
+      const selection=dialogueSelection(ctx.itemSelections,basis,who),part=v.part??1;
+      if(!item||!who||!Number.isSafeInteger(part)||part<1||part>16||
+         !dialogueActorAvailable(state,who)||!dialoguePlayerLine(rows,v.basis,who)||
+         (selection?!selectionMatches(selection,item,who,rows):!dialogueActiveScene(ctx)))continue;
+      const match=g=>g.basis===basis&&g.item===item&&g.who===who;
+      const at=waiting.findIndex(match);
       if(v.closed){
-        selection.closed=true;
-        if(ctx.pendingGift?.basis===basis&&ctx.pendingGift.who===who)ctx.pendingGift=null;
-      }else if(!selection.closed&&!ctx.gifts?.some(g=>g.authorization===basis&&g.item===item)){
-        ctx.pendingGift={item,who,basis,proxy:!!v.target,target:canonicalSceneWho(v.target)};
+        if(!dialogueStop(ctx,rows,v,'item',who,v.id))continue;
+        if(selection)selection.closed=true;
+        if(at>=0)waiting.splice(at,1);
+      }else if(!dialogueStopped(ctx,'item',who,v.basis,part,v.id)&&at<0&&dialogueTransferable(item,dialogueQuantity(v))){
+        waiting.push({item,who,basis,mark:sceneStockMark(item),part,count:dialogueQuantity(v),stage:v.stage,gift:v.gift,
+          proxy:!!v.target,target:canonicalSceneWho(v.target)});
       }
     }
     const out=[],flags=new Map(candidates.map(({item})=>[item.name,false]));
@@ -7832,7 +7899,6 @@ const Game={
         }else if(it.count===1&&rows[j]?.type==='player'&&rows[i]?.type==='narr'&&ctx.pendingWork?.delivery?.it!==it){
           if(!Keepsakes.move(state,it,v.action,v.action==='lost'?'遗失':'销毁',{action:j,result:i}))continue;
           consumeInventoryRef(it);
-          if(ctx.pendingGift?.item===it)ctx.pendingGift=null;
           flags.set(it.name,true);out.push({name:it.name,item:it});
         }
         continue;
@@ -7845,13 +7911,16 @@ const Game={
       }
       const i=dialogueIndex(v.line),j=dialogueIndex(v.basis),r=rows[i],count=dialogueQuantity(v);
       const selection=dialogueSelection(ctx.itemSelections,j,whoId);
-      if(selection?selection.closed||!selection.canTransfer||selection.item!==item||selection.who!==whoId:!dialogueActiveScene(ctx))continue;
+      if(selection?!selectionMatches(selection,item,whoId,rows):!dialogueActiveScene(ctx))continue;
       if(!state.inventory?.includes(item)||!dialogueTransferable(item,count)||!dialogueActorAvailable(state,whoId)||
          v.part!=null&&(!Number.isSafeInteger(v.part)||v.part<1||v.part>16)||
          !dialogueQuoteMatches(rows,v.line,v.quote)||
          ctx.pendingWork?.delivery?.it===item||
          ctx.gifts?.some(g=>g.removed&&g.name===item.name&&
            (g.authorization===j||g.acceptance===i)&&!(g.part&&v.part&&g.part!==v.part&&g.recipient!==whoId)))continue;
+      const open=waiting.find(g=>g.basis===j&&g.item===item&&g.who===whoId);
+      if(open&&(!waitingGoodAvailable(open)||open.count&&count>open.count||
+        open.target&&canonicalSceneWho(v.target)!==open.target||open.part&&open.part!==(v.part??1)))continue;
       if(v.target){
         if(this.bookProxyGift(v,item,rows)){
           flags.set(item.name,true);out.push({name:item.name,who:whoId,item});
@@ -7860,7 +7929,6 @@ const Game={
       }
       if(!Keepsakes.canMove(state,item)||!consumeInventoryRef(item,count))continue;
       Keepsakes.move(state,item,whoId,'交付',{authorization:j,acceptance:i});
-      if(ctx.pendingGift?.item===item)ctx.pendingGift=null;
       flags.set(item.name,true);
       const who=giftRelationKey(whoId),before=relNumOf(who)??0,giftProof=v.gift,decisive=whoId;
       if(giftProof)grantGiftGoodwill(who);
@@ -7885,6 +7953,7 @@ const Game={
         return x&&!flags.get(x.name)&&!(flags.has(x.name)&&Number(x.count)<0);
       })};
     }
+    if(waiting.length||ctx.pendingGift)keepWaitingGoods(ctx,waiting);
     if(out.length||knowledgeChanged){syncActionState();UI.updateStatusbar()}
     return out;
   },
@@ -8082,7 +8151,7 @@ const Game={
     let itemReview=endReq&&sceneCtx?this.sceneItemCandidates(sceneCtx,taskReview):[];
     if(itemReview.length)msg+=this.sceneItemReviewPrompt(itemReview);
     const taskEntries=taskEnabled?dialogueTaskEntries(state,sceneCtx,taskReview?taskReview.map(x=>x.text).join('。'):choice):[];
-    const pendingGift=!endReq&&!gift&&!perf?sceneCtx?.pendingGift:null;
+    const pendingGift=!endReq&&!gift&&!perf?waitingGoodsFor(offerScene,dialogueFocus()).at(-1):null;
     const freeTurn=compact&&!gift&&!perf&&!endReq&&offerScene&&!offerScene.scheme&&!offerScene.intrigue&&
       !offerScene.investigation&&!offerScene.supplyHearing&&!offerScene.banquet&&
       offerScene.lines.at(-1)?.who==='me'&&offerScene.lines.at(-1).text===choice;
@@ -8135,12 +8204,12 @@ const Game={
       hearing&&owner.schemes?.includes(hearingCase)?hearingCase:null,
       originalOrders.map(x=>owner.pending?.includes(x)?x:null)]);
     const initial=primaryRecord(),castCurrent=dialogueCastGuard(owner,offerScene);
-    const signature=gift&&JSON.stringify(gift.item);
-    const giftLive=()=>!gift||heldItemVisible(owner,gift.item)&&signature===JSON.stringify(gift.item);
-    request.canRetry=()=>primaryRecord()===initial&&castCurrent()&&giftLive();
+    const giftLive=sceneGoodsGuard(owner,gift?[gift]:[]);
+    const original=()=>primaryRecord()===initial&&castCurrent();
+    request.canRetry=()=>original()&&giftLive();
     const requestCurrent=(result,primary=false)=>{
       if(state!==owner||epoch!==runEpoch||sceneCtx!==offerScene||lastRequest!==request)return false;
-      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&giftLive()&&(!primary||request.canRetry())&&
+      if(owner.turn===turn&&result!==STALE_DIALOGUE_REVIEW&&giftLive()&&(!primary||original())&&
         (!perf||!interactionIssue(owner,offerScene,perf)))return true;
       // 同一页面仍是原请求在等，才解开它的输入区。不要触碰后来才打开的场景。
       phase='EVENT_CHOICE';lastRequest=null;
@@ -8410,11 +8479,13 @@ const Game={
     const h=sceneCtx.supplyHearing;
     const caseNote=h?`
 【份例案对证】只围绕「${h.goal}」和这些已核证据：${h.proof}。待玩家说明关键证据怎样支持所求。逐轮让主持对证的人针对玩家刚说的具体一句提出质问、承认一点或指出漏洞。不得替玩家补证、宣布已结案或让无关人物接管本场。只有点「结束对证」才裁定。`:'';
-    const offer=sceneCtx.pendingGift;
-    if(offer&&(!state.inventory?.includes(offer.item)||!dialogueTransferable(offer.item)))sceneCtx.pendingGift=null;
-    if(sceneCtx.pendingGift&&offer.who===dialogueFocus()){
-      const route=offer.proxy?'待转交给'+(offer.target?dispName(offer.target):'尚待说明的收件人'):'本人受礼';
-      msg+='\n【待收赠礼】主控先前向'+dispName(offer.who)+'递出「'+offer.item.name+'」（'+route+'），尚未接手，仍在行囊。'+
+    if(sceneCtx.pendingGift)keepWaitingGoods(sceneCtx,sceneWaitingGoods(sceneCtx));
+    const offers=waitingGoodsFor(sceneCtx,dialogueFocus());
+    if(offers.length){
+      const detail=offers.map(g=>({物件:g.item.name,数量:g.count,经手人:dispName(g.who),
+        去向:g.proxy?'转交给'+(g.target?dispName(g.target):'尚待说明的收件人'):g.gift===false?'交付':g.gift===true?'本人受礼':'尚待说明',
+        进度:g.stage==='offered'?'提议':'递出待答'}));
+      msg+='\n【待收赠礼】'+JSON.stringify(detail)+'。均未接手，仍在行囊。'+
         '若确实承接此事，落到本人可见的言行，逐件用 itemTransfers 判接手、拒绝、撤回或待定。不替玩家再次递出，不代最终收件人确认。';
     }
     msg+=allyVisitPrompt(state,allyVisitCandidates(state,sceneCtx));
@@ -8488,7 +8559,7 @@ const Game={
     const giftNote=(sceneCtx.gifts&&sceneCtx.gifts.length)
       ?`本场物品互动已当场结算：${sceneCtx.gifts.map(g=>`「${g.name}」${g.removed?(g.kind==='gift'?'已赠出':'已交付'):'未转手'}`).join('、')}。当时的关系、行囊和事项变化已经入账，收场只在现值上另结交谈变化，不得重复扣物或重复计算关系；只有实际交付并满足条件时才补相应的 plots 兑现。`
       :'';
-    const pendingGiftNote=sceneCtx.pendingGift?'有一件尚未落账的物品互动。收场不补演接手，只核对已经呈现的原话和动作。':'';
+    const pendingGiftNote=sceneCtx.pendingGift?'有尚未落账的物品互动。收场不补演接手，只核对已经呈现的原话和动作。':'';
     const rapportNote=dialogueRapportMode(state,sceneCtx,canonicalSceneWho(sceneCtx.visitId||sceneCtx.who))
       ?'只根据双方交谈本身判断气氛。宫人拜访和偶遇的融洽收益由整场复核后结算，不从礼物、受赏或承差再加一次。':'';
     const isIntrigue=!!(sceneCtx.scheme||sceneCtx.intrigue);
@@ -8528,7 +8599,7 @@ const Game={
       if(patch['inventory.add']!=null)patch['inventory.add']=(Array.isArray(patch['inventory.add'])?patch['inventory.add']:[patch['inventory.add']])
         .filter(it=>!giftsIn.includes(typeof it==='string'?parseLegacyItem(it,'剧情')?.name:it?.name));
     }
-    const trackedGifts=new Set([sceneCtx?.pendingGift?.item?.name,...(sceneCtx?.gifts||[]).filter(g=>g.removed).map(g=>g.name)].filter(Boolean));
+    const trackedGifts=new Set([...sceneWaitingGoods(sceneCtx).map(g=>g.item?.name),...(sceneCtx?.gifts||[]).filter(g=>g.removed).map(g=>g.name)].filter(Boolean));
     if(trackedGifts.size&&p.statePatch?.['inventory.add']!=null){
       const raw=p.statePatch['inventory.add'];
       const entries=Array.isArray(raw)?raw:[raw];

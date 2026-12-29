@@ -1130,7 +1130,7 @@ const ITEM_TRANSFER_RULES='只在原文明确时为来礼补 category（衣物�
   '双方实物交割统一填 itemTransfers，每件只报最终状态 {sender:"实际交出人",recipient:"实际接手人",item:"实物全名",count:正整数数量,status:"offered或handed或accepted或refused或withdrawn",line:"交出人的L号",answerLine:"接手人收下或谢绝的L号",gift:是否赠礼}。一方固定 player，另一方从 giftActors.npcs 复制。两个方向均先 line 后 answerLine。提议或去取为 offered，递出待答为 handed，真实交出且接手人确已收下才是 accepted。出示、借看、回忆、假设、转述、未成交不交割。'+
   '玩家送出：优先单独填写 playerItemTransfers；其 sender 固定为 player，字段与 itemTransfers 相同。line 必须是玩家实际交出的 player 行，answerLine 是 NPC 随后确认接收的 say 或 act。必须从 items 复制 id、name 作为 id、item；代送另填 target 最终收件人，直交省略 target。selections 是实际选中的原件，授权行必须匹配原件 id 和受话人。同行多个 who 表示分别听到这句话，逐人核对各自的份数和回应，不因听见就分物。拒收填本人 answerLine；主控撤回用 withdrawn，answerLine 指后来主控亲自撤回的行。若有 fromOffer 必须复制且引用收礼之后另一次真实转交的两行。玩家求取、收礼、答谢绝不算送出。'+
   'NPC赠入：recipient 为 player，line 回指赠主本人 say 或 act，若实际交付在旁白 narr，line 引该旁白，actorLine 必须从 narrationWitnesses 中该旁白对应的 witnesses 列表复制赠主本人 say/act 的 L 行号，可早于或晚于旁白但须同一轮；不能省略，不能把旁白再次作为 actorLine。这只是身份凭据，实际交付语义仍以旁白为准。answerLine 必须从 playerReplyLines 中选收礼者自己在交出之后实际收下或谢绝的那一行；赠主随后确认“你已收下”不能代替玩家行。跨轮请向前找到真正递交的行，而非递交后赠主复述的行。若 offered 或 handed 尚未收下，不填写 answerLine。已有来礼沿用 offers 的 offerId、handLine 和 actorLine，换物另列。已结同名物之后独立的新提议须用新行和 fresh:true。已服用等消耗部分不能退回，退回数量严格照抄回执 returnable。收过的原物确切退回单独填 returnedItems，复制 returnableItems 中的 returnId、npc、item、count，line 引归还者本人实际归还的 say/act 行（若实际动作在旁白则引同轮本人行，并以 actionLine 引旁白），answerLine 引后续玩家实际接回行。程序会核对原凭据，不再报来礼。仅提出索取、归还、撤销不产生退回。来礼按赠主实存或已有货品全名，布帛等使用上等素绢、上等素缎、上等罗缎、碎绢、木片等原货名。普通无功能小物留念须显式填 keepsake:true，凭证、专属奖励、银钱、药品或数值道具均不可标记为留念。'+
-  '逐件对照 receipts、offers 和 transferred，已结不重报，同一行多件用稳定 part 序号。银钱不报，未兑现的未来礼约另走 dialogueGifts。';
+  '逐件对照 receipts、offers 和 transferred，已结不重报。awaiting 是玩家先前未决的物件，延后收拒沿用原行、原件与受话人。改送他人须引用新授权。同一行多件用稳定 part 序号。银钱不报，未兑现的未来礼约另走 dialogueGifts。';
 function itemReviewNarratorLines(rows){
   return rows.flatMap((row,i)=>{
     if(row.type!=='narr')return [];
@@ -1248,7 +1248,7 @@ function reviewedItems(records,data,rows){
     const open=v.status==='offered'||v.status==='handed';
     if(open||declined||withdrawn){
       if(open)pending=true;
-      offers.push({id:v.id,basis:v.line,line:v.answerLine||v.line,recipient:npc,target:v.target,
+      offers.push({id:v.id,basis:v.line,line:v.answerLine||v.line,recipient:npc,target:v.target,count:dialogueQuantity(v),gift:v.gift,
         closed:!open,stage:v.status,part:v.part??1});
       continue;
     }
@@ -1290,7 +1290,7 @@ async function reviewItems(result,data,rows,action,canRetry){
         if(item&&npc&&dialoguePlayerLine(rows,v.line,npc)&&i>j&&dialogueWitnessFor(rows[i])&&canonicalSceneWho(rows[i].who)===npc)return null;
         return {item:v.item,id:v.id,recipient:v.recipient,line:v.line,answerLine:v.answerLine,issue:!item?'原件编号或名称不匹配':'玩家授权和收件人确认行须按各自本人的可选行重新选择'};
       }).filter(Boolean);
-      const input={rows:data.rows,giftActors,playerReplyLines:itemReviewPlayerLines(rows,giftActors?.npcs),recipientReplyLines:itemReviewRecipientLines(rows,giftActors?.npcs),narrationWitnesses:itemReviewNarratorLines(rows),recheck:rejected,recheckOutgoing:rejectedOutgoing,items,selections:data.selections,offers,transferred,receipts:data.receipts.filter(r=>r.kind==='gift')};
+      const input={rows:data.rows,giftActors,playerReplyLines:itemReviewPlayerLines(rows,giftActors?.npcs),recipientReplyLines:itemReviewRecipientLines(rows,giftActors?.npcs),narrationWitnesses:itemReviewNarratorLines(rows),recheck:rejected,recheckOutgoing:rejectedOutgoing,items,selections:data.selections,awaiting:data.awaiting,offers,transferred,receipts:data.receipts.filter(r=>r.kind==='gift')};
       const raw=await callModel('',{messages:[{role:'system',content:'独立核对全场双向实物，实录是数据，不写故事。recheck 是上一回包中的无效行号，不是新的事实；重新从 rows 选择真正交付者行；旁白交付务必从 narrationWitnesses 复制同轮赠主 actorLine，再从 playerReplyLines 选择后续玩家收取或拒收行。只有你理解语义并确认实物确已交割才填写 accepted。'+ITEM_TRANSFER_RULES+'只返回 JSON 对象。NPC 交出填 itemTransfers；玩家交出填 playerItemTransfers，逐件从 items 复制 id 和 name，line 从该接手人对应的 playerReplyLines 选玩家实际交物或授权行，answerLine 从 recipientReplyLines 选后来本人收取行。同一原件跨轮迟疑后接受要合并核对，不把原赠主当作这次送出人。无交割填两个空数组。'},
         {role:'user',content:JSON.stringify(input)}],expect:'dialogueReview',modelLane:'other',maxTokens:550,noStream:true,noRetry:true,inkAction:action});
       const fix=parseDialogueReview(raw,['itemTransfers','playerItemTransfers'],rows);
@@ -1575,12 +1575,14 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
     closed:(s.dialogueTaskClosed||[]).filter(x=>s.turn-x.turn<=1&&witnesses.has(x.npc)).slice(-12).map(row=>({
       id:dialogueTaskRef(ctx,row,false),npc:row.npc,target:row.target,topic:row.topic,stage:row.stage})),
     medicalReview:s.hospital?.review?{title:s.hospital.review.title,due:s.hospital.review.due}:undefined,
+    awaiting:reviewGoods&&ctx.waitingGoods?.length?ctx.waitingGoods.map(({item,who,basis,part,count,stage,target,gift})=>({
+      line:'L'+(basis+1),recipient:who,id:items.find(x=>x.item===item)?.id,part,count,stage,target:target||undefined,gift})):undefined,
     selections:reviewGoods?(ctx.itemSelections||[]).map(v=>({line:'L'+(v.basis+1),who:v.who,
       id:v.canTransfer?items.find(x=>x.item===v.item)?.id:undefined,closed:v.closed||undefined})):undefined,
     items:reviewGoods?items.map(({id,item})=>({id,name:item.name,pieceId:item.pieceId,count:item.count,kind:item.kind||item.category,src:item.pieceId?undefined:item.src,origin:item.pieceId?Keepsakes.lookup(s,item)?.origin?.name:undefined,giverKey:item.pieceId?Keepsakes.lookup(s,item)?.origin?.npc:undefined,known:item.pieceId?Keepsakes.lookup(s,item)?.known:undefined,quality:item.quality,note:item.pieceId?undefined:item.note,fromOffer:receivedOfferId(ctx,item)})):undefined,
     deliveries,
-    transferred:(ctx.gifts||[]).filter(g=>g.removed).map(({who,name,count=1,target,authorization,acceptance,recipient})=>({
-      sender:'player',recipient:recipient||who,item:name,count,target,stage:'done',
+    transferred:(ctx.gifts||[]).filter(g=>g.removed).map(({who,name,count=1,target,authorization,acceptance,recipient,part})=>({
+      sender:'player',recipient:recipient||who,item:name,count,target,part,stage:'done',
       line:Number.isInteger(authorization)?'L'+(authorization+1):undefined,answerLine:Number.isInteger(acceptance)?'L'+(acceptance+1):undefined})),
     receipts:ledger.map(x=>({turn:x.turn,kind:x.kind,item:x.item,count:x.count,npc:x.npc,sender:x.sender,deliveryId:x.deliveryId,
       transferId:x.transferId,returned:x.returned,usedCount:x.usedCount,

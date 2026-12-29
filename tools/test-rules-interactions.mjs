@@ -275,3 +275,50 @@ test('取消物品用可编辑的取物动作，删空后点发送只撤选物�
   assert.equal(run('sceneCtx.lines.length'),1);
   assert.equal(run('box.count'),2);
 });
+
+test('同格两人待收跨轮独立，先接、先拒或撤回都不抹掉另一份，也不会向新听者提示别人的未决物',async()=>{
+  for(const first of ['accepted','refused','withdrawn']){
+    const {run,json}=audience();
+    run(`const sendRequest=Game.requestScene.bind(Game);
+      let cycle;Game.requestScene=(...args)=>cycle=sendRequest(...args);
+      const current=()=>sceneWaitingGoods(sceneCtx).map(r=>[r.who,r.part,r.count,r.item===box]);
+      reports=[receive(a,3,1,'handed'),receive(b,4,2,'offered')];
+      Game.giftItem(0,offerTwo);
+      reply([a,b],[part(a,{text:'这是哪来的绣线？'}),part(b,{text:'似是好东西。'})]);`);
+    await run('cycle');
+    assert.deepEqual(json('current()'),[['吴嫔',1,1,true],['苏常在',2,1,true]]);
+    run(`reports=[receive(a,${first==='withdrawn'?5:6},1,'${first}')];
+      Game.sceneRound('${first==='withdrawn'?'（对吴嫔说）这一只我先收起来。':'吴嫔，您可愿意留着？'}');
+      reply([a],[part(a,{text:'${first==='accepted'?'我收了。':'这个先留给旁人吧。'}'})]);`);
+    await run('cycle');
+    assert.deepEqual(json('current()'),[['苏常在',2,1,true]],first);
+    assert.deepEqual(json('inspect.at(-1).awaiting.map(g=>[g.recipient,g.line,g.part])'),[['吴嫔','L2',1],['苏常在','L2',2]]);
+    assert.equal(run('waitingGoodsFor(sceneCtx,a).length'),0);
+    run(`reports=[receive(b,8,2)];
+      Game.sceneRound('苏常在，你那一只可要留下？');reply([b],[part(b)]);`);
+    await run('cycle');
+    assert.doesNotMatch(run("jobs.at(-1).msg"),/【待收赠礼】/);
+    assert.deepEqual(json('result()'),['苏常在',Number(first!=='accepted'),2,first==='accepted'?41:40,21,first==='accepted'?2:1,0]);
+    assert.equal(run('sceneCtx.pendingGift'),null);
+    assert.deepEqual(json('current()'),[]);
+  }
+});
+
+test('有待收份数时旧原话不能放大交割数量，迟到的答复也不能领取已调换的原件',async()=>{
+  for(const change of ['count','stock']){
+    const {run,json}=audience();
+    run(`reports=[receive(a,3,1,'offered')];const ready=send();reply([a],[part(a,{text:'我瞧瞧。'})]);`);
+    await run('ready');
+    run(`let done;const startTalk=Game.requestScene.bind(Game);Game.requestScene=(...args)=>done=startTalk(...args);
+      reports=[receive(a,5,1,'accepted',{count:${change==='count'?2:1}})];
+      const inner=callModel;callModel=async(msg,opts)=>{
+        const answer=await inner(msg,opts);
+        if(${change==='stock'}&&opts.expect==='dialogueReview')box.src='换来之物';
+        return answer;
+      };
+      Game.sceneRound('你既喜欢，那只就留给你。');reply([a],[part(a)]);`);
+    await run('done');
+    assert.deepEqual(json('result()'),['吴嫔',2,2,40,20,0,0],change);
+    assert.equal(run('phase'),'EVENT_CHOICE',change);
+  }
+});

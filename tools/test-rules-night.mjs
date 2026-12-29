@@ -95,3 +95,56 @@ test('旧夜话邀约须对得上当时的帝本人、同轮答话和未决状�
     assert.equal(run("state.bedchamber.log.length"),0);
   }
 });
+
+function storedItems(){
+  const f=evening();
+  f.run(`const n=night(),who=emperorKey(),a={name:'玉佩',count:1,note:'第一枚',src:'旧藏'},
+      b={...a,note:'第二枚'},p={name:'临帖',count:2,src:'墨妙斋'};
+    state.inventory=[a,b,p];
+    Object.assign(Game,{chatBusy(){},setChatBg(){},setChatSpeaker(){},bubble(){},renderSceneOpts(){},scrollChatEnd(){}});
+    saveActionProgress=()=>true;UI.syncGlobalBar=()=>{};
+    n.ledger=[];Game.resumeChamber(n);
+    Game.recordLine('me','（拿出第一枚玉佩）这一枚请陛下收着。');
+    Game.recordLine('narr','灯影摇曳。');
+    Game.recordLine('me','还有这张临帖，陛下若喜欢，也可以留下。');
+    const rows=Game.sceneItemReviewRows(sceneCtx);
+    sceneCtx.itemRefs=[a,b,p];
+    sceneCtx.itemSelections=[{item:a,who,basis:1,canTransfer:true},{item:p,who,basis:3,canTransfer:true}];
+    keepWaitingGoods(sceneCtx,sceneCtx.itemSelections.map(({item,who,basis})=>({item,who,basis,count:1,part:1,gift:true,stage:'handed'})));
+    const restoreNow=()=>{reload();phase='EVENT_CHOICE';Game.resumeChamber(chamberCurrent())};
+    const marks=()=>sceneWaitingGoods(sceneCtx).map(g=>[g.item.note||g.item.name,g.basis,g.count]);
+    Game.saveChamber();`);
+  return f;
+}
+
+test('夜话多件未接手各依原行、原物恢复，重新排序不误用同名物，重复读档不产生交割',()=>{
+  const {run,json}=storedItems();
+  assert.deepEqual(json('marks()'),[['第一枚',1,1],['临帖',3,1]]);
+  run('state.inventory.reverse();restoreNow();Game.saveChamber();restoreNow()');
+  assert.deepEqual(json('marks()'),[['第一枚',1,1],['临帖',3,1]]);
+  assert.deepEqual(json('sceneCtx.itemRefs.map(it=>it.note||it.name)'),['第一枚','第二枚','临帖']);
+  assert.deepEqual(json('state.inventory.map(it=>it.count)'),[2,1,1]);
+  assert.equal(run('sceneCtx.gifts.length'),0);
+});
+
+test('夜话旧档单行号可续。原件不在、行号或听者异常不误采，另一份仍可接着问',()=>{
+  for(const mutation of ['state.inventory.shift()','n.lines[1].text="旧事重提"',
+    'n.waitingGoods[0].who="旁人"','n.waitingGoods[0].count=3','n.waitingGoods[0].basis=0',
+    'state.inventory=[b,{...a},{...a},p]']){
+    const {run,json}=storedItems();
+    run(mutation+';restoreNow()');
+    assert.deepEqual(json('marks()'),[['临帖',3,1]],mutation);
+  }
+  const {run}=storedItems();
+  run('delete n.waitingGoods;n.pendingBasis=1;for(const v of [...n.selections,...n.itemRefs])delete v.mark;restoreNow()');
+  assert.equal(run('sceneCtx.pendingGift.item.note'),'第一枚');
+});
+
+test('夜话上一轮物品授权随真实玩家行一起恢复，字句或行号错位不准拿旧编号补结',()=>{
+  for(const change of ['n.lines[1].text="只问这物件叫什么"','n.selections[0].basis=3','state.inventory[0].note="另一枚"']){
+    const {run}=storedItems();
+    run(change+';restoreNow();Game.saveChamber();restoreNow()');
+    assert.equal(run('!!sceneCtx.itemSelections[0].canTransfer&&!!sceneCtx.itemSelections[0].item'),false,change);
+    assert.equal(run('!!sceneCtx.itemSelections[1].canTransfer&&sceneCtx.itemSelections[1].item.name==="临帖"'),true,change);
+  }
+});
