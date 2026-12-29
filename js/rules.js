@@ -22036,8 +22036,13 @@ function officePartnerEligible(s,id,legacy=false){
   const n=s.npcs?.[id];
   if(!id||!n||n.known===false||!isConsortNpc(id,n)||rankTitleOf(n.rank)==='皇后'||npcStoryExit(s,id,n)||n.courtOfficeBar)return false;
   if(!legacy&&(layoutRelation(s,id).value<BOND_GATE.destinyAlly||rankScoreOf(n.rank)<rankScoreOf('才人')))return false;
-  const groups=[protagonistFactionOf(s),...mlFanOwnFactions(s)];
-  return groups.some(f=>factionHasNpc(s,f,id));
+  const own=protagonistFactionOf(s),groups=[own,...mlFanOwnFactions(s)];
+  if(groups.some(f=>factionHasNpc(s,f,id)))return true;
+  // 兼容原有联署档：player 表示本系，leader 另记具名同盟。只供核对原任命，不能据此新授席位。
+  const partner=s.palaceOffice?.partner;
+  return !!own?.player&&own.leader===id&&id!==s.protagonist?.name&&partner?.id===id&&
+    partner.identity===(n.realName||n.name||id)&&(!n.faction||n.faction===own.name)&&
+    !s.factions.some(f=>f!==own&&!f.defunct&&factionHasNpc(s,f,id));
 }
 function officeCoSigner(s,sc=null){
   if(auditAuthority(s)!=='盟友分担')return '';

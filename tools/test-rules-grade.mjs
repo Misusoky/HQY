@@ -176,3 +176,17 @@ test('两个妃嫔本名也相同，保留各自名册索引并单列本人',()=
   assert.deepEqual(json("[factionSeats(state,f),f.members,factionPowerOf(f)]"),[['赵旧称','林旧称','player'],['林旧称','player'],190]);
   assert.match(run("UI.sheetFactions()"),/江洄（你）/);
 });
+
+test('旧联署同时记录本系与另一位具名协办，只认已有任命，不给同名者席位、泄露邀约或绕过回避',()=>{
+  const {run}=setup();
+  run(`const f=group(a);f.player=true;relation(a,58);
+    state.palaceOffice={name:'份例核查',staffing:'盟友分担',partner:{id:a,identity:na.realName}}`);
+  assert.equal(run("officeCoSigner(state)"),'林旧称');
+  assert.equal(run("factionHasNpc(state,f,a)||allyVisitEligible(state,a)"),false);
+  assert.equal(run("officeCoSigner(state,{who:a})"),'');
+  assert.equal(run("na.realName='同号新人';officeCoSigner(state)"),'');
+  assert.equal(run("na.realName='林安';me.name=a;officeCoSigner(state)"),'');
+  assert.equal(run("me.name='江洄';state=normalizeState(JSON.parse(JSON.stringify(state)));officeCoSigner(state)"),'林旧称');
+  assert.equal(run("state.npcs[a].faction='另一系';officeCoSigner(state)"),'');
+  assert.equal(run("state.npcs[a].faction='';state.factions[0].defunct=true;officeCoSigner(state)"),'');
+});
