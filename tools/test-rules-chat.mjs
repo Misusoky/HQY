@@ -60,3 +60,29 @@ test('专属自由输入或人物退场时不发起请求，私下往来不送�
     assert.equal(run('msgs.length'),0,patch);
   }
 });
+
+test('妙言逐行保留多人听者和存疑来源。旁白中带传闻字样的否认不另造一份相反的材料',async()=>{
+  const {run,json}=chat();
+  run(`sceneCtx.lines=[
+    {who:'me',text:'请二位各自核实。',listeners:['陆嫔','崔美人']},
+    {who:'npc',name:'崔美人',to:'陆嫔',text:'开库的事还要问。',unverified:true},
+    {who:'npc',name:'陆嫔',text:'我从未传过那句传闻。',evidence:[{type:'say',to:'player',text:'我从未传过那句传闻。'}]}];`);
+  const task=run("Game.makeMiaoyan('拟一句')");
+  const prompt=json('msgs[0]'),lines=prompt.本场对话;
+  assert.deepEqual(lines.map(l=>l.听者),[['陆嫔','崔美人'],'陆嫔','player']);
+  assert.equal(lines[1].转述,true);
+  assert.equal(lines[2].转述,false);
+  assert.equal(JSON.stringify(prompt).split('我从未传过那句传闻').length,2);
+  run(`answer(JSON.stringify({reply:'我也只是想问问。'}))`);await task;
+});
+test('旧妙言不能落到字句未变但受话人、可信度或同名人物已更换的会面',async()=>{
+  for(const update of ["sceneCtx.lines[0].to='崔美人'","sceneCtx.lines[0].rumor=true",
+    "state.npcs.陆嫔={...state.npcs.陆嫔}","state.npcs.崔美人={...state.npcs.崔美人}"]){
+    const {run,node}=chat();
+    const waiting=run("Game.makeMiaoyan('拟一句')");
+    run(update+`;answer(JSON.stringify({reply:'我会替你开口。'}))`);await waiting;
+    assert.equal(node('#chatInput').value,'一枝白的。',update);
+    await run('Game.makeMiaoyan()');
+    assert.equal(run('msgs.length'),1,update);
+  }
+});

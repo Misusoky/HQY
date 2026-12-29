@@ -323,3 +323,38 @@ test('场景调度需要完整实见，传闻、条件片段和委托他人不�
   run("Game.sceneMeta({where:move.where,move},[arrival])");
   assert.equal(run('sceneCtx.meta.where'),'梅林外廊');
 });
+
+test('同人连贯动作不拆气泡。交给甲的物件和对乙的回话各自入档，私下转述不向未听者泄露',()=>{
+  const {run,json}=meeting();
+  run(`sceneCtx.cast.push('陆贵人','乌总领');
+    const bubbles=[]; Game.bubble=(...args)=>bubbles.push(args);
+    sceneCtx.lines.push({who:'me',listener:'章美人',text:'先听你的意见。'});
+    const sc={who:'陆嫔',parts:[
+      {type:'act',who:'陆嫔',to:'陆贵人',text:'递过一封蓝封信。'},
+      {type:'say',who:'陆嫔',to:'章美人',text:'一道去看花。'},
+      {type:'say',who:'陆嫔',to:'陆贵人',rumor:true,text:'捎话人说是茶单。'}]};
+    Game.sayParts(Game.sceneParts(sc));
+    const view=id=>sceneLinesForListener(sceneCtx.lines,id).map(r=>r.text);
+    sceneCtx.wantWho='章美人';`);
+  assert.equal(run('bubbles.length'),2);
+  assert.deepEqual(json("view('陆贵人')"),['（递过一封蓝封信。）','捎话人说是茶单。']);
+  assert.deepEqual(json("view('章美人')"),['先听你的意见。','一道去看花。']);
+  assert.deepEqual(json("view('乌总领')"),[]);
+  assert.doesNotMatch(run('Game.sceneContextBlock()'),/蓝封信|茶单/);
+  assert.equal(run('sceneRecordAudience(sceneCtx).length'),0);
+  assert.deepEqual(json('Game.sceneItemReviewRows(sceneCtx).map(x=>[x.type,x.to])'),
+    [['player',null],['act','陆贵人'],['say','章美人']]);
+});
+test('有明确动作人时，句首代词也可能指另一人，保持原句和凭据。收件人含混的私话不随当前交谈人传播',()=>{
+  const {run,json}=meeting();
+  run(`sceneCtx.cast.push('乌总领');
+    sceneCtx.lines.push({who:'me',listener:'章美人',text:'今日怎样？'});
+    const act='她递来名帖时，乌总领退开半步。';
+    Game.sayParts(Game.sceneParts({who:'乌总领',parts:[
+      {type:'act',who:'乌总领',to:'陆嫔',text:act},
+      {type:'say',who:'乌总领',to:'陆宁',text:'名单放在西边。'}]}));
+    sceneCtx.wantWho='章美人';`);
+  assert.deepEqual(json('Game.sceneItemReviewRows(sceneCtx).map(x=>x.text)'),['今日怎样？',run('act')]);
+  assert.doesNotMatch(run('Game.sceneContextBlock()'),/退开|名单/);
+  assert.match(run("sceneLinesForListener(sceneCtx.lines,'乌总领').map(x=>x.text).join('')"),/退开.*名单/);
+});

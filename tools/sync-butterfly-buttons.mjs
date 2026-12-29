@@ -18,6 +18,8 @@ function fixedLabels(src){
     if(!label||!/[\p{Script=Han}]/u.test(label)||label.length>45||/[{}<>=$\x60]/.test(label))continue;
     rows.push(label);
   }
+  // 互动菜单的实际按钮由 interItem 生成，第二个参数为固定字样，条件仍看当场角色。
+  for(const m of src.matchAll(/\binterItem\('[a-zA-Z]+','([\u3400-\u9fff]+)'/g))rows.push(m[1]);
   return [...new Set(rows)];
 }
 export function buttonAppendix(){

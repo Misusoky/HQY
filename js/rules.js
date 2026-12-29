@@ -13514,6 +13514,7 @@ function sceneReplyFrame(scene){
 }
 // 兼容旧模型给出的接话候选。只筛选数据，不渲染按钮或写回对话。
 function filterSceneReplies(options,state,scene,frame){
+  if(!Array.isArray(options)||!options.length)return [];
   const evidence=sceneReplyEvidence(state,scene);
   const kept=new Set(scene?.optionFrame===frame?(scene.lastOptions||[]).map(o=>timelineTextKey(o.text)):[]);
   const spoken=new Set((scene?.lines||[]).filter(l=>l.who==='me').map(l=>timelineTextKey(l.text)));
@@ -17820,7 +17821,8 @@ function sceneEarlierExchanges(lines,windowSize){
   for(let i=end-1;i>=Math.max(0,end-36)&&rows.length<4;i--){
     const l=lines[i];
     if(l.who==='me'){next=String(l.text||'').slice(-80);continue}
-    if(l.who!=='npc'||l.rumor||!l.name)continue;
+    if(sceneUnverified(l)||l.who==='quote'||l.unclearTo||l.to&&l.to!=='player'){next='';continue}
+    if(l.who!=='npc'||!l.name)continue;
     const text=String(l.text||'').slice(-80);
     if(text&&(next||/[？?]/.test(text))){
       rows.unshift([l.name,text,next]);
@@ -20571,17 +20573,6 @@ function sceneNpcSelfSpeech(who,text){
 function sceneNpcSpeech(who,text){
   return sceneNpcSelfSpeech(who,sceneServantSpeech(who,text));
 }
-function sceneActPronoun(who,part){
-  const text=String(part?.text||'');
-  if(part?.type!=='act'&&!(part?.type==='say'&&/^[（(]/.test(text)))return text;
-  const id=canonicalSceneWho(who);
-  const npc=(state?.npcs||{})[id];
-  const cls=libAvatarCat(npc?.realName||npc?.name||who);
-  const labels=String(who||'')+' '+String(npc?.rank||'');
-  const male=/内侍|太监|宦官|公公|侍卫|侍卫长/.test(labels)||['eunuch','guard'].includes(cls)||npc?.servant?.role==='eunuch';
-  if(!male)return text;
-  return text.replace(/^([（(]?\s*)她(?!们)/,'$1他');
-}
 // 到场、遣使和引话分开。姓名只用来找存档键，叙事和称呼用当前位号。
 function sceneNameNow(text,s=state){
   if(!s||!text||typeof text!=='string')return text;
@@ -20900,6 +20891,8 @@ function sceneLinesForListener(lines,who){
       if(!assigned)heard=true;
       return true;
     }
+    if(row.who==='npc'&&row.unclearTo)return false;
+    if(row.who==='npc'&&row.to&&row.to!=='player')return row.to===who;
     if(row.who==='npc'&&Array.isArray(row.evidence)&&row.evidence.some(p=>p.to&&p.to!=='player'))
       return row.evidence.some(p=>p.to===who);
     return heard;
