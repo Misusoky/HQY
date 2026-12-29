@@ -96,3 +96,61 @@ test('原稿只入资料层，旧档高位自拟身世与当旬额外回包不�
   assert.doesNotMatch(run("JSON.stringify(messages.filter(m=>m.role==='assistant'))"),/选秀|水榭相见/);
   assert.doesNotMatch(run("JSON.stringify(state.npcGoalCards)"),/低位妃嫔|选秀/);
 });
+
+test('普通定志按原键和余量预告、结算，卡面、实账、纪事和命途同步',()=>{
+  const {run,json,node}=fixture();
+  run(`cleanStart();state.tutorialOpening={phase:'story'};
+    const k=state.world.emperor.name;state.relationships={[k]:{value:96,type:'宠爱',note:'原记'}};
+    state.emperor.intimacy=99;
+    state.protagonist.attributes.忌惮=98;
+    toast=Game._afterOpening=()=>{};Game._dreamRender()`);
+  const cards=node('#dreamOps').innerHTML;
+  assert.match(cards,/宠爱 \+4，知心 \+1/);
+  assert.match(cards,/积分 \+100，忌惮 \+2/);
+  assert.match(cards,/三旬内.*相差不满四阶/);
+  run(`Game._dreamChoose('tong');Game._dreamChoose('fan')`);
+  assert.deepEqual(json("[state.mainLine.id,state.relationships[k],state.emperor.intimacy,state.protagonist.points]"),
+    ['tong',{value:100,type:'宠爱',note:'原记'},100,100]);
+  assert.equal(run("Object.hasOwn(state.relationships,'皇帝')"),false);
+  assert.match(run('LifeEndingUI.directory()'),/宠爱 \+4，知心 \+1/);
+  assert.match(run("JSON.stringify(state.chronicle)"),/宠爱 \+4，知心 \+1/);
+  run("state=normalizeState(JSON.parse(JSON.stringify(state)))");
+  assert.equal(run("applyOpeningBuff('tong')"),'');
+  assert.match(run('LifeEndingUI.directory()'),/宠爱 \+4，知心 \+1/);
+  run("cleanStart();state.protagonist.attributes.忌惮=98;startMainLine('fan')");
+  assert.match(run("applyOpeningBuff('fan')"),/积分 \+100，忌惮 \+2/);
+  assert.deepEqual(json('[state.protagonist.points,state.protagonist.attributes.忌惮]'),[200,100]);
+});
+
+test('和亲有专属阶段或已有路线标记时都不补初赐，旧志误留的拉拢不越界',()=>{
+  for(const phase of ['story','heqin-destiny']){
+    const {run,node}=fixture();
+    run(`cleanStart();state.tutorialOpening={phase:'${phase}'};
+      if(state.tutorialOpening.phase==='story')state.openingRoute={id:'heqin'};
+      toast=saveXunStart=Game.enterMain=()=>{};Game._dreamRender()`);
+    assert.doesNotMatch(node('#dreamOps').innerHTML,/宠爱 \+20|积分 \+100|登门拉拢/);
+    assert.match(node('#dreamOps').innerHTML,/好感每涨一次/);
+    run("Game._dreamChoose('fan')");
+    assert.equal(run("state.protagonist.points"),100);
+    assert.match(run("LifeEndingUI.directory()"),/和亲入宫/);
+    run(`state.openingWoo={until:xunSerial(state.time)+1,done:false}`);
+    assert.equal(run('openingWooActive()'),false);
+    run(`state.openingRoute={id:'heqin'};state.mainLine={id:'an'}`);
+    assert.equal(run("applyOpeningBuff('an')"),'');
+    assert.equal(run('openingWooActive()'),false);
+    assert.match(run('LifeEndingUI.directory()'),/和亲入宫/);
+  }
+});
+
+test('拉拢旧纪事原样保存，当前命途按实际窗口显示且不续期',()=>{
+  const {run}=fixture();
+  run(`cleanStart();startMainLine('an');applyOpeningBuff('an');
+    const prior=state.mainLine.openingBuff='开局之赐：入宫头一个月内，必有人登门拉拢';
+    const until=state.openingWoo.until;
+    chronicleAdd(prior,[]);state=normalizeState(JSON.parse(JSON.stringify(state)))`);
+  assert.equal(run("state.mainLine.openingBuff===prior&&JSON.stringify(state.chronicle).includes(prior)"),true);
+  assert.match(run("LifeEndingUI.directory()"),/三旬内.*四阶/);
+  assert.doesNotMatch(run("LifeEndingUI.directory()"),/必有人/);
+  assert.equal(run("openingWooActive()&&state.openingWoo.until===until"),true);
+  assert.equal(run("state.time.month+=2;openingWooActive()"),false);
+});

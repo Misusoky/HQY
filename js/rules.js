@@ -9908,10 +9908,24 @@ function mlFanRivals(s){ // 六宫里仍在走动、且不在主控这一系的�
   });
 }
 
+function openingGiftOffer(id,s){
+  if(noOpeningGift(s))return {text:''};
+  const gain=(value,add,max=100)=>Math.min(add,Math.max(0,max-value));
+  if(id==='tong'){
+    const favor=gain(mlFavor(s),20,heqinFavorCap(s)),heart=gain(mlIntimacy(s),10);
+    return {favor,heart,text:`宠爱 +${favor}，知心 +${heart}`};
+  }
+  if(id==='fan'){
+    const points=100,fear=gain(mlAttr(s,'忌惮'),5);
+    return {points,fear,text:`积分 +${points}，忌惮 +${fear}`};
+  }
+  if(id==='an')return {text:'定志起三旬内，若有合适人选，优先由相差不满四阶的妃嫔登门拉拢'};
+  return {text:''};
+}
 const MAIN_LINES={
-  tong:{name:'白首同心',sub:'一心之途',wish:'愿他卸下冕旒，肯同我说一句真心话。',buff:'宠爱 +20，知心 +10',longBuff:'帝宠每涨一次，额外 +1（每旬至多 +5）'},
-  an:{name:'长乐岁安',sub:'岁岁之途',wish:'愿这方小院，年年都能安稳地过冬。',buff:'入宫头一个月内，必有人登门拉拢',longBuff:'好感每涨一次，额外 +1（每旬至多 +3）'},
-  fan:{name:'翻手为云',sub:'执柄之途',wish:'愿有一日，六宫的事也听我说一句。',buff:'积分 +100，忌惮 +5',longBuff:'每完成一件任务，额外 +10 积分'}
+  tong:{name:'白首同心',sub:'一心之途',wish:'愿他卸下冕旒，肯同我说一句真心话。',buff:openingGiftOffer('tong').text,longBuff:'帝宠每涨一次，额外 +1（每旬至多 +5）'},
+  an:{name:'长乐岁安',sub:'岁岁之途',wish:'愿这方小院，年年都能安稳地过冬。',buff:openingGiftOffer('an').text,longBuff:'好感每涨一次，额外 +1（每旬至多 +3）'},
+  fan:{name:'翻手为云',sub:'执柄之途',wish:'愿有一日，六宫的事也听我说一句。',buff:openingGiftOffer('fan').text,longBuff:'每完成一件任务，额外 +10 积分'}
 };
 const MAIN_LINE_IDS=Object.keys(MAIN_LINES);
 function startMainLine(id){
@@ -9922,38 +9936,38 @@ function startMainLine(id){
   chronicleAdd('入梦时许下「'+def.name+'」之愿。',[]);
   return true;
 }
+function noOpeningGift(s){
+  return s?.openingRoute?.id==='heqin'||s?.tutorialOpening?.phase==='heqin-destiny';
+}
+const HEQIN_WISH_RECEIPT='和亲入宫：无额外开局赏赐';
+function wishOpeningDescription(s){
+  if(noOpeningGift(s))return HEQIN_WISH_RECEIPT;
+  const ml=s?.mainLine,def=MAIN_LINES[ml?.id];
+  // 旧档的原句仍留在纪事中。拉拢只有机会窗口，命途页展示现在实际使用的期限和门槛。
+  return ml?.id==='an'?def.buff:ml?.openingBuff||def?.buff||'';
+}
 function applyOpeningBuff(id){ // 只在初次定志时给一次，读入旧档不补发。
-  if(!state?.mainLine||id!==state.mainLine.id||!MAIN_LINE_IDS.includes(id)||state.mainLine.openingBuff||state.mainLine.openingSettled)return '';
-  const p=state.protagonist||{};
-  const ml=state.mainLine; // 已经领过：入梦重进、手滑连点都不再叠加
-  let text='';
+  if(!state?.mainLine||noOpeningGift(state)||id!==state.mainLine.id||!MAIN_LINE_IDS.includes(id)||state.mainLine.openingBuff||state.mainLine.openingSettled)return '';
+  const p=state.protagonist,gift=openingGiftOffer(id,state);
+  if(!p||!gift.text)return '';
   if(id==='tong'){
-    const rels=state.relationships=state.relationships||{};
-    const key=(typeof chamberFavorKey==='function'?chamberFavorKey():'')||'皇帝'; // 帝的存档键可能是本名，别往「皇帝」这个空位上发
-    const rel=rels[key];
-    const cur=rel&&typeof rel==='object'?(Number(rel.value)||0):(Number(rel)||0);
-    if(rel&&typeof rel==='object')rel.value=cur+20;
-    else rels[key]={type:'宠爱',value:cur+20};
+    if(gift.favor)relSetNum(chamberFavorKey(),mlFavor(state)+gift.favor);
     state.emperor=state.emperor||{};
-    state.emperor.intimacy=Math.min(100,(Number(state.emperor.intimacy)||0)+10);
-    text='开局之赐：帝心先偏你三分——宠爱 +20，知心 +10';
-  }
-  if(id==='an'){
-    state.openingWoo={until:xunSerial(state.time)+2,done:false}; // 头一个月（本旬起三旬）之内，必有一人登门拉拢
-    text='开局之赐：入宫头一个月内，必有人登门拉拢';
-  }
-  if(id==='fan'){
-    p.points=(Number(p.points)||0)+100;
+    state.emperor.intimacy=mlIntimacy(state)+gift.heart;
+  }else if(id==='an'){
+    state.openingWoo={until:xunSerial(state.time)+2,done:false};
+  }else if(id==='fan'){
+    p.points=(Number(p.points)||0)+gift.points;
     const at=p.attributes=p.attributes||{};
-    at['忌惮']=clamp01_100((Number(at['忌惮'])||0)+5);
-    text='开局之赐：积分 +100，忌惮 +5';
+    at['忌惮']=mlAttr(state,'忌惮')+gift.fear;
   }
-  if(text&&ml)ml.openingBuff=text; // 记在命途上：心愿页可查，也不会再发第二次
+  const text='开局之赐：'+(id==='tong'?'帝心先偏你三分——':'')+gift.text;
+  state.mainLine.openingBuff=text;
   return text;
 }
 function openingWooActive(){
   const w=state&&state.openingWoo;
-  return !!(w&&!w.done&&xunSerial(state.time)<=Number(w.until));
+  return !!(w&&!w.done&&state.mainLine?.id==='an'&&!noOpeningGift(state)&&xunSerial(state.time)<=Number(w.until));
 }
 function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先——高位者看不上低位新人是常理；不挑结怨与中宫
   // 初赐本就是认门的由头。普通邀帖只列相识者，不能让新人因尚未认全邻居而收不到这一回拜访。

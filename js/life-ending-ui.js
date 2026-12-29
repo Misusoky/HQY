@@ -14,7 +14,7 @@ const LifeEndingUI=(()=>{
   function directory(s=state){
     const ml=s.mainLine,def=MAIN_LINES[ml?.id],ready=LifeEndings.available(s);
     const heading='<div class="fan-scroll-progress"><strong>入宫心愿 · '+text(def?.name||'未记')+'</strong><span>入宫'+text(LifeEndings.tenure(s))+'</span></div>';
-    const wish=def?note(def.wish)+note(ml.openingBuff||def.buff)+note(def.longBuff):'';
+    const wish=def?note(def.wish)+note(wishOpeningDescription(s))+note(def.longBuff):'';
     const endings=ready.map(id=>{
       const r=LifeEndings.routes[id];
       return '<article class="scroll-ending"><div class="fan-scroll-progress"><strong>'+text(r.label)+'</strong><span>已达成</span></div>'+

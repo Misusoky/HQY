@@ -2940,7 +2940,7 @@ const Game={
     title.textContent='入宫之志';
     const rows=MAIN_LINE_IDS.map(id=>{
       const d=MAIN_LINES[id];
-      const openingBuff=state.tutorialOpening?.phase==='heqin-destiny'?'':d.buff;
+      const openingBuff=openingGiftOffer(id,state).text;
       const gain=[openingBuff,String(d.longBuff||'').replace(/^长赐：/,'')].filter(Boolean).join('；');
       return `<button class="destinycard" type="button" data-destiny="${id}" aria-pressed="false" onclick="Game._dreamPick('${id}')">`+
         `<span class="dc-name">${esc(d.name)} · ${esc(d.sub)}</span>`+
@@ -2984,8 +2984,8 @@ const Game={
       }else this._afterOpening();
       return;
     }
-    if(openingPhase==='heqin-destiny'){
-      state.mainLine.openingBuff='和亲入宫：无额外开局赏赐';
+    if(noOpeningGift(state)){
+      state.mainLine.openingBuff=HEQIN_WISH_RECEIPT;
       delete state.tutorialOpening;
       saveXunStart();
       this.enterMain(true);
@@ -5712,7 +5712,7 @@ const Game={
     if(!palaceNoticesActive()||phase!=='FOCUS_SELECT')return;
     if(Game._questOpen){Game._pendingXunPop=true;return;} // 主线弹窗未关：旬首处置等它关完再走
     if(state.npcLife?.turn!==state.turn){npcLifePrepare();syncActionState()}
-    if(state.openingWoo&&!state.openingWoo.done&&xunSerial(state.time)>Number(state.openingWoo.until))delete state.openingWoo; // 头一个月过去，没人来便不再补
+    if(state.openingWoo&&!state.openingWoo.done&&xunSerial(state.time)>Number(state.openingWoo.until))delete state.openingWoo;
     if(state.schemeMeta?.tickTurn!==state.turn){this.tickOpeningSchemes();syncActionState();UI.syncFestivalBadge?.()}
     if(this.showCourtEnding())return;
     const supply=this.supplyForOpening();
@@ -5737,7 +5737,7 @@ const Game={
     if(clearOk&&(meta.visitHit||meta.visitPending)){visitHit=true;meta.visitHit=false;meta.visitPending=false}
     else if(!clearOk&&meta.visitHit){meta.visitPending=true;meta.visitHit=false}
     // 妃嫔来访：与帝至共用旬首这一回来客名额；不熟的人须有共同的事或共同的敌人才会登门
-    const woo=noOther&&!courtDetained(state)&&meta.visitThisTurn!==state.turn&&openingWooActive()?pickWooVisitor():null; // 长乐岁安的开局之赐：头一个月必有人来拉拢
+    const woo=noOther&&!courtDetained(state)&&meta.visitThisTurn!==state.turn&&openingWooActive()?pickWooVisitor():null;
     let npcVisit=null;
     if(woo){
       // 一旬只接一回来客。保留御前尚未兑现的来访，不把两人拼进同一开场。
