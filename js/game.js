@@ -1637,7 +1637,7 @@ function settlePlotDiscoveries(payload,ctx,leadIds=[]){
     if(!line)continue;
     const matching=(state.secrets||[]).filter(s=>s.who===who&&s.text===text);
     if(matching.length>1)continue;
-    const fact=matching[0]||secretAdd(who,text,x.kind);
+    const fact=matching[0]||secretAdd(who,text,x.kind,x.topic);
     if(!fact||!playerOwnSecret(fact)||fact.learned||fact.used||fact.kind!==x.kind||
       state.secrets.filter(s=>s.id===fact.id).length!==1||secretLearn(fact.id,{record:false})!==fact)continue;
     fact.source={plotId:plot.id,kind:x.source,quote:quote.slice(0,300),witness:canonicalSceneWho(line.who)||'',turn:state.turn};

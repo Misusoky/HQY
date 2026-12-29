@@ -828,7 +828,12 @@ const NPC_MODULE = [
 '12.【好感只记在场】statePatch 里的 relationships 只写本轮真正与主控照面、说上话的人：此人须在本场 scene.who 或 parts.who 里开口、当面受你之托，或与你当场交涉。只在旁白里被提到、从别处听说你的事、别宫的人、世界后台里自己活动的人，本轮一律不写关系涨落；没有具体来往（递话、受礼、共事、争执、施恩、冒犯）就不写数值。普通照面、闲谈、请安一次 ±1—2；但真有内容的相处要一步给足、不拆零头——相救、说情、共事办成、替她挡事、赠礼投其所好、结盟许诺，按分量给 ±3—10 一次到位，不许为“稳步推进”把一件大恩拆成许多次零头。日常旬没进 scene，就不写任何人的好感变化。帝的宠爱另走恩宠账，不受此条限制。',
 '13.【名册之外不得新造妃嫔】宴席、请安、偶遇的在场妃嫔，只能取自存档 npcs 的名字；不得临时给新名字安贵妃、妃、嫔、贵人等位份，也不得凭剧情需要凭空添一位高位。需要一位高位出面时，用名册里已有的那位（按位份挑最合适的）；名册里没有合适的人，就让无名宫人传话，或只写“席上几位妃嫔”，不另起姓名。新人物只在非妃嫔身份（宫人、太医、宗室、外臣、宫外之人）首次登场时经 dossier 建档；妃嫔的升降、处分与孕事由前端判定；引用前端已结算的结果时写全位份，不另编诏令、处罚或孕事。'
 ].join('\n');
-const SECRET_PROOF_RULE='【隐秘】仅当事人明确交底或对本人实用手中把柄才报 dialogueCheck:action，交 dialogueFacts 复核。专门查证线从原始文书、亲见实物或亲历者证言查实才写 statePatch.secrets={add:[{plotId,who,text,kind,source:"document|object|witness",verified:true,quote}]}。plotId 为在办原单，quote 逐字摘自本次正文或当事人原话（证人另标 witness 人物键）并含完整事实 text（≤80字），kind 为把柄、隐私或旧事。传闻、猜测、未交付或历史回顾不算，不按人名抽秘密或凭编号宣告用掉。';
+const COURT_CONFLICT_TOPICS=Object.freeze({
+  份银:'allotment',书信:'rumor',宫物:'frame',御前召见:'steal',两宫来往:'divide',药食:'medicine',
+  席次:'seat',曲乐:'music',当值:'duty',礼序:'precedence',候见:'dismissal',其他:null
+});
+const SECRET_TOPIC_RULE='新把柄可报实际争点 topic（'+Object.keys(COURT_CONFLICT_TOPICS).join('/')+'），只按已证事实选一项。';
+const SECRET_PROOF_RULE='【隐秘】仅当事人明确交底或对本人实用手中把柄才报 dialogueCheck:action，交 dialogueFacts 复核。专门查证线从原始文书、亲见实物或亲历者证言查实才写 statePatch.secrets={add:[{plotId,who,text,kind,source:"document|object|witness",verified:true,quote}]}。plotId 为在办原单，quote 逐字摘自本次正文或当事人原话（证人另标 witness 人物键）并含完整事实 text（≤80字），kind 为把柄、隐私或旧事。'+SECRET_TOPIC_RULE+'传闻、猜测、未交付或历史回顾不算，不按人名抽秘密或凭编号宣告用掉。';
 const SECRETS_MODULE=[
 '## 十二、隐秘与把柄（信息差经济）',
 '1. 每个在册人物都藏着秘密（存档 secrets，含主控尚未掌握的）。此清单是真账：hidden 层与其呼应的隐秘是真的，查证线、交底、搜检、读信等戏可以让主控掌握它，不得以「查无实据」敷衍掉已存在的秘密。',

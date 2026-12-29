@@ -120,3 +120,79 @@ test('无编号的本人旧见闻只供后台提纲取题，别人的记录和�
   assert.equal(run('mindSecretFor(state,a)'),null);
   assert.equal(run('secretLearn(a)'),null);
 });
+
+test('读心、秘密交底和还击沿同一争点，标题、人名和引文不重判事由',()=>{
+  const {run,json}=game();
+  run(`state.turn=13;const value='我早知她并没有去御前唱过那首曲子，仍改了当值次序。';
+    const report={kind:'secret',action:'disclose',stage:'done',effective:true,target:a,npc:a,source:'say',quote:value,
+      firsthand:true,disclosed:true,fresh:true,value,category:'把柄',line:'L2',topic:'当值'};
+    const said={type:'say',who:a,text:value};
+    const review=(answers,line=said)=>{
+      const rows=[{type:'player',text:'我想听你说。',listeners:[a]},line];
+      const p=parseDialogueReview(JSON.stringify({dialogueFacts:answers}),['dialogueFacts'],rows);
+      return settleDialogueRoles(state,p,{who:a},rows);
+    };`);
+  for(const expr of ["review([report,{...report,topic:'曲乐'}])","review([report],{...said,who:b})",
+    "review([report],{...said,to:b})","review([report],{...said,rumor:true})","review([report],{...said,text:'她说'+value})"]){
+    assert.equal(run(expr+'.length'),0,expr);
+    assert.equal(run('state.secrets.length'),0);
+  }
+  run(`const delivered=review([report]);restore();
+    const secret=state.secrets[0],revealed=mindLeverage(state,secret);
+    const actual=use(revealed);
+    actual.reaction='还击';state.turn++;restore();`);
+  assert.deepEqual(json('[delivered.length,secret.caseTopic,actual.caseTopic,responseSource(state,a)?.kind]'),[1,'当值','当值','duty']);
+  assert.equal(run("responseSource(state,b)"),null);
+});
+
+test('自拟伪件中的引述和否定不指定问案经过或报复案由，旧卡仍能循原记录阅读',()=>{
+  const {run,json}=game();
+  run(`state.turn=14;addWisdom(state,50);
+    const name='合奏传话次序',text='我没有扣下御前传来的召见口信，也从未写过改腔合谱。';
+    const item=forgedLeverageMake(state,a,{level:1,title:name,text});
+    const key=pendingKey(item);
+    restore();const result=resolveLeverageLayout(state,spyLeverageByKey(key),{id:'favor'});
+    const copy=layoutDrafts.get(result),old=layoutHearing('favor','她扣下了御前的口信。');`);
+  assert.deepEqual(json("[result.caseTopic,copy.facts.争点===LAYOUT_ROUTES.favor.challenge,old===LAYOUT_ROUTES.favor]"),['其他',true,false]);
+  assert.doesNotMatch(run('result.story'),/你请她从接到口信|哪一句算谁|谁的功劳|先后次序竟换了一回/);
+  assert.equal(run('result.leverage.includes(text)'),true);
+  assert.equal(run('recordedCaseKind(result,result.leverage)'),undefined);
+});
+test('御花园亲见沿用当时称呼，可跨旬补证，改名册目标、正文、级别和亲见底证不能续用',()=>{
+  const {run,json}=game();
+  run(`state.turn=9;
+    const item=gardenLeverage(state,()=>0),key=pendingKey(item),owner=item.spyLeverage.npc;
+    const actual=()=>spyLeverageByKey(key);
+    state.turn++;state.npcs[owner].rank='嫔';restore();
+    const one=collectLeverageEvidence(state,actual(),null,()=>0);restore();
+    const save=JSON.stringify(actual());`);
+  assert.deepEqual(json('[one.found,actual().evidence.length,state.energy]'),[true,2,92]);
+  for(const expr of ["c.spyLeverage.npc=owner===a?b:a","c.spyLeverage.fact+='另一件'","c.spyLeverage.level=3",
+    "c.evidence.shift()","c.evidence[0].text='替换原证'","delete c.discoveryKey","c.discoverySource='读心笺'"]){
+    run("{const c=JSON.parse(save);state.spyLeverages=[c];"+expr+"}");
+    assert.deepEqual(json('[!!actual(),!!use(state.spyLeverages[0]),!!collectLeverageEvidence(state,state.spyLeverages[0]),state.energy]'),
+      [false,false,false,92],expr);
+  }
+  run("state.spyLeverages=[JSON.parse(save)];restore()");
+  assert.equal(run("use(actual()).caseTopic"),'其他');
+});
+
+test('旧伪件按制作单号恢复，改对象、丢失制作记录或同号副本不能升格为真证',()=>{
+  const {run,json}=game();
+  run(`state.turn=13;addWisdom(state,50);
+    const draft=forgedLeverageMake(state,b,'banquet-note'),title=draft.t;
+    const backup=JSON.stringify(draft),energyBefore=state.energy;
+    const reset=()=>{const c=JSON.parse(backup);state.spyLeverages=[c];return c};
+    const can=(c)=>[!!spyLeverageByKey(pendingKey(c)),!!collectLeverageEvidence(state,c),!!use(c),
+      !!bondTalkOptions(state,{who:a},a)?.plans?.some(r=>r.ref===c.id),state.energy===energyBefore];`);
+  for(const edit of ["delete c.spyLeverage.forgery","c.spyLeverage.npc=a","c.spyLeverage.fact='别的凭据'",
+    'c.spyLeverage.level=2','c.createdTurn++','c.spyLeverage.forgery.quality=150',
+    "delete c.forgedFor;delete c.spyLeverage.forgery"]){
+    assert.deepEqual(json('(()=>{const c=reset();'+edit+';return can(c)})()'),[false,false,false,false,true],edit);
+  }
+  run(`const broken=reset(),oldCard=JSON.parse(backup);delete oldCard.forgedFor;
+    delete broken.spyLeverage.forgery;state.pending=[oldCard];restore();restore();
+    const only=spyLeverageRows()[0];`);
+  assert.deepEqual(json('[spyLeverageRows().length,only.t===title,only.spyLeverage.forgery.template,!!use(only),state.energy===energyBefore]'),
+    [1,true,'banquet-note',true,true]);
+});

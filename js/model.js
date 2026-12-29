@@ -1051,7 +1051,7 @@ function independentDialogueDecisions(list,identify){
     const key=JSON.stringify(identity),prev=groups.get(key);
     const at=last(v);
     const decision=JSON.stringify([v.stage,v.status,v.op,v.decision,v.result,v.action,v.target,v.carrier,v.amount,
-      v.count??v.quantity,v.gift,v.rank,v.wait,v.item,v.kind,v.kind==='bond'?[v.ref,v.pieceId,v.effective]:null,
+      v.count??v.quantity,v.gift,v.rank,v.wait,v.item,v.kind,v.kind==='bond'?[v.ref,v.pieceId,v.effective]:null,v.kind==='secret'?v.topic:null,
       v.kind==='life'?[v.basis,v.step?.fact,v.step?.observed,v.step?.next,v.step?.wait]:null,v.palace,v.npc,v.speaker,v.nextCarrier,v.value,v.revision,v.decreed,v.received,v.disclosed,v.independent,v.draftOnly,v.skill,v.sourceText,v.scope,v.category,v.used,v.firsthand,v.effective===false,v.confirmed===false,v.handed===false,v.accepted===false]);
     if(!prev||at>prev.at)groups.set(key,{at,v,decision});
     else if(at===prev.at&&prev.decision!==decision)prev.conflict=true;

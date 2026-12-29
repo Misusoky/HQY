@@ -307,3 +307,51 @@ test('顾虑按该证人和当轮玩家原话记。模糊安慰不变成承诺�
   }
   assert.deepEqual(json('[row.concerns.letter.answer,!!row.concerns.order,jobs.length]'),['适才那句就当我没说。',false,4]);
 });
+
+test('签出后原单、实物、签署人与完整证词继续一一相符，改称和读档不妨碍补证',()=>{
+  const {run,json}=cases();
+  run(`const r=newCase();allDone(r);const card=grantCourtLeverage(r),key=pendingKey(card);
+    const get=()=>spyLeverageByKey(key);
+    const before=card.spyLeverage.fact;
+    state.npcs[first].rank='贵人';state.npcs[first].epithet='嘉';
+    state.npcs[second].rank='妃';state.npcs[second].epithet='惠';
+    state.energy=70;restore();
+    const added=collectLeverageEvidence(state,get(),null,()=>0);restore();`);
+  assert.deepEqual(json('[get()?.spyLeverage.fact===before,added?.found,get()?.evidence.length,state.energy]'),[true,true,3,62]);
+  run("const item=get();const result=resolveLeverageLayout(state,item,{id:'fear'});state.spyLeverages.push(item)");
+  assert.deepEqual(json('[result?.caseTopic,!!get(),!!collectLeverageEvidence(state,item),state.energy]'),['其他',false,false,62]);
+  run('restore()');
+  assert.equal(run('spyLeverageRows().length'),0);
+});
+test('复用查证单号但换证词、删原签、换证人或级别，不能续查、入局或再签出',()=>{
+  const {run,json}=cases();
+  run(`const row=newCase();allDone(row);const doc=grantCourtLeverage(row);
+    const key=pendingKey(doc),copy=JSON.stringify([row,doc]);
+    const reset=()=>{const [r,item]=JSON.parse(copy);state.courtIntel=[r];state.spyLeverages=[item];state.energy=80;return [r,item]};
+    const verify=(r,item)=>[!!spyLeverageByKey(key),!!collectLeverageEvidence(state,item),!!resolveLeverageLayout(state,item,{id:'fear'}),
+      !!grantCourtLeverage(r),state.energy];`);
+  for(const edit of ["item.spyLeverage.fact='同一张单上的另一句话'","r.steps[0].who=target","r.steps[0].quote='改过的原件'",
+    "r.steps[1].who=aNew()","item.evidence[0].text+='补写'","item.evidence.splice(1,1)","item.createdTurn++",
+    "r.suspect=item.spyLeverage.npc=second","r.subject='宴席'","r.issued.signers.pop()","r.awarded=false"]){
+    const before=run('(()=>{const [r,item]=reset(),aNew=()=>state.servantIds[0];'+edit+';return verify(r,item)})()');
+    assert.deepEqual(Array.from(before),[false,false,false,false,80],edit);
+    assert.equal(json('state.layoutResults').length,0,edit);
+  }
+});
+
+test('眼线确认席签、门禁、琴谱、例差、家书各认实事。伪称告病不会引出药案',()=>{
+  const {run,json}=cases();
+  run(`state.turn=14;state.schemes=[];
+    const decide=subject=>{
+      const x=COURT_INTEL_TRIVIAL.find(r=>r.kind===subject);
+      const steps=[{id:'answer',quote:x.quote}];if(x.level===2)steps.push({id:'corroborate',quote:'第二份见证。'});
+      const r=addCourtIntel({id:'spy-'+subject,source:'spy',subject,level:x.level,report:x.report,suspect:target,steps});
+      allDone(r);const item=grantCourtLeverage(r),result=resolveLeverageLayout(state,item,{id:'fear'});
+      result.reaction='还击';state.turn++;restore();
+      return [result.caseTopic,responseSource(state,target)?.kind];
+    };`);
+  for(const [k,topic,kind] of [['宴席','席次','seat'],['琴谱','曲乐','music'],['门禁','其他',null],
+    ['女学','当值','duty'],['家书','书信','rumor']]){
+    assert.deepEqual(json("decide('"+k+"')"),[topic,kind],k);
+  }
+});
