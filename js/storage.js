@@ -740,6 +740,7 @@ function normalizeState(s){
     if(story)s.protagonist.familyBackstory=story;
     else delete s.protagonist.familyBackstory;
   }
+  migrateDowagerRecord(s);
   const npcRegistryOk=s.npcs&&typeof s.npcs==='object'&&!Array.isArray(s.npcs)&&Object.keys(s.npcs).length;
   s.npcs=npcRegistryOk?s.npcs:{};
   if(!npcRegistryOk)repairNpcRegistry(s);

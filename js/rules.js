@@ -885,7 +885,7 @@ const COURT_INTEL_TRIVIAL=[
   {kind:"借书",report:"藏书阁新还了一册诗选，空白页夹着一朵压扁的花。有人说那是约见的暗号。",lead:"问理书的女史这朵花是不是随书借出去的。",quote:"女史认出了那朵花。她整理书时夹进去当书签的，借书人连那一页都没翻到。",level:0},
   {kind:"琴谱",report:"琴师说谱里有一段新曲，宴上献曲的人却说是她昨夜自己作的。",lead:"去问琴师是否还留着教这段曲子的习谱。",quote:"琴师还留着三日前教她的习谱，那段曲子一音未改。献曲前，她特意叫琴师不要提作曲的人。",level:1},
   {kind:"绣样",report:"尚衣局没做过的一幅绣样，突然被两宫同时拿去放赏。",lead:"找真正描样的人认那张底稿。",quote:"描样的绣娘认得底稿。两宫都请她画过同样的并蒂莲，也都付过赏钱，原不是互相偷来的。",level:0},
-  {kind:"香篆",report:"一盒合香送往太后处，盒上署的是送礼人的名，制香的宫人却被支开了。",lead:"问收盒的人记不记得是谁来改署名。",quote:"收盒的女史说，制香的宫人原是拿着本人名帖来的；那位娘娘叫人换了名帖，以为是自己合的香去受了赏。",level:1},
+  {kind:"香篆",withoutDowager:{report:"一盒合香送到佛堂，盒上署的是送礼人的名，制香的宫人却被支开了。"},report:"一盒合香送往太后处，盒上署的是送礼人的名，制香的宫人却被支开了。",lead:"问收盒的人记不记得是谁来改署名。",quote:"收盒的女史说，制香的宫人原是拿着本人名帖来的；那位娘娘叫人换了名帖，以为是自己合的香去受了赏。",level:1},
   {kind:"花圃",report:"御花园一角的兰花一夜间移空，有人说那位娘娘不肯让旁人看。",lead:"问侍弄兰花的花匠把盆挪到了哪里。",quote:"花匠说廊檐剥了瓦，才把兰花挪到避雨处。花盆仍是原来的，开晴后就搬回去。",level:0},
   {kind:"梳妆",report:"一支请人修补的旧钗，从匣中出来时缺了原有的一颗珠。",lead:"问接活的匠人，钗子送来和送回时各是什么样。",quote:"匠人拿出收钗时的描图，珠子还在。修好后，那位娘娘当着他的面卸了珠，直说用来补自己的耳坠。",level:1},
   {kind:"屏画",report:"画屏收回前换过一幅画，原画上的题签也不见了。",lead:"向裱画人问原画的去处和换画的由头。",quote:"裱画人说屏后渗了水，是画的主人自己叫他拆下来揭裱的；题签也同画收好，并没有被丢掉。",level:0},
@@ -895,8 +895,8 @@ const COURT_INTEL_TRIVIAL=[
   {kind:"轿辇",report:"两乘轿子原说一道出发，其中一乘忽然改了路。有人猜两宫闹翻了。",lead:"问领轿的宫人哪一段路临时不能走。",quote:"领轿的人说原路有宫墙落灰，他怕惊着人，带后一乘绕开了。两位娘娘后来在同一处下轿。",level:0},
   {kind:"探病",report:"替人看病的太医离开后，宫里突然传出了一个只有内室知道的病名。",lead:"问在外间收拾茶盏的宫人，谁最先把话传开。",quote:"收茶盏的人说，太医没有在外间提过病名。那位娘娘听完探病人的私话，立刻把病名讲给了席上的人听。",level:1},
   {kind:"小膳",report:"一盒点心原封退回，送的人以为对方连拆都不愿拆。",lead:"问接盒的侍女为何不曾把点心留下。",quote:"侍女说收礼的人正照太医嘱咐忌甜，怕白费一盒好点心才趁热送回，还特意留了谢话。",level:0},
-  {kind:"经卷",report:"给太后抄的经卷换了一张签，认得字的人说末尾落的名字不对。",lead:"问送经卷的人有没有看见换签。",quote:"送卷人见那位娘娘揭去原签，换了自己的名字；原先抄经的是她宫里一位识字的宫女。",level:1},
-  {kind:"合奏",report:"两人约着练一支曲，近来却总错开时辰，有人说她们为谁领奏置气。",lead:"问帮她们摆琴的人改时辰的缘由。",quote:"摆琴的人说一位临时要陪太后吃药，只能晚到。另一位怕琴声扰人，已自己挑好了下回两人都得空的时辰。",level:0},
+  {kind:"经卷",withoutDowager:{report:"送往佛堂的经卷换了一张签，认得字的人说末尾落的名字不对。"},report:"给太后抄的经卷换了一张签，认得字的人说末尾落的名字不对。",lead:"问送经卷的人有没有看见换签。",quote:"送卷人见那位娘娘揭去原签，换了自己的名字；原先抄经的是她宫里一位识字的宫女。",level:1},
+  {kind:"合奏",withoutDowager:{quote:"摆琴的人说一位临时要去太医院取药，只能晚到。另一位怕琴声扰人，已自己挑好了下回两人都得空的时辰。"},report:"两人约着练一支曲，近来却总错开时辰，有人说她们为谁领奏置气。",lead:"问帮她们摆琴的人改时辰的缘由。",quote:"摆琴的人说一位临时要陪太后吃药，只能晚到。另一位怕琴声扰人，已自己挑好了下回两人都得空的时辰。",level:0},
   {kind:"投壶",report:"投壶的彩头已送出，围观的人却还记得另一人明明多中一矢。",lead:"找当场唱筹的人问最后一矢是怎样记的。",quote:"唱筹人说最后一矢投进了。那位娘娘就在他身旁，明知投中，还是叫他少报一筹，把彩头给自己的亲近人。",level:1},
   {kind:"拜师",report:"一名学徒忽然不再来请教，人人都说是她嫌老师端架子。",lead:"问替学徒还工具的同伴，她是否真要绝了往来。",quote:"同伴说学徒家里来信，她这几日夜里睡不踏实，才请了假。工具还回去，是怕老师一时找不到，并没说过不再学。",level:0},
   {kind:"旧识",report:"一个新入宫的人在宴上被认成旧邻，当众被讲起一段难堪往事。",lead:"请当时同住那条街的人辨一辨，说的究竟是谁。",quote:"旧邻说往事里的根本不是新来的那人。那位娘娘事前便问明了，仍特意在一席人面前往她头上安。",level:1},
@@ -979,6 +979,11 @@ function courtIntelObservation(row){
   const step=row?.steps?.[0];
   return row?.source==='spy'&&!row.level&&!row.closed&&!row.found?.length&&row.steps?.length===1&&
     !!step&&!step.lead&&[SPY_NO_SPECIFIC_PROOF,'你问的这桩事，我没有别的话可证实。'].includes(step.quote);
+}
+function spyIncident(s,id,index){
+  const row=COURT_INTEL_TRIVIAL[index];
+  if(row.withoutDowager&&!dowagerCanReceive(s,id))return {...row,...row.withoutDowager};
+  return row;
 }
 function recordSpyIntel(id,text,authored=null){
   if(!spyLeverageDue(state,id)||typeof text!=='string'||!text.trim()||
@@ -9900,15 +9905,22 @@ function suspendedFromCourt(s,id,n=s.npcs?.[id]){
     })].some(t=>typeof t==='string'&&FAN_OUT_MARK.test(t.trim()));
 }
 // 離場不是刪檔：宮譜、選角與新戲共用，舊對話／大事記仍保留。
+// 格式化的身份栏与旧档独立状态值。不要拆读备注里的传言、过往遭遇或亲属生死。
+function npcExitFields(record){
+  if(!record)return [];
+  const values=typeof record==='string'?[record]:[record.status,record.state,record.life,record.health,
+    record.lifeArc?.status,record.rank,record.note,record.hidden?.健康];
+  return values.filter(t=>typeof t==='string'&&t.length<=80).map(t=>t.trim().replace(/[。.]$/,''));
+}
+function npcRecordedDead(record){
+  return !!record&&(record.dead===true||record.dead===1||record.lifeArc?.dead===true||record.alive===false||
+    npcExitFields(record).some(t=>/^(?:已经|已|因病|因伤|病重)?(?:薨逝|薨|驾崩|崩逝|病逝|病故|去世|过世|身故|亡故|已故|已死|死亡|殁|暴毙|遇害|身亡|仙逝|死了|死)(?:[（(][^（）()。！？]{1,24}[）)])?$/.test(t)));
+}
 function npcStoryExit(s,who,n=s?.npcs?.[who]){
   if(!s||!who)return '';
-  const kin=npcRelationshipKeys(s,who,n);
-  const marks=[n?.status,n?.state,n?.life,n?.health,n?.rank,n?.note,...kin.flatMap(name=>{
-    const r=s.relationships?.[name];return [r?.status,r?.state,r?.note];
-  })].filter(t=>typeof t==='string').flatMap(t=>t.split(/[。！？；，\n]/)).map(t=>t.trim());
-  if(n?.dead||n?.lifeArc?.dead||n?.alive===false||marks.some(t=>/^(?:(?:已|因病|因伤|于[^。]{1,15})?(?:薨逝|薨|驾崩|病逝|病故|去世|过世|身故|亡故|已故|已死|死亡|殁|暴毙|遇害|身亡|仙逝|死了|死))(?:$|[（(]|于|，)/.test(t))||
-    (isDowagerOf(s,who)&&dowagerUnavailable(s)))return '已故';
-  if(marks.some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:$|幽禁|禁足|囚禁|中|[（(]|已)|(?:幽禁|废黜)[（(]冷宫)/.test(t)))return '冷宫';
+  const records=[n,...npcRelationshipKeys(s,who,n).map(id=>s.relationships?.[id]).filter(Boolean)];
+  if(records.some(npcRecordedDead)||isDowagerOf(s,who)&&dowagerUnavailable(s))return '已故';
+  if(records.some(r=>npcExitFields(r).some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:幽禁|禁足|囚禁|中)?|(?:幽禁|废黜)[（(]冷宫[）)])(?:[（(][^（）()。！？]{1,24}[）)])?$/.test(t))))return '冷宫';
   // 只取身份状态。短暂外出、转述“离宫”和尚未到期的药效都不是永久退场。
   if(n?.left===true||n?.servant?.status==='已遣出'||[n?.status,n?.state,n?.lifeArc?.status].some(x=>
     ['离宫','已离宫','已遣出','遣出宫','出宫归家','离宫为尼','削籍','逐出宫','逐出宫廷','出家为尼'].includes(x)))return '离宫';
@@ -9918,7 +9930,7 @@ function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧�
   const result=new Map(),live=new Set();
   if(!s)return result;
   const keys=new Set([...Object.keys(s.npcs||{}),...Object.keys(s.relationships||{})]);
-  if(s.world?.dowager===null||s.world?.dowager===false)keys.add('太后');
+  if(dowagerUnavailable(s))keys.add('太后');
   const protagonistTitle=rankTitleOf(s.protagonist?.rank);
   if(protagonistTitle)live.add(s.topGrant?.name||protagonistTitle);
   if(s.protagonist?.name)live.add(s.protagonist.name);
@@ -9928,7 +9940,7 @@ function storyExitAliases(s=state){ // 只屏蔽唯一可指认的本名／旧�
     const status=npcStoryExit(s,id,n);
     const names=new Set([id,n?.name,n?.realName,n&&isConsortNpc(id,n)?npcLifeName(id,s):'']
       .map(x=>String(x||'').trim()).filter(x=>x.length>=2));
-    if(isDowagerOf(s,id)&&status)for(const a of ['皇太后','太后娘娘'])names.add(a);
+    if(isDowagerOf(s,id)&&status)for(const a of ['太后','皇太后','太后娘娘',dowagerArchiveTitle(s)])if(a)names.add(a);
     if(status)archived.push({id,status,names});
     else if(n)for(const a of names)live.add(a);
   }
@@ -13007,24 +13019,51 @@ function npcLifePrepare(journal){
   return book;
 }
 function npcLifeFixed(key){return FIXED_NPC_LIFE.find(story=>story.id===key)}
+const OLD_DOWAGER_FACT=/^(太后\p{Script=Han}{1,3}氏)在世，/u;
+function dowagerArchiveTitle(s){
+  if(s.world?.dowager?.title)return s.world.dowager.title;
+  const facts=Array.isArray(s.recentConfirmedFacts)?s.recentConfirmedFacts:[];
+  const names=new Set(facts.map(x=>OLD_DOWAGER_FACT.exec(x)?.[1]).filter(Boolean));
+  return names.size===1?[...names][0]:'';
+}
 function isDowagerOf(s,who){
   return /^(?:皇)?太后(?:娘娘)?$/.test(who||'')||s.npcs?.[who]?.rank==='太后'||
     (!!who&&who===s.world?.dowager?.title);
 }
-function dowagerUnavailable(s){
-  const world=s.world||{};
-  const entry=Object.entries(s.npcs||{}).find(([id])=>isDowagerOf(s,id));
-  const n=entry?.[1],r=s.relationships?.[entry?.[0]||'太后'];
-  const official=world.dowager;
-  const death=/薨|殁|崩逝|驾崩|病逝|去世|过世|已故|身故|亡故|已死|病故|仙逝/;
-  const announced=/(?:^|[。；，：\s])\s*(?:皇)?太后(?:娘娘)?(?:于[^。；，]{1,20})?(?:已经|已|因病)?(?:薨|崩逝|驾崩|病逝|去世|过世|身故|亡故|病故)/;
-  const reports=(Array.isArray(s.chronicle)?s.chronicle:[]).filter(row=>announced.test(String(row?.text||row||'')));
-  const since=reports.map(row=>npcActivitySerial(row?.time||row?.text||row)).filter(Number.isInteger).sort((a,b)=>a-b)[0];
-  if(reports.length||official===false||[n,official,r].some(record=>record?.dead||record?.alive===false||
-    death.test(typeof record==='string'?record:[record?.status,record?.state,record?.life,record?.health,record?.note,record?.hidden?.健康].filter(Boolean).join(' ')))){
-    return {since:since??null};
+// 只在首次迁移时核验早期档独立的正式讣告。后续剧情改用在册身份，不从纪事散文推断。
+function migrateDowagerRecord(s){
+  if(Object.hasOwn(s,'dowagerObituary'))return;
+  s.dowagerObituary=null;
+  const dates=[];
+  let recorded=false;
+  for(const row of Array.isArray(s.chronicle)?s.chronicle:[]){
+    if(!row||row.knownTo||row.pendingBulletin||row.courtTopic)continue;
+    const line=String(row.text||row).trim();
+    if(!/^(?:皇)?太后(?:娘娘)?(?:于[\p{Script=Han}\d]{1,18}(?:年|月|日|旬))?(?:已经|已|因病)?(?:薨逝|薨|崩逝|驾崩|病逝|去世|过世|身故|亡故|病故|殁|仙逝|已故)[。.]?$/u.test(line))continue;
+    recorded=true;
+    const date=npcActivitySerial(row.time||line);
+    if(Number.isInteger(date))dates.push(date);
   }
-  return official===null?{since:0}:null;
+  if(recorded)s.dowagerObituary={since:dates.length?Math.min(...dates):null};
+}
+function dowagerUnavailable(s){
+  if(!s)return null;
+  if(s.dowagerObituary&&typeof s.dowagerObituary==='object')return {since:s.dowagerObituary.since??null};
+  const official=s.world?.dowager;
+  if(official===null)return {since:0};
+  if(official===false||npcRecordedDead(official))return {since:null};
+  const ids=new Set(['太后','皇太后','太后娘娘',official?.title].filter(Boolean));
+  for(const [id,n] of Object.entries(s.npcs||{}))if(isDowagerOf(s,id)){
+    if(npcRecordedDead(n))return {since:null};
+    for(const key of npcRelationshipKeys(s,id,n))ids.add(key);
+  }
+  for(const id of ids)if(npcRecordedDead(s.relationships?.[id]))return {since:null};
+  return null;
+}
+function dowagerCanReceive(s,id=''){
+  if(dowagerUnavailable(s)||isDowagerOf(s,id))return false;
+  const who=courtNpcKey(s,'太后');
+  return !!who&&!!s.npcs?.[who]&&mlFanActiveOf(s,who,s.npcs[who])&&!courtInPeril(who,s);
 }
 function dowagerContinuityBrief(s){
   return dowagerUnavailable(s)?'\n【在世名册】本档太后已经不在世。她不能参与现在的事、开口、传旨或被求见。过去的旧事照原日期叙述。':'';
@@ -14328,7 +14367,7 @@ function npcActivityTimeline(id,full=false){
 }
 function npcSpyTerms(id){
   const n=state.npcs?.[id];
-  const dowager=/太后/.test(n?.rank||id);
+  const dowager=isDowagerOf(state,id);
   if(!n||UI.isEmperorId(id)||n.known===false||(!dowager&&!rankTitleOf(n.rank))||!mlFanActiveOf(state,id,n))return null;
   const rank=dowager?RANK_ORDER.length+1:rankScoreOf(n.rank);
   return {cost:3+rank,chance:85-2*rank,maintenance:2+Math.floor(rank/3)};
@@ -17738,7 +17777,8 @@ function retiredHeqinRecord(s,row){
 }
 function storyFactsKnownTo(s,who){
   const facts=Array.isArray(s?.recentConfirmedFacts)?s.recentConfirmedFacts:[];
-  return facts.filter(x=>x!=='迷糊蝶入梦引路'&&!retiredHeqinRecord(s,x)&&
+  // 开局旧字段内复写的在世状态可能早已过期。当前状态由名册提供，保留带日期的往事。
+  return facts.filter(x=>x!=='太后已崩逝'&&!OLD_DOWAGER_FACT.test(x)&&x!=='迷糊蝶入梦引路'&&!retiredHeqinRecord(s,x)&&
     (!heqinSecret(s)||!['雁国已亡，你的父母亡故，唯兄长在逃；从今往后家书不得走明面。','雁国已亡，父母亡故，兄长在逃；主控未曾参加选秀。'].includes(x)&&
       (x!==HEQIN_OPENING_FACT||isEmperorInSave(s,who))));
 }
@@ -20724,7 +20764,7 @@ function annualConsortIntake(){ // 每年一次；已在此年发过则不重复
   npc.avatarCat='consort';
   npc.avatar=giveAvatar(state,name,rank,traits,age,'consort');
   npc.favor=clamp01_100(10+rankScoreOf(rank)*2+wlInt(-4,8));
-  npc.emperorStory=wlPick(['选秀时被帝多看了一眼，还没轮上说话','入宫那年正逢宫中办宴，只在席末露过一面','是太后宫里的人先提起的名字','没人替她说话，全凭家世与品貌入选']);
+  npc.emperorStory=wlPick(['选秀时被帝多看了一眼，还没轮上说话','入宫那年正逢宫中办宴，只在席末露过一面',dowagerCanReceive(state)?'是太后宫里的人先提起的名字':'唱名时站在第二列，听清名次才出列','没人替她说话，全凭家世与品貌入选']);
   npc.arc='眼下的心思：'+wlPick(['先认全宫里的路，免得走错门','想寻个由头去给主位请安','攒着家里带来的体己，不敢乱花','听人说起宫里旧事，正琢磨真假']);
   state.npcs=state.npcs||{};
   state.npcs[name]=npc;
@@ -20950,11 +20990,8 @@ function buildOpeningWorld(proto,table=null){
       np.child=kids>0;
       ensureConsortVitality(c.name,np,true);
       np.favor=clamp01_100(8+rankScoreOf(c.rank)*2+(c.isQueen?22:0)+(kids?10:0)+wlInt(-6,10));
-      const tt=normalizePersona(c.traits||[]).join('');
-      np.emperorStory=c.isQueen?'中宫多年，帝待她以礼，敬多于亲'
-        :(/温厚|柔婉|细腻/.test(tt)?'曾侍过帝一场病，此后逢年节总记得她一句'
-        :(/骄矜|好胜|清傲/.test(tt)?'母家势大，入宫那年十里红妆，帝也给过三分体面'
-        :(kids?'膝下有子女，帝偶尔会问起孩子':'入宫几年，不功不过，牌子时有时无')));
+      // 初始经历只写可核的人物身份。性情和母家都不能证明曾侍疾或得宠。
+      np.emperorStory=c.isQueen?'册为中宫':kids?'育有皇嗣':'';
       np.arc='眼下的心思：'+wlPick(['为入冬的份例与人别苗头','盯着中宫行事的分寸，想寻个错处','替母家求一件事，还没寻着由头','与新入宫的人暗中较劲',kids?'想替自己的孩子争个好前程':'想找个肯在御前替自己说话的人','称病避着，不肯站队']);
     }
   }
@@ -21036,7 +21073,7 @@ function buildOpeningWorld(proto,table=null){
     relationships:rels, npcMeets:Object.fromEntries(servantSeeds.filter(row=>row.sv.dowry).map(row=>[row.name,6])), npcMeetsV:1, // 陪嫁入宫前已相熟，其他人的新档会面账从零起
     system:{shop:[] /* 货色由 refreshShop 按旬轮换填入 */},
     inventory, items:{}, pending:ownPalace?[]:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
-    plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,
+    plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,dowagerObituary:null,
     chronicle:[{time:fmtTime(time),knownTo:[],text:`${backstory?'入宫':'选秀入宫'}，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
     plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
     npcGoalCards:{
@@ -21047,7 +21084,6 @@ function buildOpeningWorld(proto,table=null){
     recentConfirmedFacts:[
       `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}${ownPalace?'': '，主位'+openingName(main.name)}`,
       `当今帝${emperor.name}${emperor.traits?'，'+emperor.traits:''}`,
-      `${dowager?dowager.title+'在世，'+dowager.stance:'太后已崩逝'}`,
       '迷糊蝶入梦引路'
     ],
     nextStep:'从住处安排第一旬生活重心'

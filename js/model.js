@@ -104,6 +104,8 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
   if(s.time?.fastMonth){out.time={...s.time};delete out.time.xun;delete out.time.fastMonth}
   if(s.world){
     out.world={...s.world};
+    if(dowagerUnavailable(s))out.world.dowager=null;
+    if(Array.isArray(out.world.keyServants))out.world.keyServants=out.world.keyServants.filter(id=>!exits.has(id));
     if(Array.isArray(s.heirs))delete out.world.heirs;
     delete out.world.residenceHistory;
     delete out.world.residenceOrders;

@@ -206,7 +206,7 @@ function settleNpcSpyLeads(){
     // 真见闻只记近来；没有新见闻的旬才轮换一条另有疑点和查法的预设。
     const series=Number(spy.privateLeadCount)||0;
     const seed=Array.from(id).reduce((n,ch)=>(n*31+ch.codePointAt(0))%COURT_INTEL_TRIVIAL.length,0);
-    const incident=COURT_INTEL_TRIVIAL[(series+seed)%COURT_INTEL_TRIVIAL.length];
+    const incident=spyIncident(state,id,(series+seed)%COURT_INTEL_TRIVIAL.length);
     const text=incident.report+'（'+fmtTime()+'）。';
     if(!bookNpcSpyIntel(id,text,incident))continue;
     spy.privateLeadCount=(Number(spy.privateLeadCount)||0)+1;
