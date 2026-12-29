@@ -10822,6 +10822,12 @@ function dialoguePlayerLine(rows,ref,npc){
   const row=rows[dialogueIndex(ref)];
   return dialogueAddressedTo(row,npc)?row:null;
 }
+// 知道信物出处须由实际听者对玩家本人作答，旁人间的交谈不能补证。
+function dialogueKeepsakeHeard(rows,who,basis,line){
+  const i=dialogueIndex(line),r=rows[i];
+  return !!who&&i>dialogueIndex(basis)&&!!dialoguePlayerLine(rows,basis,who)&&
+    r?.type==='say'&&dialogueWitnessFor(r)&&canonicalSceneWho(r.who)===who;
+}
 // 旁白只作动作凭据，赠主必须在同一轮有可绑定的本人言行。
 function dialogueQuoteMatches(rows,ref,quote){
   if(quote==null)return true;

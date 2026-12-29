@@ -1213,9 +1213,9 @@ function reviewedKeepsakeKnowledge(records,data,rows){
     // 私赠人可作为原件的赠主受核，不因此取得通用场景的出场资格。
     const who=canonicalSceneWho(v.listener);
     const giver=typeof Romance!=='undefined'&&Romance.isId(v.giver)?v.giver:canonicalSceneWho(v.giver);
-    const j=dialogueIndex(v.basis),i=dialogueIndex(v.line);
-    if(!item||!who||!giver||giver!==item.giverKey||item.known?.includes(who)||
-       i<=j||!dialoguePlayerLine(rows,v.basis,who)||rows[i]?.type!=='say'||canonicalSceneWho(rows[i].who)!==who)continue;
+    if(!item||!giver||giver!==item.giverKey||item.known?.includes(who)||v.confirmed===false||v.effective===false||
+       !dialogueKeepsakeHeard(rows,who,v.basis,v.line)||!dialogueQuoteMatches(rows,v.basis,v.basisQuote)||
+       !dialogueQuoteMatches(rows,v.line,v.quote))continue;
     if(!result.some(r=>r.pieceId===item.pieceId&&r.who===who))
       result.push({action:'informed',id:item.id,pieceId:item.pieceId,who,giver,basis:v.basis,line:v.line});
   }
@@ -1244,7 +1244,7 @@ function reviewedItems(records,data,rows){
       const item=data.items?.find(it=>it.id===v.id&&it.name===v.item&&it.pieceId);
       const who=canonicalSceneWho(v.recipient),j=dialogueIndex(v.line),i=dialogueIndex(v.answerLine);
       if(!item||dialogueQuantity(v)!==1||i<=j)continue;
-      if(v.status==='informed'&&who&&dialoguePlayerLine(rows,v.line,who)&&rows[i]?.type==='say'&&canonicalSceneWho(rows[i].who)===who)
+      if(v.status==='informed'&&dialogueKeepsakeHeard(rows,who,v.line,v.answerLine))
         outgoing.push({action:v.status,id:item.id,pieceId:item.pieceId,line:v.answerLine,basis:v.line,who,giver:v.giver});
       if(v.status!=='informed'&&rows[j]?.type==='player'&&rows[i]?.type==='narr')
         outgoing.push({action:v.status,id:item.id,pieceId:item.pieceId,line:v.answerLine,basis:v.line});

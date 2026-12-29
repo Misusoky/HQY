@@ -8113,7 +8113,7 @@ const Game={
         if(!it?.pieceId||it.pieceId!==v.pieceId||!state.inventory.includes(it)||!Keepsakes.canMove(state,it)||i<=j)continue;
         if(v.action==='informed'){
           const who=canonicalSceneWho(v.who);
-          if(dialoguePlayerLine(rows,v.basis,who)&&rows[i]?.type==='say'&&canonicalSceneWho(rows[i].who)===who&&dialogueActorAvailable(state,who))
+          if(dialogueKeepsakeHeard(rows,who,v.basis,v.line)&&dialogueActorAvailable(state,who))
             knowledgeChanged=Keepsakes.learn(state,it,who,{giver:v.giver,said:rows[j].text,reply:rows[i].text})||knowledgeChanged;
         }else if(it.count===1&&rows[j]?.type==='player'&&rows[i]?.type==='narr'&&ctx.pendingWork?.delivery?.it!==it){
           if(!Keepsakes.move(state,it,v.action,v.action==='lost'?'遗失':'销毁',{action:j,result:i}))continue;
@@ -8173,10 +8173,14 @@ const Game={
       })};
     }
     if(waiting.length||ctx.pendingGift)keepWaitingGoods(ctx,waiting);
-    if(out.length||knowledgeChanged){usedDialogueReview(p);syncActionState();UI.updateStatusbar()}
+    if(out.length||knowledgeChanged){
+      // 物主知情、遗失和销毁同样要保存，未必另有赠礼或差事回执。
+      if(dialogueActiveScene(ctx))ctx.postedInteraction=true;
+      usedDialogueReview(p);syncActionState();UI.updateStatusbar();
+    }
     return out;
   },
-  dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null}={}){
+  dialogueTaskResult(p,entries,choice='',ctx=null,{storyOnly=false,review=null,deferSave=false}={}){
     const scene=p.scene||{};
     const fromParts=this.sceneParts(scene)||[];
     const rows=fromParts.filter(x=>['say','act','narr'].includes(x.type));
@@ -8236,7 +8240,7 @@ const Game={
       syncActionState();UI.updateStatusbar();
       if(ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.investigation&&!ctx.supplyHearing){
         ctx.confirmedDialogue=true;
-        if(phase==='EVENT_CHOICE')saveActionProgress(false,true);
+        if(!deferSave&&phase==='EVENT_CHOICE')saveActionProgress(false,true,true);
       }
     }
     return events;
@@ -8513,10 +8517,19 @@ const Game={
             text:'主子没交代这层意思，我不敢替她作主。您的话，我会照实带到。'}]};
         }
       }
+      // 等同轮交物、互动和原单全部处理完再写一次。互动有自己的成本，不能借确认差事的标记改动对白规则。
+      let recorded=true;
+      const saveResult=(stage=true)=>{
+        if(!offerScene||sceneCtx!==offerScene||state!==owner||epoch!==runEpoch||p._exitBlocked||
+           !offerScene.confirmedDialogue&&!offerScene.postedInteraction)return;
+        recorded=saveActionProgress(false,stage,true);
+      };
       // 被舍弃的草稿、本地兜底、已切档或中断的结算都不确认扣费。
       const accept=()=>{
         if(state!==owner||epoch!==runEpoch||lastRequest!==request)return;
         lastRequest=null;
+        // 写入失败时保留内存里的实际回执，不能让重试重复转账。自动档副本失败不影响当前档。
+        if(recorded===false){dialogueInk.delete(p);return}
         acceptDialogueInk(p);
         if(req.inkAction&&acceptedInkReply&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)
           void settleTrialInk(req.inkAction,acceptedInkReply);
@@ -8548,12 +8561,11 @@ const Game={
         }
         if(taskEnabled){
           this.settleSceneItemReview(p,sceneCtx,itemReview,taskReview);
-          this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{review:taskReview});
+          this.dialogueTaskResult(p,taskEntries,'',sceneCtx,{review:taskReview,deferSave:true});
         }
         this._sceneResolve(p);
         // 只有同档同场已完成全部结算才保存收尾补记，不能在请求或纠偏中途抢写存档。
-        if(offerScene.confirmedDialogue&&sceneCtx===offerScene&&state===owner&&epoch===runEpoch&&!p._exitBlocked)
-          saveActionProgress(false,'dialogueClosed');
+        saveResult('dialogueClosed');
       })!==false)accept();return} // 只有玩家点「结束对话」才结算收场
       if(gift||perf){
         this.displayInteraction(p,gift,perf);
@@ -8569,7 +8581,9 @@ const Game={
             this.followSceneSpeaker(p,parts);
             this.sceneDepart(sc,parts);
           }
-          if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,offerScene,{review:rows});
+          if(taskEnabled)this.dialogueTaskResult(p,taskEntries,choice,offerScene,{review:rows,deferSave:true});
+          if(perf?.posted&&dialogueActiveScene(offerScene))offerScene.postedInteraction=true;
+          saveResult();
           this.renderSceneOpts(sopts);
           this.scrollChatEnd();
         })!==false)accept();
@@ -8600,7 +8614,8 @@ const Game={
         phase='EVENT_CHOICE';
         if(settleAtXun(()=>{
           this.settleSceneItemReview(p,sceneCtx,items,rows);
-          return this.dialogueTaskResult(p,taskEntries,choice,sceneCtx);
+          this.dialogueTaskResult(p,taskEntries,choice,sceneCtx,{deferSave:true});
+          saveResult();
         })===false)return;
       }
       if(sceneCtx!==offerScene||offerScene.courtMove&&this.showCourtEnding())return;

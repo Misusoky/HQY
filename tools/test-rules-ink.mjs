@@ -430,3 +430,134 @@ test('夜话中途失去原件不采用旧回包。写入当前档后自动档�
     assert.equal(run('chamberCurrent().step'),saved?3:2);
   }
 });
+
+function observeWrites(f,mode){
+  f.run(`saveActionProgress(true);
+    const initial=localStorage.getItem(SV.cur);
+    const put=localStorage.setItem,writes=[];
+    localStorage.setItem=(k,v)=>{
+      if(k===SV.cur||k===SV.auto)writes.push(k);
+      if(k===SV.cur&&${mode==='failed'}||k===SV.auto&&${mode==='backup'})throw Error('空间不足');
+      put(k,v);
+    };
+    const reloadProgress=()=>{cancelInFlight();sceneCtx=null;state=normalizeState(loadCurrent().state);Game.retry()};`);
+}
+function checkWrites(f,mode){
+  const {run,json}=f;
+  assert.deepEqual(json('writes'),json(mode==='failed'?'[SV.cur]':'[SV.cur,SV.auto]'),mode);
+  assert.equal(run('localStorage.getItem(SV.cur)===initial'),mode==='failed',mode);
+  assert.equal(run('localStorage.getItem(SV.auto)===initial'),mode!=='saved',mode);
+  assert.equal(run("notices.some(x=>x.includes('存档失败'))"),mode!=='saved',mode);
+  run('localStorage.setItem=put');
+}
+test('当面付款和收场补记只在同轮结清后写一次。当前档失败不扣墨、不再重试，副本失败可读回已交的银两',async()=>{
+  for(const end of [false,true])for(const mode of ['failed','backup','saved']){
+    const f=invoiceTalk(),{run,json,answer,reply,blank,receipt,calls,payments}=f;
+    run(`UI.renderTurnCard=UI.syncGlobalBar=()=>{};
+      const closeScene=()=>Game.requestScene('结束本场','','',true,false,true);`);
+    if(end)run("sceneCtx.lines.push({who:'npc',name:id,text:'两两银子我已经收好。'});sceneCtx.dialogueAction=true");
+    observeWrites(f,mode);
+    const pending=run(end?'closeScene()':'start()');
+    if(end)reply({dialogueCheck:'action',scene:{state:'resolve',who:f.who},narrative:'你走出正殿。'});
+    else answer();
+    await drain();
+    assert.equal(calls.length,2,mode+JSON.stringify(json('[errors,notices]')));
+    assert.deepEqual(json('writes'),[]);
+    reply({...blank(),payments:[{status:'paid',line:'L2',basis:'L1',target:'recipient',amount:2,gift:true}]});
+    await pending;await drain();
+    assert.deepEqual(json('errors'),[],mode);
+    assert.deepEqual(json('stats()'),[10,5,0],mode);
+    checkWrites(f,mode);
+    assert.deepEqual(payments,mode==='failed'?[]:[receipt(1),receipt(0)],mode);
+    run('Game.retry();reloadProgress();reloadProgress()');
+    assert.equal(calls.length,2);
+    assert.equal(run('state.protagonist.silver'),mode==='failed'?12:10);
+    assert.equal(run('state.npcs[id].silver'),mode==='failed'?3:5);
+  }
+});
+
+test('单独献艺不必等到收场才保存。互动与对白复核同批提交，重载后作品次数和精力同步',async()=>{
+  for(const mode of ['failed','backup','saved']){
+    const f=invoiceTalk(),{run,json,calls,payments,answer,reply,receipt,blank}=f;
+    run(`const pc={skill:'琴',id:'p1',name:'旧曲',mastery:30,perfCount:1};
+      state.repertoire=[pc];state.energy=60;state.protagonist.skills.琴=60;
+      UI.hideBusy=Game.renderActChip=()=>{};
+      const cost=focusEnergyCost('献艺');sceneCtx.lines=[];
+      const perform=()=>Game.scenePerform(pc,'请听这一曲。');`);
+    observeWrites(f,mode);
+    const pending=run('perform()');
+    answer('这末一句倒是合我的意。');
+    await drain();
+    assert.equal(calls.length,2,JSON.stringify(json('[errors,notices]')));
+    assert.deepEqual(json('writes'),[]);
+    reply(blank());
+    await pending;await drain();
+    assert.deepEqual(json('errors'),[],mode);
+    assert.deepEqual(json('[state.energy,pc.perfCount,!!sceneCtx.confirmedDialogue]'),[60-run('cost'),2,false],mode);
+    checkWrites(f,mode);
+    assert.deepEqual(payments,mode==='failed'?[]:[receipt(1),receipt(0)],mode);
+    run('Game.retry();reloadProgress();reloadProgress()');
+    assert.equal(calls.length,2);
+    assert.deepEqual(json('[state.energy,state.repertoire[0].perfCount]'),mode==='failed'?[60,1]:[60-run('cost'),2],mode);
+  }
+});
+
+test('普通会面同一轮核对赠物与银两，当前档保存失败也不重复交出，副本失效按当前档还原',async()=>{
+  for(const mode of ['failed','backup','saved']){
+    const f=invoiceTalk(),{run,json,calls,who,reply,blank,receipt,payments}=f;
+    run(`state.inventory=[{kind:'首饰',name:'灰玉环',count:3}];sceneCtx.lines=[];
+      UI.hideBusy=Game.renderActChip=()=>{};`);
+    observeWrites(f,mode);
+    const pending=run("Game.giftItem(0,'一枚玉环和两两银子，都给你。')");
+    reply({itemOutcome:'gifted',dialogueCheck:'action',scene:{state:'ongoing',who,listeners:[who],
+      parts:[{type:'say',who,to:'player',text:'钱和环我都收下了。'}]}});
+    await drain();
+    assert.equal(calls.length,2,mode+JSON.stringify(json('[errors,notices]')));
+    const data=JSON.parse(calls[1].form.messages.at(-1).content),selected=data.selections[0];
+    const paid={status:'paid',basis:selected.line,line:data.rows.at(-1).line,target:'recipient',amount:2,gift:true};
+    const offer={item:'灰玉环',count:1,id:selected.id,recipient:who,line:selected.line,answerLine:paid.line,status:'accepted',gift:true};
+    reply({...blank(),payments:[paid],playerItemTransfers:[offer,offer]});
+    await pending;await drain();
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('[state.inventory[0].count, ...stats()]'),[2,10,5,0]);
+    checkWrites(f,mode);
+    assert.deepEqual(payments,mode==='failed'?[]:[receipt(1),receipt(0)]);
+    run('Game.retry();reloadProgress();reloadProgress()');
+    assert.equal(calls.length,2);
+    assert.deepEqual(json('[state.inventory[0].count,state.protagonist.silver,state.npcs[id].silver]'),
+      mode==='failed'?[3,12,3]:[2,10,5],mode);
+  }
+});
+
+test('信物知情、遗失和销毁单独发生也要立刻保存，向第三人说话不能补证',async()=>{
+  for(const status of ['informed','other','lost','destroyed']){
+    const f=invoiceTalk(),{run,json,calls,reply,blank,who}=f;
+    const tell=['informed','other'].includes(status);
+    const said=tell?'这件首饰是她送我的。':status==='lost'?'（垂手时遗落了玉簪）':'（把手中玉簪折断）';
+    run(`const it={name:'玉簪',count:1,kind:'首饰'};
+      state.npcs[other].known=true;sceneCtx.cast.push(other);
+      Keepsakes.receive(state,it,{npc:other});state.inventory=[it];
+      const choice=${JSON.stringify(said)};sceneCtx.lines[0].text=choice;
+      const giveInfo=()=>Game.requestScene(choice,choice,MAX_OUTPUT_TOKENS,true,true);`);
+    observeWrites(f,'saved');
+    const pending=run('giveInfo()'),source=run('other');
+    const parts=tell?[{type:'say',who,to:status==='other'?source:'player',text:'原是她送的。'}]:
+      [{type:'narr',text:status==='lost'?'玉簪滚落深井。':'玉簪断成两截。'},{type:'say',who,to:'player',text:'可惜了。'}];
+    reply({dialogueCheck:'action',scene:{state:'ongoing',who,listeners:[who],parts}});
+    await drain();
+    assert.equal(calls.length,2,JSON.stringify(json('[errors,notices]')));
+    const reported={item:'玉簪',id:'I1',count:1,recipient:who,line:'L1',answerLine:'L2',status:tell?'informed':status,giver:source};
+    reply({...blank(),keepsakeKnowledge:tell?[{pieceId:'K1',giver:source,listener:who,basis:'L1',line:'L2'}]:[],
+      playerItemTransfers:[reported]});
+    await pending;await drain();
+    assert.deepEqual(json('errors'),[],status);
+    if(status!=='other')checkWrites(f,'saved');
+    run('Game.retry();reloadProgress();reloadProgress()');
+    assert.equal(calls.length,2);
+    const rec=json('state.keepsakeBook.records[0]');
+    assert.equal(rec.owner,tell?'player':status,status);
+    assert.equal(run('state.inventory.length'),Number(tell));
+    assert.deepEqual(rec.known,status==='informed'?[source,who]:[source],status);
+    assert.equal(rec.reports?.length||0,Number(status==='informed'));
+  }
+});
