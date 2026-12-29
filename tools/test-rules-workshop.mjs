@@ -141,3 +141,15 @@ test('读档放弃旧制作，不关新档小游戏或遮罩，不留重试。�
     assert.deepEqual(json("[phase,errors.length,lastRequest]"),['FOCUS_SELECT',0,null]);
   }
 });
+
+test('手作与厨房只由现物决定使用与典卖，回包不另授功效和价格',()=>{
+  const {run,json}=kitchen();
+  run(`const foreign={usable:true,pawnable:false,effect:'一用便得宠',craftValue:8888,hiddenFormula:'medicine'};
+    const data=Craft.validate(sew).data;
+    const parsed=craftAssignOutcome(Craft.parse(JSON.stringify({...made,...foreign}),data),state,()=>0,()=>0,data.materials);
+    const now=craftCommit(data,parsed,state);
+    const dish=cookParse(JSON.stringify({...food,...foreign,usable:false}),{materials:[]})`);
+  assert.doesNotMatch(run("CRAFT_SYSTEM+COOK_SYSTEM"),/pawnable|usable/);
+  assert.deepEqual(json('[now.usable,now.pawnable,!!now.hiddenFormula,now.craftValue===8888,dish.usable,dish.pawnable]'),[false,true,false,false,true,true]);
+  assert.doesNotMatch(run('now.effect'),/一用便得宠/);
+});

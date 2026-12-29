@@ -5373,9 +5373,7 @@ function dialogueQuantity(v){
   return Number.isSafeInteger(count)&&count>0?count:0;
 }
 function dialogueTransferable(it,count=1){
-  return !!it&&(!it.pieceId||it.count===1)&&!it.plotId&&!it.equipped&&!it.pawned&&!it.durable&&!it.rankGift&&!it.heqinRelic&&!it.hiddenFormula&&
-    !['出宫腰牌','易容膏',HEQIN_SECRET_ITEM].includes(it.name)&&!Object.values(RANK_GIFTS).some(g=>g.name===it.name)&&
-    Number.isSafeInteger(count)&&count>0&&Number.isSafeInteger(Number(it.count))&&it.count>=count&&giftAllowed(it);
+  return Number.isSafeInteger(count)&&count>0&&giftAllowed(it)&&it.count>=count;
 }
 function normalizeProxyGift(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
@@ -5791,6 +5789,9 @@ const giftByRank=new Map(Object.entries(RANK_GRADE).flatMap(([id,grade])=>
 function rankGiftOf(item){
   const gift=RANK_GIFTS[item?.rankGift];
   return gift?.hair&&gift.name===item.name&&item.src==='御赐'&&!item.crafted?gift:null;
+}
+function holdsRankGift(s,gift){
+  return !!gift&&s?.inventory?.some(it=>rankGiftOf(it)===gift&&Number(it.count)>0);
 }
 function rankOrnament(gift,occasion){
   return {name:gift.name,rankGift:gift.grade,kind:'首饰',count:1,description:gift.desc,
@@ -12101,14 +12102,10 @@ function dialogueGiftPromises(s,scene,raw,rows){
   return out;
 }
 function deliverDialogueGift(s,id,stock,promised=true,quantity=1,evidence={}){
-  const src=npcLifeName(id,s)+'赠';
+  const imperial=isEmperorInSave(s,id),src=imperial?'御赐':npcLifeName(id,s)+'赠';
   const item={...stock,count:quantity,src,note:src+(promised?' · 依约送来':' · 当面收下')};
-  if(stock.kind==='首饰'||stock.kind==='妆品'){
-    const imperial=isEmperorInSave(s,id);
-    item.src=imperial?'御赐':item.src;
-    item.note=item.src+(promised?' · 依约送来':' · 当面收下');
-    item.pawnable=!imperial;
-  }
+  if(imperial)item.pawnable=false;
+  else if((stock.kind==='首饰'||stock.kind==='妆品')&&stock.pawnable!==false)item.pawnable=true;
   if(!Array.isArray(s.inventory))s.inventory=[];
   if(s!==state)return false;
   const count=()=>s.inventory.reduce((n,x)=>n+(x.name===item.name?Number(x.count)||0:0),0);
@@ -19756,10 +19753,9 @@ const COOK_SYSTEM=[
 '- tasteTags：从「甜口、咸鲜、清淡、酸甜、茶香、酥脆」按成菜实际口感选一至两项；都不合就留空，黑暗料理必须空。不要从菜名猜；茶香须真有茶的风味，酥脆须真有脆口。',
 '- description：一句，不超过 50 字，写色香味形，不写数值。',
 '- effect：一句，不超过 80 字，只写吃下去的口感与身体反应，不写具体数值（数值由前端结算）。正常菜可写“暖胃”“唇齿留香”；黑暗料理可写“腹中翻搅”“一时竟觉神清气爽”这类两可的话。',
-'- usable：true；pawnable：true（寻常吃食可典卖）。',
 '- dark：true 或 false。',
 '【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
-'{"name":"","quality":"精巧","traits":["鲜香","温补"],"tasteTags":["咸鲜"],"description":"","effect":"","dark":false,"usable":true,"pawnable":true}'
+'{"name":"","quality":"精巧","traits":["鲜香","温补"],"tasteTags":["咸鲜"],"description":"","effect":"","dark":false}'
 ].join('\n');
 const CRAFT_SYSTEM=[
 '你是文字游戏《红墙引》的手作裁定器。玩家在架空盛唐后宫里，用材料和精力亲手做一件东西，也可以另写一句“灵感”。你只负责裁定成品，不推进剧情、不结算剧情、不输出解释。',
@@ -19776,10 +19772,9 @@ const CRAFT_SYSTEM=[
 '- category 跟随输入 kind。form 只写实际形制，绣可用荷包、扇套、帕，香可用香饼、香丸、香片，药可用丸、散。无对应形制留空。名字由程序按形制定稿。',
 '- traits：1—3 项，每项 2—6 个汉字，只写风格、纹样、色泽、质地或香调。成品确实有相应风格时，风格词优先用「素净、疏朗、华贵、端正、古朴、灵动、温润、明快、典雅」中的一项，不合适就不加。',
 '- description：一句，不超过 50 字，只写形貌。',
-'- effect：空字符串。不要编造功效、使用结果、药方或数值，效用由游戏另行决定。',
-'- pawnable：能否典卖；御赐、禁物、信物、剧毒之物为 false，寻常手作为 true。',
+'只写成品，不编造身世、御赐、药方或禁物；功效和典卖由游戏核定。',
 '【输出】只输出一个 JSON 对象，不要 markdown、不要解释、不要多余字段。格式：',
-'{"name":"","category":"绣","form":"帕","quality":"精巧","traits":["典雅"],"description":"","effect":"","pawnable":true}'
+'{"name":"","category":"绣","form":"帕","quality":"精巧","traits":["典雅"],"description":""}'
 ].join('\n');
 
 function craftPushItemTo(s,item){ // 不依赖全局 state 的入库：供旧档迁移补入门材料
@@ -20022,9 +20017,6 @@ function craftFallbackDescription(category,traits){
   const noun=category==='绣'?'针线':(category==='香'?'香物':(category==='药'?'丸散':'手作'));
   return '一件'+t+'的'+noun+'，看得出是你亲手做的。';
 }
-function craftFallbackEffect(traits){
-  return '使用后显出「'+traits.join('、')+'」的性情，具体效用随情境而定。';
-}
 function craftParse(raw,data){
   const obj=craftParseJson(raw);
   const name=craftCleanText(obj.name,12);
@@ -20033,10 +20025,7 @@ function craftParse(raw,data){
   const quality=craftCapQuality(craftNormalizeQuality(obj.quality),category);
   const traits=craftNormalizeTraits(obj.traits);
   const description=craftCleanText(obj.description,60)||craftFallbackDescription(category,traits);
-  const effect=craftCleanText(obj.effect||obj.useEffect||obj.use,100)||craftFallbackEffect(traits);
-  const usable=obj.usable!==false;
-  const pawnable=obj.pawnable!==false;
-  return {name,category,form:obj.form,quality,traits,description,effect,usable,pawnable};
+  return {name,category,form:obj.form,quality,traits,description,usable:false,pawnable:true};
 }
 function craftMaterialValue(mats){ // 料钱：按材料品级与份数折算
   return (mats||[]).reduce((a,m)=>{
@@ -20452,9 +20441,8 @@ function cookParse(raw,data){
   // 早期接口未返回 dark 时只兼容原有完整标签。明确为正常的菜式不因「无腥气」等描述改判。
   const dark=obj.dark??traits.some(t=>['焦糊','腥气','馊','苦涩','怪味','夹生'].includes(t));
   const quality=cookCapQuality(craftNormalizeQuality(obj.quality),data.cook?.skill,data.cook?.specialist&&!dark?1:0);
-  const usable=obj.usable!==false;
-  const pawnable=obj.pawnable!==false;
-  return {name,quality,traits,tasteTags:foodTasteTags({cook:true,dark,tasteTags:obj.tasteTags,traits}),description,effect,dark,usable,pawnable};
+  return {name,quality,traits,tasteTags:foodTasteTags({cook:true,dark,tasteTags:obj.tasteTags,traits}),description,effect,dark,
+    usable:true,pawnable:true};
 }
 function cookValueParts(parsed,data){ // 菜的估价与精力回补：品质、投入精力、食材三者一起算
   const matValue=craftMaterialValue(data.materials);
@@ -21814,10 +21802,14 @@ function marketFinish(it,ym){
   }
   return it;
 }
+// 可在行事中领取的普通材料和采买名录共用取料资格。市集另有门类与品级限制。
+function publicMaterial(name,meta){
+  return !!meta&&!stockRestriction({name,mat:true,matKind:meta.kind,matTags:meta.tags})&&
+    !HIDDEN_FORMULAS.some(f=>f.material===name||f.products.some(x=>x.name===name));
+}
 function marketMaterials(ym,scope=''){
-  const restricted=new Set(HIDDEN_FORMULAS.map(f=>f.material));
   const eligible=Object.entries(CRAFT_MATERIALS).filter(([name,m])=>Object.hasOwn(MARKET_MAT_DISPLAY,m.kind)&&
-    !restricted.has(name)&&m.tier<4&&!/(?:毒|禁物|御赐|不可轻动)/.test((m.tags||[]).join(' ')));
+    m.tier<4&&publicMaterial(name,m));
   return Object.keys(MARKET_MAT_DISPLAY).flatMap(kind=>{
     const stock=marketShuffle(eligible.filter(([,m])=>m.kind===kind),ym+'@'+scope+'@'+kind).slice(0,5);
     return stock.map(([name,m])=>marketFinish({name,kind:MARKET_MAT_DISPLAY[kind],mat:true,matKind:kind,matTier:m.tier,

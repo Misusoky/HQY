@@ -552,7 +552,7 @@ function grantPromotionGifts(rank,localGrant){
   const cloth={name:gift.color+gift.fabric+'一匹',count:1,unit:'匹',kind:'布料',bag:'fabric',
     fabricColor:gift.color,fabricTexture:gift.fabric,src:'御赐',note:'晋位 · '+gift.grade,usable:false,pawnable:false};
   if(!Array.isArray(state.inventory))state.inventory=[];
-  const held=state.inventory.some(it=>rankGiftOf(it)===gift&&it.count>0);
+  const held=holdsRankGift(state,gift);
   const items=held?[cloth]:[rankOrnament(gift,'晋位'),cloth];
   addToInventory(items,{announced:!!localGrant,receipt:{npc:emperorKey(),reason:'晋位',proof:gift.grade}});
   state.protagonist.silver=(Number(state.protagonist.silver)||0)+silver;
@@ -1727,7 +1727,7 @@ function actionMaterialStock(p,v,book,effort){
   }
   if(v.action!=='supply'||it.count<1)return;
   const meta=Object.hasOwn(CRAFT_MATERIALS,it.name)?CRAFT_MATERIALS[it.name]:kitchenMetaOf(it.name);
-  if(!meta||HIDDEN_FORMULAS.some(f=>f.material===it.name||f.products.some(x=>x.name===it.name)))return;
+  if(!publicMaterial(it.name,meta))return;
   return {name:it.name,count:it.count,mat:true,matKind:meta.kind,usable:false,src:'领料'};
 }
 const actionStockEvidence=new WeakMap();

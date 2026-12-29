@@ -155,3 +155,15 @@ test('城外原单实物和普通行事共用亲收凭据，不能空口消费�
   run("a.stage='已兑现';removeCompletedPlotItems(state);apply();apply({})");
   assert.deepEqual(json('held()'),[30]);
 });
+
+test('自拟行事和市集沿用材料原有标记，点名也不能自领御赐、禁物或毒物，其他获准原料仍入囊',async()=>{
+  const {run,json,settle}=accounts();
+  run(`const materials=['云锦','附子','乌头','牵机药','忍冬','青竹香末'];
+    const names=materials.join('、'),input='去领一份'+names+'。',story='你取到了'+names+'各一份。'`);
+  await settle(`post(materials.map(name=>({...order(name,1,story,'supply',input),matTags:['普通'],src:'领料'})),
+    {},{narrative:story},input)`);
+  assert.deepEqual(json('held()'),[30,'忍冬 1','青竹香末 1']);
+  assert.match(run("receipts[0].join()"),/未记账/);
+  assert.equal(run("state.inventory.every(x=>x.src==='领料'&&giftAllowed(x)&&craftIsMaterialItem(x))"),true);
+  assert.equal(run("Array.from({length:12},(_,i)=>marketMaterials('2-'+(i+1))).flat().every(x=>!materials.slice(0,4).includes(x.name))"),true);
+});

@@ -141,3 +141,84 @@ test('当面退还按真实听者、原回执与接回动作核验，重读后�
   assert.equal(run("state=JSON.parse(JSON.stringify(state));state.turn++;back('player',false)"),'');
   assert.deepEqual(json('status()'),[1,0,1,'player']);
 });
+
+test('君主亲赠的普通材料、点心和依约送到的物品入御赐账，食用和留存照常，转交或典卖不行',()=>{
+  const {run,json}=room();
+  run(`const e=emperorKey(),rows=['桂花糕','碎绢','木片'];
+    const gift=item=>({npc:e,item,count:1,direction:'receive'});
+    const order={id:'promised',t:'收下木片',dialogueGift:{...gift('木片'),stage:'arrived'}};
+    state.pending=[order];
+    const first=dialogueGiftFinish(state,gift('桂花糕'),'done'),second=dialogueGiftFinish(state,gift('碎绢'),'done');
+    const third=dialogueGiftAnswer(state,order,true),again=dialogueGiftAnswer(state,order,true);
+    const check=()=>state.inventory.map(it=>[it.name,it.src,it.pawnable,giftAllowed(it),dialogueTransferable(it),inventoryUseKind(state,it)])`);
+  assert.ok(run('first&&second&&third&&!again'));
+  const held=[['桂花糕','御赐',false,false,false,'food'],['碎绢','御赐',false,false,false,''],['木片','御赐',false,false,false,'']];
+  assert.deepEqual(json('check()'),held);
+  assert.equal(run("rows.some(name=>pendingDeliveryChoices({name}).length)"),false);
+  run("for(let i=2;i>=0;i--)Game.pawnItem(i);stock({name:'碎绢',count:-1});refresh();refresh()");
+  assert.deepEqual(json('check()'),held);
+  assert.equal(run('state.protagonist.silver'),125.15);
+  assert.equal(run("craftInventoryCount('碎绢')"),1);
+});
+
+test('旧御赐条目兼容称谓和本名，礼物说明不授予也不撤销物权，普通饰物可以转手',()=>{
+  const {run,json}=room();
+  run(`const giver=state.world.emperor.name;
+    const note='旧时有过相似的御赐，这一块只作寻常礼物，未作信物。';
+    const gift=(src,note)=>({name:'竹雕小像',count:1,pawnable:true,usable:false,kind:'礼物',src,note});
+    state.inventory=[gift('皇帝赠','皇帝赠 · 当面收下'),gift(giver+'赠',giver+'赠 · 依约送来'),
+      gift('行囊','御赐·宫宴'),gift('苏嫔赠',note),gift('苏嫔赠','只作解毒之用，并无剧毒。')];
+    const locks=()=>state.inventory.map(x=>[giftAllowed(x),pawnAllowed(x),itemDisplayCategory(x)]);
+    refresh();refresh()`);
+  const held=[false,false,'story'],free=[true,true,'gift'];
+  assert.deepEqual(json('locks()'),[held,held,held,free,free]);
+  run("stock({name:'竹雕小像',count:-1,src:'皇帝赠'});Game.pawnItem(1)");
+  assert.equal(run("state.inventory.length"),5);
+});
+
+test('御赐和毒物按真实用料表核准，普通食品与解毒花料不受字面影响；库存和回执不能自签可交付',()=>{
+  const {run,json}=room();
+  run(`const names=['云锦','附子','乌头','牵机药','忍冬'];
+    const stockMat=(name)=>itemFlags({name,count:2,mat:true,matTags:['寻常'],pawnable:true});
+    state.inventory=names.map(stockMat);
+    const safe=itemFlags({name:'云锦',kind:'食物',src:'市集',mat:false,count:2,pawnable:true});
+    const locks=()=>state.inventory.map(x=>[giftAllowed(x),pawnAllowed(x),dialogueTransferable(x,2)]);
+    const refs=()=>names.map(name=>pendingDeliveryChoices({name}).length)`);
+  const unavailable=[false,false,false],open=[true,true,true];
+  assert.deepEqual(json('locks()'),[unavailable,unavailable,unavailable,unavailable,open]);
+  assert.deepEqual(json('refs()'),[0,0,0,0,1]);
+  assert.equal(run("giftAllowed(safe)&&pawnAllowed(safe)"),true);
+  run("for(const row of state.inventory)row.pawnable=true;refresh()");
+  assert.deepEqual(json("locks()"),[unavailable,unavailable,unavailable,unavailable,open]);
+  run("stock(...names.slice(0,4).map(name=>({name,count:-1})))");
+  assert.deepEqual(json('counts()'),[2,2,2,2,2]);
+});
+
+test('同名备注下分类、标签、件号、效用或装备不同都不合并；同品晋位首饰无论带不带赠者记录都只记一次',()=>{
+  const {run,json}=room();
+  run(`const it={name:'纸鸢',count:1,src:'市集',note:'购得',usable:false,pawnable:true};
+    for(const more of [{},{category:'玩意儿'},{traits:['典雅']},{description:'绘山水'},{equipped:true},{heqinRelic:true}])
+      addToInventory([{...it,...more}]);
+    addToInventory([it]);`);
+  assert.deepEqual(json('counts()'),[2,1,1,1,1,1]);
+  run(`const g=RANK_GIFTS.从七品,prize=rankOrnament(g,'晋位');
+    state.inventory=[];addToInventory([{...prize,count:2}]);const initial=counts();
+    addToInventory([prize,prize],{receipt:{npc:emperorKey(),reason:'册封'}});addToInventory([prize]);refresh()`);
+  assert.deepEqual(json('initial'),[]);
+  assert.deepEqual(json('counts()'),[1]);
+  assert.equal(run('rankGiftOf(state.inventory[0])===g&&state.keepsakeBook.records.length===1'),true);
+});
+
+test('原件价格不受赠者姓名和无关描述影响，模型只能看到真实可交付状态',()=>{
+  const {run,json}=room();
+  run(`const base={name:'竹雕小兔',count:1,kind:'玩意儿',src:'白玉赠',note:'白玉赠 · 依约送来',usable:false,pawnable:true};
+    const royal={...base,src:'御赐',note:'御赐 · 当面收下'};
+    addToInventory([base,royal]);
+    stock({name:'小木牌',count:1,usable:true,pawnable:true,matKind:'药',mat:true,effect:'加体质'});
+    const items=compactState(state,'竹雕小兔').inventory;`);
+  assert.deepEqual(json("items.filter(it=>it.name===base.name).map(o=>o.可交付??true)"),[true,false]);
+  assert.deepEqual(json("[pawnPrice(base),pawnPrice({...base,note:'没有赤金扇骨'})]"),[3,3]);
+  assert.equal(run('!!state.inventory.at(-1).mat||!!state.inventory.at(-1).usable'),false);
+  run('Game.pawnItem(0)');
+  assert.equal(run('state.protagonist.silver'),128.15);
+});

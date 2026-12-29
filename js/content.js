@@ -992,7 +992,7 @@ const TURN_CORE = [
 '【时间与权限】'+CALENDAR_RULE+'同旬可有多次行动。时间、精力、俸禄、份例、积分、商品、技艺修习、孕产、皇嗣成长、妃嫔名册与升降由游戏管，已经落账不重复。没有本轮明确的议位授权不改位份。短暂外出不改 location，宫外照本轮指令。',
 '【格式】{"narrative":"正文","haremNews":"","changes":[],"hasEvent":false,"options":[],"statePatch":{"log":"一句摘要"}}。正文必填字符串，例行≤70字、日常≤120字、重大≤'+NARRATIVE_LIMIT+'字，不用 emoji。haremNews 仅写可感知动态，传闻标明。changes 和 todo 留空，变化与待办由游戏按实账显示。无选择时直接结算。statePatch 只写真变化，用点号路径和变动后总值，例如 "protagonist.silver"、"protagonist.attributes.体质"、"relationships.称谓.value"。不复写存档。',
 '【数值】普通±1—5，重大±5—20须有铺垫，忌惮只随大事变。不开场且本轮确有主收益或损伤才报顶层 actionGrowth={kind,done:true,quote,skill?}。quote 照抄正文完整事实句。kind 选静养、强身（仅长期锻炼，气血与根基由游戏结算）、习艺（skill 填日常艺名，只增已习一艺，满百至多+1）、养颜、受伤或大事。后四类对应才艺、外貌、体质减损或忌惮的新值写入 statePatch。费用和专门动作不重结。',
-'【物品】银两、买卖、份例、使用道具、赠受与代递各有专账，勿改余额或代领。只在当次实际收到原单凭物，或独自行事确已领用材料时写 statePatch["inventory.add"] 数组 [{action,stage:"done",name,count,evidence}]，每物一项。evidence 逐字引完整当轮旁白句或已演动作，点明原名及数量。原单凭物 action 为 plot，另填在办 plotId，仅一件。未开场按玩家点名领料 supply 正数、耗材 consume 负数，另填 request 照抄完整行事原文，耗材按库存给 src、note 分清原件。开场、传闻、询问、改口未办或旧事不记，库存省略不等于丢失。'
+'【物品】银两、买卖、份例、使用道具、赠受与代递各有专账，勿改余额或代领。只在当次实际收到原单凭物，或独自行事确已领用材料时写 statePatch["inventory.add"] 数组 [{action,stage:"done",name,count,evidence}]，每物一项。evidence 逐字引完整当轮旁白句或已演动作，点明原名及数量。原单凭物 action 为 plot，另填在办 plotId，仅一件。未开场按玩家点名领普通材料 supply 正数、耗材 consume 负数。御赐、毒物和禁物不走领料，另填 request 照抄完整行事原文，耗材按库存给 src、note 分清原件。开场、传闻、询问、改口未办或旧事不记，库存省略不等于丢失。'
 ].join('\n');
 const TURN_CAST = [
 '【人物】npcs 键为稳定称谓，回写用键，正文用当前 name 与 rank。妃嫔及本宫宫人只取名册，不新造姓名位份。实际册命品阶决定礼数，位号不能作自称。',
