@@ -244,3 +244,69 @@ test('逼险要先有旧害和深怨。具体险情按实作种类结算，提�
   assert.match(run('file().trail.at(-1).impact'),/等到天黑/);
   assert.deepEqual(json('[file().hazard.victim===b,!!state.npcs[b].dead,courtCaseReferences(file())]'),[true,false,true]);
 });
+
+function localMatter(){
+  const f=palace();
+  f.run(`state.factions=[];state.heirs=[];
+    for(const id of [a,b]){
+      const n=state.npcs[id];n.lifeArc={};n.hidden={aimTags:[]};n.faction='';n.favor=0;
+      state.relationships[id]={type:'好感',value:id===a?-8:0};
+    }
+    const d=docket(),pair=d.pairs[0];pair.moves=['设局'];
+    const subject=()=>courtInterest(pair);
+    const begin=()=>{
+      const p=courtLocalPlan(d,null,'未取得回话'),c=courtOpenPlan(d,p);
+      courtMoveOutcome(c,p,5);
+      c.trail.push({turn:state.turn,heard:state.turn,move:'sponsor',opposed:a,recipient:b,fact:'你在场替人说了一句话。'});
+      return p;
+    };
+    const records=()=>[courtOpportunity(file()),courtProofCopy(file()),courtResponseSource(state,a)?.kind];
+    const reset=()=>book().currents=[];`);
+  return f;
+}
+
+test('本地起案沿用名册和机会分类，皇嗣名、派系名中的药食与印信不能加重处分或改成药案',()=>{
+  const {run,json}=localMatter();
+  run(`state.npcs[a].hidden.aimTags=['study'];
+    state.heirs=[{name:'药兰',age:5,gender:'皇女',mother:a}];
+    const p=begin();state.turn++;read()`);
+  assert.equal(run('file().item'),'药兰的荐师帖');
+  assert.equal(run('p.trick.key'),'跨名');
+  assert.deepEqual(json('records()'),['推举','副本','duty']);
+  run(`reset();state.heirs=[];state.npcs[a].faction='印信堂';state.npcs[a].hidden={aimTags:['family']};
+    state.npcs[a].lifeArc={};const first=subject();begin();state.turn++;read()`);
+  assert.equal(run('first.item'),'印信堂命妇名册');
+  assert.deepEqual(json('records()'),['省亲','副本','duty']);
+});
+
+test('差事按登记的载体留底。实物不能抽页，文书不能改匣，重读不改物件和案由',()=>{
+  const {run,json}=localMatter();
+  for(const [office,expected] of [
+    ['宫人教习',['推举','副本','steal']],['宴仪协理',['呈献','副本','music']],
+    ['苑囿照料',['呈献','验样图','steal']],['宫册校勘',['推举','副本','duty']],
+    ['祝仪筹备',['呈献','副本','duty']],['女学讲授',['推举','副本','duty']]
+  ]){
+    run(`reset();state.npcs[b].lifeArc={office:'${office}'};d.turn=state.turn;begin();state.turn++`);
+    assert.deepEqual(json('records()'),expected,office);
+    const item=run('file().item');
+    run('read()');
+    assert.equal(run('file().item'),item);
+    assert.deepEqual(json('records()'),expected,office);
+    const keys=json('Array.from({length:18},(_,i)=>courtLocalTrick({...pair,preference:{次序:i}},file(),B).key)');
+    assert.equal(keys.some(k=>expected[1]==='副本'?k==='易匣':['跨名','抽页'].includes(k)),false);
+  }
+});
+
+test('同案下一招沿用已核字段，文书样式的实物和带实物字样的文书不因本地回退而更换原件',()=>{
+  const {run,json}=localMatter();
+  run(`const follow=(item,itemKind)=>{
+    const c={actor:a,victim:b,stake:'谁能挑样',stakeKind:'挑样',itemKind,item,
+      moves:{},edge:[0,0],traces:[],trail:[],step:2};
+    const pick=move=>courtLocalPlan({...d,pairs:[{a,b,moves:[move]}]},c,'续招');
+    return [courtProofCopy(c),pick('设局').trick.key,pick('要挟').trick.key]
+  };`);
+  assert.deepEqual(json("follow('名册','实物')"),['验样图','易匣','推责']);
+  assert.equal(run("follow('印章','文书')[0]"),'副本');
+  assert.equal(run("follow('印章','文书')[2]"),'冒责');
+  assert.notEqual(run("follow('印章','文书')[1]"),'易匣');
+});

@@ -2365,56 +2365,58 @@ function checkCourtPlan(raw,d,c){
 function courtInterest(p){
   const a=state.npcs[p.a],b=state.npcs[p.b],older=courtCurrents().slice(-5);
   const options=[];
-  const add=(stake,item,priority=1)=>options.push({stake,item,priority});
+  // 本地起案在选材时就知道实物、名册和时辰。孩子、派系或当事人的名字不决定处分和留底方式。
+  const add=(stake,item,stakeKind,priority=1,{physical=false,roster=false,timed=false,motive='duty'}={})=>
+    options.push({stake,item,priority,stakeKind,itemKind:physical?'实物':'文书',localMatter:{roster,timed,motive}});
   const interests=npcInterests(state,p.a);
   // 重审只走 courtReviewable 的旧卷。输过一场可以结怨，但不另造一份翻案书。
   for(const id of [p.b,p.a]){
     const office=state.npcs[id].lifeArc?.office;
     const job={
-      宫人教习:['谁能举荐新学成的宫人去御前当值','试值名册'],
-      宴仪协理:['谁能在下一场宫宴领席献曲','排曲次册'],
-      苑囿照料:['谁能把亲自养的头一盆花送去御前','进花铜牌'],
-      宫册校勘:['谁来复核各宫轮值的次序','当值更簿'],
-      祝仪筹备:['谁能在祝仪上领头献礼','献礼次序图'],
-      女学讲授:['谁能替女学举荐下一位师傅','试讲名册']
+      宫人教习:['谁能举荐新学成的宫人去御前当值','试值名册','推举',2,{roster:true,timed:true,motive:'steal'}],
+      宴仪协理:['谁能在下一场宫宴领席献曲','排曲次册','呈献',2,{timed:true,motive:'music'}],
+      苑囿照料:['谁能把亲自养的头一盆花送去御前','进花铜牌','呈献',2,{physical:true,motive:'steal'}],
+      宫册校勘:['谁来复核各宫轮值的次序','当值更簿','推举',2,{timed:true}],
+      祝仪筹备:['谁能在祝仪上领头献礼','献礼次序图','呈献',2,{timed:true}],
+      女学讲授:['谁能替女学举荐下一位师傅','试讲名册','推举',2,{roster:true}]
     }[office];
-    if(job)add(...job,2);
-    else if(office)add(office+'由谁主持',office+'荐书',2);
+    if(job)add(...job);
+    else if(office)add(office+'由谁主持',office+'荐书','推举',2);
     for(const heir of courtChildren(id)){
       const age=heirAgeOf(heir);
       if(age<heirTeacherAge(HEIR_TEACHERS.scholar)||age>=18)continue;
       const care=interests.study||a.child&&b.child;
-      add('谁能为'+heir.name+'举荐老师',heir.name+'的荐师帖',care?2:1);
+      add('谁能为'+heir.name+'举荐老师',heir.name+'的荐师帖','推举',care?2:1,{roster:true});
     }
   }
   const faction=a.faction||b.faction,house=npcLifeName(p.b);
   // 从当事人的实际处境另找争点。这里不更换已定的掌宴人、班表或寝召。
   if(a.lifeArc?.office&&b.lifeArc?.office&&a.lifeArc.office!==b.lifeArc.office)
-    add('两处差事撞期，谁能先借到当值的人手','借班对牌');
+    add('两处差事撞期，谁能先借到当值的人手','借班对牌','借班',1,{physical:true,timed:true});
   const inReach=[a,b].some(n=>n.known&&n.profile?.traits?.length);
   if(inReach&&state.time?.month){
     const soon=festivalSoon(state.time);
     if(soon&&xunSerial(soon.time)-xunSerial(state.time)>=3&&xunSerial(soon.time)-xunSerial(state.time)<=6)
-      add(soon.fest.name+'前由谁先挑进献的花样','花样绢本');
+      add(soon.fest.name+'前由谁先挑进献的花样','花样绢本','挑样',1,{physical:true,timed:true});
     const diff=courtStanding(a.rank)-courtStanding(b.rank);
     if(Math.abs(diff)<=3&&a.favor>0&&b.favor>0)
-      add('两宫请安同到，往后由谁先到帘前回话','请安次序单');
+      add('两宫请安同到，往后由谁先到帘前回话','请安次序单','班次');
     if(Math.abs(diff)>=6&&courtTie(p.a,p.b)<0)
-      add('低位请托须经谁的手转呈御前','转呈腰牌');
+      add('低位请托须经谁的手转呈御前','转呈腰牌','转呈',1,{physical:true,motive:'steal'});
   }
   if(faction){
     const desire=(state.factions||[]).find(f=>!f.defunct&&f.name===faction)?.goal||'';
-    if(interests.family||/外|家|族|亲/.test(desire))add(faction+'母家入宫的资格',faction+'命妇名册',interests.family?2:1);
-    if(interests.study||/子|储|养|嗣|学/.test(desire))add('谁能替'+faction+'举荐女学师傅',faction+'保举状');
-    add('谁能代表'+faction+'在御前议事',faction+'联名帖',p.seeking?2:1);
+    if(interests.family||/外|家|族|亲/.test(desire))add(faction+'母家入宫的资格',faction+'命妇名册','省亲',interests.family?2:1,{roster:true});
+    if(interests.study||/子|储|养|嗣|学/.test(desire))add('谁能替'+faction+'举荐女学师傅',faction+'保举状','推举',1,{roster:true});
+    add('谁能代表'+faction+'在御前议事',faction+'联名帖','进言',p.seeking?2:1,{roster:true,motive:'steal'});
   }
-  if(recentCourtPromotion(b.lifeArc))add('谁来主持'+house+'晋位后的贺礼','贺仪礼单',2);
+  if(recentCourtPromotion(b.lifeArc))add('谁来主持'+house+'晋位后的贺礼','贺仪礼单','推举',2,{timed:true});
   if(Number(b.favor)>=40&&b.favor-(Number(a.favor)||0)>=15&&
       [a,b].some(n=>Object.entries(n.skills||{}).some(([skill,v])=>/琴|曲|歌|乐|箫|笛/.test(skill)&&Number(v)>=20)))
-    add('谁能在御前试新曲','点曲牙牌',1);
-  if(interests.silver)add('谁来核查'+house+'宫中的开支',house+'宫中总账');
-  add('谁来替'+house+'掌管宫务',house+'的荐书',0);
-  add('谁可以在御前代两宫陈情',npcLifeName(p.a)+'的请见帖',p.seeking?2:0);
+    add('谁能在御前试新曲','点曲牙牌','呈献',1,{physical:true,motive:'steal'});
+  if(interests.silver)add('谁来核查'+house+'宫中的开支',house+'宫中总账','其他');
+  add('谁来替'+house+'掌管宫务',house+'的荐书','其他',0);
+  add('谁可以在御前代两宫陈情',npcLifeName(p.a)+'的请见帖','进言',p.seeking?2:0,{timed:true,motive:'steal'});
   // 名字换了也可能还在反复争同一件事。备选项仍须出自这两宫，先让近期没反复争过的机会排在前面。
   const fresh=options.filter(t=>!older.some(x=>x.item===t.item||x.stake===t.stake));
   const sameUse=t=>older.slice(-2).some(x=>x.item&&x.item.endsWith(t.item.slice(-3)));
@@ -2430,8 +2432,8 @@ function courtInterest(p){
   const priority=Math.max(...unused.map(t=>t.priority));
   const urgent=unused.filter(t=>t.priority===priority);
   const offset=Object.values(p.preference||{}).reduce((sum,n)=>sum+(Number.isInteger(n)&&n>0&&n<22?n:0),0);
-  const {stake,item}=urgent[offset%urgent.length];
-  return {stake,item};
+  const {stake,item,itemKind,stakeKind,localMatter}=urgent[offset%urgent.length];
+  return {stake,item,itemKind,stakeKind,localMatter};
 }
 // 登记的实物未必是纸。器物和花木留图存样，不能像文书一样誊抄一份。
 function courtNeedsDrawing(c){
@@ -2444,11 +2446,14 @@ function courtNeedsDrawing(c){
 function courtProofCopy(c){return courtNeedsDrawing(c)?'验样图':'副本'}
 // 用排期已存的偏好选招。物件决定能动什么手脚，经手人才有可能发现那一处破绽。
 // 这里的依据、破绽、核对方式是同一件事。公报只写当时看得见的影响。
-function courtLocalTrick(pair,item,stake,target){
-  const physical=courtNeedsDrawing({item});
+function courtLocalTrick(pair,subject,target){
+  const {item,stake,stakeKind,localMatter}=subject;
+  const physical=courtNeedsDrawing(subject);
   const traits=npcTraits(state.npcs[pair.a]).join('');
-  const family=/举荐|荐师|教习|名册|名簿|宫人|保举|联名|师傅|学籍/.test(stake+item);
-  const rush=/宴|献|进见|请见|当值|召|时辰|问安|门禁|祝|礼|陈情|轮值/.test(stake+item);
+  const family=localMatter?localMatter.roster:stakeKind?stakeKind==='推举':
+    /举荐|荐师|教习|名册|名簿|宫人|保举|联名|师傅|学籍/.test(stake+item);
+  const rush=localMatter?localMatter.timed:stakeKind?['借班','班次','呈献','进言'].includes(stakeKind):
+    /宴|献|进见|请见|当值|召|时辰|问安|门禁|祝|礼|陈情|轮值/.test(stake+item);
   const bold=/果决|强势|好胜|骄矜/.test(traits);
   const methods=[];
   const add=(key,fit,act,sign,dispute,check)=>methods.push({key,fit,act,sign,dispute,check});
@@ -2505,7 +2510,7 @@ function courtPressure(c,pair,move,item,target,handler){
   const recent=courtCurrents().slice(-4).flatMap(x=>x.traces||[]).filter(t=>t.move===move).at(-1)?.tactic;
   if(c?.ally===pair.b)return {key:'逼退',act:'拿'+item+'上的经手记号要挟'+handler+'，若不撤回对'+target+'的支持，就说她早已偏袒一方',
     sign:'经手记号落在两宫起争执之前，旁注却硬说是事后补签',check:'按次序排开两宫递件的底签，核实最初经手的日子'};
-  if((higher(pair.w)||courtNeedsDrawing({item}))&&recent!=='推责')return {key:'推责',
+  if((higher(pair.w)||courtNeedsDrawing(c))&&recent!=='推责')return {key:'推责',
     act:'将'+item+'的封套扣在手里，暗示'+handler+'若肯缄口，便不追究封存不全的过失',
     sign:'封套的交接栏空着，里头的物件却已签收',check:'把封套的交接栏和原物签收的押记并排核过'};
   if(recent!=='冒责')return {key:'冒责',act:'把'+item+'迟送的责任推给'+handler+'，逼她改口，才肯交出按时送达的底签',
@@ -2583,8 +2588,8 @@ function courtLocalPlan(d,c,reason,subject){
     approached?target+'先亮了底，正好抢在她之前把'+item+'的来历说清':
     c?.firstSpeaker===pair.b?target+'已经先见了皇帝，得找一个能驳回她说法的凭据':
     c?(lead?'眼下还占着上风，得把有关'+item+'的说法坐实':'再不争取，御前就只会听到'+target+'的一面之词'):'要抢在'+target+'之前左右「'+stake+'」的结果';
-  const missing=c?.moves.destroy,solid=courtNeedsDrawing(c||{item});
-  const trick=move==='设局'?courtLocalTrick(pair,item,stake,target):courtPressure(c,pair,move,item,target,handler);
+  const matter=best.interest,missing=c?.moves.destroy,solid=courtNeedsDrawing(matter);
+  const trick=move==='设局'?courtLocalTrick(pair,matter,target):courtPressure(matter,pair,move,item,target,handler);
   const act={
     试探:'在呈词上先签了字，空出一栏，随'+item+'一并递给'+target+'，请她也签字',
     争取:missing?'将自己记得的经过写成呈词，恳请御前一并听取两宫的陈述':c?.firstSpeaker?'把'+item+'的来历逐条写明，请同'+target+'的呈词放在一处对读':
@@ -2601,7 +2606,8 @@ function courtLocalPlan(d,c,reason,subject){
     议和:c&&courtInvitation(c)?'在空着的一栏补上自己的名字，和'+target+'共同上呈':(missing?'':('交还'+item+'，'))+'请两宫撤回各自的呈词，免得再牵连旁人',
   }[move];
   const sign=trick?.sign||'';
-  return {pair,stake,item,move,why,act,seen:'',next:'',sign,trick,local:reason,adopted:!!subject,follow:best.follow};
+  return {pair,stake,item,move,why,act,seen:'',next:'',sign,trick,local:reason,adopted:!!subject,follow:best.follow,
+    ...(!c&&matter.localMatter?{itemKind:matter.itemKind,stakeKind:matter.stakeKind,localMatter:matter.localMatter}:{})};
 }
 function courtVoice(c,id){
   const n=state.npcs[id],i=courtSide(c,id);
@@ -2660,7 +2666,8 @@ function courtOpenPlan(d,p){
   const {a:actor,b:victim,reason,origin}=p.pair;
   const witness=p.pair.w;
   const c=courtNewStory('free',p.item,{actor,victim,witness,origin,stake:p.stake,item:p.item,reason,
-    ...(p.step?{stakeKind:p.step.stakeKind,itemKind:p.step.itemKind}:{}),
+    ...(p.step?{stakeKind:p.step.stakeKind,itemKind:p.step.itemKind}:
+      p.localMatter?{stakeKind:p.stakeKind,itemKind:p.itemKind,localMatter:p.localMatter}:{}),
     traces:[],edge:[0,0],step:0,limit:state.turn+5});
   // 这次交锋确实轮到她们才兑现。先前只答应说情，绝不据此捏造签名或证物。
   for(const r of courtOpeningAdvice(actor,victim,d.turn)){
@@ -7048,7 +7055,10 @@ function courtResponseSource(s,id){
     const slight=seen.findLast(t=>t.move==='sponsor'&&t.opposed===id);
     if(slight&&(layoutRelation(s,id).value<0||c.leader===slight.recipient||layoutDisposition(s.npcs[id]).bold)){
       const ally=layoutAllies(s,'player',id).includes(slight.recipient)?slight.recipient:null;
-      return {type:'插手',id:c.id,ref:'sponsor:'+c.id,ally,kind:ally?'divide':responseKind(c.stake)||'duty',context:slight.fact};
+      const motive=c.localMatter?.motive;
+      const kind=typeof motive==='string'&&Object.hasOwn(RESPONSE_CASES,motive)?motive:
+        c.stakeKind?(['转呈','进言'].includes(c.stakeKind)?'steal':'duty'):responseKind(c.stake)||'duty';
+      return {type:'插手',id:c.id,ref:'sponsor:'+c.id,ally,kind:ally?'divide':kind,context:slight.fact};
     }
     const opposed=seen.findLast(t=>t.recipient===id&&['silence','exposed'].includes(t.move));
     if(opposed)return {type:'插手',id:c.id,ref:'move:'+c.id+':'+opposed.turn,kind:'divide',
