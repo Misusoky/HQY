@@ -203,7 +203,7 @@ test('真实共寝才入侍寝账。含蓄转场后先存，等晨话时读档�
   assert.deepEqual(read('[state.pregnancy.startTurn,state.pregnancy.confirmTurn,state.pregnancy.confirmed]'),[20,21,false]);
   assert.equal(run("loadCurrent().state.bedchamber.active.phase"),'rest');
   assert.equal(run("loadCurrent().state.bedchamber.log[0].kind"),'me');
-  assert.match(run("n().lines.map(l=>l.text).join(' ')"),/帐帘垂下/);
+  assert.match(run("n().lines.map(l=>l.text).join(' ')"),/你与帝一同歇下。/);
   run("choose('accept');Game.restChamber('shared',step());Game.departChamber();reload()");
   assert.equal(run('n().phase'),'morning');
   release(morning('shared',null,{'emperor.privateMood':'过期内容'}));
