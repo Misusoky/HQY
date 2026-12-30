@@ -15,14 +15,15 @@ const GoPuzzle=(()=>{
   };
   const move=(puzzle,index)=>!Number.isInteger(index)||index<0||index>=size*size
     ||puzzle.black.includes(index)||puzzle.white.includes(index)?'occupied':index===puzzle.answer?'capture':'miss';
-  let previous=-1,played=0;
+
   function open(){
     const get=id=>document.getElementById(id);
     const modal=get('goPuzzle'),board=get('goBoard'),status=get('goStatus'),skip=get('goSkip'),cancel=get('goCancel'),title=get('goTitle');
     const abort=new AbortController(),before=document.activeElement;
     // 前三局只从单子题出题，之后所有题都可以出现。
-    const pool=layouts.map((_,i)=>i).filter(i=>i!==previous&&(played>=3||i<3));
-    const index=pool[Math.floor(Math.random()*pool.length)];
+    const easy=(state.miniCounts?.棋||0)<3;
+    const pool=layouts.map((_,i)=>i).filter(i=>!easy||i<3);
+    const index=miniCard('棋',pool,easy?0:3);
     const puzzle=pick(index);
     let resolve,timer,done=false,closed=false;
     const result=new Promise(fn=>{resolve=fn});
@@ -30,7 +31,7 @@ const GoPuzzle=(()=>{
     const point=(i)=>`第${Math.floor(i/size)+1}行第${i%size+1}列`;
     function finish(solved){
       if(done||closed)return;
-      done=true;played++;previous=index;
+      done=true;
       if(solved){
         const placed=board.children[puzzle.answer];
         placed.classList.remove('go-hint');placed.classList.add('stone-black');

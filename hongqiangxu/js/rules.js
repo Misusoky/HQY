@@ -874,7 +874,7 @@ function fearTick(){ // 每旬一次的威势消长：位份地板托底，久�
   const t0=presenceFear(before).label,t1=presenceFear(at['忌惮']).label;
   if(before!==nv&&t0!==t1){
     chronicleAdd(`宫中看你的眼光变了：忌惮 ${Math.round(at['忌惮'])}（${t1}）`);
-    toast(`宫中看你的眼光变了：${t1}`,3000);
+    note('六宫对你的忌惮已有变化。');
   }
   return before!==nv?`忌惮 ${nv>before?'+':''}${Math.round(nv-before)}`:'';
 }
@@ -892,8 +892,7 @@ function guardReady(it,name){
   return SHOP_GUARD_SET.has(name)&&(name==='子嗣缘符'?!!it.durable&&it.count!=null:it.durable!==false);
 }
 function guardItem(name,s=state){
-  const slips=name==='读心笺'||name==='邂逅笺';
-  return (Array.isArray(s?.inventory)?s.inventory:[]).find(it=>slips?courtConsumable(it,name):guardReady(it,name));
+  return s.inventory?.find(it=>guardReady(it,name));
 }
 function guardOn(name,s=state){return !!guardItem(name,s)}
 function rankTitleOf(name){
@@ -1549,7 +1548,7 @@ function longBuffAfterGains(before){ // before＝涨之前的数值快照；给�
     const gain=longBuffOneGain(who);
     if(gain)out.push(dispName(who)+(isEmperorInSave(state,who)?' 宠爱 +':' 好感 +')+gain);
   }
-  if(out.length)toast('命途长赐：'+out.join('、'),2600);
+  if(out.length)note('志向加成 · '+out.join('、'));
   return out;
 }
 function npcLifeBook(s=state){
@@ -2008,7 +2007,7 @@ function chamberIntelUpdate(){
     const line=dispName(maid.id)+'悄声提醒：御前'+dispName(chief)+'最知道翻牌的消息，若肯给些赏银或礼物、与他交好，或许能提前得信。';
     npcLifeIssue(maid.id,'递话/御前消息/提点',line);
     npcMemoryAdd(maid.id,line);
-    if(typeof toast==='function')toast(dispName(maid.id)+'提点：可打点御前'+dispName(chief)+'，到宫务 · 承宠查看。',4500);
+
   }
   if(!chamberIntelReady()||chamberIntelCurrent())return;
   const intel=state.chamberIntel??={};
@@ -2023,7 +2022,7 @@ function chamberIntelUpdate(){
   const who=p.kind==='npc'?dispName(p.target):p.kind==='me'?'你':'无人';
   const line=dispName(chief)+'私下递来话：'+(p.kind==='npc'?'陛下今夜原定去'+who+'处。':p.kind==='me'?'陛下今夜原定召你。':'陛下今夜暂不召人。');
   npcLifeIssue(chief,'递话/御前消息/翻牌',line);
-  if(typeof toast==='function')toast('有新的御前消息',2600);
+
 }
 function chamberIntelCanAct(s=state){
   const p=chamberIntelCurrent(s);if(!p||p.status!=='pending'||p.kind!=='npc')return false;
@@ -4080,122 +4079,21 @@ function servantOpeningSeeds(rank,usedNames,mode='dowry'){
   }
   return seeds;
 }
-const SHOP_CATALOG = {
-  '读心笺': {kind:'consumable', mode:'system', cost:10, usable:false,
-    desc:'素白小笺一张，无字无墨，入手微温。系统之物，只你可见可触。',
-    usage:'人物详情里点击读心，看到心声才耗一张。等候中关窗或切换人物会取消。不占回合、不耗精力，心声不落档。',
-    fx:'即时窥见一人此刻对你的真实心意。'},
-  '明目露': {kind:'consumable', mode:'scene', cost:20,
-    desc:'以清晨荷叶露调的眼露，清亮微凉。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'旬余目明神清：夜读细作不伤眼，修习书画、女红收效稍好（小档）。'},
-  '安神香': {kind:'consumable', mode:'scene', cost:20,
-    desc:'安息香末合制的线香，气味温沉。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'一觉沉酣：病中、惊悸或思虑过度时助眠稳神，体质与心绪小益。'},
-  '双鲤笺': {kind:'consumable', mode:'scene', cost:25,
-    desc:'双鱼纹样的名笺一对，一留一寄。信到即焚，不留纸迹。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'安全通一次书信：传情、报信、试探皆可，途经与风险由主持人裁定。'},
-  '玉容散': {kind:'consumable', mode:'instant', cost:30,
-    desc:'宫中养颜的细粉，调蜜敷面。据说是旧时贵妃们妆前的私藏，宫婢间千金难求。',
-    usage:'在行囊详情页点「使用」，调蜜匀敷，即刻生效；不占本旬、不耗精力。',
-    fx:'敷后肤色细润：外貌 +1（每旬限用一件即效之物，属性至多 100）。'},
-  '同心结': {kind:'consumable', mode:'instant', cost:30,
-    desc:'并蒂锦结一枚，结心无痕，赠人有情。',
-    usage:'在行囊详情页点「使用」，择一人相赠，即刻生效；不占本旬、不耗精力。',
-    fx:'相赠之时对方好感 +2（帝为宠爱 +1，增益更微）。'},
-  '静心香篆': {kind:'consumable', mode:'scene', cost:35,
-    desc:'篆香一盘，焚之烟细如线，气味清苦回甘，能定心神。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'宁神定志：缓和惊悸与戾气，心绪宁定时不易生事、不易树敌。'},
-  '益气丸': {kind:'consumable', mode:'instant', cost:35,
-    desc:'温补丸药，丸小力沉，与太医院益气固本的路数同源。',
-    usage:'在行囊详情页点「使用」，温水送服，即刻生效；不占本旬、不耗精力。气血已足根基时服之无益。',
-    fx:'补养气血：气血 +5，至多回到根基；根基不由此拔高。'},
-  '传声鹤': {kind:'consumable', mode:'scene', cost:40,
-    desc:'折纸白鹤，吹气即成，翅振三声便到那人耳边，说完即散作光尘。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'隔空传一句话：不经人手、不落字迹，隔墙有耳时最稳。'},
-  '邂逅笺': {kind:'consumable', mode:'system', cost:45,
-    desc:'当你有话想说，又不愿显得刻意。',
-    usage:'行囊里使用，择定一人；不占回合、不耗精力。下一次往御花园必遇。',
-    fx:'下一次御花园散步必遇所选之人：帝、太后、妃嫔、皇嗣、宫人皆可（重择会作废前一次）。'},
-  '驻颜膏': {kind:'consumable', mode:'instant', cost:40,
-    desc:'琥珀色小盒膏子，膏体细滑，带一缕冷香，据说是前朝方士所传。',
-    usage:'在行囊详情页点「使用」，晨起妆前点敷，即刻生效；不占本旬、不耗精力。',
-    fx:'养颜驻容：外貌 +2（每旬限用一件即效之物，属性至多 100）。'},
-  '《青囊残方》': {kind:'consumable', mode:'scene', cost:45,
-    desc:'医书残卷一册，缺页少行，药性脉理却讲得透彻。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'医理入门：医术·药理小幅进益，兼能识毒辨药。'},
-  '迷魂香': {kind:'consumable', mode:'scene', cost:55,
-    desc:'甜腻香饼一块，嗅之骨软神恍。',
-    usage:'行囊里点「使用 · 择一人」选定对象，或在普通对话中点「互动 → 迷魂香」对眼前人用。御前对话和寝殿里不可用。本人有了回应才耗香一份、精力 5，成败都耗。',
-    fx:'嗅者恍惚一盏茶工夫，问什么答什么；位份越高越难成，败露则当场翻脸、记仇告状。'},
-  '承恩香': {kind:'consumable', mode:'instant', cost:60,
-    desc:'一匣暗红香末，甜暖里带一点辛，据说是前朝教坊司流出来的方子。',
-    usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。',
-    fx:'本旬末你将获夜召，是否共寝由你们决定。双方须明确成年，有孕、产后、气血亏虚或帝不进后宫时用不得。'},
-  '壮骨膏': {kind:'consumable', mode:'scene', cost:60,
-    desc:'黑亮膏药一方，药气辛辣，专治筋骨亏虚。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'用后由游戏结算气血根基 +1，气血随之回 1，快进月随倍率，气血至多 100。'},
-  '替身纸人': {kind:'consumable', mode:'guard', cost:65,
-    desc:'剪纸成人形，以指尖血点目，眉目与你相似。',
-    usage:'贴身收好，不言不动，祸起时它代你受过；挡过即焚。',
-    fx:'自动挡一次药食暗害、栽赃或小过的损失。能用专门护身物时先用它，纸人留到下次。'},
-  '小还丹': {kind:'consumable', mode:'instant', cost:60,
-    desc:'龙眼大的一丸丹药，色如蜜珀，有价无市。',
-    usage:'在行囊详情页点「使用」，即刻生效；不占本旬、不耗精力。气血在 30 以上时不必用它。',
-    fx:'吊住一口气：气血低于 30 时服下，回到 30，仍须静养。'},
-  '坐胎药': {kind:'consumable', mode:'scene', cost:80,
-    desc:'温养宫胞的丸药，太医院对妃嫔不外传的方子。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'一段时日内提升受孕之望；与子嗣缘符同用更佳。'},
-  '假孕散': {kind:'consumable', mode:'scene', cost:90,
-    desc:'色味皆无的药散，入水即溶，饮后脉象如孕。',
-    usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'近两月脉象如孕，可欺太医与六宫；败露之日大祸临头，慎用。'},
-  '玉髓杯': {kind:'durable', mode:'guard', cost:50,
-    desc:'白玉小杯，莹润生光；酒液有毒，杯壁即泛青色。',
-    usage:'宴饮自斟必用此杯，入手即随身启用。行囊详情页可「收存」停用。',
-    fx:'启用中挡下一次药食暗算，生效后耗去一件。'},
-  '避毒珠': {kind:'durable', mode:'guard', cost:55,
-    desc:'乌沉珠子一颗，贴身戴着冬暖夏凉；百毒近身，则微微发烫示警。',
-    usage:'佩着即生效；行囊里可「收存」摘下。',
-    fx:'启用中挡下一次药食暗算，生效后耗去一件；不弥补已经损失的气血。'},
-  '敛息佩': {kind:'durable', mode:'guard', cost:60,
-    desc:'墨玉小佩，佩之气息内收，人往人堆里一站便不起眼。',
-    usage:'随身佩戴（入手即启用）。行囊详情页可「收存」停用。',
-    fx:'可避下一次已经起意的普通算计，或挡下一次收买本宫宫人的试探。生效后耗去一件。'},
-  '免罪金牌（小）': {kind:'durable', mode:'guard', cost:65,
-    desc:'小小一枚鎏金令牌，先朝式样，宫中旧档可验，能抵一次小过。',
-    usage:'长期收好即可，无需使用。闯下小祸（言语失当、礼仪有亏之类）时它自动替你挡下一次责罚，挡过即碎。',
-    fx:'遇事自动生效：抵一次小罪责罚；大逆不赦之罪不抵。'},
-  '藏锋匣': {kind:'durable', mode:'guard', cost:70,
-    desc:'夹层小匣，外看是寻常妆匣，内里一格暗层，锁钥精巧。',
-    usage:'安置在住处夹墙或妆台暗处（入手即安置妥当），无需也不可「使用」。行囊详情页可「收存」停用。',
-    fx:'启用中护住一次证物，或挡下一次栽赃，生效后耗去一件。'},
-  '耳报铃': {kind:'durable', mode:'guard', cost:75,
-    desc:'黄铜小铃，不响于风，只响于人近。',
-    usage:'系在住处窗棂或门轴暗处（入手即启用）。行囊详情页可「收存」停用。',
-    fx:'启用中可拦下一次内应动手，或在一次普通暗流发作时先行示警。生效后耗去一件。'},
-  '子嗣缘符': {kind:'durable', mode:'guard', cost:75,
-    desc:'朱砂符纸折成的符令，贴身收着，微微发热。',
-    usage:'贴身佩戴（入手即启用），无需也不可「使用」。行囊详情页可「收存」停用，再「启用」戴回。',
-    fx:'长期之效：佩戴中增益子嗣缘，帷帐之事后更易有信；收存则无效。'},
-  '移性符': {kind:'consumable', mode:'system', cost:80,
-    desc:'朱砂符纸一道，纹如蟠龙，入手微温，不焚不化。系统之物，只你可见可触。',
-    usage:'行囊里使用，为帝重写一段人设（一千字以内，可插入 <player> 代名讳）；不占回合、不耗精力。',
-    fx:'改写皇帝人设：帝自此依新设性情行事、待你。每件限改一次，用毕即焚。'}
-};
-const SHOP_STAPLES=['读心笺','玉容散','益气丸','安神香','明目露','双鲤笺','同心结','小还丹','承恩香'];
-const SHOP_GUARDS=['避毒珠','玉髓杯','敛息佩','免罪金牌（小）','藏锋匣','耳报铃','子嗣缘符'];
-const SHOP_STAPLE_SET=new Set(SHOP_STAPLES), SHOP_GUARD_SET=new Set(SHOP_GUARDS);
-const SHOP_INSTANT=new Set(['玉容散','驻颜膏','益气丸','小还丹','同心结','承恩香']);
-const SHOP_SYSTEM=new Set(['读心笺','邂逅笺','移性符']);
-function shopModeOf(name){const c=SHOP_CATALOG[name];return (c&&c.mode)||(SHOP_INSTANT.has(name)?'instant':(SHOP_SYSTEM.has(name)?'system':'scene'))}
+// 可兑换的物件必须有实际用法。这里仅列本地可核验的条目。
+const SHOP_CATALOG=Object.fromEntries([
+  ['玉容散',30,'外貌提高一点，最高一百。'],['驻颜膏',40,'外貌提高两点，最高一百。'],
+  ['益气丸',35,'恢复五点气血，最多回到根基。'],['小还丹',60,'气血不足三十时，恢复到三十。'],
+  ['同心结',30,'会面时亲手送出。帝宠增加一点，旁人好感增加两点。'],
+  ['承恩香',60,'本旬获得夜召。能否相见、是否一同歇下，仍看双方意愿。'],
+  ['明目露',20,'耗五精力。本旬修习书画、女红各多进一点。','scene'],
+  ['安神香',20,'耗五精力。本旬静养，恢复两点气血。','scene'],
+  ['耳报铃',75,'为你预警一次针对你的暗流。入手即启用，用后消失。','guard'],
+  ['免罪金牌（小）',65,'挡一次无据误告或未经查实的处分。不能抵消蓄意造假。','guard']
+].map(([name,cost,fx,mode='instant'])=>[name,{kind:mode==='guard'?'durable':'consumable',cost,fx,desc:fx,mode}]));
+const SHOP_INSTANT=new Set(Object.keys(SHOP_CATALOG).filter(k=>SHOP_CATALOG[k].mode==='instant'));
+const SHOP_GUARD_SET=new Set(Object.keys(SHOP_CATALOG).filter(k=>SHOP_CATALOG[k].mode==='guard'));
+const SHOP_SYSTEM=new Set(Object.keys(SHOP_CATALOG));
+function shopModeOf(name){return SHOP_CATALOG[name]?.mode}
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const CRAFT_QUALITY=['粗陋','寻常','精巧','珍品','绝品'];
 const CRAFT_QUALITY_VALUE={'粗陋':0,'寻常':4,'精巧':10,'珍品':20,'绝品':38};

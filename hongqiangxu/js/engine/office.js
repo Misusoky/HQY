@@ -120,6 +120,7 @@ function performArt(q,k,pieceId){
     changeRelation('皇帝',[-1,0,1,3][tier]);
     p.silver+=paceDelta([0,0,great?10:6,great?20:12][tier]);
     p.points+=paceDelta([0,0,1,3][tier]);
+    if(tier===3)Achievements.grant(s,'feast');
     if(tier>=2){
       const pool=Dressing.ornaments.filter(o=>tier===3||o.tier!=='珍罕');
       const missing=pool.filter(o=>!s.inventory.some(it=>it.name===o.name));

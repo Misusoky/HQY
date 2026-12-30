@@ -108,6 +108,7 @@ function finishXun(report={}){
 }
 function afterReport(){
   const s=state;
+  if(s.lastPage){finishLife(s.lastPage);return}
   if(s.butterflyEnd||courtInExile(s))return;
   const d=selectTale('dawn',s.maid);
   if(d&&(d.urgent||dice()<.36))present(d,'event',s.maid);

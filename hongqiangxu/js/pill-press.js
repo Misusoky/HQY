@@ -1,7 +1,7 @@
 /* 合模压丸：两次松手都落在标记内才放行成品。 */
 const PillPress=(()=>{
   const duration=1600,target=2,starts=[34,42,50,58,66],width=24;
-  function nextZone(previous=null,rng=Math.random){
+  function nextZone(previous=null,rng=miniRandom){
     const choices=starts.filter(start=>start!==previous?.start);
     const start=choices[Math.floor(rng()*choices.length)];
     return {start,low:start/100,high:(start+width)/100};

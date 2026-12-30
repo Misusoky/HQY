@@ -10,7 +10,7 @@ const CookCatch=(()=>{
     }
     return out;
   }
-  function makeDeck(selected,rng=Math.random){
+  function makeDeck(selected,rng=miniRandom){
     const wanted=[...new Set(selected)];
     if(!wanted.length||wanted.length>8||wanted.some(name=>!indexes.has(name)))throw new Error('有食材未备好图样');
     const decoys=shuffled(names.filter(n=>!wanted.includes(n)),rng).slice(0,8-wanted.length);

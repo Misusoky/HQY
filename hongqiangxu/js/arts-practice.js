@@ -29,37 +29,23 @@ const ArtsPractice=(()=>{
     ['春',[['首横',26,18,'M25 18L76 18'],['第二横',31,29,'M30 29L70 29'],['第三横',16,41,'M16 41L85 41'],['撇',53,12,'M53 11Q46 50 13 68'],['捺',55,43,'M53 39Q67 59 89 67'],['日字左竖',30,57,'M31 58L31 91'],['横折',32,58,'M32 58L70 58L70 91'],['日字中横',33,72,'M32 72L69 72'],['日字底横',32,87,'M32 87L70 87']]],
     ['重',[['上撇',72,11,'M73 10Q56 18 25 19'],['上横',15,29,'M16 29L86 29'],['日字左竖',24,40,'M25 39L25 66'],['横折',26,40,'M26 39L77 39L77 66'],['日字中横',26,50,'M26 50L75 50'],['日字底横',26,63,'M26 63L76 63'],['贯中竖',50,18,'M50 18L50 89'],['下部短横',22,75,'M22 75L79 75'],['最底长横',12,88,'M12 88L88 88']]]
   );
-  let glyphDeck=[];
-  const shuffle=(list,rand=Math.random)=>{
+
+  const shuffle=(list,rand=miniRandom)=>{
     const a=[...list];
     for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
     return a;
   };
-  function choicesFor(glyph,step,random=Math.random){
+  function choicesFor(glyph,step,random=miniRandom){
     const points=glyph[1], [,x,y]=points[step];
     const nearest=points.map(([,bx,by],i)=>[i,Math.hypot(x-bx,y-by)])
       .filter(([i])=>i>step).sort((a,b)=>a[1]-b[1]).slice(0,4);
     return shuffle([step,...shuffle(nearest,random).slice(0,2).map(([i])=>i)],random);
   }
   const labels=['宫','商','角','徵','羽'];
-  const last={琴:-1,书:-1};
+
   let context;
   const svgNS='http://www.w3.org/2000/svg';
-  function pick(kind,random=Math.random){
-    if(kind==='书'){
-      if(!glyphDeck.length){
-        const basic=shuffle([0,1,2,3,4,5],random),hard=shuffle(glyphs.map((_,i)=>i).slice(6),random);
-        const deck=basic.flatMap((i,j)=>[hard[j*2],i,hard[j*2+1]]);
-        if(deck[0]===last.书)[deck[0],deck[1]]=[deck[1],deck[0]];
-        glyphDeck=deck;
-      }
-      return glyphs[last.书=glyphDeck.shift()];
-    }
-    const bank=phrases;
-    const offset=Math.floor(random()*(bank.length-1));
-    last[kind]=last[kind]<0?Math.floor(random()*bank.length):(last[kind]+offset+1)%bank.length;
-    return bank[last[kind]];
-  }
+  function pick(kind){return miniCard(kind,kind==='琴'?phrases:glyphs)}
   function open(kind,{isCurrent=()=>true}={}){
     const get=id=>document.getElementById(id);
     const modal=get('artsPractice'), board=get('artsBoard'), title=get('artsTitle'), line=get('artsRules'), status=get('artsStatus');

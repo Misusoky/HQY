@@ -1,0 +1,36 @@
+import {driver} from './driver.mjs';
+import {strict as assert} from 'node:assert';
+export function familyTest(keep=false){
+ for(const seed of [613,916,21,882]){
+  const g=driver(seed,{family:4},'heirMine,heirAgeOf,heirFamilyActList,heirFamilyStatus,nightSummonAllowed,heirFamilyOf,hospitalCare,activePersonalMaids,nightIntentStatus');
+  const {s,api,play,d,go,rank,next,income}=g;
+  play();
+  go('hospital');d('health','examine');play();d('health','archive');next();go('hospital');d('health','closeCase');go('home');
+  d('redeem','承恩香');d('use',s.inventory.at(-1).uid);assert.equal(s.nightForce,s.turn);
+  let remedies=0;
+  for(let i=0;i<225;i++){
+   income();rank();
+   if(api.hospitalCare().gain>=4&&s.protagonist.silver>=4){
+     go('hospital');d('health','examine');play();d('health','treat');remedies++;go('home');
+   }
+   const h=api.heirMine(s)[0];
+   if(!h&&api.nightSummonAllowed(s)&&!api.nightIntentStatus().strive)d('intent','strive');
+   if(h){
+    go('nursery');
+    if(h.依赖<100)for(const [k] of api.heirFamilyActList(h))if(k!=='talk'&&!api.heirFamilyStatus(h,k)){d('familyTime',h.id,k);play()}
+    if(h.依赖<100&&s.energy>=10)d('upbring',h.id,'bond');
+    if(api.heirAgeOf(h,s.turn)>=3){
+      if(!h.teacher&&s.protagonist.silver>=30)d('tutor',h.id,'scholar');
+      if(h.学识<100&&s.energy>=20)d('upbring',h.id,'study');
+    }
+    if(h.学识>=60&&h.依赖>=60){
+     assert(api.LifeEndings.available(s).includes('mother'));assert(h.growth.parentVisits>=3);assert(h.teacher);
+     return keep?g:{seed,turn:s.turn,born:h.birthTurn,age:h.age,study:h.学识,affection:h.依赖,remedies,route:api.LifeEndings.available(s)};
+    }
+   }
+   next();
+  }
+ }
+ assert.fail('育儿路线未能完成');
+}
+if(import.meta.url==='file://'+process.argv[1])console.log(familyTest());

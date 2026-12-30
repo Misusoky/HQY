@@ -12,13 +12,17 @@ const LifeEndings=(()=>{
     cold:{label:'失势冷宫',text:'旧牌已折，殿前无人唱名。你亲手掩上了那扇门，把外头的脚步声关在了风里。'},
     passed:{label:'红颜早逝',text:'帘前的光从白移到昏黄，再没有人起来挑灯。后来翻过这一页的人，只知道有人曾在这里住过。'},
     poison:{label:'红颜早逝',text:'门只开了一条缝。一碗汤递了进来，没有食单，也没人试味。你尝到一丝苦，想敲碗唤人，手却已抬不起来。翌日，起居簿只添了一个「薨」字。那碗毒汤是谁送的，始终无人提起。'},
-    // 兼容已封存的旧结局卡。
+    friends:{label:'隔墙知己',text:'你们约好，谁先得了一旬的空，就把帖子送到对方宫里。门房早认得那一笔字，看见信来，总要多备一副碗筷。'},
+    steward:{label:'一印六宫',text:'执印的最后一日，你把原簿和副本分交两个人保管。新任女官问起缘由，你翻出当年亲自查过的一桩案子。'},
+    artist:{label:'宫中有集',text:'你把这些年的功课按日子排好，最生疏的一件也没舍得丢。来学手艺的新人翻开第一页，先认出了你的名字。'},
+    age:{label:'岁晚长安',text:'宫里的旧树又添了一圈年轮。你让人把小几搬到日头底下，慢慢翻过这些年记下的日子。'},
+    // 旧案终章辞。
     tong:{label:'白首同心',text:'临去，他握住你的手，像很多年前在帘后那样。你想还有一句话没告诉他，才开口，先松开的却是你自己的手。'},
     an:{label:'长乐岁安',text:'院里有人把早饭搁在窗下。你听着瓷盏碰在木案上的轻响，心想今日不必赶着去见谁，便又闭了会儿眼。'},
     fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
     regicide:{label:'弑君',text:'丧钟在宫墙之间回荡。你以为还会响第三声，等了很久，却只听见有人在窗外扫落花。'}
   };
-  const voluntary=['phoenix','together','mother','quiet','cold','kindred','vow','farewell'];
+  const voluntary=['phoenix','together','mother','quiet','cold','kindred','vow','farewell','friends','steward','artist','age'];
   const duration=s=>Math.max(0,s.time?paceElapsedSince(s,0):Number(s.turn)||0);
   function tenure(s){
     const turns=duration(s),years=Math.floor(turns/24),months=Math.floor(turns%24/2);
@@ -39,6 +43,11 @@ const LifeEndings=(()=>{
     const ids=[],elapsed=duration(s);
     if(typeof Romance!=='undefined')ids.push(...Object.keys(Romance.endings(s)));
     if(crowned(s))ids.push('phoenix');
+    if(elapsed>=24&&consorts(s).some(id=>s.npcs[id].allied&&affinity(id,s)>=50&&s.npcs[id].trust>=18&&
+      s.npcs[id].keptDate&&s.npcs[id].storyFinished))ids.push('friends');
+    if(elapsed>=48&&auditAuthority(s)&&(s.officeChecks||0)>=6&&(s.provedForgery||s.heardTruth))ids.push('steward');
+    if(elapsed>=36&&(s.worksFinished||0)>=4&&Object.values(s.protagonist.skills).filter(v=>v>=60).length>=2)ids.push('artist');
+    if(s.protagonist.age>=50)ids.push('age');
     if(elapsed>=48&&mlFavor(s)>=60&&mlIntimacy(s)>=70&&activeEmperor(s))ids.push('together');
     const kids=children(s);
     if(kids.length&&(heirAidSpent(s.rankProg)||kids.some(h=>grownClose(s,h))))ids.push('mother');
@@ -92,6 +101,10 @@ const LifeEndings=(()=>{
     else if(s.feastOffice?.last?.host===FEAST_ME)life.push('你曾亲掌'+(s.feastOffice.last.name||'宫宴')+'。');
     else if(id==='together'&&s.bedchamber?.log?.some(x=>x.kind==='me'))life.push('起居簿上，留过天子召你相伴的日子。');
     else if(!kid&&s.mainLine&&!s.mainLine.switched&&Object.hasOwn(MAIN_LINES,s.mainLine.id))life.push('初入朱门，曾许下「'+MAIN_LINES[s.mainLine.id].name+'」之愿。');
+    if(id==='friends'){
+      const friend=consorts(s).find(k=>s.npcs[k].allied&&s.npcs[k].storyFinished&&affinity(k,s)>=50&&s.npcs[k].trust>=18&&s.npcs[k].keptDate);
+      if(friend)life.push('你和'+actorName(friend,s)+'相知相守。');
+    }
     const last={
       phoenix:'一朝受册，正位中宫，六宫自此奉你为主。',
       together:'数度春秋，终得帝心相知，以此相守。',

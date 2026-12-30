@@ -68,7 +68,7 @@ const Embroidery = (() => {
   }
   function open({pattern,canDowngrade=true,practice=false}={}){
     const pool=practice?practicePatterns:patterns;
-    pattern=pattern||pool[Math.floor(Math.random()*pool.length)];
+    pattern=pattern||miniCard(practice?'女红':'绣',pool);
     const modal=document.getElementById('embroideryModal'), warning=document.getElementById('embroideryWarning');
     const redraw=warning.querySelector('#embroideryRedraw'), title=modal.querySelector('#embroideryTitle');
     const controller=new AbortController();
@@ -93,7 +93,7 @@ const Embroidery = (() => {
     const points=Array.from({length:count+1},(_,i)=>guide.getPointAtLength(len*i/count));
     startDot.setAttribute('cx',points[0].x); startDot.setAttribute('cy',points[0].y);
     const trace=tracker(points), listeners=new AbortController();
-    let pointer=null, path='', last=null, moved=false, finished=false, confirming=false, completedModel=false, resolve;
+    let pointer=null, path='', last=null, moved=false, finished=false, confirming=false,  resolve;
     const result=new Promise(r=>{resolve=r;});
     function setWarning(on){
       confirming=on;
@@ -152,7 +152,7 @@ const Embroidery = (() => {
     }
     function finish(){
       setWarning(false);finished=true;
-      gameStatus.textContent=practice?'正在结算修习……':completedModel?'正在收好绣品……':'已收针，等绣品生成……';
+      gameStatus.textContent=practice?'正在结算修习……':'正在收好绣品……';
       render();resolve(trace.result());
     }
     listen(reset,'click',restart);
@@ -178,11 +178,10 @@ const Embroidery = (() => {
       }
     });
     show();
-    gameStatus.textContent=practice?'没达标也照常修习，不降档。':'绣品正在生成，可以先走针。';
+    gameStatus.textContent=practice?'没达标也照常修习，不降档。':'沿着花样走针，收针时检查漏绣的地方。';
     title.focus({preventScroll:true});
     return {
       result, signal:controller.signal,
-      modelReady(){completedModel=true;if(!finished)gameStatus.textContent='绣品已备好，收针后即可查看。';},
       close(cancelled=false){
         if(cancelled)cancelWork();
         listeners.abort();setWarning(false);

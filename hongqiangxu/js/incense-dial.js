@@ -18,7 +18,7 @@ const IncenseDial=(()=>{
   function solved(turns,steps){
     return turns.length===3&&turns.every(t=>mod(t,steps)===mod(turns[0],steps));
   }
-  function scramble(practice,rng=Math.random){
+  function scramble(practice,rng=miniRandom){
     const steps=practice?6:12,base=Math.floor(rng()*steps);
     if(practice){
       const i=Math.floor(rng()*3),s=rng()<.5?-1:1,turns=[base,base,base];
@@ -43,7 +43,7 @@ const IncenseDial=(()=>{
     const modal=get('Modal'),board=get('Board'),controls=get('Controls'),status=get('Status'),cancel=get('Cancel'),reset=get('Reset');
     const abort=new AbortController(),request=new AbortController(),before=document.activeElement;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const pool=practice?patterns.practice:patterns.craft, [name,...paths]=pool[Math.floor(Math.random()*pool.length)];
+    const pool=practice?patterns.practice:patterns.craft, [name,...paths]=pool[Math.floor(miniRandom()*pool.length)];
     const {steps,turns}=scramble(practice),initial=turns.slice(),step=360/steps;
     const defs=make('defs'),surface=make('g'),seams=make('g'),motors=[];
     const dialWash=make('radialGradient',{id:'incense-disc-wash',cx:'.4',cy:'.36',r:'.68'});

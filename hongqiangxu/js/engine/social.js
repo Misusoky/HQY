@@ -49,6 +49,7 @@ function beginVisit(id,requested='',visit='visit'){
     setScene('visit',visit==='date'?'如约而来':actorName(id),id,words,context);
     changeRelation(id,id==='皇帝'?1:2,1);
   }
+  if(visit==='date')scentAtHome(id);
 }
 function meetingBackdrop(id){
   if(inCourt(id)||id==='太后')return 'residence';
@@ -92,6 +93,7 @@ function offerObject(q,it){
   (s.lastGift??={})[id]={name:it.name,turn:s.turn};
   npcMemoryAdd(id,proof);
   if(it.pieceId)chronicleAdd(proof,[id]);
+  if(n.favorsOwed&&!back){n.favorsOwed--;Achievements.grant(s,'oldDebt');note('此前陪练的人情已还一份。')}
   sayBack(q,giftLine(id,back?'return':like?'taste':'accept',it)+'|*'+proof);
 }
 function recoverObject(q,piece){
@@ -155,6 +157,7 @@ commands.keepDate=id=>{
   const s=state,b=s.appointments.find(a=>a.actor===id&&a.status==='booked'&&a.due===s.turn);
   requireGame(b&&meetingPlace(id));atPlace(b.place);
   spend(SOCIAL.company);b.status='kept';s.datesKept=(s.datesKept||0)+1;
+  s.npcs[id].keptDate=true;
   changeRelation(id,3,4);npcMemoryAdd(id,'你如约赴会。');
   beginVisit(id,'','date');
 };
@@ -245,6 +248,7 @@ commands.interact=(action,key,other)=>{
   switch(action){
     case 'offer':return offerObject(q,goods(key));
     case 'recover':return recoverObject(q,key);
+    case 'knot':return knot(q,key);
     case 'silver':return payServant(q,key);
     case 'job':return jobRequest(q,key);
     case 'sign':return signFor(q,key);
@@ -312,6 +316,6 @@ commands.caller=()=>{
   atPlace('home');
   requireGame(id&&inCourt(id)&&!s.openingWoo.done&&xunSerial(s.time)<=s.openingWoo.until);
   unlockNpc(id);s.openingWoo.done=true;delete s.caller;
-  present(Stories.get('caller'),'visit',id);
+  present(Stories.get('caller'),'visit',id);scentAtHome(id);
 };
 

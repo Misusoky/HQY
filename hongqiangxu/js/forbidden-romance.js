@@ -155,7 +155,7 @@ const Romance=(()=>{
         reached.farewell??=id;
       if(contactReason(s,id)||p.boundary)continue;
       if(p.stage==='confidant'&&lived>=3&&rows.some(m=>m.step==='confidant'&&m.turn<rows.at(-1).turn))reached.kindred??=id;
-      if(p.stage==='secret'&&loved&&lived>=3&&rows.some(m=>m.turn>loved.turn&&m.appointment)&&
+      if(p.stage==='secret'&&p.vowed&&loved&&lived>=3&&rows.some(m=>m.turn>loved.turn&&m.appointment)&&
         !s.romance.traces.some(t=>t.person===id&&t.status==='sanction'))reached.vow??=id;
     }
     return reached;

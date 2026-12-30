@@ -155,6 +155,7 @@ commands.launch=(id,action)=>{
   atPlace(p.route==='bargain'?'liugong':'palaceOffice');
   requireGame(p.route==='frame'?p.forged:p.proof.includes('copy')&&p.proof.length>=2,'凭据还不齐。');
   spend(10);
+  if(p.route!=='bargain')state.complaints=(state.complaints||0)+1;
   p.status='pending';p.due=state.turn+Flow.dealDelay;
   note(p.route==='bargain'?'口信已带到，对方还没答复。':'呈词已送出，尚待复核。');
 };

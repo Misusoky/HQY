@@ -26,7 +26,8 @@ function openCurrent(a,b,x){
   s.cases.push(c);
   ledger(a,'查账',b,row.book);
   if(!c.truth&&b!=='player')link(a,b,'构陷',row.title);
-  if(observed(a))learn(c,'眼线',actorName(a)+'在打听'+actorName(b)+'的'+row.receipt+'，还不知道她拿来做什么。',true);
+  if(b==='player'&&spendGuard('耳报铃'))learn(c,'耳报铃',actorName(a)+'派人来查你的'+row.book+'。耳报铃已经用掉。',true);
+  else if(observed(a))learn(c,'眼线',actorName(a)+'在打听'+actorName(b)+'的'+row.receipt+'，还不知道她拿来做什么。',true);
   else if(b==='player'||dice()<Flow.rumor)learn(c,'传闻','听说有人在找'+actorName(b)+'的'+row.receipt+'。还没见到原件。');
 }
 function clerkIntent(c){
@@ -40,6 +41,9 @@ function clerkIntent(c){
 }
 function penalty(id,kind,amount,text){
   const s=state,n=personal(id),player=id==='player';
+  if(player&&['unproven','false'].includes(kind)&&spendGuard('免罪金牌（小）')){
+    brief('你呈了免罪金牌，免去这次处分。');return '你呈牌免罚。';
+  }
   const taken=Math.min(n.silver,amount);
   n.silver-=taken;
   const lower=courtLower(s,rankTitleOf(n.rank));
@@ -116,7 +120,7 @@ function ruleCase(c){
   const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
   const publicCase=true;
   if(c.judge&&c.judge!=='wait'){
-    if(c.judge==='verify'&&c.view.proof.length>=2)awardMerit('核清'+row.title);
+    if(c.judge==='verify'&&c.view.proof.length>=2){awardMerit('核清'+row.title);s.heardTruth=true}
     if(c.judge==='bury'&&c.truth){delete s.palaceOffice;changeRelation('皇帝',-4);brief('复查时原簿与批文不符，你被收回了核查权。')}
   }
   if(exposure){

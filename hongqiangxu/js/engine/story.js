@@ -115,7 +115,7 @@ function basicEffect(fx,id,d){
   if(fx.flag)s.flags[fx.flag]=true;
   if(fx.skill){
     const k=fx.skill;
-    p.skills[k]=(p.skills[k]||0)+(fx.gain||2);
+    growSkill(k,fx.gain||2);
   }
   if(fx.token){
     addToInventory([{name:fx.token,token:id,kind:'佩饰',count:1,src:actorName(id),note:d.title,usable:false,pawnable:false}],
@@ -139,6 +139,7 @@ commands.choose=i=>{
   const summary=d.title+' · '+action;
   if(d.chain||!d.cool||d.place==='night')chronicleAdd(summary,[q.actor]);
   if(s.npcs[q.actor])npcMemoryAdd(q.actor,summary);
+  if(q.mode==='family')recordFamilyChoice(q,action,lines);
   if(q.mode==='night')recordNightTalk(q,action,lines,fx);
   if(q.mode==='romance')recordPrivateChoice(q,action,lines,fx);
 };

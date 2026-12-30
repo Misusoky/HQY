@@ -117,20 +117,12 @@ const StudioPractice=(()=>{
       '<rect x="335" y="20" width="10" height="13" rx="1" fill="#a76552" opacity=".8"/></svg>';
     return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
   }
-  let scrollBag=[], lastScroll=-1;
-  function nextScroll(){
-    if(!scrollBag.length){
-      scrollBag=layouts.map((_,i)=>i);
-      for(let i=scrollBag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[scrollBag[i],scrollBag[j]]=[scrollBag[j],scrollBag[i]]}
-      if(scrollBag[0]===lastScroll)[scrollBag[0],scrollBag[1]]=[scrollBag[1],scrollBag[0]];
-    }
-    lastScroll=scrollBag.shift();return layouts[lastScroll];
-  }
+  function nextScroll(){return miniCard('画',layouts)}
   const swap=(arr,a,b)=>{const next=arr.slice();[next[a],next[b]]=[next[b],next[a]];return next};
   const solvedScroll=arr=>arr.length===6&&arr.every((v,i)=>v===i);
   function shuffleScroll(){
     const arr=[0,1,2,3,4,5];
-    for(let i=5;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
+    for(let i=5;i>0;i--){const j=Math.floor(miniRandom()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}
     return arr.filter((v,i)=>v!==i).length>=4?arr:[4,2,5,0,3,1];
   }
   // 每拍先收袖再亮拍。留足触屏点按时间，间隔长短模拟换步和转身。
@@ -191,12 +183,7 @@ const StudioPractice=(()=>{
   }
   const sameTune=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const bonus=(kind,score,pace=1)=>score?.arts===kind&&score.solved===true&&Object.hasOwn(names,kind)?pace:0;
-  const recent={};
-  function draw(kind,list){
-    const options=list.map((_,i)=>i).filter(i=>i!==recent[kind]);
-    const i=options[Math.floor(Math.random()*options.length)];
-    recent[kind]=i;return list[i];
-  }
+  const draw=miniCard;
   function open(kind,{isCurrent=()=>true}={}){
     const $id=id=>document.getElementById(id),modal=$id('artsPractice'),board=$id('artsBoard'),title=$id('artsTitle');
     const play=$id('artsPlay'),retry=$id('artsRetry'),skip=$id('artsSkip'),cancel=$id('artsCancel'),status=$id('artsStatus');
@@ -210,7 +197,7 @@ const StudioPractice=(()=>{
     let tiles=shuffled?.slice(),picked=-1,showSample=false,listen=false,audio=null,previewTimer=0;
     const tones=new Set();
     let danceTimer=0;
-    const offsets=kind==='歌'?[0,1].map(()=>Math.floor(Math.random()*3)):null;
+    const offsets=kind==='歌'?[0,1].map(()=>Math.floor(miniRandom()*3)):null;
     const boardPuzzle=kind==='莳花';
     const initial=boardPuzzle?sample.start:null;
     const sifted=new Set();
@@ -280,8 +267,8 @@ const StudioPractice=(()=>{
       if(!AC)return;
       try{audio ||=new AC();if(audio.state==='suspended')audio.resume().catch(()=>{});}catch{}
     }
-    const goals=[2,3,4,5,6];const n=Math.floor(Math.random()*goals.length);
-    const targets=[goals[n],goals[(n+1+Math.floor(Math.random()*(goals.length-1)))%goals.length]];
+    const goals=[2,3,4,5,6];const n=Math.floor(miniRandom()*goals.length);
+    const targets=[goals[n],goals[(n+1+Math.floor(miniRandom()*(goals.length-1)))%goals.length]];
     const result=new Promise(r=>{resolve=r});
     const bind=(el,type,fn)=>el.addEventListener(type,fn,{signal:abort.signal});
     const active=()=>isCurrent()&&!settled&&!closed&&!winning;

@@ -101,6 +101,8 @@ function seeStats(s=state){
   const p=s.protagonist;
   return {精力:s.energy,银两:p.silver,积分:p.points,体质:p.attributes.体质,才华:p.attributes.才华,外貌:p.attributes.外貌,
     忌惮:p.attributes.忌惮,宠爱:mlFavor(s),知心:mlIntimacy(s),功绩:s.rankProg?.merit||0,...p.skills,
+    ...Object.fromEntries(Romance.directory(s).map(id=>[Romance.label(s,id)+'信任',Romance.person(s,id).trust||0])),
+    ...Object.fromEntries(heirMine(s).flatMap(h=>['学识','礼仪','体魄','依赖'].map(k=>[h.name+k,h[k]||0]))),
     ...Object.fromEntries(Object.entries(s.relationships).filter(([id])=>id!=='皇帝'&&s.npcs[id]?.known)
       .flatMap(([id,r])=>[[actorName(id,s)+'好感',r.value],[actorName(id,s)+'信任',s.npcs[id].trust||0]]))};
 }
@@ -181,7 +183,8 @@ commands.city=()=>{
   state.outsidePalace=a.pass?'pass':'paid';
   state.at='city';
 };
-commands.pace=fast=>{requireGame(typeof fast==='boolean');state.fastPace=fast;note(paceStatusText(state))};
+commands.pace=fast=>{requireGame(typeof fast==='boolean');
+  requireGame(!Romance.directory(state).some(id=>Romance.person(state,id).date?.status==='booked'),'尚有按日历约定的私帖。请先赴约或撤回。');state.fastPace=fast;note(paceStatusText(state))};
 commands.decor=id=>{
   atPlace('home');
   const room=DECOR_ROOMS.find(r=>r.id===id),d=ensureDecor();
@@ -278,8 +281,9 @@ const sceneCommands=new Set(['page','choose','leave','interact','nightDecision']
 function dispatch(command,args,expected=state?.rev){
   requireGame(state&&state.rev===expected&&owns(commands,command)&&!state.butterflyEnd,'这次操作已经结束。');
   requireGame(Array.isArray(args)&&args.length<=7);
+  requireGame(!!state.mini===(command==='settleMini'||command==='dropMini'),'请先结束这次练习。');
   requireGame(!!state.scene===sceneCommands.has(command),'请先看完眼前的事。');
-  state.receipts=[];
+  state.receipts=[];acquiredThisTurn=[];
   commands[command](...args);
   syncPregRate(state.protagonist.attributes);
   numberGoods();
