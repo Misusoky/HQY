@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {strict as assert} from 'node:assert';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
@@ -77,4 +78,4 @@ export function kinTest(){
   saveText(g);
   return {visits,letters,aid,found,city:Object.keys(g.s.familyHouse.friends).length};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(kinTest());
+if(direct(import.meta.url))console.log(kinTest());

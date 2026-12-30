@@ -10,9 +10,16 @@ async function records(f){
   await act('open-设置');await act('save-1');
   const stored=await page.evaluate(()=>Archive.exportText(1));
   assert.equal(stored,await page.evaluate(()=>Archive.exportText()));
-  await choose('音乐');await choose('曲目 · 三');
-  await page.waitForFunction(()=>document.querySelector('audio')?.currentTime>0);
-  assert.equal(await page.evaluate(()=>document.querySelector('audio').dataset.track),'3');
+  await choose('音乐');
+  const tracks=await page.evaluate(()=>BGM_TRACKS.map(({id,name})=>({id,name})));
+  for(const {id,name} of tracks){
+    await choose('曲目 · '+name);
+    await page.waitForFunction(id=>{
+      const a=document.querySelector('audio');
+      return a?.dataset.track===String(id)&&!a.paused&&a.currentTime>0&&Number.isFinite(a.duration);
+    },id,{timeout:12000});
+  }
+  assert.equal(tracks.length,7);console.log('逐曲起播通过',tracks.length);
   await choose('背景音乐');await choose('阅读');await shot('00-offline');await choose('存档');
   await act('load-1');await tap('[data-local=confirm]');
   assert.equal(stored,await page.evaluate(()=>Archive.exportText()));
@@ -85,6 +92,19 @@ async function portable(root){
     await withPhone(async f=>{
       assert.match(await f.page.evaluate(()=>packageStatus),/单文件/);
       assert.equal(await f.page.evaluate(async()=>(await navigator.serviceWorker.getRegistrations()).length),0);
+      const pics=files.filter(name=>/^assets\/(?:rooms|appearance|avatars|scenes)\/.*\.(?:webp|png|jpg|svg)$/.test(name));
+      const photos=await f.page.evaluate(async paths=>{
+        for(const path of paths){
+          const img=new Image();
+          img.src=assetURL(path);
+          if(!img.src.startsWith('blob:'))return path;
+          await img.decode();
+          if(!img.naturalWidth||img.src!==assetURL(path))return path;
+        }
+        return paths.length;
+      },pics);
+      assert.equal(photos,pics.length);
+      console.log('单页内嵌场景与人物图逐张解码',photos);
       await fromBeginning(f);await records(f);
       assert.deepEqual([...new Set(f.requests)],[url]);
       assert.deepEqual([...new Set(seen.map(x=>x.name))],[mount+'hongqiangxu.html']);

@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -142,4 +143,4 @@ export function meetingTest(dir){
   }
   return {echoes:echoes.size,last,stopped,gifts};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(meetingTest(process.argv[2]));
+if(direct(import.meta.url))console.log(meetingTest(process.argv[2]));

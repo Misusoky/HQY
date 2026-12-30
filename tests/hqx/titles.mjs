@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {sandbox} from './harness.mjs';
 import {fixture} from './events.mjs';
@@ -51,4 +52,4 @@ export function titleTest(){
   assert.equal(addresses.size,Object.keys(t.Profiles).length*2);
   return {entries,casts:addresses.size/2,samples};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(titleTest());
+if(direct(import.meta.url))console.log(titleTest());

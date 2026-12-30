@@ -1,4 +1,5 @@
 // 从正常选秀开始，每个分支都能在原始进度重放。测试不向游戏注入银钱、案卷、资质或证人。
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -213,4 +214,4 @@ export function schemeTests(dir){
   assert(!results.override.office);
   return results;
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(schemeTests(process.argv[2]));
+if(direct(import.meta.url))console.log(schemeTests(process.argv[2]));

@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {strict as assert} from 'node:assert';
 import {sandbox,example} from './harness.mjs';
 import {familyTest} from './family.mjs';
@@ -65,4 +66,4 @@ export function archiveTest(){
  assert([...touched].every(k=>k.startsWith(a.prefix)));assert.equal(records.get('hqy.saves'),'请保持原样');
  return {replayed:g.s.turn,moves:g.history.length,characters:test.length,elapsed,used:[...touched]};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(archiveTest());
+if(direct(import.meta.url))console.log(archiveTest());

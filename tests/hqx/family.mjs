@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
 export function familyTest(keep=false){
@@ -33,7 +34,7 @@ export function familyTest(keep=false){
  }
  assert.fail('育儿路线未能完成');
 }
-if(import.meta.url==="file://"+process.argv[1]){const {turn,who,child}=leafTest();console.log({turn,who,child})}
+if(direct(import.meta.url)){const {turn,who,child}=leafTest();console.log({turn,who,child})}
 
 export function leafTest(){
   const g=familyTest(true),{s,api:t,play,d,next,income,go}=g,h=t.heirMine()[0],menu=()=>play(undefined,()=>true);

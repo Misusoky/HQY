@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
@@ -65,4 +66,4 @@ export function roster(quick=false){
   }
   return {profiles:seen.size,introductions:t.Yearbooks.size,voices:lines.size};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(roster(process.argv.includes('--quick')));
+if(direct(import.meta.url))console.log(roster(process.argv.includes('--quick')));

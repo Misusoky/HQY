@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {strict as assert} from 'node:assert';
 import {driver} from './driver.mjs';
 const extra='Archive,knownFormulas,Wardrobe,bazaar,pawnPrice,appraiseGoods,goods,kitchenMaidCooks,kitchenMaterialsInBag,CourtyardPlanting,cityMarketStalls,skillNumber,spyAvailable,meetingPlace';
@@ -122,4 +123,4 @@ export function commerceTests(){
   assert(low.size);
   return {garment:garment.name,harvest:g.s.harvests,cheap:low.size,...exiting()};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(commerceTests());
+if(direct(import.meta.url))console.log(commerceTests());

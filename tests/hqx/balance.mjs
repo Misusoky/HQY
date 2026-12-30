@@ -1,4 +1,5 @@
 // 固定种子的长跑。玩家领取月例、请脉，在召见与晨间选择第一个可负担的答复，不替妃嫔安排任何行动。
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {healthcare,checkRoster,growthExtras} from './lifespan.mjs';
@@ -82,7 +83,7 @@ export function report(n=24,turns=120,start=2050){
   const distribution=Object.fromEntries(['turn','first','holders','live','pairs','activePairs','openNpc','openPlayer','ally','allies','children','hp','silver','favor','med','ready'].map(k=>[k,bins(rows,k)]));
   return {n,turns,start,totals,stats,distribution,rows};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const [, ,n,t,a,file]=process.argv;
   const r=report(n?+n:undefined,t?+t:undefined,a?+a:undefined);
   if(file)writeFileSync(file,JSON.stringify(r,null,2)+'\n');

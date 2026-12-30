@@ -205,11 +205,11 @@ const Fitting=(()=>{
       if(el.isConnected&&!el.firstChild)el.textContent=(creator?'':state?.protagonist?.name?.[0])||'我';
     });
   }
-  customElements.define('hqy-avatar',class extends HTMLElement{
+  customElements.define('hqx-avatar',class extends HTMLElement{
     connectedCallback(){displayAvatar(this)}
   });
   function refreshAvatars(){
-    document.querySelectorAll('hqy-avatar:not([data-creator])').forEach(displayAvatar);
+    document.querySelectorAll('hqx-avatar:not([data-creator])').forEach(displayAvatar);
   }
   function thumbnail(el,key,head){
     const thumb=document.createElement('canvas');

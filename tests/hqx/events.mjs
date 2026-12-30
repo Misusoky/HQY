@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {example,sandbox} from './harness.mjs';
@@ -220,4 +221,4 @@ export function eventTest(write=false){
   else assert(readFileSync(path,'utf8')===doc,'请重新生成清单');
   return summary;
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(eventTest(process.argv.includes('--write')));
+if(direct(import.meta.url))console.log(eventTest(process.argv.includes('--write')));

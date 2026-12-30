@@ -11,7 +11,7 @@ function showLine(q){
   const sig=id+'|'+image+'|'+runEpoch;
   if(portraitSlot.dataset.last!==sig){
     portraitSlot.dataset.last=sig;
-    portraitSlot.innerHTML=!image?'':id==='me'||id==='player'?'<hqy-avatar aria-label="你"></hqy-avatar>':
+    portraitSlot.innerHTML=!image?'':id==='me'||id==='player'?'<hqx-avatar aria-label="你"></hqx-avatar>':
       '<img src="'+htmlAttr(image)+'" alt="'+htmlAttr(sayAs(id))+'">';
     if(!options.reduce&&image)portraitSlot.animate?.([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:310,easing:'ease-out'});
   }

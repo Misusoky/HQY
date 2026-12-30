@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -202,7 +203,7 @@ export function requestJoin(mode){
   }
   return {g,id,r:{}};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const dir=process.argv[2];
   if(dir)mkdirSync(dir,{recursive:true});
   for(const name of ['decline','expire','withdraw','exit','accept','found','recruit','refuse','promote','regret']){

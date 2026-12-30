@@ -1,4 +1,5 @@
 // 连续跨年。宫室、品级、退出、动机及此前发生的处分逐年核对。
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -69,6 +70,6 @@ export function lifespan(seed,fast=true,keep=false){
   if(keep)return {g,summary,ageSave,final:saveText(g)};
   return summary;
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   for(const seed of process.argv.slice(2).length?process.argv.slice(2).map(Number):[57,96,108,226])console.log(lifespan(seed));
 }

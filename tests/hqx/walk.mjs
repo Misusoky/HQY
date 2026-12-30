@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {offlinePhone} from './device.mjs';
 import {caseSteps,saveText} from './fixtures.mjs';
 import {judge,afterAppeal,firstPlan,collect,carry} from './schemes.mjs';
@@ -152,7 +153,7 @@ export async function eveningPlay(f){
   return outcomes;
 }
 const suites={investigation,bench,scheme,eveningPlay};
-if(import.meta.url==='file://'+process.argv[1])await offlinePhone('journey',async f=>{
+if(direct(import.meta.url))await offlinePhone('journey',async f=>{
   const selected=process.argv.length>2?process.argv.slice(2):Object.keys(suites);
   const data={};
   for(const key of selected){console.log(key);data[key]=await suites[key](f)}

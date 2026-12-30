@@ -1,4 +1,5 @@
 // 复现存档只经由正式命令构造。没有直接填入人物、物品、开案或晋位的测试开关。
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {splitCase} from './cases.mjs';
 import assert from 'node:assert/strict';
@@ -29,7 +30,7 @@ export function caseSteps(){
   const submit=saveText(g);
   return {early,proof,submit,ask,found};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const dir=process.argv[2];
   if(dir)mkdirSync(dir,{recursive:true});
   const {ask,found,...files}=caseSteps();

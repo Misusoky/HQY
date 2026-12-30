@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {strict as assert} from 'node:assert';
 import {join} from 'node:path';
 import {writeFileSync,mkdirSync,existsSync} from 'node:fs';
@@ -73,4 +74,4 @@ export function fittingTest(out){
   return {garments:w.catalog.length,dyes:Object.keys(w.dyes).length,turn:s.turn,ornaments:a.ornaments.length,
     makeup:Object.keys(a.heads.makeup).length,hair:Object.keys(a.heads.hair).length,recipient:id};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(fittingTest(process.argv[2]));
+if(direct(import.meta.url))console.log(fittingTest(process.argv[2]));

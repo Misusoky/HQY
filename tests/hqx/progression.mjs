@@ -1,4 +1,5 @@
 // 完整寿程和册命进度分开跑。只改开局与行动次序，不直接改位份、好感或故事阶段。
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {lifespan,checkRoster} from './lifespan.mjs';
@@ -30,7 +31,7 @@ export function survey(mode,count){
   };
   return {mode,normal:summarize(false),fast:summarize(true),rows};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const [mode='rank',file,count]=process.argv.slice(2);
   const r=survey(mode,+(count||(mode==='rank'?48:12)));
   if(file)writeFileSync(file,JSON.stringify(r,null,2)+'\n');

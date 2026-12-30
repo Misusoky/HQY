@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
@@ -54,4 +55,4 @@ export function witnessTest(){
   }
   return {meetings:meetings.length,statements,declined};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(witnessTest());
+if(direct(import.meta.url))console.log(witnessTest());

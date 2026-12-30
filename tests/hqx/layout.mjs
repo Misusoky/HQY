@@ -33,7 +33,16 @@ await offlinePhone('home',async f=>{
     console.log(width,height,'裁边',row.partial,'重叠',row.overlap);rows.push(row);
     assert(row.seen.includes('hsSkills')&&row.seen.includes('hsOut')&&row.seen.includes('hsMeal'));
     if(width===390){
+      // 仍在同一间屋里。模拟横景排版晚一拍，先自动居中，再验证手动改过视点后不会跳回去。
+      const resize=async height=>{
+        await page.setViewportSize({width,height});
+        await page.waitForFunction(h=>innerHeight===h,height);
+        await page.waitForTimeout(220);
+      };
+      await resize(812);await center();await resize(844);await center();
       await tap('#findAllowance');await tap('#hsAllowance');await shot('received');
+      const left=()=>page.locator('#homePan').evaluate(p=>p.scrollLeft);
+      assert(await left()<5);await resize(816);assert(await left()<5);await resize(844);assert(await left()<5);
       await tap('#roomStep');await tap('#roomStep');await shot('bed');
       await tap('#roomStep');await shot('desk');await page.reload();await tap('#btnContinue');await center();
     }

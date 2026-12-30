@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {royal} from './routes.mjs';
@@ -145,4 +146,4 @@ export function banquetTests(dir){
   }
   return results;
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(banquetTests(process.argv[2]));
+if(direct(import.meta.url))console.log(banquetTests(process.argv[2]));

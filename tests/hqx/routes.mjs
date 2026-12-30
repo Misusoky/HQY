@@ -1,4 +1,5 @@
 // 走到落幕只能经公开命令。每一步都检查体力、库存和选择时机，导出前后分别冷读。
+import {direct} from './main.mjs';
 import {strict as assert} from 'node:assert';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -263,4 +264,4 @@ export function routeTests(dir){
   if(dir)writeFileSync(join(dir,'routes.json'),JSON.stringify(results,null,2)+'\n');
   return results;
 }
-if(import.meta.url==='file://'+process.argv[1])routeTests(process.argv[2]);
+if(direct(import.meta.url))routeTests(process.argv[2]);

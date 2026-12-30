@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import {writeFileSync,mkdirSync} from 'node:fs';
@@ -112,7 +113,7 @@ export function sample(goal,start=1){
   }
   assert.fail('缺少可复现的来往 '+goal);
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   assert(withheld());
   const dir=process.argv[2];
   for(const goal of ['clue','alliance']){

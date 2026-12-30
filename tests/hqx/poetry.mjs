@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import assert from 'node:assert/strict';
 
@@ -45,5 +46,4 @@ export function poetryTest(){
   }
   return {wins,seen:seen.size};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(poetryTest());
-
+if(direct(import.meta.url))console.log(poetryTest());

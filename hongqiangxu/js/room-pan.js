@@ -26,18 +26,20 @@ const RoomPan=(()=>{
   }
   function centerNow(){
     if(!centerPending||!ready||!viewport?.clientWidth||!viewport.clientHeight||centerFrame)return;
-    // 等到新横景 flex 宽度与热区都完成布局；浏览器上一帧的滚动范围仍可能为 0。
+    // 减弱动效、慢解码、转屏时长景可能分几帧才定宽。只要玩家还没移动视点，就随画布再次居中。
     centerFrame=requestAnimationFrame(()=>{
       centerFrame=requestAnimationFrame(()=>{
         centerFrame=0;
         if(!centerPending||!ready||!viewport.clientWidth||!viewport.clientHeight)return;
-        centerPending=false;
-        viewport.scrollLeft=limit()/2;
+        const middle=Math.max(0,(canvas.clientWidth-viewport.clientWidth)/2);
+        if(Math.abs(viewport.scrollLeft-middle)>0.5)viewport.scrollLeft=middle;
       });
     });
   }
+  function takeControl(){if(ready)centerPending=false}
   function nudge(dir){
     if(!ready)return;
+    takeControl();
     scrollTo(panOffset(viewport.scrollLeft,dir*viewport.clientWidth*.62,limit()),true);
   }
   function setReady(on){
@@ -53,9 +55,10 @@ const RoomPan=(()=>{
     picture=document.getElementById('homeRoomPanorama');
     // 浏览器完成宽度重排后，再把热区对到长景上的物件。
     if(typeof ResizeObserver==='function'){
-      new ResizeObserver(()=>{if(ready&&typeof UI!=='undefined')UI.layoutHotspots();centerNow()}).observe(canvas);
+      const layout=new ResizeObserver(()=>{if(ready&&typeof UI!=='undefined')UI.layoutHotspots();centerNow()});
+      layout.observe(canvas);layout.observe(viewport);
     }
-    viewport.addEventListener('pointerdown',()=>{if(ready)centerPending=false},{passive:true});
+    for(const evt of ['pointerdown','wheel','touchstart'])viewport.addEventListener(evt,takeControl,{passive:true});
     viewport.addEventListener('keydown',e=>{
       if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
       e.preventDefault();nudge(e.key==='ArrowLeft'?-1:1);
@@ -102,6 +105,6 @@ const RoomPan=(()=>{
     return true;
   }
   function resetView(){init();if(!viewport)return;centerPending=true;centerNow()}
-  return {sync,main,art,panOffset,imageFor,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,init};
+  return {sync,main,art,panOffset,imageFor,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,takeControl,init};
 })();
 RoomPan.init();

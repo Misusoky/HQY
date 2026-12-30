@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {offlinePhone} from './device.mjs';
 import {dir} from './phone.mjs';
 import {routeTests} from './routes.mjs';
@@ -50,7 +51,7 @@ export async function finals(games){
     return records;
   });
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const games=process.argv[2]?resolve(process.argv[2]):join(dir,'routes');
   if(!process.argv[2])routeTests(games);
   await finals(games);

@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -78,7 +79,7 @@ export function runChief(seed){
   assert(!other.s.reports[0].entries.some(m=>m.source==='御前私信'));
   return {seed,chief:s.chief,win,refused:replied.includes('推辞'),turn:when,raw,sent};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const {toCN}=driver(100,{},'toCN').api;
   assert.deepEqual([1,10,11,20,21,29,30,50,52].map(toCN),['一','十','十一','二十','二十一','二十九','三十','五十','五十二']);
   const dir=process.argv[2];

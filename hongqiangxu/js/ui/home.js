@@ -28,7 +28,8 @@ const room=$('#homePan');
 room.addEventListener('scroll',openRoomDoor,{passive:true});
 new ResizeObserver(()=>openRoomDoor()).observe($('#homeRoomCanvas'));
 function shiftView(n){
-  room.scrollBy({left:n*room.clientWidth*.74,behavior:options.reduce?'instant':'smooth'});
+  RoomPan.takeControl();
+  room.scrollBy({left:n*room.clientWidth*.74,behavior:options.reduce||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 }
 Object.assign(clicks,{
   allowance:()=>UI.run('allowance'),map:()=>to('map'),courtyard:()=>to('courtyard'),meal:()=>UI.openSheet('传膳'),

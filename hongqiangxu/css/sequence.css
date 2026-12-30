@@ -1,7 +1,7 @@
 /* 《红墙序》复用原先纸色、海棠、绢签、图标和场景，独立封面与固定高度面板。 */
 :root{--reader:min(100%,max(420px,58dvh));--stage:var(--reader);--copy:16px;--head:21px;--note:13.5px}
 :root.large-script{--copy:18px;--head:23px;--note:15px}
-:root.reduce-motion *,:root.reduce-motion *:before,:root.reduce-motion *:after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+:root.reduce-motion *,:root.reduce-motion *:before,:root.reduce-motion *:after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:0s!important;scroll-behavior:auto!important}
 html,body{height:100%;min-height:100dvh;overscroll-behavior:none;overflow:hidden}
 body{background:var(--grain),radial-gradient(ellipse at 50% 14%,#665044,#312721 52%,#211c19)}
 [hidden]{display:none!important}

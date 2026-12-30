@@ -24,7 +24,7 @@ function draw(root,build){
     const html=build();
     node.innerHTML=html;
     actionScopes.set(node,scope);
-    if(typeof Fitting!=='undefined')node.querySelectorAll('hqy-avatar').forEach(n=>Fitting.displayAvatar?.(n));
+    if(typeof Fitting!=='undefined')node.querySelectorAll('hqx-avatar').forEach(n=>Fitting.displayAvatar?.(n));
   }finally{building=previous}
 }
 function bind(fn){
@@ -72,7 +72,7 @@ function portrait(id,s=state){
   return assetURL(s.npcs[id]?.avatar||s.avatarMap?.[id]||'');
 }
 function faceMark(id,cls=''){
-  if(id==='me'||id==='player')return '<hqy-avatar class="ink-face '+cls+'"></hqy-avatar>';
+  if(id==='me'||id==='player')return '<hqx-avatar class="ink-face '+cls+'"></hqx-avatar>';
   const src=portrait(id);
   return src?'<img class="ink-face '+cls+'" decoding="async" alt="" src="'+htmlAttr(src)+'">':'';
 }

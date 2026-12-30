@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
@@ -84,4 +85,4 @@ export function testChallenge(out){
   assert(t.affinity(id)<-45&&s.npcs[id].trust<-45);
   return {replied,repair,protest,responses,topics:[...topics],final:t.affinity(id),trust:s.npcs[id].trust};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(testChallenge(process.argv[2]));
+if(direct(import.meta.url))console.log(testChallenge(process.argv[2]));

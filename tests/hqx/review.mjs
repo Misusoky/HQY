@@ -1,4 +1,5 @@
 // 自然长局检查册命窗口与封册，另以隔离副本测满额、连案、免罚和平反边界。
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
@@ -91,7 +92,7 @@ export function redress(victim){
   const prev=JSON.stringify(s);t.remedy(s,p);assert.equal(JSON.stringify(s),prev);
   return before;
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   console.log(boundary(),redress('player'),redress('consort'));
   const sample=[1,57,682,1412].map((v,i)=>followCourt(v,i%2===0));
   console.log(sample);assert.deepEqual(new Set(sample.flatMap(r=>r.months)),new Set([3,6,9,12]));

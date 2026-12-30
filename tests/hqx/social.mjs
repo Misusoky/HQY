@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 export function socialTests(){
@@ -48,5 +49,4 @@ export function socialTests(){
   assert(refused&&accepted&&broken&&missed&&paid&&noPay);
   return {refused,accepted,broken,missed,paid,noPay};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(socialTests());
-
+if(direct(import.meta.url))console.log(socialTests());

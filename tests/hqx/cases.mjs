@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 
@@ -38,6 +39,6 @@ export function splitCase(){
   }
   assert.fail('没有找到对证的分歧');
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const {archive,...result}=splitCase();console.log(result);
 }

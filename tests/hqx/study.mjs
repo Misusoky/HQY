@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
 const extra='skillNumber,miniCard,craftMaterialsInBag,kitchenMaterialsInBag,FORMS,bazaar,completeGrade,libBook,libHeldBook,CourtyardPlanting,Wardrobe';
@@ -56,4 +57,4 @@ export function studyTests(){
   }
   return {practised,products};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(studyTests());
+if(direct(import.meta.url))console.log(studyTests());

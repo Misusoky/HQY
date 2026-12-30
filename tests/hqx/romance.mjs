@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
 const extra='Archive,Romance,privateStory,privateAppointment,nextPrivateDate,dutyHere,hospitalCare';
@@ -48,6 +49,6 @@ export function loveTest(index,route='vow',keep=false,fast=false){
  }
  throw new Error('未达 '+id+route+' '+JSON.stringify([meet,p.date,p.stage]));
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
  for(let i=0;i<6;i++)for(const goal of ['vow','kindred','farewell','return'])console.log(loveTest(i,goal,false,goal==='farewell'));
 }

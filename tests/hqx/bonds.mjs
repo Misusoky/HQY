@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -90,4 +91,4 @@ export function privacy(){
   assert(!pair.ally&&pair.retired&&P.known(s).length===0);
   return true;
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(privacy(),negotiations(process.argv[2]));
+if(direct(import.meta.url))console.log(privacy(),negotiations(process.argv[2]));

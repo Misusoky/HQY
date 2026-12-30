@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -55,4 +56,4 @@ export function visitTests(dir){
   assert.equal(emperors.size,10);assert(stories.size>=18);
   return {found,personas:emperors.size,stories:stories.size};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(visitTests(process.argv[2]));
+if(direct(import.meta.url))console.log(visitTests(process.argv[2]));

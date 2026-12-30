@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import assert from 'node:assert/strict';
@@ -119,4 +120,4 @@ export function nightCheck(dir){
   assert(types.size===10&&proof.touch&&proof.declineTouch&&proof.imperial);
   return {personalities:types.size,...proof};
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(nightCheck(process.argv[2]));
+if(direct(import.meta.url))console.log(nightCheck(process.argv[2]));

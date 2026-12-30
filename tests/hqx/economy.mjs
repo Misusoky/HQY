@@ -1,5 +1,6 @@
 // 每局都把初始银、月例、交易、剧情收支与期末现金对账。固定有一名往来对象和一名有争执的妃嫔。
 // 每月做同样的事以便比较两种历法。手作组另把当月份例中的一份绣料制为荷包典出。
+import {direct} from './main.mjs';
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {driver} from './driver.mjs';
@@ -124,7 +125,7 @@ export function budgets(months=36){
   }
   return {months,rows,summary};
 }
-if(import.meta.url==='file://'+process.argv[1]){
+if(direct(import.meta.url)){
   const r=budgets();
   if(process.argv[2])writeFileSync(process.argv[2],JSON.stringify(r,null,2)+'\n');
   console.log(r.summary);

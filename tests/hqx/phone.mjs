@@ -1,3 +1,4 @@
+import {direct} from './main.mjs';
 import {createRequire} from 'node:module';
 import {existsSync,mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -116,4 +117,4 @@ export async function fromBeginning(f){
   assert.deepEqual(await page.evaluate(()=>({seed:state.seed,turn:state.turn,rev:state.rev,route:state.butterflyEnd.name})),summary);
   writeFileSync(join(dir,'result.json'),JSON.stringify(summary,null,2));
 }
-if(import.meta.url==='file://'+process.argv[1])await withPhone(fromBeginning);
+if(direct(import.meta.url))await withPhone(fromBeginning);
