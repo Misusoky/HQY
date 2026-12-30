@@ -28,7 +28,7 @@ function provenance(a,d){
     d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
     d.bond!=null&&'好感≥'+d.bond,d.trust!=null&&'信任≥'+d.trust,d.below!=null&&'好感＜'+d.below,d.heart!=null&&'知心≥'+d.heart,
     d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
-    d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),d.date&&'须有约',d.urgent&&'优先',
+    d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),(d.date||d.place==='date')&&'须有约',d.venue&&labels[d.venue],d.urgent&&'优先',
     real[d.id]||(d.id.startsWith('tip.')?'本案待核，未取证或标记':d.id.startsWith('old.')?'已经相识':'')];
   if(d.when)assert(r.at(-1),'缺剧情条件说明 '+d.id);
   return r.filter(Boolean).join('，')||'到场';
@@ -45,7 +45,7 @@ function outcome(fx){
   return out.join('、');
 }
 // 针对每一条注册剧情造出最小相关条件。实际推进、合约与夜话由对应的路线回归另测。
-function fixture(a,d,mask=0){
+export function fixture(a,d,mask=0){
   const s=a.beginRun(107,{...example,aim:d.place==='caller'?'an':'tong',family:d.family??0,emperor:d.persona??0});
   const p=s.protagonist;s.turn=Math.min(120,d.until??120);s.time.year+=5;
   s.time.month=d.months?.[0]??5;s.time.xun=d.place==='feast'&&s.time.month===12?'下旬':'上旬';
@@ -71,6 +71,10 @@ function fixture(a,d,mask=0){
   }
   if(a.Romance.isId(id)){
     const n=a.Romance.person(s,id);n.stage=d.stageIn?.[0]||'known';n.first={turn:1};n.visits=1;
+  }
+  if(d.place==='date'){
+    s.at=d.venue||'garden';
+    s.appointments.push({actor:id,turn:s.turn-1,due:s.turn,place:s.at,status:'kept'});
   }
   if(mask)for(const e of a.Stories.values())for(const x of e.choices)if(x[2]?.flag)s.flags[x[2].flag]=true;
   if(d.after)s.events[d.after]={turn:s.turn-d.delay,choice:d.follow??mask,actor:id};
@@ -117,6 +121,23 @@ function rows(a){
           }
           if(d.persona!=null){
             s.emperorType=(d.persona+1)%10;assert(!a.eligible(d,s,id));s.emperorType=d.persona;
+          }
+          if(d.place==='date'){
+            const date=s.appointments[0],place=s.at;
+            for(const status of ['booked','missed','broken']){
+              date.status=status;assert(!a.eligible(d,s,id),status);
+            }
+            date.status='kept';date.due++;assert(!a.eligible(d,s,id));date.due--;
+            date.actor='别的人';assert(!a.eligible(d,s,id));date.actor=id;
+            s.at=place==='garden'?'home':'garden';assert(!a.eligible(d,s,id));
+            if(d.venue){
+              date.place=s.at;assert(!a.eligible(d,s,id));date.place=place;
+            }
+            s.at=place;
+            if(d.echoes){
+              assert.equal(d.echoes.length,d.choices.length);
+              assert(!/[{}]|undefined|[|]/.test(a.word(d.echoes[i],id)));
+            }
           }
           if(d.temper){
             const [key,threshold]=d.temper,t=s.npcs[id].motive,kept=t[key];

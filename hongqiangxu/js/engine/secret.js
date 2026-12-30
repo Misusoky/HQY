@@ -86,7 +86,7 @@ function mistQuestion(q,uid,topic){
     once('mist/'+id);spend(focusEnergyCost('使用道具'));requireGame(consumeInventoryRef(it));
     const gap=courtStanding(n.rank)-courtStanding(s.protagonist.rank);
     if(dice()>=(gap>=5?.25:gap>=3?.50:.80)){
-      changeRelation(id,-4,-2);return sayBack(q,'这味香我不认得。请把窗子打开，今日少坐一会儿吧。');
+      changeRelation(id,-4,-2);return sayBack(q,'这味香{我}不认得。请把窗子打开，今日少坐一会儿吧。');
     }
     q.mist=[];
   }
@@ -98,7 +98,7 @@ function mistQuestion(q,uid,topic){
       const r=revealMatchedNpcTaste(s,id,{id:k,value:t.values[k]});
       return sayBack(q,'*'+TASTE_TALK[k].replace('某人',actorName(id)).replace('某物',r.value));
     }
-    return sayBack(q,'喜欢什么，你不是早就知道了吗？');
+    return sayBack(q,'喜欢什么，{您}不是早就知道了吗？');
   }
   if(topic==='writing'){
     const c=s.cases.find(x=>x.view&&!x.closed&&x.knows.includes(id)&&(x.by===id||x.target===id));
@@ -107,11 +107,11 @@ function mistQuestion(q,uid,topic){
         actorName(id)+'提到有人来核对'+OFFENCES[c.topic].book+'。';
       learn(c,'私下问话',text,c.by===id,'',false);return sayBack(q,'*'+text);
     }
-    return sayBack(q,'要打听哪宫的用度？你问到我这里，我也说不出什么。');
+    return sayBack(q,'要打听哪宫的用度？{您}问到{我}这里，{我}也说不出什么。');
   }
   const pair=Object.values(s.npcLife.bonds||{}).find(p=>p.ids.includes(id)&&p.events.some(e=>e.by===id&&PalaceBonds.canTell(e,id)&&!p.seen.some(x=>x.ref===e.ref)));
-  if(!pair)return sayBack(q,'我这里的门常关着，若有帖子，门上总会留下来。');
+  if(!pair)return sayBack(q,'{我}这里的门常关着，若有帖子，门上总会留下来。');
   const e=pair.events.findLast(e=>e.by===id&&PalaceBonds.canTell(e,id)&&!pair.seen.some(r=>r.ref===e.ref));
-  if(!PalaceBonds.reveal(s,id,pair.ids.find(k=>k!==id),e.ref,'亲述'))return sayBack(q,'这些事情，我已经说过了。');
+  if(!PalaceBonds.reveal(s,id,pair.ids.find(k=>k!==id),e.ref,'亲述'))return sayBack(q,'这些事情，{我}已经说过了。');
   return sayBack(q,'*'+actorName(id)+'说起一件旧事。'+PalaceBonds.describe(s,pair,e)+'。');
 }

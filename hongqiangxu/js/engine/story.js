@@ -26,6 +26,8 @@ function eligible(def,s,actor){
   const n=s.npcs[actor],t=s.turn,p=s.protagonist,last=s.events[def.id];
   if(!matchesRole(s,actor,def.cast)||t<def.from||def.until!=null&&t>def.until||
     last&&(!def.cool||t-last.turn<def.cool))return false;
+  if(def.place==='date'&&(!s.appointments.some(a=>a.actor===actor&&a.due===t&&a.place===s.at&&a.status==='kept')||
+      def.venue&&s.at!==def.venue))return false;
   if(def.after){
     const a=s.events[def.after];
     if(!a||t-a.turn<def.delay||def.follow!=null&&a.choice!==def.follow||

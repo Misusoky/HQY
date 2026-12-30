@@ -20,15 +20,38 @@ function relationTier(id,s=state){
 }
 function greeting(id){
   const n=state.npcs[id],tier=relationTier(id);
-  if(n.part)return PersonalVoices[n.part][tier];
-  if(id==='皇帝')return IMPERIAL_GREETINGS[state.emperorType][tier===2?1:0];
-  if(id==='太后')return tier===2?'你坐近些。她们听我说过许多回的事，你兴许还没听过。':'送来的点心我吃不了这许多，你来得正好。';
+  if(n.part||id==='皇帝')return chooseGreeting(id,tier);
+  if(id==='太后')return tier===2?'你坐近些。她们听哀家说过许多回的事，你兴许还没听过。':'送来的点心哀家吃不了这许多，你来得正好。';
   if(id===state.chief)return CHIEF_TALK[n.name][affinity(id)>=CHAMBER_INTEL.chiefBond?'close':'meet'];
   if(n.servant){
     const cfg=SERVANT_TALK[n.servant.skill]||SERVANT_TALK.当值;
     return cfg[tier===2?1:0];
   }
   return n.rank==='太医'?'请过脉，臣再同您说要不要调养。':'今日当值的人都在这里了。{你}是要出宫吗？';
+}
+// 只承接这一人最近的一次约定、确实收过的东西。与读对白的页数、查看宫谱的次数无关。
+function recentVisitWords(id,s=state){
+  const n=s.npcs[id],imperial=id==='皇帝';
+  if(!n.part&&!imperial)return '';
+  const text=imperial?SECOND_AUDIENCE[s.emperorType]:SECOND_MEETING[n.part];
+  const a=s.appointments.find(x=>x.actor===id&&x.status!=='booked');
+  if(a&&!a.noticed&&s.turn>a.due&&s.turn-a.due<=8){
+    a.noticed=true;
+    if(a.status==='missed')return text?.[1]||'前一回约好相见，没能等到{您}。这回可有工夫一起坐坐？';
+    if(a.status==='broken')return text?.[0]||'前回推了约，今日总算见着{您}了。';
+    const event=s.events[a.story];
+    if(a.status==='kept'&&event?.actor===id&&event.turn===a.due&&affinity(id)>=0){
+      const echo=Stories.get(a.story)?.echoes?.[event.choice];
+      if(echo)return echo;
+    }
+  }
+  const gift=s.lastGift?.[id];
+  if(!gift||gift.noticed||s.turn<=gift.turn||s.turn-gift.turn>6||n.declinedGiftTurn>gift.turn)return '';
+  gift.noticed=true;
+  if(gift.back)return imperial?'你把{旧物}还回来那一日，朕还有话想问。今日又不想问了。':
+    '上回{您}把{旧物}还给了{我}。往后再送东西给{您}，得先问一声。';
+  if(affinity(id)<0||!n.inventory?.some(x=>gift.piece?x.pieceId===gift.piece:x.name===gift.name))return '';
+  return text?.[2]||'前回的{旧物}是{您}亲自送来的。{我}还想着，什么时候也能给{您}回一份礼。';
 }
 function beginVisit(id,requested='',visit='visit'){
   const s=state,n=s.npcs[id];
@@ -42,11 +65,13 @@ function beginVisit(id,requested='',visit='visit'){
   const record=s.visits[id]??={count:0};
   record.count++;record.last=s.turn;
   if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':'你来养心殿请安。');
-  const d=selectTale(visit,id,requested);
+  const d=selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
   const context={date:visit==='date',at:visit==='date'?s.at:meetingBackdrop(id)};
-  if(d)present(d,'visit',id,context);
-  else{
-    const words=visit==='date'?meetingWords(id,s.at):greeting(id);
+  if(d){
+    present(d,'visit',id,context);
+    if(recall)s.scene.lines.unshift(...linesOf(recall,id));
+  }else{
+    const words=visit==='date'?meetingWords(id,s.at):recall||greeting(id);
     setScene('visit',visit==='date'?'如约而来':actorName(id),id,words,context);
     changeRelation(id,id==='皇帝'?1:2,1);
   }
@@ -84,6 +109,7 @@ function offerObject(q,it){
   const from=Keepsakes.lookup(s,it)?.origin;
   if(!willingToTake(id,it)){
     const text=giftLine(id,'refuse',it);
+    n.declinedGiftTurn=s.turn;
     npcMemoryAdd(id,'你送来'+it.name+'，对方没有收。');
     return sayBack(q,text+'|*'+it.name+'仍在你的行囊里。');
   }
@@ -95,7 +121,7 @@ function offerObject(q,it){
   if(like)revealMatchedNpcTaste(s,id,{id:'food',value:taste.values.food});
   const back=from?.npc===id;
   changeRelation(id,back?-3:like?5:it.crafted?4:2,back?-4:1);
-  (s.lastGift??={})[id]={name:it.name,turn:s.turn};
+  (s.lastGift??={})[id]={name:it.name,turn:s.turn,back,piece:it.pieceId||''};
   npcMemoryAdd(id,proof);
   if(it.pieceId)chronicleAdd(proof,[id]);
   if(n.favorsOwed&&!back){n.favorsOwed--;Achievements.grant(s,'oldDebt');note('此前陪练的人情已还一份。')}
@@ -144,7 +170,7 @@ function signFor(q,id){
   once('pledge/'+id+'/'+a,3);spend(SOCIAL.aid);
   if(a===c?.by||affinity(a)<SOCIAL.sign||s.npcs[a].trust<0||dice()<.10){
     npcMemoryAdd(a,'你请她帮忙作证，她没有答应。');
-    return sayBack(q,'我不知道当时的情形。要具名，还是另请旁人吧。');
+    return sayBack(q,'{我}不知道当时的情形。要具名，还是另请旁人吧。');
   }
   const record=c||p;
   if(c){
@@ -153,7 +179,7 @@ function signFor(q,id){
   }
   if(!record.aides.includes(a))record.aides.push(a);
   npcMemoryAdd(a,'答应替你请内务府复查'+OFFENCES[record.topic].book+'。');
-  sayBack(q,'我可以陪你去请他们再核一次。要我说谁对谁错，得等我看过原件。');
+  sayBack(q,'{我}可以陪{您}去请他们再核一次。要说谁对谁错，得看过原件。');
 }
 function company(q,place){
   const s=state,id=q.actor;
@@ -162,11 +188,11 @@ function company(q,place){
   once('askDate/'+id,2);spend(SOCIAL.invite);
   const score=affinity(id)+(s.npcs[id].trust||0)+(id==='皇帝'?mlIntimacy(s)/2:0);
   if(score<5||score<30&&dice()<.28){
-    return sayBack(q,id==='皇帝'?'那日政事多，别等朕了。':'那日怕是走不开。你若要去，就别等我。');
+    return sayBack(q,id==='皇帝'?'那日政事多，别等朕了。':'那日怕是走不开。{您}若要去，就别等{我}。');
   }
   s.appointments.unshift({actor:id,title:'相约'+MEETING_PLACES[place],place,turn:s.turn,due:s.turn+1,status:'booked'});
   const text='下旬在'+MEETING_PLACES[place]+'见。';
-  npcMemoryAdd(id,text);sayBack(q,(id==='皇帝'?'好，朕叫人记下来。':'好，就依你说的。')+'|*约好'+text);
+  npcMemoryAdd(id,text);sayBack(q,(id==='皇帝'?'好，朕叫人记下来。':'好，就依{您}说的。')+'|*约好'+text);
 }
 const MEETING_PLACES={home:'你的住处',garden:'御花园',qushui:'曲水亭'};
 commands.keepDate=id=>{
@@ -176,6 +202,7 @@ commands.keepDate=id=>{
   s.npcs[id].keptDate=true;
   changeRelation(id,3,4);npcMemoryAdd(id,'你如约赴会。');
   beginVisit(id,'','date');
+  if(s.scene.story)b.story=s.scene.story;
 };
 commands.letter=(id,topic)=>{
   atPlace('home');
@@ -237,24 +264,24 @@ function pledge(q,stance,issue){
   once('side/'+id);spend(5);
   if(stance==='join'){
     requireGame(!active);
-    if(affinity(id)<25||n.trust<8||n.motive.caution>3&&affinity(id)<35)return sayBack(q,'这话我得再想想。今日听见的，我不会传出去。');
+    if(affinity(id)<25||n.trust<8||n.motive.caution>3&&affinity(id)<35)return sayBack(q,'这话{我}得再想想。今日听见的，{我}不会传出去。');
     n.allied={since:s.turn,aid:0};
     changeRelation(id,3,6);npcMemoryAdd(id,'你们私下约好，遇事互相作证。');
-    sayBack(q,'若有人拿你没做过的事作文章，我就替你出面。轮到我的时候，也请你记得这句话。');
+    sayBack(q,'若有人拿{您}没做过的事作文章，{我}就替{您}出面。轮到{我}的时候，也请{您}记得这句话。');
   }else if(stance==='break'){
     requireGame(active);delete n.allied;changeRelation(id,-6,-9);
-    npcMemoryAdd(id,'你主动解除了盟约。');sayBack(q,'往后再有人来问，我只说我自己知道的。');
+    npcMemoryAdd(id,'你主动解除了盟约。');sayBack(q,'往后再有人来问，{我}只说自己知道的。');
   }else if(stance==='offend'){
     const topic=issue??wlPick(Object.keys(OFFENCES));
     requireGame(owns(OFFENCES,topic));
     const r={a:id,b:'player',topic,key:'r'+(++s.issueSeq),turn:s.turn,used:false,truth:false};
     s.disputes.push(r);changeRelation(id,-7,-6);
     npcMemoryAdd(id,'你当面质疑她在'+OFFENCES[topic].resource+'上的用度。');
-    sayBack(q,'*你当面指责'+actorName(id)+'不该独占'+OFFENCES[topic].resource+'。|这些东西都有原单。你既然要查，最好把你自己那一份也拿来。');
+    sayBack(q,'*你当面指责'+actorName(id)+'不该独占'+OFFENCES[topic].resource+'。|这些东西都有原单。{您}既然要查，最好把自己那一份也拿来。');
   }else{
     requireGame(affinity(id)<0||n.trust<0);
-    if(affinity(id)<-15&&dice()<.34)return sayBack(q,'你说的我听见了。要我当没发生过，我做不到。');
-    changeRelation(id,5,4);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'你肯当面跟我说清楚，我们往后还有话可说。');
+    if(affinity(id)<-15&&dice()<.34)return sayBack(q,'方才的话听清了。要当这件事没发生过，{我}做不到。');
+    changeRelation(id,5,4);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'{您}肯当面跟{我}说清楚，咱们往后还有话可说。');
   }
 }
 commands.interact=(action,key,other)=>{
