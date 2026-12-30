@@ -257,7 +257,7 @@ function allowanceLine(){
 }
 function homeNews(){
   const s=state,r=rankLadder(s),fest=festivalOf(s.time);
-  return socialCalendar()+childNotices(s).map(({child:h,text})=>
+  return socialCalendar()+circleNotice()+childNotices(s).map(({child:h,text})=>
     entryRow(h.name,text,()=>UI.openSheet('教养',h.id),'›',faceMark(h.name))).join('')+
     (pendingVisitor(s)?openPane('来客 · '+actorName(pendingVisitor(s).id),'来客'):'')+
     (r.canPush?cap('本旬可晋位')+openPane('递交请封的折子','位份'):'')+

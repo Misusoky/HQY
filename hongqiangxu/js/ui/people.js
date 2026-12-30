@@ -61,6 +61,8 @@ panes['相见']=()=>{
       id==='皇帝'&&!hasPalacePass(s)&&cmd('求赐出宫腰牌','interact',['pass'],mlFavor(s)<=50?'宠爱须过五十':'',{disabled:!palacePetition(s).eligible}),
       n.servant&&openPane('赏银与委托','托付',[id]),
       id===s.chief&&openPane('赏银','御前赏银'),
+      id==='皇帝'&&CourtCircles.own(s)&&openPane('替同系人引荐','御前引荐'),
+      inCourt(id)&&openPane('问起各宫差事','各宫往来',[id]),
       inCourt(id)&&openPane('谈彼此的立场','表态',[id]),
       inCourt(id)&&openPane('请她相助','请援',[id]),
       inCourt(id)&&openPane('替人说项','说项',[id]),
@@ -136,7 +138,8 @@ panes['对弈']=()=>cap('请对方下盘棋',effort(focusEnergyCost('对弈')))+
 
 
 panes['宫谱']=(tab='内廷',focus='',page=0)=>{
-  const s=state,buttons=sections('宫谱',['内廷','宫人','故交','关系网'],tab);
+  const s=state,buttons=sections('宫谱',['内廷','宫人','故交','关系网','派系'],tab);
+  if(tab==='派系')return buttons+circleRoll();
   if(tab==='关系网')return buttons+panes['关系网'](focus,page);
   if(tab==='故交'){
     const friends=Romance.directory(s);

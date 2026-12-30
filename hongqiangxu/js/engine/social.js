@@ -323,6 +323,8 @@ commands.interact=(action,key,other)=>{
     case 'invite':return company(q,key);
     case 'office':return requestOffice(q);
     case 'stance':return pledge(q,key,other);
+    case 'circle':return CourtCircles.request(q,key);
+    case 'introduce':return CourtCircles.presentPeer(q,key);
     case 'counsel':return askCounsel(q,key,other);
     case 'askTie':return askWitness(q,key);
     case 'pass':{

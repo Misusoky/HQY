@@ -74,11 +74,13 @@ function annualConsortIntake(s,book){
   ensureNpcSkills(n,id);ensureConsortVitality(id,n,true);
   bindProfile(s,id,book.key);s.roster.push(id);
   grantRoom(s,id);
-  const allies=s.factions.filter(f=>!f.defunct&&f.members.length<12&&f.leader&&
+  // 自己领头时，新人只能递帖求照应，不能跳过玩家的答复。
+  const allies=s.factions.filter(f=>!f.defunct&&!f.player&&f.members.length<CIRCLE_RULE.seats&&f.leader&&
     factionMemberRank(factionLeaderKey(s,f),s)>=courtStanding(rank));
   if(allies.length&&dice()<.4){
     const f=wlPick(allies);
     n.faction=f.name;f.members.push(id);pruneFactionMembers(f,s);recalcFactionPower(s);
+    if(f===protagonistFactionOf(s))brief(actorName(id)+'与你同在'+f.name+'办事。',id,'各宫往来');
   }
   const message='新入宫的'+actorName(id)+'，出身'+book.house+'，住在'+n.residence+'。';
   chronicleAdd(message);brief(message,id,'名册');

@@ -77,7 +77,7 @@ function situation(a,b){
   const tie=player?affinity(a):PalaceBonds.tie(state,a,b);
   const trust=player?n.trust:pair?.trust[idx]||0;
   const shared=!!sharedResidencePalace(state,a,b);
-  const aligned=!player&&!!n.faction&&n.faction===m.faction;
+  const aligned=!!n.faction&&n.faction===(player?state.circles?.name:m.faction);
   return {tie,trust,shared,favor,aligned,ally:player?!!n.allied:!!pair?.ally,debt:pair?.owed[idx]||0,
     past:state.disputes.findLast(x=>x.a===a&&x.b===b&&!x.used&&state.turn-x.turn<=10),
     danger:Math.max(0,(player?m.attributes.忌惮:m.fear)-n.fear),higher:courtStanding(m.rank)>courtStanding(n.rank),

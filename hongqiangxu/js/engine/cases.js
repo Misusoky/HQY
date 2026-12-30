@@ -90,7 +90,7 @@ function demote(lower){
   s.rankProg.rankChangedTurn=s.turn;s.scrollProgress.demoted=true;
   p.salary='每月'+monthlySalaryFor(p.rank)+'两，月初份例领取';
   if(!addressIsHighRank(p.rank)&&s.palaceOffice){delete s.palaceOffice;giveUpCourtFeast(s,FEAST_ME)}
-  syncPalaceRoster(s,'player');
+  syncPalaceRoster(s,'player');CourtCircles.sync(s);
   brief('你降为'+courtLabel(p.rank)+'，住在'+s.world.residence+'。');
 }
 function banish(reason){
@@ -248,7 +248,7 @@ function advanceCase(c){
 }
 function tidyCourt(s){
   const exited=id=>id!=='player'&&!inCourt(id);
-  clearCounsel(s);
+  clearCounsel(s);CourtCircles.sync(s);
   if(s.glimpses)s.glimpses=s.glimpses.filter(x=>!exited(x.a)&&!exited(x.b));
   for(const pair of Object.values(s.npcLife.bonds||{}))if(pair.ids.some(exited)){
     pair.ally=false;delete pair.agreement;pair.owed=[0,0];pair.retired=true;

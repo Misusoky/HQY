@@ -4,7 +4,7 @@ import {fixture} from './events.mjs';
 
 // 用同一个 NPC 试两种主控位份。只断言在场妃嫔对主控说的话，旁白和第三人的话保持原状。
 export function titleTest(){
-  const t=sandbox('Stories,Profiles,Yearbooks,annualConsortIntake,word,linesOf,Romance,courtStanding,addressIsHighRank,PersonalVoices,LETTER_REPLY,GIFT_LINES,TIE_SPEECH,SECOND_MEETING,ON_AN_OUTING,greeting,meetingWords,SECOND_SKILL');
+  const t=sandbox('Stories,Profiles,Yearbooks,annualConsortIntake,word,linesOf,Romance,courtStanding,addressIsHighRank,PersonalVoices,LETTER_REPLY,GIFT_LINES,TIE_SPEECH,SECOND_MEETING,ON_AN_OUTING,greeting,meetingWords,SECOND_SKILL,circleWords,circleReply');
   const addresses=new Set();
   let samples=0,entries=0;
   for(const d of t.Stories.values()){
@@ -28,7 +28,12 @@ export function titleTest(){
         const voice=t.greeting(id),other=t.greeting(id);
         assert(voice&&other&&voice!==other,n.part);
         assert.equal(s.random,random);
-        texts.push(first,next,voice,other,t.SECOND_SKILL[t.Profiles[n.part][2]],...t.PersonalVoices[n.part],...t.GIFT_LINES[n.part],t.LETTER_REPLY[n.part],
+        const roster={leader:'player',circle:'承明殿一系'};
+        const replies=['head','member','free','refuse','wait'].map(key=>t.circleWords(id,key,roster));
+        for(const key of ['join','bring','found'])for(const yes of [true,false]){
+          replies.push(t.circleReply(s,{id,key,lead:'player',from:roster.circle},yes));
+        }
+        texts.push(...replies,first,next,voice,other,t.SECOND_SKILL[t.Profiles[n.part][2]],...t.PersonalVoices[n.part],...t.GIFT_LINES[n.part],t.LETTER_REPLY[n.part],
           ...(t.TIE_SPEECH[n.part]||[]),...(t.SECOND_MEETING[n.part]||[]));
       }
       for(const {text,who} of texts.flatMap(x=>t.linesOf(x,id))){

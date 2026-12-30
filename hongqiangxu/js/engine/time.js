@@ -124,6 +124,7 @@ function finishXun(report={}){
     for(const [id,n] of Object.entries(s.npcs))if(n.age&&n.rank!=='皇嗣'&&!npcStoryExit(s,id,n))n.age++;
   }
   for(const fn of hooks.turn)fn(s);
+  CourtCircles.turn(s);
   prepareFeast(s);
   chamberIntelUpdate();callAtDoor(s);
   for(const m of s.npcLife.news.splice(0))brief(m.text,m.who,m.kind);
