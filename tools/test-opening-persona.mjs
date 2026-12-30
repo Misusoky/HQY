@@ -36,25 +36,30 @@ test('手写帝设不叠加随机性情，留空仍可抽到原有短性情',()=
   assert.equal(run('draws'),1);
 });
 
-test('十份随机身世都是未婚秀女可用的四栏档案，和亲身份不混入普通随机',()=>{
+test('十份随机身世都是未婚秀女可用的六栏档案，和亲身份不混入普通随机',()=>{
   const run=fixture();
   const presets=JSON.parse(run('JSON.stringify(FAMILY_ORIGIN_PRESETS)'));
   assert.equal(new Set(presets).size,10);
   for(const draft of presets){
-    assert.deepEqual(draft.split('\n').map(x=>x.split('：')[0]),['门第','家中','性情','入宫']);
-    assert.doesNotMatch(draft.split('\n')[2],/擅针线|擅琴|会骑马|工小楷|识常用药材|懂调养|听得懂乡音|擅算用度|会画花鸟/);
-    assert.match(draft,/入宫：未婚，按例参选。$/);
+    assert.deepEqual(draft.split('\n').map(x=>x.split('：')[0]),['门第','身世','身份','家中','性情','入宫']);
+    assert.ok(draft.split('\n').every(x=>x.split('：')[1]?.trim()));
+    assert.doesNotMatch(draft.split('\n')[4],/擅针线|擅琴|会骑马|工小楷|识常用药材|懂调养|听得懂乡音|擅算用度|会画花鸟/);
+    assert.match(draft.split('\n')[5],/^入宫：未婚，按例参选。.+$/);
     assert.doesNotMatch(draft,/婆母|夫家|守寡|不拘旧婚|我早年|和亲/);
     assert.ok(draft.length<=300);
   }
-  assert.match(run('HEQIN_FAMILY_PRESET'),/^身份：雁国公主[\s\S]*不参加普通采选[\s\S]*由玩家决定/);
+  assert.match(run('HEQIN_FAMILY_PRESET'),/^身份：雁国公主，未曾出嫁。[\s\S]*不参加普通采选[\s\S]*婚事与寻兄如何抉择，尚未可知。$/);
 });
-test('十份帝设写人格、特质、处事、待人、忌讳，不把初见和感情走向写死',()=>{
+test('十份帝设写人格、特质、处事、待人、私下相处、忌讳，不把初见和感情走向写死',()=>{
   const run=fixture();
   const presets=JSON.parse(run('JSON.stringify(EMP_PRESETS)'));
   assert.equal(new Set(presets.map(x=>x.text)).size,10);
-  for(const {text} of presets){
-    assert.deepEqual(text.split('\n').map(x=>x.split('：')[0]),['人格','特质','处事','待人','忌讳']);
-    assert.doesNotMatch(text,/<player>|主控|初见|入宫那日/);
+  for(const {name,text} of presets){
+    assert.deepEqual(text.split('\n').map(x=>x.split('：')[0]),['人格','特质','处事','待人','私下相处','忌讳']);
+    assert.ok(text.split('\n').every(x=>x.split('：')[1]?.trim()));
+    // 百工君写的是对陌生人的习惯，不是已经与玩家见过一面。
+    const manner='待人：初见少寒暄，发现长处便热络。';
+    if(name==='百工君')assert.ok(text.split('\n')[3].startsWith(manner));
+    assert.doesNotMatch(name==='百工君'?text.replace(manner,''):text,/<player>|主控|初见|入宫那日/);
   }
 });

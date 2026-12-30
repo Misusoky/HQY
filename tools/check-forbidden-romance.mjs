@@ -154,7 +154,7 @@ async function run(width,height){
   try{
     await setup();
     await go('garden');
-    await guide(/在这里能做什么/,2);
+    await guide(/御花园闲逛花 10 点精力「闲逛」/,2);
     assert.match(seen.at(-1),/过客/);
     const openingBefore=calls.length;
     await tap('[data-romance-meet="garden"]');
@@ -286,7 +286,9 @@ async function run(width,height){
     });
     await dismiss();
     assert.equal(await $('[data-romance-meet="gate"]').count(),1);
-    assert.ok((await $('#sheet').innerText()).includes(market==='eastMarket'?'送你到东市':'送你到西市'));
+    assert.ok(['eastMarket','westMarket'].includes(market));
+    const destination=market==='eastMarket'?'东市':'西市';
+    assert.ok((await $('#sheet').innerText()).includes('当班侍卫会护送至'+destination+'，可在宫门或抵达后交谈（本旬一次）'));
     await tap('#sheet button:has-text("持腰牌出宫")');
     await dismiss();
     assert.equal(await page.evaluate(()=>state.outsidePalace),'pass');

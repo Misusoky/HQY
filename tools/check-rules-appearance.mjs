@@ -1,4 +1,4 @@
-// 仅用本地资源和本地模拟响应。旧版通用首饰验收保留在 check-fitting.mjs。
+// 仅用本地资源和本地模拟响应。行囊和宫市另见 check-fitting.mjs。
 import assert from 'node:assert/strict';
 import test, {after,before} from 'node:test';
 import {existsSync} from 'node:fs';

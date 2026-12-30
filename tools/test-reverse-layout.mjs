@@ -85,11 +85,11 @@ test('无案正常换旬。旧档无暗流字段也可继续，不拦截 NPC 间
 });
 
 test('旬首依旧怨选案，只一条预警，刷新、读面板、普通对话均不重抽或泄密',()=>{
-  const {run,get}=fixture();
+  const {run,get,value}=fixture();
   run(`schemeTick();saveXunStart();schemeTick();UI.showPalaceNews(npcLifeReadyNews())`);
   assert.equal(run('now().response.kind'),'allotment');
   assert.equal(run('now().severity'),1);
-  assert.equal(run('npcLifeReadyNews().length'),1);
+  assert.deepEqual(value('npcLifeReadyNews().map(x=>x.kind).sort()'),['暗流/待应对','递话/御前消息/提点'].sort());
   const news=get('#palaceNewsBody').innerHTML;
   assert.equal((news.match(/私扣份例/g)||[]).length,1);
   assert.doesNotMatch(news,/王贵妃|王玉容|旧怨|签押|交割簿/);
@@ -100,7 +100,7 @@ test('旬首依旧怨选案，只一条预警，刷新、读面板、普通对�
   assert.doesNotMatch(run('JSON.stringify(compactState(state,"拜访"))'),/sc-3-0|递状|私扣份例|暗流\/待应对/);
   run('restoreSave(loadCurrent());schemeTick()');
   assert.equal(run('JSON.stringify(state.schemes)'),snapshot);
-  assert.equal(run('npcLifeReadyNews().length'),1);
+  assert.deepEqual(value('npcLifeReadyNews().map(x=>x.kind).sort()'),['暗流/待应对','递话/御前消息/提点'].sort());
   assert.equal(run('state.chronicle.length'),0);
 });
 
@@ -256,7 +256,7 @@ test('主动布局与反向布局共用成色、证据、判定、得手增益�
   assert.deepEqual(value('stats()'),[24,115,64,-37]);
   assert.equal(run('loadCurrent().state.layoutResults[0].status'),'success');
   assert.equal(run('state.spyLeverages.length'),0);
-  assert.match(resultText(get),/主控忌惮 \+4.*王贵妃忌惮 −4.*好感 −1/);
+  assert.match(resultText(get),/你的忌惮 \+4 · 王贵妃忌惮 −4 · 对你的好感 −1/);
   assert.equal(run('resolveLeverageLayout(state,item,{id:"fear"})'),null);
   run('Game.finishLayoutResult();item=leverage("b",1)');
   await run('Game.settleLeverageNow(pendingKey(item),{id:"favor"})');
@@ -544,7 +544,7 @@ test('主动成功会立即影响同旬防守，双方忌惮和好感各有独�
   run(`state.protagonist.attributes.忌惮=99;
     layoutRoll=()=>({roll:99,won:false});resolveResponse(sc)`);
   assert.deepEqual(value('stats()'),[100,115,0,-100]);
-  assert.equal(run("state.schemes[0].receipt.effect.includes('主控忌惮 +1')"),true);
+  assert.equal(run("state.schemes[0].receipt.effect.includes('你的忌惮 +1')"),true);
 });
 
 
@@ -717,7 +717,7 @@ test('自保、否定和针对别人的目标不套在主控身上，明确削�
   }
   assert.equal(run("purposeOf('借旧案削弱主控的威势')"),'fear');
   assert.equal(run("forced('allotment').response.purpose"),'fear');
-  assert.match(run('UI.responseHtml()'),/主控忌惮 −2/);
+  assert.match(run('UI.responseHtml()'),/你的忌惮 −2/);
   assert.doesNotMatch(run('UI.responseHtml()'),/银两 −/);
 });
 
@@ -867,7 +867,7 @@ test('威势上限、手中成色、对手才华和位份在主控一键布局�
   assert.equal(run('state.protagonist.attributes.忌惮'),0);
   assert.equal(run('state.npcs[actor].fear'),100);
   assert.equal(run('state.npcs[actor].favor'),52);
-  assert.match(run('loss.effect'),/忌惮 已到上限.*主控忌惮 −1/);
+  assert.equal(run('loss.effect'),'王贵妃忌惮 已到上限 · 你的忌惮 −1 · 对你的好感 −1');
 });
 
 test('同案只耗一件护具。开案、查阅和还原均不花，护住时不再连耗耳报铃',()=>{
@@ -1081,8 +1081,8 @@ test('多位证人均有具体作用，幕后未明的案卷不夹带姓名、�
 });
 
 
-test('结案只收成功落档的完整回包，校验纠错沿用一次行动，空包、跳过、切档及写盘失败都不扣',async()=>{
-  for(const mode of ['repair','invalid','skip','stale','save-failed','missing']){
+test('结案只收成功落档的完整回包，校验纠错沿用一次行动，等待时不能跳过，空包、中断、切档及写盘失败都不扣',async()=>{
+  for(const mode of ['repair','invalid','early-finish','closed','stale','save-failed','missing']){
     const {run,value,ctx}=fixture(),sent=[],debited=[];
     let release;
     Object.assign(ctx,{URL,crypto,TextEncoder,Trial:{scope:true,usesInk:()=>true,routeType:()=> 'hui',
@@ -1095,7 +1095,7 @@ test('结案只收成功落档的完整回包，校验纠错沿用一次行动�
           return Response.json({settled:true});
         }
         sent.push(body);
-        if(['skip','stale'].includes(mode))await new Promise(r=>release=r);
+        if(['early-finish','closed','stale'].includes(mode))await new Promise(r=>release=r);
         const bad=mode==='invalid'||mode==='repair'&&sent.length===1;
         const data={status:'failure',target:'主控',purpose:'silver',
           opening:'内务府拿私扣份例一事来问你。你请人从头一笔数目讲起，究竟是哪一处支得少了？',
@@ -1110,20 +1110,31 @@ test('结案只收成功落档的完整回包，校验纠错沿用一次行动�
       saveActionProgress=(...args)=>++saves===2&&${mode==='save-failed'}?false:originalSave(...args)`);
     const playing=run('Game.nextTurn()');
     assert.equal(run('loadCurrent().state.schemes[0].receipt.status'),'failure');
-    if(mode==='skip'){run('Game.finishLayoutResult()');release()}
+    if(mode==='early-finish'||mode==='closed'){
+      assert.equal(run('Game._layoutJob.ready'),false);
+      assert.equal(run("$('#layoutResultDone').hidden"),true);
+      run('Game.finishLayoutResult()');
+      assert.equal(run('state.turn'),3);
+      assert.equal(run('Game._layoutJob.dialog.open'),true);
+      assert.equal(debited.length,0);
+      if(mode==='closed')run('Game._layoutJob.dialog.close();Game._layoutJob.closed()');
+      release();
+    }
     if(mode==='stale'){run('loadFromSlot(SV.manual(1))');release()}
     await playing;
     await new Promise(r=>setImmediate(r));
     assert.equal(sent.length,['repair','invalid'].includes(mode)?2:1,mode);
     assert.equal(new Set(sent.map(x=>x.actionId)).size,1);
     assert.doesNotMatch(JSON.stringify(sent),/王贵妃|王玉容|对份例账目的说法/);
-    assert.equal(debited.length,mode==='repair'?1:0,mode);
+    const used=mode==='repair'||mode==='early-finish';
+    assert.equal(debited.length,used?1:0,mode);
     if(mode==='stale'){assert.equal(run('state.protagonist.silver'),115);continue}
     const story=run('state.schemes[0].receipt.story');
     assert.deepEqual(value('stats()'),[20,111,70,-36]);
-    if(mode==='repair'){
+    if(used){
+      assert.equal(run('Game._layoutJob.ready'),true);
       assert.equal(debited[0].actionId,sent[0].actionId);
-      assert.equal(debited[0].inkReceipt,'accepted-2');assert.match(story,/头一笔数目/);
+      assert.equal(debited[0].inkReceipt,mode==='repair'?'accepted-2':'accepted-1');assert.match(story,/头一笔数目/);
     }else assert.doesNotMatch(story,/头一笔数目/);
     assert.equal(story,run('loadCurrent().state.schemes[0].receipt.story'));
   }

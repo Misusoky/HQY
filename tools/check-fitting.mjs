@@ -18,7 +18,7 @@ async function applyStyle(page,id){
   await page.waitForSelector('#fitClothes .btn-paper:enabled');
   assert.equal(await page.getAttribute('#fitItems [aria-pressed=true]','data-id'),id);
 }
-// 旧版行囊流程仍按原顺序和断言单独运行。新入口复用此处完整的逐像素与状态栏检查。
+// 行囊与采买分别验证按部位选款。规则回归复用完整的逐像素与状态栏检查。
 export {checkLayers,checkTop};
 if(import.meta.main??(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))){
   await checkFitting();
@@ -421,7 +421,7 @@ async function checkBag(page){
     localStorage.setItem(SET_KEY,JSON.stringify({baseUrl:'https://maid.invalid/v1',apiKey:'placeholder',model:'story',otherModel:'matching',sfx:false,bgm:false}));
     restoreSave({state:buildHeqinOpening(),history:[]});
     state.protagonist.familyBackstory='不应发送的开局资料';
-    state.inventory.push(itemFlags({name:'长命银锁',kind:'首饰',count:3,note:'不应发送的另一件'}));
+    state.inventory.push(itemFlags({...Dressing.stock('桃花胭脂'),count:1}),itemFlags({name:'长命银锁',kind:'首饰',count:3,note:'不应发送的另一件'}));
     phase='FOCUS_SELECT';
     UI.openSheet('行囊');UI.setBagPane('gift');
   });
@@ -429,10 +429,12 @@ async function checkBag(page){
   const before=await inventory();
   // 行囊与详情各有首次说明。等真正在前台出现后再关闭，避免点在说明卡下面。
   await page.click('#panelGuide .guide-close');
-  await page.locator('#sheetBody button.npcrow').filter({hasText:'宫花一匣'}).click();
+  await page.locator('#sheetBody button.npcrow').filter({hasText:'桃花胭脂'}).click();
   await page.click('#panelGuide .guide-close');
   assert.equal(await page.locator('#sheetBody button:has-text("不可使用")').count(),0);
   await page.click('#sheetBody button[onclick*="dressFromBag"]');
+  await page.click('[data-fit-head="hair"]');
+  assert.equal(await page.locator('#fitAsk').count(),0,'妆品不能请人选发型');
   await page.click('[data-fit-head="makeup"]');
   await page.waitForSelector('#fitAsk:enabled');
   assert.equal(requests.length,0);
@@ -450,10 +452,17 @@ async function checkBag(page){
   assert.equal(body.model,'matching');
   assert.equal(payload.maid,maidName);
   assert.equal(payload.part,'妆容');
-  assert.equal(payload.accessory.name,'宫花一匣');
-  assert.doesNotMatch(JSON.stringify(body),/不应发送|家传玉佩|长命银锁/);
+  assert.equal(payload.accessory.name,'桃花胭脂');
+  assert.doesNotMatch(JSON.stringify(body),/不应发送|家传玉佩|长命银锁|宫花一匣/);
   assert.equal(payload.choices.length,20);
-  await page.click('[data-fit-head="hair"]');
+  await page.click('#fitClothes .btn-paper');
+  await page.waitForSelector('#fitting[open]',{state:'detached'});
+  assert.equal(await inventory(),before);
+  await page.click('#sheetBody button[onclick*="sheetBack"]');
+  await page.locator('#sheetBody button.npcrow').filter({hasText:'宫花一匣'}).click();
+  await page.click('#sheetBody button[onclick*="dressFromBag"]');
+  await page.waitForSelector('#fitAsk:enabled');
+  assert.equal(await page.textContent('#fitAsk small'),'宫花一匣');
   assert.equal(await page.locator('#fitItems [data-id]').count(),21);
   await page.evaluate(async()=>{
     const real=requestDressing;
@@ -488,9 +497,11 @@ async function checkMarketDressing(page){
     await Game.openMarket();
   });
   await page.click('.guide-close');
-  await page.click('.market-nav button:has-text("首饰")');
+  await page.click('#sheetBody button:text-is("梳妆用品")');
   const pins=page.locator('#marketOrnaments button');
-  assert.equal(await pins.count(),7);
+  assert.equal(await pins.count(),9);
+  assert.deepEqual(await page.evaluate(()=>['hair','makeup'].map(k=>
+    state.market.items.filter(it=>it.origin==='ornament'&&Dressing.partOf(it)===k).length)),[7,2]);
   assert.doesNotMatch(await page.textContent('#marketOrnaments'),/金铃双髻|流火|发型 · 妆容/);
   assert.ok(await pins.evaluateAll(rows=>rows.every(row=>{
     const desc=row.querySelector('.nr-role');
@@ -499,28 +510,43 @@ async function checkMarketDressing(page){
   await pins.filter({hasText:'松石金铃钗'}).click();
   assert.match(await page.textContent('#sheetBody'),/绿松石下悬一对金铃/);
   assert.doesNotMatch(await page.textContent('#sheetBody'),/金铃双髻|流火|发型 · 妆容/);
-  assert.match(await page.textContent('#sheetBody'),/无需购买/);
+  assert.match(await page.textContent('#sheetBody'),/可请贴身侍女按用品的类别搭配发型或妆容/);
+  assert.equal(await page.locator('.guide-close:visible').count(),0,'采买详情已列明单价和库存');
   await page.click('#sheetBody button[onclick*="buyMarketItem"]');
+  await page.click('#sheetBody button[onclick*="sheetBack"]');
+  await pins.filter({hasText:'桃花胭脂'}).click();
+  await page.click('#sheetBody button[onclick*="buyMarketItem"]');
+  assert.equal(await page.evaluate(()=>state.protagonist.silver),179);
   await page.evaluate(()=>{UI.closeSheet();Fitting.open(state.inventory.find(it=>it.name==='松石金铃钗'))});
   assert.equal(await page.textContent('#fitAsk small'),'松石金铃钗');
-  // 同一普通首饰的两次发型推荐可以不同，妆容独立推荐，绝不传品阶专属款。
+  // 同一发饰可推荐不同发型。请人挑妆另用妆品，手选仍不需要任何用品。
   for(const [part,id,total] of [['hair','jinling',20],['hair','zhuyu',19],['makeup','yuepo',20]]){
     replyId=id;
+    if(part==='makeup'){
+      await page.click('[data-fit-head="makeup"]');
+      assert.equal(await page.locator('#fitAsk').count(),0,'不能借发饰选妆');
+      await page.click('#fitClothes .btn-paper');
+      await page.waitForSelector('#fitting[open]',{state:'detached'});
+      await page.evaluate(()=>Fitting.open(state.inventory.find(it=>it.name==='桃花胭脂')));
+    }
     await page.click('[data-fit-head="'+part+'"]');
     await page.click('#fitAsk');
     await page.waitForSelector('#fitItems [data-id="'+id+'"][aria-pressed=true]');
     await page.waitForSelector('#fitClothes .btn-paper:enabled');
     const payload=JSON.parse(requests.at(-1).messages[1].content);
     assert.equal(payload.choices.length,total);
-    assert.equal(payload.accessory.name,'松石金铃钗');
-    assert.match(payload.accessory.description,/绿松石/);
+    const hair=part==='hair',name=hair?'松石金铃钗':'桃花胭脂';
+    assert.equal(payload.part,hair?'发型':'妆容');
+    assert.equal(payload.accessory.name,name);
+    assert.match(payload.accessory.description,hair?/绿松石/:/两颊/);
     assert.ok(!payload.choices.some(c=>c.id==='huating'||c.id==='shuangzhi'));
-    assert.equal(await page.textContent('#fitAsk small'),'松石金铃钗');
+    assert.equal(await page.textContent('#fitAsk small'),name);
     assert.ok(await page.isEnabled('#fitAsk'));
   }
   await page.click('#fitClothes .btn-paper');
   await page.waitForSelector('#fitting[open]',{state:'detached'});
   assert.ok(await page.evaluate(()=>state.inventory.find(it=>it.name==='松石金铃钗').count===1&&
+    state.inventory.find(it=>it.name==='桃花胭脂').count===1&&
     state.dressLayers.hair==='zhuyu'&&state.dressLayers.makeup==='yuepo'));
 }
 
@@ -619,13 +645,26 @@ async function checkLayers(){
     // 原图对中后的颈缘。只查连通外轮廓，不能用固定宽度的颈条截掉衣角。
     const dx={'wardrobe-001':4,'wardrobe-003':4,'wardrobe-033':5,'wardrobe-034':6,
       'wardrobe-042':6,'wardrobe-043':4,'wardrobe-045':4,'wardrobe-046':5,'wardrobe-047':4}[id];
-    // 带台阶的三件用校准轮廓做基准，另外六件仍逐像素核对原画。
+    // 001、003 已换原画并取消领角位移。核对颈根和原稿对中后每行的实际外缘，045 仍按校准后的轮廓。
     const samples={
-      'wardrobe-001':[[281,485,551],[284,484,552],[290,467,565]],
-      'wardrobe-003':[[281,485,551],[288,482,554],[298,477,559],[305,474,562],[310,470,563]],
+      'wardrobe-001':[[281,485,551],[284,485,551],[290,484,553]],
+      'wardrobe-003':[[281,485,551],[288,485,552],[298,480,557],[305,477,559],[310,474,562]],
       'wardrobe-045':[[281,485,551],[287,482,554],[293,478,558]]
     }[id];
     if(samples){
+      if(id==='wardrobe-001'||id==='wardrobe-003'){
+        const raw=empty.getContext('2d');
+        raw.clearRect(0,0,1024,1536);
+        raw.drawImage(layers.full||layers.top,dx,0);
+        const ref=raw.getImageData(450,281,136,30).data;
+        for(let row=0;row<30;row++){
+          const xs=[];
+          for(let x=0;x<136;x++)if(ref[(row*136+x)*4+3]>=128)xs.push(450+x);
+          if(!xs.length)throw Error(id+' 原图缺少领角 @ '+(281+row));
+          samples.push([281+row,xs[0],xs.at(-1)+1]);
+        }
+        raw.clearRect(0,0,1024,1536);
+      }
       for(const [y,left,right] of samples){
         const pixels=ctx.getImageData(450,y,136,1).data;
         const solid=[];

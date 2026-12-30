@@ -266,11 +266,11 @@ test('新版布局按成色、证据与守方状态结一次，命中失败都�
  assert.equal(run('first.status'),'success');
  assert.equal(run('duplicate'),null);
  assert.equal(run('persisted.layoutResults[0].status'),'success');
- assert.equal(run('first.effect'),'主控忌惮 +2 · 王贵妃宠爱 −2 · 对主控好感 −1');
+ assert.equal(run('first.effect'),'你的忌惮 +2 · 王贵妃宠爱 −2 · 对你的好感 −1');
  assert.equal(run('state.npcs.王贵妃.favor'),33);
  assert.equal(run('persisted.npcs.王贵妃.fear'),36);
  assert.equal(run('missed.status'),'failure');
- assert.equal(run('missed.effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+ assert.equal(run('missed.effect'),'王贵妃忌惮 +2 · 你的忌惮 −2 · 对你的好感 −1');
  assert.equal(run('state.relationships.王贵妃.value'),-2);
  assert.equal(run('state.layoutResults.length'),2);
  assert.equal(run('spyLeverageRows().length'),0);
@@ -282,7 +282,7 @@ test('新版布局按成色、证据与守方状态结一次，命中失败都�
      if(!layoutRoll(state,fake.id,fake.createdTurn,layoutOdds(fake)).won&&layoutPercent(seed,'败露')<32)break}
    var caught=resolveLeverageLayout(state,fake,leverageGoalSpec(fake,{id:'fear'}));`);
  assert.equal(run('caught.status'),'exposed');
- assert.equal(run('caught.effect'),'王贵妃忌惮 +2 · 主控忌惮 −2 · 对主控好感 −1');
+ assert.equal(run('caught.effect'),'王贵妃忌惮 +2 · 你的忌惮 −2 · 对你的好感 −1');
  assert.equal(run('state.relationships.王贵妃.value'),-3);
 });
 

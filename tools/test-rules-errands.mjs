@@ -91,7 +91,7 @@ test('旧档无号同题按承领人和目标分开，标题撞号时界面与�
   assert.deepEqual(json("all().filter(x=>x.work?.who).map(x=>x.work.who)"),['素心','春岚']);
 });
 
-test('发酵、会面和原单号衔接。普通串门不夹带未关联的琐事，实际经手人可只办其中一件',()=>{
+test('发酵、会面和原单号衔接。普通串门不夹带未关联的琐事，实际经手人可只办其中一件',async()=>{
   const {run,json}=orders();
   run(`start();state.turn+=STALE_PLOT_XUN;
     const empty=dialogueTaskEntries(state,{who:'素心'});
@@ -100,16 +100,30 @@ test('发酵、会面和原单号衔接。普通串门不夹带未关联的琐�
     const afterOpen=dialogueTaskEntries(state,ctx);
     const done={op:'done',stage:'done',result:'success',npc:'素心',id:chosen.ref,line:'L2'};
     const speech='上月彩线的数目已核对清楚，全在这里。';
-    const reply=type=>{
-      const p={taskUpdates:[done]},rows=[{type:'player',listener:'素心',text:'那一桩可有回话？'},{type,who:'素心',text:speech}];
+    sceneCtx=ctx;
+    const reviews=[];
+    const reply=async(type,other=false)=>{
+      const rows=[{type:'player',listener:'素心',text:'那一桩可有回话？'},{type,who:'素心',text:speech}];
+      // 旧单须由独立的原单复核确认行号，首次回包无权自填 orderVerified。
+      callModel=async(_,opts)=>{
+        const data=JSON.parse(opts.messages[1].content);
+        reviews.push(data);
+        const id=other?entries.find(e=>e!==chosen).ref:chosen.ref;
+        return JSON.stringify(data.fields.includes('taskClosures')?
+          {taskClosures:[{id,stage:'done',line:'L2'}]}:{taskUpdates:[{...done,orderVerified:true}]});
+      };
+      const {result:p}=await reviewDialogueRecord(state,ctx,rows,afterOpen,[],['taskUpdates']);
       bindDialogueEvidence(p,rows);return settleDialogueTasks(state,p,afterOpen,rows,ctx,{fullReview:true});
     };`);
   assert.equal(run('empty.length'),0);
   assert.equal(run('afterOpen.length'),2);
   assert.equal(run('afterOpen.find(x=>x.ref===chosen.ref).row===chosen.row'),true);
-  assert.equal(run("reply('quote').length"),0);
-  assert.equal(run("reply('say').length"),1);
-  assert.equal(run("reply('say').length"),0);
+  assert.equal((await run("reply('quote')")).length,0);
+  assert.equal((await run("reply('say',true)")).length,0);
+  assert.deepEqual(json('titles()'),json('[first,second]'));
+  assert.equal((await run("reply('say')")).length,1);
+  assert.deepEqual(json('reviews.at(-1).taskOrders.map(x=>[x.id,x.topic])'),json('[[chosen.ref,first]]'));
+  assert.equal((await run("reply('say')")).length,0);
   assert.deepEqual(json('titles()'),json('[second]'));
   run('reset()');
   assert.deepEqual(json('titles()'),json('[second]'));

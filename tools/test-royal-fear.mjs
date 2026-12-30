@@ -14,7 +14,7 @@ function fixture(){
   `);
   return run;
 }
-test('皇帝和太后初始忌惮均为100，人物详情显示一致；妃嫔和主控不变',()=>{
+test('皇帝和太后初始忌惮均为100，人物详情显示一致；妃嫔与主控按品级起算，旧档原值不变',()=>{
   const run=fixture();
   assert.ok(run('eid&&did'));
   assert.equal(run('npcFearOf(state.npcs[eid],eid)'),100);
@@ -24,6 +24,8 @@ test('皇帝和太后初始忌惮均为100，人物详情显示一致；妃嫔�
   const detail=/<span class="rk">忌惮<\/span><span class="rv num">100<\/span>/;
   assert.match(run('UI.sheetNpcDetail(eid)'),detail);
   assert.match(run('UI.sheetNpcDetail(did)'),detail);
+  assert.equal(run("state.protagonist.attributes['忌惮']"),8);
+  run('state.protagonist.attributes.忌惮=12;state=normalizeState(JSON.parse(JSON.stringify(state)))');
   assert.equal(run("state.protagonist.attributes['忌惮']"),12);
 });
 test('旧默认值补正一次；已变动的忌惮（含零）和再次读档不会被重置',()=>{
