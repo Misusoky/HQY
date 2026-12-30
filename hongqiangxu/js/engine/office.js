@@ -69,19 +69,7 @@ function addPlayerOffence(by,topic){
 function officeRestrictions(s){
   return rankScoreOf(s.protagonist.rank)<rankScoreOf(FEAST_RULES.候选位份)||courtDetained(s);
 }
-commands.feastPlan=style=>{
-  const s=state;
-  atPlace('palaceOffice');
-  const f=festivalOf(s.time);
-  requireGame(f&&!officeRestrictions(s)&&!s.feastOrder&&s.lastFestSerial!==xunSerial(s.time));
-  const trusted=consorts().some(id=>s.npcs[id].part==='queen'&&affinity(id)>=FEAST_RULES.交情);
-  requireGame(auditAuthority()||skillNumber('棋')>=FEAST_RULES.棋艺&&(trusted||mlFavor(s)>=30),'尚未获准主理宴席。');
-  requireGame(['music','thrift','seats'].includes(style));
-  spend(15,style==='music'?6:0);
-  s.feastOrder={turn:s.turn,style,fest:f.name};
-  (s.feastOffice??={}).holder=FEAST_ME;
-  note(style==='music'?'另请乐工加演一曲。':style==='thrift'?'裁去两道用料昂贵的菜。':'各宫照位次入席，另外给年幼的皇嗣备了小桌。');
-};
+
 commands.feast=()=>{
   const s=state,f=festivalOf(s.time),k=xunSerial(s.time);
   atPlace('home');
@@ -90,18 +78,12 @@ commands.feast=()=>{
   const a=s.protagonist.attributes;
   a.忌惮=within(a.忌惮+paceDelta(1));
   const actor=occupyingQueen(s)||'皇帝';
-  if(s.feastOrder?.turn===s.turn){
-    const style=s.feastOrder.style;
-    if(style==='music')changeRelation('皇帝',2);
-    if(style==='seats')for(const h of heirMine(s))h.affection=within((h.affection||0)+2);
-    if(style==='thrift')s.protagonist.points+=3;
-    awardMerit('主理'+f.name);
-    s.feastOrder.kept=true;
-  }
+  const outcome=settleFeast(s,true);
   chronicleAdd('你出席了'+f.name+'。');
   const d=selectTale('feast',actor);
   if(d)present(d,'feast',actor,{at:'feast'});
   else setScene('feast',f.name,actor,'*各宫依次入席，尚仪局来问，你可愿在席间献艺？',{at:'feast'});
+  if(outcome)s.scene.lines.unshift({who:"",text:outcome});
   commentAttire(s,actor,true);
 };
 function performArt(q,k,pieceId){
@@ -138,10 +120,3 @@ function performArt(q,k,pieceId){
   if(q.mode==='night')return sayBack(q,lampPerformance(k,tier));
   sayBack(q,'*'+ART_RESPONSE[k][tier<1?0:1]+'|*'+(fest?FEAST_RESPONSE[tier]:actorName(id)+PRIVATE_RESPONSE[tier]));
 }
-hooks.turn.push(s=>{
-  if(s.feastOrder){
-    if(!s.feastOrder.kept){changeRelation('皇帝',-2);brief('你接了掌宴的差事却没到场，尚仪局代为收拾了席面。')}
-    if(!s.feastOrder.kept||rankScoreOf(s.protagonist.rank)<rankScoreOf(FEAST_RULES.留任位份))giveUpCourtFeast(s,FEAST_ME);
-    delete s.feastOrder;
-  }
-});

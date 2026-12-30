@@ -1,6 +1,6 @@
 'use strict';
 // 由 node tools/hqx/pack.mjs --worker 生成。只接管本作目录内、清单中列出的同源 GET。
-const VERSION="1.94ed5e7da8cea3e5";
+const VERSION="1.e3f5cf5f9524753d";
 const directory=new URL('./',self.location);
 const group='hqx.static.'+encodeURIComponent(directory.pathname)+'.';
 const nameHQX=group+VERSION;
@@ -317,6 +317,7 @@ const contents=[
   "js/embroidery.js",
   "js/engine/annual.js",
   "js/engine/archive.js",
+  "js/engine/banquet.js",
   "js/engine/care.js",
   "js/engine/cases.js",
   "js/engine/core.js",

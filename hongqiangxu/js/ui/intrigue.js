@@ -176,13 +176,51 @@ function checkPalaceWork(){
   }else out+=para('可请帝或中宫委任。若已查明有人伪造凭据，可据此请领差事。平日也可凭位份、交情或棋艺争取。','note');
   return out+group(openPane('调卷与审案','暗流账'),openPane('拨人当值','内侍与宫女'));
 }
+function answerBanquet(){
+  const j=feastRenewal();
+  if(!j)return '';
+  return cap('掌宴留任',j.name)+para('这席办妥了。下次节宴还由你掌管吗？若过旬未答，席册便交还尚仪局。','note')+
+    group(cmd('接下席册','feastDuty',[j.serial,'keep']),cmd('交回尚仪局','feastDuty',[j.serial,'return']));
+}
 function banquetBoard(){
-  const s=state,f=festivalOf(s.time),rule=FEAST_RULES;
-  if(!f)return empty('本旬没有节宴。');
-  return cap(f.name,f.scale)+(!feastPending()?para(s.lastFestSerial===xunSerial(s.time)?'你已赴过宴。':'眼下不得赴宴。'):
-    s.feastOrder?para('此宴已交由你主理，须在本旬回住处入席。'):
-    para('位至'+rule.候选位份+'才可主理。执掌宫务，或棋艺达到'+rule.棋艺+'且与中宫的好感或帝的宠爱达到三十，才有人肯为你担保。','note')+
-    stack(cmd('另请乐工','feastPlan',['music'],effort(15,6)),cmd('裁减席面','feastPlan',['thrift'],effort(15)),cmd('为皇嗣单设小桌','feastPlan',['seats'],effort(15))));
+  const s=state,f=festivalOf(s.time),rule=FEAST_RULES,book=s.feastOffice,last=book?.last;
+  const owner=feastName(feastHolder());
+  const recent=last?cap('上一席',last.name)+para(last.result,'note'):'';
+  if(!f)return para('本旬没有节宴。下一席由'+owner+'掌管。')+recent;
+  const j=feastJob(),serial=xunSerial(s.time);
+  let out=cap(f.name,f.scale);
+  if(!feastPending()){
+    if(s.lastFestSerial!==serial)return out+para('眼下不得赴宴。');
+    return out+answerBanquet()+(last?.serial===serial?para(last.result):para('你已赴过宴。'))+para('下次节宴由'+owner+'掌管。','note');
+  }
+  if(!canPlanBanquet(s)&&j?.host!==FEAST_ME){
+    if(j)return out+para('本场由'+feastName(j.host)+'承办，'+feastName(j.lead)+'核签引座。回住处可入席。');
+    return out+para('本场由'+owner+'主理。你可回住处入席。')+
+      para('若有尚仪局的临时委任，可直接接办。平日想请缨，须位至'+rule.候选位份+'，另有核查之权，或棋艺达到'+rule.棋艺+'且与中宫的交情或帝的宠爱达到'+rule.交情+'。','note')+recent;
+  }
+  const task=(label,how,name='',hint='',off=false)=>cmd(label,'feastDuty',name?[serial,how,name]:[serial,how],hint,{disabled:off});
+  if(!j?.style){
+    out+=para(j?'你已留任掌宴。沿用旧例可直接回住处入席，也可另作安排。':
+      feastDelegationOffered()?'尚仪局来问你是否肯接办这次节宴。':'这次节宴，可以请缨。')+
+      group(cmd('请乐工加演','feastPlan',['music'],effort(15,6)),cmd('裁减席面','feastPlan',['thrift'],effort(15)),
+        cmd('另备侧席','feastPlan',['seats'],effort(15)),task('让旁人承办','pass'));
+    if(!j)return out+para('承办后可在此请人帮忙。本旬回住处，打开宫务入席。','note');
+  }
+  const side=j.seats==='另备侧席';
+  out+=cap('席单',({seats:'设席',music:'加演',thrift:'从简'})[j.style]||'照旧')+
+    facts(['掌宴','你'],['座次',j.seats],['核签',feastName(j.lead)],['副手',feastName(j.second)])+
+    (j.reply?para(j.reply):'')+para('本旬须回住处入席。熟手可以照名册引座。备好侧席、另请副手，少了席签也有人能补。','note')+
+    group(task(side?'撤下侧席':'另备侧席',side?'standard':'reserve'),j.second&&task('撤下副手','dismiss'));
+  const entries=[{id:FEAST_CLERK,skilled:true},...feastCandidates()];
+  out+=cap('另请谁来')+para('才人及以上可以领差，中宫除外。棋艺四十以上或曾经办妥宴差的，视为熟手。交情不足，对方可能推辞。','note');
+  for(const {id,skilled} of entries){
+    const duty=id===j.lead?'正在核签':id===j.second?'已任副手':j.refused.includes(id)?'已推辞':'';
+    const known=id===FEAST_CLERK||book.experienced?.includes(id)||s.npcs[id]?.met;
+    const who=feastName(id);
+    out+=entryRow(who,known?skilled?'熟手':'尚非熟手':'尚未相识',null,duty,faceMark(id));
+    if(!duty)out+=group(task('请来核签','lead',id),j.lead&&task('请作副手','second',id));
+  }
+  return out;
 }
 function residenceSheet(){
   const s=state,p=s.protagonist,can=s.palaceOffice||mlFavor(s)>=30||addressIsHighRank(p.rank);
@@ -223,7 +261,7 @@ function homeNews(){
     entryRow(h.name,text,()=>UI.openSheet('教养',h.id),'›',faceMark(h.name))).join('')+
     (pendingVisitor(s)?openPane('来客 · '+actorName(pendingVisitor(s).id),'来客'):'')+
     (r.canPush?cap('本旬可晋位')+openPane('递交请封的折子','位份'):'')+
-    (feastPending()?cap(fest.name,fest.scale)+cmd('入席','feast'):'')+
+    (feastPending()?cap(fest.name,fest.scale)+(feastJob()?.host===FEAST_ME?para('这次由你承办。歇下前记得入席。','note'):canPlanBanquet(s)?para('若想亲自掌宴，入席前去内务府理事。','note'):'')+cmd('入席','feast'):answerBanquet())+
     (s.allowance?.shortfall?.status==='pending'?allowanceLine():'')+
     (promotionReady(s)?openPane('回晋封贺信','家书'):'' )+privateHearing();
 }

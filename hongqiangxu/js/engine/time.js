@@ -81,6 +81,7 @@ function finishXun(report={}){
   requireGame(s.bedchamber.last?.turn===prev&&s.bedchamber.last.kind!=='summoned');
   const last=s.bedchamber.last;
   s.scene=null;s.dawn=[];
+  closeBanquet(s);
   delete s.bedchamber.active;
   brief(last.kind==='npc'?'昨夜帝召了'+actorName(last.who)+'。':last.note+'。',last.kind==='npc'?last.who:'','起居簿');
   const oldIntel=chamberIntelCurrent(s),result=report.intercept||oldIntel?.settled?.intercept;
@@ -123,6 +124,7 @@ function finishXun(report={}){
     for(const [id,n] of Object.entries(s.npcs))if(n.age&&n.rank!=='皇嗣'&&!npcStoryExit(s,id,n))n.age++;
   }
   for(const fn of hooks.turn)fn(s);
+  prepareFeast(s);
   chamberIntelUpdate();callAtDoor(s);
   for(const m of s.npcLife.news.splice(0))brief(m.text,m.who,m.kind);
   const fest=festivalOf(s.time);

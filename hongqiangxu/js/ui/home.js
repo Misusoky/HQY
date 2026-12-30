@@ -19,7 +19,7 @@ UI.home=()=>{
   $('#hsCaller').hidden=!pendingVisitor(s);
   $('#hsScroll').toggleAttribute('data-scroll-unread',LifeEndings.available(s).some(id=>!UI.seenEndings?.has(id)));
   const dot=$('.festival-tab-dot');
-  dot.hidden=!(feastPending(s)||hasBusiness(s)||kinNotice(s)||childNotices(s).length||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
+  dot.hidden=!(feastPending(s)||feastRenewal(s)||hasBusiness(s)||kinNotice(s)||childNotices(s).length||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
   dot.style.display=dot.hidden?'none':'block';
   RoomPan.sync(s.decor.current);
   openRoomDoor();
@@ -80,7 +80,8 @@ panes['歇下']=()=>{
   if(xunVitalityEnergyPenalty(s)>=40&&s.hospital.treated!==s.turn)reminders.push(restAdvice(s));
   for(const {text} of childNotices(s))reminders.push(text);
   if(allowanceDue())reminders.push('本月还未领份例');
-  if(feastPending())reminders.push(festivalOf(s.time).name+'尚未出席');
+  if(feastPending())reminders.push(festivalOf(s.time).name+'尚未出席'+(feastJob()?.host===FEAST_ME?'，这次由你承办':''));
+  if(feastRenewal())reminders.push('若想留任掌宴，歇下前须在宫务答复。');
   for(const x of s.appointments)if(x.status==='booked'&&x.due===s.turn)reminders.push('与'+actorName(x.actor)+'约在'+moveLabel(x.place));
   for(const id of Romance.directory(s))if(privateAppointment(s,id))reminders.push('今日与'+actorName(id)+'有约');
   for(const v of currentViews(s))if(v.due===s.turn+1&&!v.finish)reminders.push(OFFENCES[v.topic].title+'即将审结');

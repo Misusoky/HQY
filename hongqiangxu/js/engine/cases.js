@@ -89,7 +89,7 @@ function demote(lower){
   p.rank=rankWithGrade(lower);delete s.topGrant;delete s.courtRankChoice;
   s.rankProg.rankChangedTurn=s.turn;s.scrollProgress.demoted=true;
   p.salary='每月'+monthlySalaryFor(p.rank)+'两，月初份例领取';
-  if(!addressIsHighRank(p.rank))delete s.palaceOffice;
+  if(!addressIsHighRank(p.rank)&&s.palaceOffice){delete s.palaceOffice;giveUpCourtFeast(s,FEAST_ME)}
   syncPalaceRoster(s,'player');
   brief('你降为'+courtLabel(p.rank)+'，住在'+s.world.residence+'。');
 }
@@ -148,7 +148,7 @@ function ruleCase(c){
     }
     examined=true;
     const seal=!!auditAuthority();
-    delete s.palaceOffice;changeRelation('皇帝',-4);
+    delete s.palaceOffice;giveUpCourtFeast(s,FEAST_ME);changeRelation('皇帝',-4);
     brief('内务府另调了原件，驳回你暂缓的批文。'+(seal?'核查印信已经收回。':''));
     learn(c,'覆核','暂缓的批文已被驳回，改由内务府依原件裁处。',true,'',false);
   }
