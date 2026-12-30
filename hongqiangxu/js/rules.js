@@ -123,7 +123,7 @@ function dispName(who){ // 人物索引不随册命改动，当前称谓用于�
 function courtCurrents(s=state){return Array.isArray(s?.npcLife?.currents)?s.npcLife.currents:[]}
 const PalaceBonds=(()=>{
   const bounds=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-  const key=(a,b)=>JSON.stringify([a,b].sort());
+  const key=(a,b)=>a<b?a+'/'+b:b+'/'+a; // 名册键均为汉字，斜线不能出现在姓名中。
   // 位号会改，名册键与本名用于认人。旧档补齐本名时由读档逻辑绑定。
   const identity=(s,id)=>s.npcs[id].realName||null;
   function active(s,id){
@@ -578,7 +578,7 @@ function openingSeats(table,rank){
 function courtLower(s,title){
   const grade=RANK_GRADE[title];
   return RANK_ORDER.slice(0,RANK_ORDER.indexOf(title)).filter(t=>RANK_GRADE[t]!==grade&&courtVacant(s,t))
-    .filter(t=>RANK_ORDER.find(x=>RANK_GRADE[x]===RANK_GRADE[t])===t).at(-1)||'官女子';
+    .filter(t=>RANK_ORDER.find(x=>RANK_GRADE[x]===RANK_GRADE[t])===t).at(-1)||title;
 }
 const RESIDENCE_SIDE_CAP=2;
 function residencePalaces(s){
@@ -587,6 +587,10 @@ function residencePalaces(s){
 }
 function residenceParts(s,text){
   const raw=String(text||'').trim();
+  if(s.roster&&raw.length>2){
+    const tail=raw.slice(-2);
+    if(tail==='正殿'||tail==='侧殿'||tail==='配殿')return {palace:raw.slice(0,-2),hall:tail};
+  }
   const palace=residencePalaces(s).find(p=>raw===p||['正殿','侧殿','配殿'].some(h=>raw===p+h));
   return palace?{palace,hall:raw.slice(palace.length)||'正殿'}:null;
 }
@@ -626,9 +630,30 @@ function residenceEligible(s,id,palace,{build=false,existing=false}={}){
   return sides.size<RESIDENCE_SIDE_CAP;
 }
 function residenceOptions(s,id){
-  const available=residencePalaces(s).filter(p=>residenceEligible(s,id,p));
-  if(residenceRankHall(residenceRank(s,id))==='正殿')return available;
-  return available.sort((a,b)=>Number(a==='椒房殿')-Number(b==='椒房殿')||residenceResidents(s,a).length-residenceResidents(s,b).length||Number(!!residenceOccupants(s,b,id).length)-Number(!!residenceOccupants(s,a,id).length));
+  if(!residenceLiving(s,id))return [];
+  // 一次点清现住与已订的席位，排序期间不反复生成带称谓的住户名册。
+  const rooms=residencePalaces(s);
+  const ledger=new Map(rooms.map(p=>[p,{count:0,main:false,reserved:false,sides:new Set()}]));
+  for(const key of ['player',...Object.keys(s.npcs||{})]){
+    if(!residenceLiving(s,key))continue;
+    const where=residenceParts(s,residenceOf(s,key));
+    if(!where)continue;
+    const room=ledger.get(where.palace);room.count++;
+    if(key===id)continue;
+    if(where.hall==='正殿')room.main=true;else room.sides.add(key);
+  }
+  for(const o of s.world?.residenceOrders||[]){
+    const room=ledger.get(o.palace);
+    if(!room||o.target===id||!residenceLiving(s,o.target))continue;
+    if(residenceRankHall(residenceRank(s,o.target))==='正殿')room.reserved=true;
+    else room.sides.add(o.target);
+  }
+  const rank=residenceRank(s,id);
+  if(residenceRankHall(rank)==='正殿')return rooms.filter(p=>
+    residenceIsQueen(rank)===(p==='椒房殿')&&!ledger.get(p).main&&!ledger.get(p).reserved);
+  return rooms.filter(p=>ledger.get(p).sides.size<RESIDENCE_SIDE_CAP).sort((a,b)=>
+    Number(a==='椒房殿')-Number(b==='椒房殿')||ledger.get(a).count-ledger.get(b).count||
+    Number(ledger.get(b).main)-Number(ledger.get(a).main));
 }
 function residenceWrite(s,id,palace,hall){
   const destination=palace+hall;
@@ -661,7 +686,7 @@ function residenceApply(s,id,palace,{build=false,reason='迁宫',record=true,spe
   if(record)residenceRecord(s,text,speaker,id);
   return text;
 }
-function residenceNormalize(s){
+function residenceNormalize(s,changed=''){
   if(s)delete s.residenceMove; // 未核验的旧回包只是指令，不是已生效的赐居。
   const w=s?.world;
   if(!w||!s.protagonist||!w.residence&&!w.mainPalace)return;
@@ -684,7 +709,8 @@ function residenceNormalize(s){
   }
   w.residenceOrders=[...orders.values()].filter(Boolean);
   w.residenceHistory=(Array.isArray(w.residenceHistory)?w.residenceHistory:[]).filter(x=>typeof x==='string').slice(-40);
-  const ids=Object.keys(s.npcs||{}).filter(id=>residenceLiving(s,id));
+  const ids=(changed&&s.roster&&w.residenceRegistry?(changed==='player'?[]:[changed]):Object.keys(s.npcs||{}))
+    .filter(id=>residenceLiving(s,id));
   // 首次迁移旧档：先认已有住处及可知的本宫主位、派系宫室，缺失才补配。
   if(!w.residenceRegistry){
     for(const id of ids){
@@ -701,6 +727,7 @@ function residenceNormalize(s){
     if(a&&a.hall===hall&&residenceEligible(s,id,a.palace,{existing:true}))continue;
     const p=a&&residenceEligible(s,id,a.palace)?a.palace:residenceOptions(s,id)[0];
     if(p){if(a)residenceApply(s,id,p,{reason:'按位份分配宫室'});else residenceWrite(s,id,p,hall);}
+    else if(s.roster)grantRoom(s,id,true);
   }
   // 旧档以及晋位、降位均经过相同分配规则；冷宫由原有处分机制管理。
   return residenceSyncRank(s);
@@ -716,7 +743,7 @@ function residenceSyncRank(s){
     return '';
   }
   const p=residenceEligible(s,'player',current.palace)?current.palace:residenceOptions(s,'player')[0];
-  return p?residenceApply(s,'player',p,{reason:'按位份分配宫室'}):'';
+  return p?residenceApply(s,'player',p,{reason:'按位份分配宫室'}):s.roster?grantRoom(s,'player',true):'';
 }
 function rankWithGrade(title){return title===TOP_PEER?title:(RANK_GRADE[title]||'')+title}
 function rankScoreOf(rank){
@@ -890,11 +917,15 @@ function guardItem(name,s=state){
   return s.inventory?.find(it=>guardReady(it,name));
 }
 function guardOn(name,s=state){return !!guardItem(name,s)}
+const titleMemo=new Map();
 function rankTitleOf(name){
   if(name===TOP_PEER)return TOP_PEER;
+  if(titleMemo.has(name))return titleMemo.get(name);
   const t=String(name||'');
-  for(let i=RANK_ORDER.length-1;i>=0;i--)if(t.includes(RANK_ORDER[i]))return RANK_ORDER[i];
-  return '';
+  const result=RANK_ORDER.findLast(title=>t.includes(title))||'';
+  if(titleMemo.size>=512)titleMemo.clear();
+  titleMemo.set(name,result);
+  return result;
 }
 const ADDRESS_GRADES=[...new Set(RANK_ORDER.map(t=>RANK_GRADE[t]))];
 function addressGrade(rank,title){ // 册命品阶优先；未带品级的旧档使用内部位号。
@@ -906,7 +937,14 @@ function addressGradeIndex(rank){return ADDRESS_GRADES.indexOf(addressGrade(rank
 function courtStanding(rank){return 1+addressGradeIndex(rank)}
 function addressIsHighRank(rank){return addressGradeIndex(rank)>=ADDRESS_GRADES.indexOf('从四品')}
 function consortHonorific(rank){return addressIsHighRank(rank)?'娘娘':'小主'}
-function consortSurname(name){return heirNameParts({name}).surname||String(name||'').trim().slice(0,1)}
+const surnameMemo=new Map();
+function consortSurname(name){
+  if(!surnameMemo.has(name)){
+    if(surnameMemo.size>=512)surnameMemo.clear();
+    surnameMemo.set(name,heirNameParts({name}).surname||String(name||'').trim().slice(0,1));
+  }
+  return surnameMemo.get(name);
+}
 function rankWithoutGrade(rank){
   return String(rank||'').trim().replace(/（.*?）$/,'').replace(/^(?:正|从)[一二三四五六七八九]品\s*/,'').trim();
 }
@@ -1404,6 +1442,7 @@ function mlIntimacy(s){return Number((((s||{}).emperor)||{}).intimacy)||0}
 function mlRankNow(s){return rankScoreOf(((s||{}).protagonist||{}).rank)}
 const FAN_OUT_MARK=/^(?:已|现|正|被|现已|奉旨)?(?:幽禁|圈禁|禁足|待罪|废为庶人|废黜|逐出|出宫|出家|失势)(?:中|(?:于|在)[\p{Script=Han}]{1,10}(?:宫|殿|院|寺|庵|府|阁)|[一二两三四五六七八九十百\d]+[天日旬月年])?(?:[（(][^（）()。！？]{1,24}[）)])?[。.]?$/u;
 function suspendedFromCourt(s,id,n=s.npcs?.[id]){
+  if(n?.part&&!n.status&&!n.state)return false;
   return [n?.status,n?.state,n?.health,n?.note,n?.profile?.note,
     ...npcRelationshipKeys(s,id,n).flatMap(k=>{
       const r=s.relationships?.[k];return [r?.note,r?.state,r?.status];
@@ -1421,6 +1460,14 @@ function npcRecordedDead(record){
 }
 function npcStoryExit(s,who,n=s?.npcs?.[who]){
   if(!s||!who)return '';
+  // 当前版本不接纳外部人物补丁。以名册中的退场实录为准。
+  if(s.game==='红墙序'){
+    if(n?.dead||n?.lifeArc?.dead||n?.alive===false||n?.status==='已故')return '已故';
+    if(n?.left||n?.status==='离宫'||n?.servant?.status==='已遣出')return '离宫';
+    if(n?.status==='废后')return '废黜';
+    if(n?.status==='冷宫')return '冷宫';
+    if(!n?.status&&!n?.state&&!n?.lifeArc?.status&&who!=='太后')return '';
+  }
   const records=[n,...npcRelationshipKeys(s,who,n).map(id=>s.relationships?.[id]).filter(Boolean)];
   if(records.some(npcRecordedDead)||isDowagerOf(s,who)&&dowagerUnavailable(s))return '已故';
   if(records.some(r=>npcExitFields(r).some(t=>/^(?:(?:已|被|已被|现|正|已遭|奉旨|现已|已奉旨)?(?:打入|发落|迁入|迁居|入|押往|关在|囚于|幽居|幽禁于|禁在|贬入|关入|囚在|拘在|贬为|发往|移居|身在|幽禁在|被废入)?冷宫(?:幽禁|禁足|囚禁|中)?|(?:幽禁|废黜)[（(]冷宫[）)])(?:[（(][^（）()。！？]{1,24}[）)])?$/.test(t))))return '冷宫';
@@ -1550,6 +1597,7 @@ function npcLifeBook(s=state){
   return s.npcLife??(s.npcLife={news:[]});
 }
 function npcLifeEligible(id,n=state.npcs?.[id],s=state){
+  if(s.roster)return !!n?.part&&!n.status&&!n.state&&!n.dead&&n.alive!==false&&!n.left&&!n.lifeArc?.dead;
   return isConsortNpc(id,n)&&mlFanActiveOf(s,id,n)&&!n.left&&!n.lifeArc?.dead&&
     !['离宫','已离宫','离宫为尼'].includes(n.status);
 }
@@ -1680,7 +1728,7 @@ function syncPalaceRoster(s,changed=''){
     else pruneFactionMembers(f,s);
   }
   recalcFactionPower(s);
-  residenceNormalize(s);
+  residenceNormalize(s,changed);
   if(s===state&&typeof UI!=='undefined')UI._termState=null;
 }
 function npcLifeSetRank(id,title,verb){
@@ -1838,6 +1886,7 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 按旬记载�
 const CHAMBER_RANKS=/皇后|皇贵妃|贵妃|贤妃|良妃|淑妃|德妃|妃|贵嫔|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子/;
 const CHAMBER_BLOCK=/皇嗣|皇子|皇女|公主|太后|太妃|太嫔|宫女|太监|太医|侍卫|掌事|姑姑|女官|女史|乳母/;
 function isConsortNpc(id,n){
+  if(n?.part)return true;
   if(!n?.rank||n.servant||CHAMBER_BLOCK.test(n.rank)||EMPEROR_ID_RE.test(n.rank))return false;
   return CHAMBER_RANKS.test(n.rank)||!!(addressGrade(n.rank)&&!avatarRole(n.rank));
 }
@@ -1868,7 +1917,7 @@ function nightNpcWeight(id,n){
   const tr=String((state.world&&state.world.emperor&&state.world.emperor.traits)||'');
   if(/勤政|励精|冷|寡情|端方|清冷/.test(tr))w*=0.9;
   if(/荒|昏|好色|多情|风流/.test(tr))w*=1.25;
-  const last=(state.bedchamber&&state.bedchamber.log||[]).slice().reverse().find(x=>x&&x.who===id);
+  const last=state.bedchamber?.log?.findLast(x=>x&&x.who===id);
   if(last){const gap=(state.turn||0)-(Number(last.turn)||0);if(gap<=1)w*=0.35;else if(gap<=2)w*=0.6}
   return Math.max(0.05,w*hiddenFormulaVitality(n,id)/consortVitalityCap(n,id));
 }
@@ -1921,9 +1970,9 @@ function protagonistAdult(s){
   if(!Number.isSafeInteger(s.turn)||months<0||months>s.turn)return false;
   return age+Math.floor(months/12)>=18;
 }
+// 本作只以正式名册键读写，读档无需再逐个查询其他人物的别称。
 function currentEmperorIds(s){
-  return [...new Set(['皇帝',s?.world?.emperor?.name,emperorRelKeyIn(s),
-    ...Object.keys(s?.npcs||{}).filter(id=>isEmperorInSave(s,id))].filter(Boolean))];
+  return [...new Set(['皇帝',s?.world?.emperor?.name,emperorRelKeyIn(s)].filter(Boolean))];
 }
 function activeEmperor(s){
   const id=s?.world?.emperor?.name||'皇帝';
@@ -1966,8 +2015,9 @@ const CHAMBER_INTEL={maidBond:55,chiefBond:20,cost:5,minChance:10,maxChance:85,b
 function chamberChief(s=state){
   return Object.entries(s?.npcs||{}).find(([id,n])=>/太监总管|御前总管/.test(String(n?.rank||''))&&!npcStoryExit(s,id,n))?.[0]||'';
 }
-function nightNpcEligible(id,n=state.npcs?.[id]){
-  return !!(n&&chamberAdults(state,n)&&activeEmperor(state)&&!state.emperor?.absence?.reason&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&!n.lifeArc?.pregnancy?.confirmed&&
+function nightNpcEligible(id,n=state.npcs?.[id],courtReady=false){
+  return !!(n?.part&&npcLifeEligible(id,n)&&!npcLifeRestricted(n)&&!courtInPeril(id)&&
+    (chamberAgeYears(n.age)??-1)>=18&&(courtReady||chamberAdults(state,n)&&activeEmperor(state)&&!state.emperor?.absence?.reason)&&!n.lifeArc?.pregnancy?.confirmed&&
     !(Number(n.lifeArc?.postpartumUntil||0)>(state.turn||0))&&id!==state.protagonist?.name);
 }
 function chamberIntelBond(s,id){return id?layoutRelation(s,id).value:0}
@@ -2069,9 +2119,10 @@ function pickNightPartner(intent,random=dice){
   if(nightSummonAllowed()&&(!intent||intent.mode!=='avoid')){
     const w=nightMeWeight(intent);if(w>0)entries.push({kind:'me',w});
   }
-  for(const id in (state.npcs||{})){
+  const courtReady=activeEmperor(state)&&!state.emperor?.absence?.reason&&chamberAdults(state,state.world.emperor);
+  if(courtReady)for(const id in (state.npcs||{})){
     const n=state.npcs[id];
-    if(!nightNpcEligible(id,n))continue;
+    if(!nightNpcEligible(id,n,true))continue;
     entries.push({kind:'npc',id,w:nightNpcWeight(id,n)});
   }
   const alone=nightAloneWeight();
@@ -2365,6 +2416,7 @@ function refreshHeirAges(s){
     }
     const npc=s.npcs?.[h.name];
     const cat=heirAvatarCat(h);
+    if(npc&&npc.age===h.age&&npc.avatarCat===cat&&npc.avatar)continue;
     if(npc){
       npc.age=h.age;
       npc.avatarCat=cat;
@@ -2393,6 +2445,10 @@ const HEIR_TEACHERS={
   coach:{name:'内廷教习',subject:'body',silver:40,label:'健体'}
 };
 function heirExit(s,h){
+  if(h?.name&&s.game==='红墙序'){
+    const n=s.npcs[h.name];
+    if(!h.status&&!h.dead&&!n?.status&&!n?.dead&&h.alive!==false&&n?.alive!==false)return '';
+  }
   return h?.name&&(npcStoryExit(s,h.name,h)||npcStoryExit(s,h.name))||'';
 }
 function heirMine(s){ // 主控能教养的：亲生或抚养

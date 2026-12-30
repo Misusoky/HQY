@@ -101,7 +101,12 @@ function finishXun(report={}){
   for(const m of CourtyardPlanting.tick(s,prev))brief(m.text);
   for(const g of Wardrobe.deliver(s))brief('司衣坊送来'+g.name+'，已收入衣橱。');
   tickPlayerIllness(s,exhausted);
-  s.energy=within(s.energy-xunVitalityEnergyPenalty(s));
+  const penalty=xunVitalityEnergyPenalty(s);
+  s.energy=within(s.energy-penalty);
+  if(penalty>=40&&(penalty===100&&!s.exhaustedWarning||(s.restNotice??-12)+12<=s.turn)){
+    brief(restAdvice(s),'','起居');s.restNotice=s.turn;
+  }
+  s.exhaustedWarning=penalty===100;
   fearTick();rankProgOf(s);
   if(Math.floor(old/24)!==Math.floor(xunSerial(s.time)/24)){
     s.protagonist.age++;s.world.emperor.age++;

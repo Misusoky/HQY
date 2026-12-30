@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {example,sandbox} from './harness.mjs';
 
-const extra='Stories,Profiles,ART_SKILLS,SKILL_POOL,shownOptions,word,linesOf,present,eligible,Romance,CR_FAMILIES,OPENING_TRAITS,effects,FESTIVALS,byPlace';
+const extra='Stories,Profiles,Yearbooks,annualConsortIntake,ART_SKILLS,SKILL_POOL,shownOptions,word,linesOf,present,eligible,Romance,CR_FAMILIES,OPENING_TRAITS,effects,FESTIVALS,byPlace';
 const labels={
   'city.temple':'寺观','city.eastMarket':'东市','city.westMarket':'西市','city.teahouse':'茶楼',
   private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
@@ -58,7 +58,7 @@ function fixture(a,d,mask=0){
   if(d.cast==='child')id=h.name;
   if(d.cast==='any'||d.cast==='consort'||d.cast in a.Profiles){
     const key={any:'queen',consort:'ferry'}[d.cast]||d.cast;
-    id=a.consorts().find(k=>s.npcs[k].part===key);
+    id=a.Yearbooks.has(key)?a.annualConsortIntake(s,a.Yearbooks.get(key)):a.consorts().find(k=>s.npcs[k].part===key);
   }
   if(s.npcs[id]){
     s.npcs[id].trust=50;
@@ -87,7 +87,7 @@ function rows(a){
       assert(labels[d.place]&&a.byPlace.get(d.place).includes(d));
       assert(/^[\w.-]+$/.test(d.id)&&d.title&&d.choices.length>=2);
       assert(d.cool>=0&&d.weight>0&&d.delay>=1);
-      const cast=parts[d.cast]||a.Romance.cast[d.cast]?.rank;
+      const cast=parts[d.cast]||a.Yearbooks.get(d.cast)?.house||a.Romance.cast[d.cast]?.rank;
       assert(cast);
       const ancestors=new Set();
       for(let x=d;x.after;){

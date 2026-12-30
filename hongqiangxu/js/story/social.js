@@ -67,7 +67,7 @@ function replyLetter(id,topic,letter){
   const back=state.appointments.find(x=>x.actor===id&&x.status==='kept'&&x.due>(prev?.turn??-1));
   if(back)return id==='皇帝'?'前回相见的地方选得好。朕也想再去。':'上回约好在'+(back.place==='home'?'你宫里':MEETING_PLACES[back.place])+'见面，那天说的话，我还记得。';
   if(prev&&state.turn-prev.turn<6&&id==='皇帝')return ['朕的信纸换过两回，还是这种旧纸好。','好。你的字朕已经认得。','信我亲自拆的。你不要再追问传话的人。','宫人办差要紧。这样报平安的信，隔几日写一封足矣。','你的字透到背面来了。下次试试松烟墨。','又问一回。上次朕说的好，你信了几分？','近来灯油用得慢。你也能早睡，朕就放心了。','你频频写信，朕只当有什么急事。都好。','平安。朕想这便是最省字的写法。','上回的信你收到了？往后这种问候，不必次次等回音。'][state.emperorType];
-  return id==='皇帝'?IMPERIAL_REPLY[state.emperorType]:LETTER_REPLY[n.part||id]||'一切如常。劳您惦记，已托来人回话。';
+  return id==='皇帝'?IMPERIAL_REPLY[state.emperorType]:word(LETTER_REPLY[n.part||id]||'一切如常。劳您惦记，已托来人回话。',id);
 }
 function meetingWords(id,place){
   if(id==='皇帝')return {home:'你这里少有人来打断，朕能把话说完。',garden:'朕叫他们在园门那儿等。想先走哪条路？',qushui:'亭子里听不见外头传话，朕今日总算得闲。'}[place];

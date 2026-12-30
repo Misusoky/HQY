@@ -56,6 +56,7 @@ function nightPlan(){
 }
 panes['歇下']=()=>{
   const s=state,reminders=[];
+  if(xunVitalityEnergyPenalty(s)>=40&&s.hospital.treated!==s.turn)reminders.push(restAdvice(s));
   for(const {text} of childNotices(s))reminders.push(text);
   if(allowanceDue())reminders.push('本月还未领份例');
   if(feastPending())reminders.push(festivalOf(s.time).name+'尚未出席');

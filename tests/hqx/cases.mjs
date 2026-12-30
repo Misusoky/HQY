@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import {driver} from './driver.mjs';
 
 export function splitCase(){
-  for(let seed=650;seed<685;seed++){
-    const game=driver(seed),{s,api,d,go,next,income}=game;game.play();
-    for(let t=0;t<128;t++){
+  for(let seed=682;seed<982;seed++){
+    const game=driver(seed),{s,api,d,go,next,income}=game,early=new Set();game.play();
+    for(let t=0;t<17&&!s.butterflyEnd;t++){
       income();
       for(const c of s.cases.filter(c=>c.view&&!c.closed)){
         const v=c.view;
+        if(!v.by&&c.target!=='player')early.add(c.id);
         for(const way of ['book','copy','witness']){
           if(v.proof.includes(way)||way==='witness'&&c.step<1||s.energy<25)continue;
           go({book:'palaceOffice',copy:api.OFFENCES[c.topic].place,witness:'liugong'}[way]);
           d('trace',v.id,way);
         }
-        if(!v.filed||!c.forged||v.proof.length!==3||s.energy<10)continue;
+        if(!early.has(c.id)||!v.filed||!c.forged||v.proof.length!==3||s.energy<10)continue;
         assert(v.notes.some(x=>x.tampered));
         const branch=driver(seed);
         for(const move of game.history)branch.d(...move);

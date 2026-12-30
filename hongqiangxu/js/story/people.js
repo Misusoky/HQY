@@ -20,26 +20,32 @@ const PersonalVoices={
   ink:['画没干，请从这边过。','这一处窗子画歪了，你看，要不要索性改作园门？','你居然不催我添个人。看画的人里，数你最知道我的脾气。','画上不缺题字，今日不留客。'],
   plum:['喜欢什么香，先别告诉我。让我猜一猜。','我可不给你配那种满屋子都闻得到的香。离得近才闻得见，多好。','这匣子你自己挑。我偏想看看，你挑的跟我猜的差多远。','香都封好了。你从别处问问看。']
 };
+const initialRoles=Object.keys(Profiles).filter(k=>k!=='queen');
+function bindProfile(s,id,key){
+  const n=s.npcs[id];
+  n.part=key;
+  const [a,b,skill,life,goal,weights]=Profiles[key];
+  const [ambition,envy,caution,cold,honor,mercy]=weights;
+  n.motive={ambition,envy,caution,cold,honor,mercy};
+  n.profile.traits=[a,b];n.bio=life;n.goal=goal;
+  n.hidden={当前目标:goal};
+  n.house=n.profile.biography[0]?.text.replace(/^出身/,'')||'门第未详';
+  n.skills={...n.skills,[CR_SKILLNAME[skill]]:wlInt(45,86)};
+  n.fear=npcFearOf(n,id);
+  n.silver=monthlySalaryFor(n.rank)+wlInt(0,14);
+  n.repute=40+Math.floor(n.fear/4);
+  n.authority=residenceIsQueen(n.rank)?3:addressIsHighRank(n.rank)?1:0;
+  n.lifeArc??={};n.ledger=[];n.notes=[];n.children=s.heirs.filter(h=>h.mother===id).map(h=>h.id);
+  n.known=true;n.prevFavor=n.favor;
+  npcTasteOf(s,id);
+}
 hooks.init.push(s=>{
-  const pool=wlShuffle(Object.keys(Profiles).filter(k=>k!=='queen'));
+  s.lastConsortYear=s.time.year;
+  const pool=wlShuffle(initialRoles);
   s.maid=s.protagonist.maids.find(id=>s.npcs[id]?.servant)||s.servantIds[0];
   s.chief=chamberChief(s);
-  for(const [i,id] of consorts(s).entries()){
-    const n=s.npcs[id],key=n.part=residenceIsQueen(n.rank)?'queen':pool.pop();
-    const [a,b,skill,life,goal,weights]=Profiles[key];
-    const [ambition,envy,caution,cold,honor,mercy]=weights;
-    n.motive={ambition,envy,caution,cold,honor,mercy};
-    n.profile.traits=[a,b];n.bio=life;n.goal=goal;
-    n.hidden={当前目标:goal};
-    n.house=n.profile.biography[0]?.text.replace(/^出身/,'')||'门第未详';
-    n.skills={...n.skills,[CR_SKILLNAME[skill]]:wlInt(45,86)};
-    n.fear=npcFearOf(n,id);
-    n.silver=monthlySalaryFor(n.rank)+wlInt(0,14);
-    n.repute=40+Math.floor(n.fear/4);
-    n.authority=residenceIsQueen(n.rank)?3:addressIsHighRank(n.rank)?1:0;
-    n.lifeArc??={};n.ledger=[];n.notes=[];n.children=s.heirs.filter(h=>h.mother===id).map(h=>h.id);
-    n.known=true;n.prevFavor=n.favor;
-    npcTasteOf(s,id);
+  for(const id of consorts(s)){
+    bindProfile(s,id,residenceIsQueen(s.npcs[id].rank)?'queen':pool.pop());
   }
   unlockNpc(s.maid);
   const intro=Stories.get('arrival');

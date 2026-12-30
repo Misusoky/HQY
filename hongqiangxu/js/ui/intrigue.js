@@ -274,6 +274,6 @@ panes['状态']=(tab='近况')=>{
     ['忌惮',a.忌惮],['孕率',a.孕率+'%'],['功绩',s.rankProg.merit||0],['月俸',monthlySalaryFor(p.rank)+' 两'],['银两',p.silver],['积分',p.points])+
     (preg?.confirmed?tag('孕'+preg.month+'月 · 胎象'+preg.health,'good'):'')+
     (courtDetained(s)?tag(courtInExile(s)?'冷宫':'禁足','warn'):'')+
-    (auditAuthority()?tag('执掌份例核查','good'):'')+para(care.advice,'note')+
+    (auditAuthority()?tag('执掌份例核查','good'):'')+para(care.advice+restAdvice(s),'note')+
     group(openPane('晋位条件','位份'),openPane('子女','皇嗣'),openPane('大事记','大事记'),openPane('绘卷','绘卷'));
 };

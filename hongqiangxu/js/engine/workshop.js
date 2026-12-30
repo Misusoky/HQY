@@ -192,14 +192,15 @@ function commentAttire(s,id,feast=false){
   const key=feast?'feast':'dress/'+id;
   if(!match||s.recent[key]===s.turn)return;
   s.recent[key]=s.turn;
-  if(!feast)revealMatchedNpcTaste(s,id,match.preference);
-  const item=feast?null:Wardrobe.worn(s).find(x=>x.part===match.part);
-  const who=id==='皇帝'?'朕':id==='太后'?'哀家':word('{我}',id);
-  const elder=!feast&&inCourt(id,s)&&courtStanding(n.rank)<courtStanding(s.protagonist.rank);
-  const subject=elder?consortHonorific(s.protagonist.rank):'你';
-  const preference=feast?'':match.preference.id==='color'?item.color+'正是'+who+'喜欢的颜色。':who+'喜欢这样'+match.preference.value+'的式样。';
-  const line=feast?'你今日这身，穿来赴宴正合宜。':subject+'今日穿的这'+({skirt:'条裙子',top:'件上衣',full:'身衣裳'})[item.part]+'好看。'+preference;
-  // 只在真正相见时说出，按 v522 至多加一，和快进倍数无关。
-  q.lines.unshift({who:id,text:line});
+  if(feast)q.lines.unshift({who:id,text:'你今日这身，穿来赴宴正合宜。'});
+  else{
+    const learnt=revealMatchedNpcTaste(s,id,match.preference);
+    if(learnt){
+      const item=Wardrobe.worn(s).find(x=>x.part===match.part);
+      const what=learnt.id==='color'?'颜色': '式样';
+      note(actorName(id)+'夸了你穿的'+item.name+'。宫谱已记下偏爱的'+what+'「'+learnt.value+'」。');
+    }
+  }
+  // 与 v522 相同，实际相见才计一次，和快进倍数无关。
   if(r.value<100)r.value++;
 }

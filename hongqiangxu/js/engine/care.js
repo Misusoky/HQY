@@ -4,6 +4,11 @@ function hospitalCaseVerified(c){
   return !!c&&['checking','closed'].includes(c.stage)&&typeof c.route==='string'&&
     Object.hasOwn(HOSPITAL_CASE.routes,c.route)&&hospitalTurn(c.due)!=null;
 }
+function restAdvice(s=state){
+  if(!xunVitalityEnergyPenalty(s))return '';
+  if(courtDetained(s))return '无法外出时，可在住处传膳。行囊里的益气丸、安神香也能调养气血。';
+  return '气血不足会少些精力。太医院请脉不花精力，领药一次需'+toCN(HOSPITAL_TREATMENT.silver)+'两，可恢复至多'+toCN(HOSPITAL_TREATMENT.gain)+'点体质。传膳能补本旬精力。';
+}
 function hospitalCare(){
   const p=state.protagonist;
   const qi=Number(p.attributes['体质'])||0;

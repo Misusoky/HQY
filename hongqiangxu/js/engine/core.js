@@ -58,7 +58,7 @@ function unlockNpc(id,level='初识'){
   if(level!=='听说')n.met=true;
 }
 function inCourt(id,s=state){return !!id&&PalaceBonds.active(s,id)}
-function consorts(s=state){return Object.keys(s.npcs).filter(id=>inCourt(id,s))}
+function consorts(s=state){return (s.roster||Object.keys(s.npcs)).filter(id=>inCourt(id,s))}
 function actorName(id,s=state){
   if(id==='me'||id==='player')return '你';
   if(id==='皇帝')return '帝';
@@ -158,6 +158,7 @@ function beginRun(seed,profile){
   chronicleAdd('你以'+fam.k+'出身入宫，初封'+courtLabel(fam.rank)+'，住在'+state.world.residence+'。');
   startMainLine(aim);applyOpeningBuff(aim);
   for(const f of hooks.init)f(state);
+  state.roster=consorts(state);
   numberGoods();
   phase='FOCUS_SELECT';
   return state;
