@@ -175,8 +175,10 @@ commands.explore=()=>{
   atPlace('garden','polo','qushui','library','hospital','palaceOffice','courtyard','studio','liugong','kitchen','temple','teahouse','eastMarket','westMarket','family','blackMarket','home');
   const actor=s.maid,d=selectTale(s.at,actor);
   requireGame(d,'眼下没有新鲜事。');
-  spend(exploreCost(s.at),s.at==='teahouse'?5:0);
+  if(s.at==='teahouse'){
+    requireGame(s.lastTeahouseMonth!==marketKey(),'本月已听过一回书。');
+    spend(TEAHOUSE_ENERGY,TEAHOUSE_FEE);s.lastTeahouseMonth=marketKey();addWisdom(s,1);
+  }else spend(exploreCost(s.at));
   present(d,'event',actor);
 };
 function exploreCost(key){return OUTINGS[key]?.cost??10}
-

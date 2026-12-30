@@ -253,7 +253,7 @@ function sameStock(a,b){
   // 早期赠物只在备注内保存来源。仅凭完整同一备注兼容，并且不能有相互冲突的实物字段。
   const legacy=!a.src&&b.src&&typeof a.note==='string'&&a.note.startsWith(b.src+' · ');
   if(!legacy&&a.src!==b.src)return false;
-  return ['quality','kind','category','unit','description','traits','mat','matKind','matTier','effect','hiddenFormula',
+  return ['quality','kind','category','unit','description','traits','mat','matKind','matTier','effect','hiddenFormula','pricePaid',
     'pawnable','usable','durable','equipped','royalGift','fabricColor','fabricTexture','tasteTags','matTags'].every(k=>
       legacy&&a[k]==null||JSON.stringify(a[k])===JSON.stringify(b[k]));
 }
@@ -268,7 +268,11 @@ function consumeInventoryRef(ref,count=1){ // 按对象引用整笔扣取；不�
   if(it.count<=0)state.inventory.splice(idx,1);
   return true;
 }
-function pawnPrice(it){ // 典卖估价：手作与小厨房菜式按「料钱＋工钱」，其余按质地分档（本地即时结算，通报主持人）
+function pawnPrice(it){
+  const price=appraiseGoods(it);
+  return Number.isSafeInteger(it?.pricePaid)?Math.min(price,it.pricePaid):price;
+}
+function appraiseGoods(it){ // 手作与小厨房菜式按料钱、工钱估价，其余按质地分档。
   if(it&&(it.crafted||it.cook)){ // 成品：按生成时记下的估价；旧档未记则只算工钱
     const v=Number(it.craftValue);
     if(Number.isFinite(v)&&v>0)return Math.max(1,Math.round(v));

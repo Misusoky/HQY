@@ -77,11 +77,16 @@ function locationActions(at){
     Object.keys(s.npcs).filter(id=>s.npcs[id].rank==='侍卫总领').forEach(greet);
   }
   if(['eastMarket','westMarket','blackMarket'].includes(at))show('采买','逛市集');
+  if(at==='eastMarket'||at==='westMarket'){
+    const x=OLD_FRIENDS[at],v=s.familyHouse.friends[at],name=v?.name||x.role;
+    if(candidates('city.'+at,x.name).length)doIt('拜会'+name,'friend',[at],effort(10),s.energy<10);
+    else show('宫外故交',name);
+  }
   if(at==='teahouse')show('茶楼','坐下喝茶');
   if(at==='family'||at==='temple')show('出游',at==='family'?'看望家人':'上香祈福');
   if(Object.values(OFFENCES).some(x=>x.place===at))show('经手人','询问经手人');
   if(hasBusiness(s)&&['gate','kitchen','blackMarket'].includes(at))show('暗流账','核对线索');
-  if(candidates(at,s.maid).length)
+  if(!['teahouse','temple','family'].includes(at)&&candidates(at,s.maid).length)
     doIt('四处走走','explore',[],effort(exploreCost(at),at==='teahouse'?5:0));
   doIt('返回','go',[placesBack(at)]);
   return list.join('');

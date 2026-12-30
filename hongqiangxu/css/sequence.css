@@ -188,3 +188,13 @@ button.is-pressed:not(.hs,.tab,.tstat,.gb-time){opacity:.82}
 .verse-prompt{display:flex;align-items:center;justify-content:center;gap:22px;background:var(--grain),#ba906121;padding:18px 6px;font:normal 21px var(--brush);color:var(--cinnabar-deep);border-bottom:1px solid var(--line)}
 .verse-prompt b{font:normal 30px var(--brush);border-radius:50%;border:1px solid #ae655e;display:grid;place-content:center;width:54px;height:54px}
 
+
+.work-pick{display:flex;flex-wrap:wrap;gap:6px;margin-block:9px}
+.work-pick>.ink-act{flex:1 1 auto;padding-inline:5px;width:auto;min-width:48px}
+.work-tray{position:sticky;bottom:0;margin:14px 0 0;z-index:2;border-radius:4px;background:var(--grain),#f6ede0;box-shadow:0 3px 14px #563f2536}
+.work-tray small{font-size:13px}
+.seed-meter{display:flex;gap:3px;margin:9px 0}
+.seed-meter i{width:100%;border-radius:3px;background:#b2a69177;height:6px}
+.seed-meter i.alive{background:#637e70}
+
+body:has(#reading:not([hidden])) #toast,body:has(#sheet.on) #toast{top:calc(var(--sat) + 8px);bottom:auto}

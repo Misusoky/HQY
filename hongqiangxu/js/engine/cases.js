@@ -204,12 +204,14 @@ function tidyCourt(s){
   }
   for(const c of s.cases)if(!c.closed){
     c.aides=c.aides.filter(id=>!exited(id));
+    if(c.view)c.view.aides=c.view.aides.filter(id=>!exited(id));
     if(exited(c.by)||!activeParty(c.target))closeCase(c,'归档','有关人物已退出六宫，此案归档。');
   }
   for(const d of s.disputes)if(exited(d.a)||exited(d.b))d.used=true;
   for(const n of Object.values(s.npcs))if(n.spy&&npcStoryExit(s,n.name,n))n.spy.active=false;
   for(const x of [...s.jobs,...s.appointments,...s.letters,...s.plans]){
     if(!['pending','booked','draft'].includes(x.status))continue;
+    if(x.aides)x.aides=x.aides.filter(id=>!exited(id));
     if([x.target,x.actor,x.helper].some(id=>id&&s.npcs[id]&&npcStoryExit(s,id))){
       x.status='cancelled';brief('相关人物已退场，'+x.title+'不再办理。');
     }
@@ -224,7 +226,13 @@ function exitCourt(id,reason){
   if(n.spy)n.spy.active=false;
   if(s.caller===id)delete s.caller;
   for(const v of Object.values(s.clerks))if(v.favor===id)v.favor='';
-  for(const h of s.heirs)if(h.raisedBy===id)h.raisedBy='尚宫局';
+  for(const h of s.heirs){
+    if(h.raisedBy===id)h.raisedBy='尚宫局';
+    if(h.growth?.visitor===id){
+      delete h.growth.visitor;delete h.growth.realName;
+      heirRecord(h,name+'不再来探望。');
+    }
+  }
   if(reason==='已故'){n.dead=true;n.lifeArc.dead=true}
   delete n.lifeArc.pregnancy;
   syncPalaceRoster(s,id);tidyCourt(s);
@@ -250,4 +258,3 @@ hooks.turn.push(s=>{
     if(seen)brief(actorName(id)+'身边传话，'+seen.detail+'。',id,'眼线');
   }
 });
-

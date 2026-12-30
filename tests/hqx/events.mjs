@@ -4,8 +4,9 @@ import {example,sandbox} from './harness.mjs';
 
 const extra='Stories,Profiles,ART_SKILLS,SKILL_POOL,shownOptions,word,linesOf,present,eligible,Romance,CR_FAMILIES,OPENING_TRAITS,effects,FESTIVALS,byPlace';
 const labels={
+  'city.temple':'寺观','city.eastMarket':'东市','city.westMarket':'西市','city.teahouse':'茶楼',
   private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
-  garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'书画院',courtyard:'内院',kitchen:'小厨房',home:'住处',
+  garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'墨妙斋',courtyard:'庭院',kitchen:'小厨房',home:'住处',
   palaceOffice:'内务府',liugong:'六宫',hospital:'太医院',eastMarket:'东市',westMarket:'西市',temple:'寺庙',teahouse:'茶楼',blackMarket:'黑市',family:'家中'
 };
 const real={
@@ -20,7 +21,7 @@ const prop={like:'好感',trust:'信任',silver:'银两',energy:'精力',points:
 const acts={oldYardstick:'库吏信任',silkThread:'彩线',moonChild:'孩子依赖',markInquiry:'标记待查',skipInquiry:'暂时搁置',auditSeal:'掌份例核查',abdicate:'交印倒计时'};
 const bonds={understanding:'体谅',repair:'和解',dispute:'分歧',same:'照旧'};
 const steps={friend:'相熟',confidant:'知己',mutual:'两情相悦',secret:'私约',talk:'交谈',part:'暂别',end:'告别',vow:'约定来日'};
-const parts={maid:'贴身侍女',consort:'妃嫔',child:'子女',any:'宴上众人',queen:'中宫',ferry:'渡口记账',opera:'教坊旧曲',loom:'织样暗记',rider:'边地骑手',plum:'合香姊妹',herbs:'医家姊妹',ink:'旧京画师',皇帝:'帝'};
+const parts={秦阿素:'秦阿素',吴巧娘:'吴巧娘',桑宜:'桑宜',静慈师父:'静慈师父',maid:'贴身侍女',consort:'妃嫔',child:'子女',any:'宴上众人',queen:'中宫',ferry:'渡口记账',opera:'教坊旧曲',loom:'织样暗记',rider:'边地骑手',plum:'合香姊妹',herbs:'医家姊妹',ink:'旧京画师',皇帝:'帝'};
 function provenance(a,d){
   const r=[d.after&&('承 '+d.after+(d.follow!=null?' 第'+(d.follow+1)+'项':'')+'，隔'+d.delay+'旬'),d.same&&d.after&&'同一人',
     d.from&&'第'+d.from+'旬起',d.until!=null&&'至第'+d.until+'旬',d.months&&d.months.join('、')+'月',

@@ -75,7 +75,10 @@ function investigationSteps(v,isPlan=false){
   const s=state,t=OFFENCES[v.topic];
   const needed=isPlan&&v.route==='frame'?['forge']:['book','copy','witness'];
   const titles={book:'调阅'+t.book,copy:'核对'+t.counter,witness:'向'+s.clerks[v.topic].name+'求证',forge:'仿制'+t.receipt};
-  return stack(needed.map(k=>{
+  const family=!isPlan&&s.familyHouse.lead&&v.topic==='cloth'&&!v.proof.includes('copy');
+  const lookup=family&&(s.at==='palaceOffice'?cmd('按家书所说去找存根','familyTrace',[v.id],'用去书吏的线索'):
+    entryRow('家书里有副册的下落','到内务府亲自核对',null,''));
+  return stack(lookup,needed.map(k=>{
     const dest=proofPlace(v.topic,k),done=v.proof.includes(k)||k==='forge'&&v.forged;
     const waited=hereToday((isPlan?'proof/':'trace/')+v.id+'/'+k);
     const cost=k==='forge'?effort(10,8):effort(LAYOUT_RULES.searchCost);
@@ -218,22 +221,23 @@ function allowanceLine(){
 }
 function homeNews(){
   const s=state,r=rankLadder(s),fest=festivalOf(s.time);
-  return socialCalendar()+
+  return socialCalendar()+childNotices(s).map(({child:h,text})=>
+    entryRow(h.name,text,()=>UI.openSheet('教养',h.id),'›',faceMark(h.name))).join('')+
     (s.caller&&!s.openingWoo?.done&&inCourt(s.caller)&&xunSerial(s.time)<=s.openingWoo?.until?cmd('见'+actorName(s.caller),'caller'):'')+
     (r.canPush?cap('本旬可晋位')+openPane('递交请封的折子','位份'):'')+
     (feastPending()?cap(fest.name,fest.scale)+cmd('入席','feast'):'')+
     (s.allowance?.shortfall?.status==='pending'?allowanceLine():'')+
-    privateHearing();
+    (promotionReady(s)?openPane('回晋封贺信','家书'):'' )+privateHearing();
 }
 function palaceDaily(){
   const s=state,d=can=>({disabled:!can});
   return homeNews()+group(openPane('暗流账','暗流账',[],currentViews().filter(v=>!v.finish).length+' 件待核'),openPane('书匣','书信',[],s.mail.length+' 封来信'),
-    openPane('当值簿','内侍与宫女'),openPane('子女','皇嗣'),openPane('大事记','大事记'),openPane('绘卷','绘卷'))+
+    openPane('当值簿','内侍与宫女'),openPane('子女','皇嗣'),openPane('家书','家书'),openPane('宫外故交','宫外故交'),openPane('大事记','大事记'),openPane('绘卷','绘卷'))+
     cap('独处')+
     group(cmd('抄经','idle',['copy'],effort(10),d(!hereToday('copy'))),
       cmd('小憩','idle',['nap'],'',d(!hereToday('nap')&&s.energy<100)),
-      candidates('parents',s.maid).length&&cmd('写家书','idle',['parents'],effort(10),d(!hereToday('parents',2))),
-      allowanceDue()&&cmd('领取份例','allowance'))+
+      candidates('parents',s.maid).length&&cmd('写家书','familyStory',[],effort(10),d(!courtDetained(s)&&!hereToday('parents',2))),
+      exploration('home'),allowanceDue()&&cmd('领取份例','allowance'))+
     openPane('准备歇下','歇下');
 }
 function palaceSchedule(){
@@ -273,4 +277,3 @@ panes['状态']=(tab='近况')=>{
     (auditAuthority()?tag('执掌份例核查','good'):'')+para(care.advice,'note')+
     group(openPane('晋位条件','位份'),openPane('子女','皇嗣'),openPane('大事记','大事记'),openPane('绘卷','绘卷'));
 };
-

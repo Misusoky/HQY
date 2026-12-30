@@ -247,6 +247,7 @@ commands.interact=(action,key,other)=>{
   if(action==='perform')return performArt(q,key,other);
   requireGame(q.mode==='visit'&&meetingPlace(id));
   switch(action){
+    case 'mist':return mistQuestion(q,key,other);
     case 'offer':return offerObject(q,goods(key));
     case 'recover':return recoverObject(q,key);
     case 'knot':return knot(q,key);
@@ -319,4 +320,3 @@ commands.caller=()=>{
   unlockNpc(id);s.openingWoo.done=true;delete s.caller;
   present(Stories.get('caller'),'visit',id);scentAtHome(id);
 };
-

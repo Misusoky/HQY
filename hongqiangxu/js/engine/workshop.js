@@ -16,8 +16,9 @@ function workPlan(kind,names,energy,form,maid){
 commands.make=(kind,names,energy,form,maid='')=>{
   const data=workPlan(kind,names,energy,form,maid);
   if(data.cook){
+    once('askCook');
     if(affinity(data.cook.id)<10&&dice()<.5){
-      once('askCook');note(actorName(data.cook.id)+'说灶上还有差事，没能接下这道菜。食材都在。');return;
+      note(actorName(data.cook.id)+'说灶上还有差事，没能接下这道菜。食材都在。');return;
     }
     return finishDish(data,form);
   }
@@ -101,7 +102,7 @@ commands.purchase=(name,count=1)=>{
     const b=s.bazaar.sold;
     b[name]=(b[name]||0)+count;
     obj=item.origin==='ornament'?Dressing.stock(name):{name,kind:item.kind,quality:item.tier,
-      description:item.desc,usable:item.usable,tasteTags:item.tasteTags,mat:item.mat,matKind:item.matKind,
+      description:item.desc,usable:item.kind==='玩意儿'?false:item.usable,tasteTags:item.tasteTags,mat:item.mat,matKind:item.matKind,
       matTier:item.matTier,matTags:item.matTags};
   }else{
     atPlace('eastMarket','westMarket');
@@ -117,7 +118,7 @@ commands.purchase=(name,count=1)=>{
       tasteTags:FOOD_TASTE_PRESET[name]};
   }
   spend(0,price*count);
-  addToInventory([{...obj,src:'市集',count,pawnable:true}]);
+  addToInventory([{...obj,src:'市集',count,pawnable:true,pricePaid:price}]);
   note(name+' ×'+count+' 已收入行囊。');
 };
 commands.pawn=(uid,count=1)=>{
@@ -129,10 +130,13 @@ commands.pawn=(uid,count=1)=>{
   state.protagonist.silver+=price*count;
   note('已典卖'+it.name+' ×'+count+'。');
 };
+function canDisplay(it){
+  return !!it&&!it.mat&&!it.usable&&!it.pieceId&&!it.equipped&&!stockRestriction(it)&&it.bag!=='fabric'&&!it.durable;
+}
 commands.display=uid=>{
   atPlace('home');
   const it=goods(uid);
-  requireGame(it&&!it.mat&&!it.usable&&!it.pieceId&&!it.equipped&&!it.plotId&&it.bag!=='fabric'&&!it.durable);
+  requireGame(canDisplay(it));
   if(!it.displayed)requireGame(state.inventory.filter(x=>x.displayed).length<4,'屋里最多陈设四样。');
   it.displayed=!it.displayed;note((it.displayed?'摆好了':'收起了')+it.name+'。');
 };

@@ -323,6 +323,8 @@ function styleOptions(){
 }
 function initUI(){
   styleOptions();
+  // 进入下一页或按下新动作时，上一笔收支不再遮住对白和按钮。
+  document.addEventListener('click',()=>$('#toast').classList.remove('on'),true);
   document.addEventListener('click',localTap);
   let pressed;
   const clear=()=>{pressed?.classList.remove('is-pressed');pressed=null};

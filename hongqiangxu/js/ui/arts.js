@@ -133,8 +133,9 @@ panes['藏书阁']=(tab='书架')=>{
   const s=state,L=s.library,last=L.lastSearchTurn===s.turn,left=libUnseenBooks(L),shown=L.revealed.map(libBook),classic=LIB_CLASSICS.filter(b=>L.classicsRevealed.includes(b.id));
   const head=sections('藏书阁',['书架','典籍','手边'],tab);
   const recent=s.library.justFound;
+  const pages=newPages().length?cmd('细看书中的夹页','pages',[],effort(LIB_SEARCH_COST)):'';
   if(tab==='手边')return head+handBooks();
-  return head+(tab==='书架'?cap('翻检书目','精力 '+s.energy)+
+  return head+pages+(tab==='书架'?cap('翻检书目','精力 '+s.energy)+
     cmd('寻书','book',['seek'],!left.length?'已寻遍':last?'本旬已寻':effort(LIB_SEARCH_COST),{disabled:last||!left.length})+
     (recent&&last?bookRow(libBook(recent)||LIB_CLASSICS.find(b=>b.id===recent)):'')+
     cap('谱册','每旬只可研读一次')+
@@ -179,4 +180,3 @@ panes['诗会']=()=>{
       cmd('让过这一令','poem',['pass',d,done]))+
     (past?cap('方才的令')+past:'');
 };
-

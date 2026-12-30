@@ -77,7 +77,7 @@ function tickHeirFamily(){
     const line=kind==='play'?h.name+'遣人来问，今天能不能陪着玩一会儿？':kind==='garden'?h.name+'想跟你去御花园走走，特地托人来问。':h.name+'遣人来问你是否有空，想跟你说说心里话。';
     next.request={turn:now,kind,text:line.replaceAll('母妃',heirMotherAddress())};
     // 旬报私下通知，对应孩子详情中实际可办理的邀约。
-    npcLifeIssue(h.name,'约定/子女/'+kind,next.request.text+'（庭院·子女）');
+    npcLifeIssue(h.name,'约定/子女/'+kind,next.request.text+'（庭院·皇嗣居所）');
     queued=true;
   }
 }
@@ -190,7 +190,7 @@ function heirLeafReady(h){
       v.realName===h.growth.realName&&v.drawings>=2);
 }
 function decideHeirLeaf(h,allow){
-  const g=h.growth,who=g.visitor;
+  const g=h.growth,who=g.visitor,title=actorName(who);
   const traits=(h.traits||[]).join(' ');
   let role='teacher',reply='孩子把树叶夹回书里。「好。先生，下回教我写这个‘槐’字吧。」';
   if(allow){
@@ -204,8 +204,8 @@ function decideHeirLeaf(h,allow){
     reply='「我不出去。等我写完字，你陪我把叶子贴上去，好不好？」';
   }
   const companion={visitor:who,teacher:h.teacher.name,parent:state.protagonist.name,alone:''}[role];
-  const plan={visitor:who+'陪绘叶脉',teacher:'老翰林教写树名',parent:'等你陪贴落叶',alone:'独自压叶'}[role];
-  const summary=allow?'你准许'+who+'陪做叶谱。':'你没有准'+who+'陪做叶谱。孩子的打算是'+plan+'。';
+  const plan={visitor:title+'陪绘叶脉',teacher:'老翰林教写树名',parent:'等你陪贴落叶',alone:'独自压叶'}[role];
+  const summary=allow?'你准许'+title+'陪做叶谱。':'你没有准'+title+'陪做叶谱。孩子的打算是'+plan+'。';
   g.leaf={turn:state.turn,by:state.protagonist.name,allow,who,realName:g.realName,teacher:h.teacher.name,role,companion,plan,summary,reply};
   chronicleAdd(h.name+' · '+summary,[h.name]);
   return reply+'\n'+summary;
@@ -349,8 +349,8 @@ commands.familyTime=(child,kind)=>{
   if(kind==='talk'){
     const d=selectTale('child',h.name);
     if(d){present(d,'family',h.name,{child});return}
-    const line=childConversation(h);
-    heirFamilyRecord(h,kind,line,'与你闲谈');
+    const line=linesOf(childConversation(h),h.name);
+    heirFamilyRecord(h,kind,line.map(x=>x.text).join(' '),'与你闲谈');
     h.依赖=within((h.依赖||0)+paceDelta(1));
     setScene('event',h.name,h.name,line);
   }else{
@@ -391,6 +391,13 @@ commands.childVisitor=(child,id)=>{
 commands.leaves=(child,act)=>{
   atPlace('nursery');
   const h=myChild(child);
+  if(act==='takeOver'){
+    const leaf=h.growth?.leaf;
+    requireGame(leaf&&!leaf.done&&leaf.turn<state.turn&&!heirLeafAvailable(h)&&leaf.role!=='parent');
+    spend(10);leaf.role='parent';leaf.companion=state.protagonist.name;leaf.turn=state.turn;
+    leaf.plan='等你陪贴落叶';leaf.reply='「那这两页我留给您。」';leaf.summary='原先约好的人没有来，你答应亲自陪孩子贴落叶。';
+    heirRecord(h,leaf.summary);note(leaf.reply);return;
+  }
   if(act==='finish'){
     requireGame(heirLeafAvailable(h));
     const leaf=h.growth.leaf;leaf.done=true;

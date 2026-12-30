@@ -18,7 +18,7 @@ UI.home=()=>{
   $('#hsCaller').hidden=!(s.caller&&!s.openingWoo?.done&&inCourt(s.caller)&&xunSerial(s.time)<=s.openingWoo.until);
   $('#hsScroll').classList.toggle('has-news',LifeEndings.available(s).length>0);
   const dot=$('.festival-tab-dot');
-  dot.hidden=!(feastPending(s)||hasBusiness(s)||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
+  dot.hidden=!(feastPending(s)||hasBusiness(s)||kinNotice(s)||childNotices(s).length||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
   dot.style.display=dot.hidden?'none':'block';
   RoomPan.sync(s.decor.current);
   openRoomDoor();
@@ -56,6 +56,7 @@ function nightPlan(){
 }
 panes['歇下']=()=>{
   const s=state,reminders=[];
+  for(const {text} of childNotices(s))reminders.push(text);
   if(allowanceDue())reminders.push('本月还未领份例');
   if(feastPending())reminders.push(festivalOf(s.time).name+'尚未出席');
   for(const x of s.appointments)if(x.status==='booked'&&x.due===s.turn)reminders.push('与'+actorName(x.actor)+'约在'+moveLabel(x.place));

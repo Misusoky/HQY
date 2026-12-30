@@ -110,10 +110,9 @@ commands.idle=what=>{
     once('copy');spend(10);state.protagonist.points+=2;
     note('你抄完了一页经文，夹进书匣。');
   }else{
-    requireGame(what==='parents');once('parents',2);spend(10);
+    requireGame(what==='parents'&&!courtDetained());once('parents',2);spend(10);
     const d=selectTale('parents',state.maid);
     requireGame(d,'给家里的信刚寄出，等回信到了再写吧。');
     present(d,'event',state.maid);
   }
 };
-

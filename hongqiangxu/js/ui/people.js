@@ -62,6 +62,7 @@ panes['相见']=()=>{
       n.servant&&openPane('赏银与委托','托付',[id]),
       inCourt(id)&&openPane('谈彼此的立场','表态',[id]),
       inCourt(id)&&openPane('请她相助','请援',[id]),
+      inCourt(id)&&(q.mist?q.mist.length<3:s.inventory.some(it=>it.name==='迷魂香')&&!hereToday('mist/'+id))&&openPane(q.mist?'接着问话':'取出迷魂香','问话'),
       openPane('翻看往来','人物',[id,'往来']))+
     cmd('告辞','leave');
 };
@@ -131,7 +132,7 @@ panes['宫谱']=(tab='内廷')=>{
   const former=known.filter(id=>s.npcs[id].part&&!inCourt(id));
   return buttons+peopleList(known.filter(id=>id==='皇帝'||id==='太后'))+
     cap('六宫',consorts().length+' 人')+peopleList(courtList())+
-    (former.length?cap('旧录')+peopleList(former):'')+group(openPane('查看皇嗣','皇嗣'),openPane('书匣','书信'));
+    (former.length?cap('旧录')+peopleList(former):'')+group(openPane('查看皇嗣','皇嗣'),openPane('书匣','书信'),openPane('家书','家书'),openPane('宫外故交','宫外故交'));
 };
 panes['人物']=(id,tab='小传')=>{
   const s=state,n=s.npcs[id],exit=npcStoryExit(s,id),met=n.met;
@@ -171,7 +172,7 @@ panes['人物']=(id,tab='小传')=>{
     const here=meetingPlace(id);
     content+=group(here===s.at?openPane('拜访','拜访',[id],effort(meetingCost(id))):null,
       met&&s.at==='home'&&openPane('写信','写信',[id]),inCourt(id)&&openPane('查看线索','查探',[id]));
-    content+=teacherOptions(id);
+    content+=teacherOptions(id)+medicineOptions(id);
     if(here!==s.at)content+=para('可在'+moveLabel(here)+'拜访。','note');
   }
   return content;
@@ -249,4 +250,3 @@ panes['故交']=id=>{
     p.known.filter(k=>title[k]&&v[k]).map(k=>cap(title[k])+para(v[k])).join('')+
     cap('说过的话','信任 '+p.trust)+[...p.memories].reverse().map(r=>entryRow(r.action,r.reply,null,r.time||relativeTurn(r.turn))).join('');
 };
-

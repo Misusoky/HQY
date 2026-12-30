@@ -2,7 +2,7 @@ import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
 export function familyTest(keep=false){
  for(const seed of [613,916,21,882]){
-  const g=driver(seed,{family:4},'heirMine,heirAgeOf,heirFamilyActList,heirFamilyStatus,nightSummonAllowed,heirFamilyOf,hospitalCare,activePersonalMaids,nightIntentStatus');
+  const g=driver(seed,{family:4},'Archive,heirMine,heirAgeOf,heirVisitor,heirFamilyRequest,heirContacts,heirLeafReady,heirLeafAvailable,affinity,heirFamilyActList,heirFamilyStatus,nightSummonAllowed,heirFamilyOf,hospitalCare,activePersonalMaids,nightIntentStatus');
   const {s,api,play,d,go,rank,next,income}=g;
   play();
   go('hospital');d('health','examine');play();d('health','archive');next();go('hospital');d('health','closeCase');go('home');
@@ -33,4 +33,34 @@ export function familyTest(keep=false){
  }
  assert.fail('育儿路线未能完成');
 }
-if(import.meta.url==='file://'+process.argv[1])console.log(familyTest());
+if(import.meta.url==="file://"+process.argv[1]){const {turn,who,child}=leafTest();console.log({turn,who,child})}
+
+export function leafTest(){
+  const g=familyTest(true),{s,api:t,play,d,next,income,go}=g,h=t.heirMine()[0],menu=()=>play(undefined,()=>true);
+  const save=()=>t.Archive.encode(s,g.history),young=save();
+  let who;
+  for(let i=0;i<80&&!t.heirLeafReady(h);i++){
+    income();
+    who=who&&t.heirContacts(h).includes(who)?who:t.heirContacts(h).sort((a,b)=>t.affinity(b)-t.affinity(a))[0];
+    go('liugong');d('visit',who);menu();d('interact','offer',s.inventory.find(x=>x.mat&&!x.crafted).uid);menu();d('leave');
+    go('nursery');
+    if(t.affinity(who)>=20&&h.growth.visitor!==who)d('childVisitor',h.id,who);
+    if(t.heirVisitor(h)&&(!h.growth.visits||h.growth.visits[0].drawings<2)){
+      d('childVisitor',h.id,'visit');play();assert.throws(()=>d('childVisitor',h.id,'visit'));
+    }
+    if(!t.heirFamilyStatus(h,'talk')){d('familyTime',h.id,'talk');play()}
+    next();
+  }
+  assert(t.heirLeafReady(h)&&t.heirAgeOf(h,s.turn)>=6);
+  assert(h.growth.family.memories.every(x=>!/[{}|]/.test(x.text)));
+  go('nursery');
+  const before=save();
+  d('leaves',h.id,'yes');
+  assert(!t.heirLeafAvailable(h));
+  next();go('nursery');d('leaves',h.id,'finish');
+  const result=save(),end=t.Archive.rebuilt(result).session;
+  assert(end.heirs.find(x=>x.id===h.id).growth.leaf.done);
+  assert.equal(end.random,s.random);
+  assert.throws(()=>d('leaves',h.id,'finish'));
+  return {young,before,result,turn:s.turn,who:who,child:h.name};
+}
