@@ -1,0 +1,317 @@
+'use strict';
+const SOCIAL={gift:4,invite:5,answer:5,letter:10,duty:10,company:10,aid:5,promiseDays:2,sign:25};
+function meetingPlace(id,s=state){
+  const n=s.npcs[id];
+  if(!n||npcStoryExit(s,id,n)||npcLifeRestricted(n,s)||s.butterflyEnd)return '';
+  if(id==='皇帝')return activeEmperor(s)&&!s.emperor?.absence?'yangxin':'';
+  if(id==='太后'||inCourt(id,s))return 'liugong';
+  if(n.servant&&s.servantIds.includes(id))return 'home';
+  if(id===s.chief)return 'palaceOffice';
+  if(n.rank==='太医')return 'hospital';
+  if(n.rank==='侍卫总领')return 'gate';
+  return '';
+}
+function meetingCost(id,s=state){
+  return s.npcs[id]?.servant?5:npcVisitEnergy(s,id);
+}
+function relationTier(id,s=state){
+  const a=affinity(id,s);
+  return a<0?3:a>=45?2:a>=15?1:0;
+}
+function greeting(id){
+  const n=state.npcs[id],tier=relationTier(id);
+  if(n.part)return PersonalVoices[n.part][tier];
+  if(id==='皇帝')return IMPERIAL_GREETINGS[state.emperorType][tier===2?1:0];
+  if(id==='太后')return tier===2?'你坐近些。她们听我说过许多回的事，你兴许还没听过。':'送来的点心我吃不了这许多，你来得正好。';
+  if(id===state.chief)return tier===2?'若是等御前的消息，奴才替您多留心就是了。':'{你}有什么话要带进殿里？奴才先记下，挑陛下得空了再说。';
+  if(n.servant){
+    const cfg=SERVANT_TALK[n.servant.skill]||SERVANT_TALK.当值;
+    return cfg[tier===2?1:0];
+  }
+  return n.rank==='太医'?'请过脉，臣再同您说要不要调养。':'今日当值的人都在这里了。{你}是要出宫吗？';
+}
+function beginVisit(id,requested='',visit='visit'){
+  const s=state,n=s.npcs[id];
+  requireGame(n&&meetingPlace(id,s),'此人眼下不便见客。');
+  if(visit==='visit'){
+    atPlace(meetingPlace(id,s));
+    once('meet/'+id);spend(meetingCost(id));
+  }
+  unlockNpc(id);
+  const record=s.visits[id]??={count:0};
+  record.count++;record.last=s.turn;
+  if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':'你来养心殿请安。');
+  const d=selectTale(visit,id,requested);
+  const context={date:visit==='date',at:visit==='date'?s.at:meetingBackdrop(id)};
+  if(d)present(d,'visit',id,context);
+  else{
+    const words=visit==='date'?meetingWords(id,s.at):greeting(id);
+    setScene('visit',visit==='date'?'如约而来':actorName(id),id,words,context);
+    changeRelation(id,id==='皇帝'?1:2,1);
+  }
+}
+function meetingBackdrop(id){
+  if(inCourt(id)||id==='太后')return 'residence';
+  return state.at;
+}
+commands.visit=(id,story)=>beginVisit(id,story);
+function skillNumber(k,s=state){
+  const sk=s.protagonist.skills;
+  return Number(sk[skillKeyIn(sk,k)])||0;
+}
+function growSkill(k,n,s=state){
+  const sk=s.protagonist.skills;
+  requireGame(SKILL_POOL.includes(k)&&Number.isFinite(n));
+  sk[skillKeyIn(sk,k)||k]=skillNumber(k,s)+n;
+}
+function willingToTake(id,item){
+  const n=state.npcs[id],r=affinity(id);
+  if(item.pieceId&&Keepsakes.lookup(state,item)?.origin.npc===id)return true;
+  if(id==='皇帝'&&item?.mat||r<-30)return false;
+  if(r>=30||n.servant||item.cook&&item.quality!=='粗陋')return true;
+  return dice()<within(72+r-(n.motive?.caution||2)*3,8,93)/100;
+}
+function offerObject(q,it){
+  const s=state,id=q.actor,n=s.npcs[id];
+  requireGame(it&&giftAllowed(it)&&Keepsakes.canMove(s,it)&&dialogueGiftAlive(s,id),'这件东西现在不便转交。');
+  once('gift/'+id);
+  const from=Keepsakes.lookup(s,it)?.origin;
+  if(!willingToTake(id,it)){
+    const text=giftLine(id,'refuse',it);
+    npcMemoryAdd(id,'你送来'+it.name+'，对方没有收。');
+    return sayBack(q,text+'|*'+it.name+'仍在你的行囊里。');
+  }
+  const handed={...it,count:1};delete handed.uid;
+  const proof='你把'+it.name+'亲手交给了'+actorName(id)+'。';
+  requireGame(Keepsakes.move(s,it,id,'交付',proof)&&consumeInventoryRef(it));
+  (n.inventory??=[]).push(handed);
+  const taste=npcTasteOf(s,id),like=taste&&npcTasteFoodMatches(it,taste.values.food);
+  if(like)revealMatchedNpcTaste(s,id,{id:'food',value:taste.values.food});
+  const back=from?.npc===id;
+  changeRelation(id,back?-3:like?5:it.crafted?4:2,back?-4:1);
+  (s.lastGift??={})[id]={name:it.name,turn:s.turn};
+  npcMemoryAdd(id,proof);
+  if(it.pieceId)chronicleAdd(proof,[id]);
+  sayBack(q,giftLine(id,back?'return':like?'taste':'accept',it)+'|*'+proof);
+}
+function recoverObject(q,piece){
+  const s=state,id=q.actor,n=s.npcs[id];
+  const it=n.inventory?.find(x=>x.pieceId&&x.pieceId===piece);
+  requireGame(it&&Keepsakes.canMove(s,it,id));
+  once('recover/'+id);
+  if(affinity(id)<15&&(n.trust||0)<5)return sayBack(q,'*'+actorName(id)+'不肯把'+it.name+'交还给你。');
+  const proof=actorName(id)+'把'+it.name+'交还给你。';
+  requireGame(Keepsakes.takeBack(s,it,id,'归还',proof));
+  changeRelation(id,-2,-2);npcMemoryAdd(id,proof);chronicleAdd(proof,[id]);sayBack(q,'*'+proof);
+}
+function payServant(q,cost){
+  const id=q.actor,n=state.npcs[id],sv=n.servant,amt=new Map([[5,2],[20,5],[50,8]]).get(cost);
+  requireGame(sv&&amt&&sv.lastRewardTurn!==state.turn&&affinity(id)<100);
+  spend(0,cost);n.silver=(n.silver||0)+cost;
+  changeRelation(id,amt,1);sv.lastRewardTurn=sv.lastTouch=state.turn;
+  npcMemoryAdd(id,'你当面赏了'+cost+'两银子。');
+  sayBack(q,sv.role==='eunuch'?'奴才领赏。':'奴婢谢{你}赏。');
+}
+function jobRequest(q,target){
+  const s=state,n=s.npcs[q.actor];
+  requireGame(n.servant&&!s.jobs.some(j=>j.helper===q.actor&&j.status==='pending'));
+  here(target);once('job/'+q.actor);spend(SOCIAL.duty);
+  if(affinity(q.actor)<10&&dice()>.65)return sayBack(q,'那边我不熟，怕问错了人，反倒叫对方知道。');
+  s.jobs.unshift({title:'打听近况',helper:q.actor,target,status:'pending',due:s.turn+1});
+  sayBack(q,'我去问问相熟的人。银子等有了回话再给。');
+}
+function signFor(q,id){
+  const s=state,a=q.actor,c=s.cases.find(r=>r.id===id&&r.view&&!r.closed),p=s.plans.find(r=>r.id===id&&r.status==='draft');
+  requireGame(inCourt(a)&&a!==(c||p)?.target&&a!==c?.by&&!!(c||p)&&!((c?.view||p).aides.includes(a)));
+  once('pledge/'+id+'/'+a,3);spend(SOCIAL.aid);
+  if(affinity(a)<SOCIAL.sign||s.npcs[a].trust<0||dice()<.10){
+    npcMemoryAdd(a,'你请她帮忙作证，她没有答应。');
+    return sayBack(q,'我不知道当时的情形。要具名，还是另请旁人吧。');
+  }
+  const record=c||p;
+  if(c){
+    c.view.aides.push(a);
+    if(!c.knows.includes(a))c.knows.push(a);
+  }
+  if(!record.aides.includes(a))record.aides.push(a);
+  npcMemoryAdd(a,'答应替你请内务府复查'+OFFENCES[record.topic].book+'。');
+  sayBack(q,'我可以陪你去请他们再核一次。要我说谁对谁错，得等我看过原件。');
+}
+function company(q,place){
+  const s=state,id=q.actor;
+  requireGame(inCourt(id)||id==='皇帝');
+  requireGame(['home','garden','qushui'].includes(place)&&!s.appointments.some(a=>a.actor===id&&a.status==='booked'));
+  once('askDate/'+id,2);spend(SOCIAL.invite);
+  const score=affinity(id)+(s.npcs[id].trust||0)+(id==='皇帝'?mlIntimacy(s)/2:0);
+  if(score<5||score<30&&dice()<.28){
+    return sayBack(q,id==='皇帝'?'那日政事多，别等朕了。':'那日怕是走不开。你若要去，就别等我。');
+  }
+  s.appointments.unshift({actor:id,title:'相约'+MEETING_PLACES[place],place,turn:s.turn,due:s.turn+1,status:'booked'});
+  const text='下旬在'+MEETING_PLACES[place]+'见。';
+  npcMemoryAdd(id,text);sayBack(q,(id==='皇帝'?'好，朕叫人记下来。':'好，就依你说的。')+'|*约好'+text);
+}
+const MEETING_PLACES={home:'你的住处',garden:'御花园',qushui:'曲水亭'};
+commands.keepDate=id=>{
+  const s=state,b=s.appointments.find(a=>a.actor===id&&a.status==='booked'&&a.due===s.turn);
+  requireGame(b&&meetingPlace(id));atPlace(b.place);
+  spend(SOCIAL.company);b.status='kept';s.datesKept=(s.datesKept||0)+1;
+  changeRelation(id,3,4);npcMemoryAdd(id,'你如约赴会。');
+  beginVisit(id,'','date');
+};
+commands.letter=(id,topic)=>{
+  atPlace('home');
+  const s=state,n=s.npcs[id];
+  requireGame(n?.met&&meetingPlace(id)&&owns(LETTER_TOPICS,topic));
+  if(topic==='sorry')requireGame(affinity(id)<0||n.trust<0);
+  if(topic==='gift')requireGame(s.lastGift?.[id]);
+  once('letter/'+id,2);spend(SOCIAL.letter);
+  const text=word(LETTER_TOPICS[topic],id);
+  s.letters.unshift({actor:id,title:'寄信',topic,text,object:s.lastGift?.[id]?.name,due:s.turn+1,turn:s.turn,status:'pending'});
+  note('信已封好，等候回音。');
+};
+function settleSocial(s){
+  for(const b of s.appointments.filter(a=>a.status==='booked')){
+    if(b.due<s.turn){
+      b.status='missed';if(meetingPlace(b.actor))changeRelation(b.actor,-3,-6);
+      npcMemoryAdd(b.actor,'你未按约赴会。');brief('你错过了和'+actorName(b.actor)+'的约定。',b.actor,'失约');
+    }else if(b.due===s.turn){
+      if(!meetingPlace(b.actor)||courtInExile()||affinity(b.actor)<0||dice()<.1){
+        b.status='broken';brief(actorName(b.actor)+'托人推了今天的约。',b.actor,'来信');
+      }else brief('本旬与'+actorName(b.actor)+'约在'+MEETING_PLACES[b.place]+'。',b.actor,'约期');
+    }
+  }
+  for(const x of s.letters.filter(a=>a.status==='pending'&&a.due<=s.turn)){
+    const id=x.actor;
+    if(!meetingPlace(id)||dice()<(affinity(id)<0?.32:.08)){
+      x.status='unanswered';brief('送到'+actorName(id)+'那里的信没有回音。');continue;
+    }
+    x.status='replied';x.reply=replyLetter(id,x.topic,x);
+    changeRelation(id,x.topic==='sorry'?4:2,2);
+    npcMemoryAdd(id,'曾收到你的信。'+x.text);
+    s.mail.unshift({title:'回信',from:id,text:x.reply,time:fmtTime()});
+    brief(actorName(id)+'有回信，已收在书匣。',id,'来信');
+  }
+  for(const job of s.jobs.filter(j=>j.status==='pending'&&j.due<=s.turn)){
+    const {helper:a,target:b}=job,n=s.npcs[b],who=actorName(b);
+    if(!meetingPlace(a)||!inCourt(b)||s.protagonist.silver<2||affinity(a)<0||dice()<.12){
+      job.status='cancelled';brief(actorName(a)+'未能办成托付的差事，未支银。');continue;
+    }
+    const c=s.cases.find(r=>(r.by===b||r.target===b)&&!r.closed);
+    if(c&&!c.view)learn(c,'宫人传话','打听到有人来查'+actorName(c.target)+'的'+OFFENCES[c.topic].book+'。');
+    else{
+      const t=npcTasteOf(s,b),k=Object.keys(t.values).find(k=>!t.discovered.includes(k));
+      if(!k){job.status='cancelled';brief('没打听到新消息，没支银。');continue}
+      const found=revealMatchedNpcTaste(s,b,{id:k,value:t.values[k]});
+      brief(who+'偏爱'+found.value+'。',b,'宫人传话');
+    }
+    spend(0,2);s.npcs[a].silver=(s.npcs[a].silver||0)+2;
+    job.status='done';changeRelation(a,1,2);
+    brief(actorName(a)+'已交差，领了二两银子。',a,'差事');
+  }
+  s.jobs=s.jobs.slice(0,24);s.mail=s.mail.slice(0,36);s.appointments=s.appointments.slice(0,24);s.letters=s.letters.slice(0,36);
+}
+hooks.turn.push(settleSocial);
+
+function pledge(q,stance){
+  const s=state,id=q.actor,n=s.npcs[id],active=n.allied;
+  requireGame(inCourt(id)&&['join','break','apology','offend'].includes(stance));
+  once('side/'+id);spend(5);
+  if(stance==='join'){
+    requireGame(!active);
+    if(affinity(id)<25||n.trust<8||n.motive.caution>3&&affinity(id)<35)return sayBack(q,'这话我得再想想。今日听见的，我不会传出去。');
+    n.allied={since:s.turn,aid:0};
+    changeRelation(id,3,6);npcMemoryAdd(id,'你们私下约好，遇事互相作证。');
+    sayBack(q,'若有人拿你没做过的事作文章，我就替你出面。轮到我的时候，也请你记得这句话。');
+  }else if(stance==='break'){
+    requireGame(active);delete n.allied;changeRelation(id,-6,-9);
+    npcMemoryAdd(id,'你主动解除了盟约。');sayBack(q,'往后再有人来问，我只说我自己知道的。');
+  }else if(stance==='offend'){
+    const topic=wlPick(Object.keys(OFFENCES));
+    const r={a:id,b:'player',topic,key:'r'+(++s.issueSeq),turn:s.turn,used:false,truth:false};
+    s.disputes.push(r);changeRelation(id,-7,-6);
+    npcMemoryAdd(id,'你当面质疑她在'+OFFENCES[topic].resource+'上的用度。');
+    sayBack(q,'*你当面指责'+actorName(id)+'不该独占'+OFFENCES[topic].resource+'。|这些东西都有原单。你既然要查，最好把你自己那一份也拿来。');
+  }else{
+    requireGame(affinity(id)<0||n.trust<0);
+    if(affinity(id)<-15&&dice()<.34)return sayBack(q,'你说的我听见了。要我当没发生过，我做不到。');
+    changeRelation(id,5,4);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'你肯当面跟我说清楚，我们往后还有话可说。');
+  }
+}
+commands.interact=(action,key,other)=>{
+  const s=state,q=s.scene,id=q.actor,n=s.npcs[id];
+  requireGame(q.step==='menu'&&['visit','feast'].includes(q.mode));
+  if(action==='perform')return performArt(q,key,other);
+  requireGame(q.mode==='visit'&&meetingPlace(id));
+  switch(action){
+    case 'offer':return offerObject(q,goods(key));
+    case 'recover':return recoverObject(q,key);
+    case 'silver':return payServant(q,key);
+    case 'job':return jobRequest(q,key);
+    case 'sign':return signFor(q,key);
+    case 'invite':return company(q,key);
+    case 'office':return requestOffice(q);
+    case 'stance':return pledge(q,key);
+    case 'pass':{
+      const rule=palacePetition(s);
+      requireGame(id==='皇帝'&&rule.eligible&&!courtDetained(s),'宠爱须超过五十，且手上还没有腰牌。');
+      addToInventory([{name:'出宫腰牌',count:1,pawnable:false,usable:false,src:'御赐',note:'宫门验过便可免打点银。'}]);
+      sayBack(q,'往后拿这面牌子出宫。天黑之前回，别叫守门的人为难。');return;
+    }
+    case 'chess':{
+      once('chess/'+id);spend(focusEnergyCost('对弈'));
+      const pc=key&&s.repertoire?.find(x=>x.id===key&&x.skill==='棋');
+      requireGame(!key||pc);
+      const result=chessRoll(skillNumber('棋'),npcSkillValue(id,'棋'),pc?5+Math.floor(pc.mastery/10):0);
+      if(pc)pc.perfCount++;
+      changeRelation(id,result==='win'?3:result==='draw'?2:1,1);
+      sayBack(q,CHESS_RESPONSE[result]);return;
+    }
+    case 'observe':{
+      once('see/'+id);spend(5);
+      const tastes=npcTasteOf(s,id),choice=tastes&&Object.keys(tastes.values).find(k=>!tastes.discovered.includes(k));
+      if(choice){
+        const found=revealMatchedNpcTaste(s,id,{id:choice,value:tastes.values[choice]});
+        sayBack(q,'*'+TASTE_TALK[choice].replace('某人',actorName(id)).replace('某物',found.value));
+      }else{
+        const mem=n.memories?.at(-1);
+        sayBack(q,mem?'*你们又说起'+mem.xun+'的事。'+mem.text:'*你没再看出什么特别之处。');
+      }
+      return;
+    }
+    default:requireGame(false);
+  }
+};
+function callerAndAlly(s){
+  if(s.openingWoo&&!s.openingWoo.done&&!s.caller&&xunSerial(s.time)<=s.openingWoo.until){
+    const ids=consorts().filter(id=>Math.abs(rankScoreOf(s.npcs[id].rank)-rankScoreOf(s.protagonist.rank))<4);
+    if(ids.length){
+      const id=s.caller=wlPick(ids);
+      brief(actorName(id)+'递了帖子，想登门说句话。',id,'来客');
+    }
+  }
+  for(const id of consorts()){
+    const n=s.npcs[id];
+    if(n.allied&&(n.trust<0||affinity(id)<10||n.motive.cold>=4&&mlFavor(s)>n.favor+50&&n.trust<18&&dice()<.15)){
+      delete n.allied;n.brokeWord='player';changeRelation(id,-4,-6);brief(actorName(id)+'遣人退还盟书。',id,'变故');
+    }
+  }
+  for(const c of s.cases.filter(c=>c.view?.aides.length)){
+    for(const id of [...c.view.aides]){
+      const n=s.npcs[id];
+      if(!inCourt(id)||affinity(id)<20||n.trust<0||PalaceBonds.pair(s,id,c.by)?.ally&&!n.allied&&n.motive.honor<3){
+        c.view.aides=c.view.aides.filter(a=>a!==id);
+        c.aides=c.aides.filter(a=>a!==id);
+        brief(actorName(id)+'撤回了联名核查的请求。',id,'撤保');
+      }
+    }
+  }
+}
+hooks.turn.unshift(callerAndAlly);
+commands.caller=()=>{
+  const s=state,id=s.caller;
+  atPlace('home');
+  requireGame(id&&inCourt(id)&&!s.openingWoo.done&&xunSerial(s.time)<=s.openingWoo.until);
+  unlockNpc(id);s.openingWoo.done=true;delete s.caller;
+  present(Stories.get('caller'),'visit',id);
+};
+

@@ -1,0 +1,244 @@
+'use strict';
+// c 为实情。c.view 是仅凭目击、传话、复核和公报得知的副本。
+// 任何列表、建议或台词只能用案号找 view，不能拿实情反推未知内容。
+function learn(c,source,text,by=false,proof='',publish=true){
+  const s=state,t=OFFENCES[c.topic];
+  const v=c.view??={id:c.id,target:c.target,topic:c.topic,opened:s.turn,notes:[],proof:[],status:'待核',aides:[]};
+  if(by)v.by=c.by;
+  if(proof&&!v.proof.includes(proof)){
+    v.proof.push(proof);
+    s.evidence.push({id:c.id,type:proof,turn:s.turn,text,source});
+  }
+  if(v.notes.some(r=>r.text===text))return;
+  v.notes.push({source,text,time:fmtTime(),turn:s.turn});
+  if(publish)brief(t.title+' · '+text,c.target,source);
+  else note(text);
+}
+function currentViews(s=state){
+  return [...s.cases.map(c=>c.view).filter(Boolean),...s.caseArchive].sort((a,b)=>b.opened-a.opened);
+}
+function openCurrent(a,b,x){
+  const s=state,n=s.npcs[a],row=OFFENCES[x.topic];
+  if(!x||x.used||x.a!==a||x.b!==b||x.turn>=s.turn||!activeParty(b)||!inCourt(a)||n.silver<Flow.openingFee)return;
+  const c={id:'a'+(++s.issueSeq),by:a,target:b,started:s.turn,step:0,next:s.turn+1,topic:x.topic,
+    cause:x.key,truth:x.truth,clerk:s.clerks[x.topic].name,knows:[a],trail:[],aides:[],backers:[]};
+  x.used=true;n.silver-=Flow.openingFee;n.lastPlot=s.turn;
+  s.cases.push(c);
+  ledger(a,'查账',b,row.book);
+  if(!c.truth&&b!=='player')link(a,b,'构陷',row.title);
+  if(observed(a))learn(c,'眼线',actorName(a)+'在打听'+actorName(b)+'的'+row.receipt+'，还不知道她拿来做什么。',true);
+  else if(b==='player'||dice()<Flow.rumor)learn(c,'传闻','听说有人在找'+actorName(b)+'的'+row.receipt+'。还没见到原件。');
+}
+function clerkIntent(c){
+  const k=state.clerks[c.topic],n=state.npcs[c.by],row=Flow.clerk;
+  const ally=k.favor===c.by,loyal=k.favor===c.target;
+  return weighted([
+    {result:'agree',weight:row.agree+k.greed*5+(ally?20:0)+(c.truth?40:0)+4*n.authority},
+    {result:'refuse',weight:row.refuse+k.caution*4+k.trust*2-(c.truth?14:0)},
+    {result:'warn',weight:row.warn+k.mercy*4+(loyal?30:0)+k.trust}
+  ]).result;
+}
+function penalty(id,kind,amount,text){
+  const s=state,n=personal(id),player=id==='player';
+  const taken=Math.min(n.silver,amount);
+  n.silver-=taken;
+  const lower=courtLower(s,rankTitleOf(n.rank));
+  const old=actorName(id);
+  if(player){
+    n.attributes.忌惮=within(n.attributes.忌惮-4);
+    changeRelation('皇帝',-5);
+    if(kind==='false'||kind==='forged'){
+      s.strikes++;
+      if(s.strikes>=3){banish(text);return}
+      if(rankScoreOf(lower)<rankScoreOf(n.rank))demote(lower);
+    }
+  }else{
+    n.favor=within(n.favor-6);n.repute=within(n.repute-10);n.fear=within(n.fear-3);
+    if(kind!=='unproven'){
+      n.penalties=(n.penalties||0)+1;
+      n.lifeArc.penaltyUntil=s.turn+2;
+      if(n.penalties%2===0&&rankScoreOf(lower)<rankScoreOf(n.rank)&&!residenceIsQueen(n.rank))
+        npcLifeSetRank(id,lower,'降');
+    }
+    ledger(id,'处分','',text);
+  }
+  return old+'罚银'+taken+'两。';
+}
+function demote(lower){
+  const s=state,p=s.protagonist;
+  if(rankScoreOf(lower)>=rankScoreOf(p.rank))return;
+  p.rank=rankWithGrade(lower);delete s.topGrant;delete s.courtRankChoice;
+  s.rankProg.rankChangedTurn=s.turn;s.scrollProgress.demoted=true;
+  p.salary='每月'+monthlySalaryFor(p.rank)+'两，月初份例领取';
+  if(!addressIsHighRank(p.rank))delete s.palaceOffice;
+  syncPalaceRoster(s,'player');
+  brief('你降为'+courtLabel(p.rank)+'，住在'+s.world.residence+'。');
+}
+function banish(reason){
+  if(courtInExile())return;
+  const s=state;
+  s.npcLife.downfall={cold:true,reason,turn:s.turn};
+  delete s.palaceOffice;delete s.xunIntent;s.at='home';delete s.outsidePalace;
+  s.world.residence='冷宫';s.location='冷宫';s.world.mainConsort='';
+  for(const r of s.appointments)if(r.status==='booked')r.status='cancelled';
+  for(const n of Object.values(s.npcs))if(n.spy)n.spy.active=false;
+  syncPalaceRoster(s,'player');
+  const text=reason+'。你被撤了牌子，迁入冷宫。';
+  chronicleAdd(text);brief(text);
+}
+function closeCase(c,result,text,{publicCase=false,reveal=false}={}){
+  if(c.closed)return;
+  const s=state,row=OFFENCES[c.topic];
+  c.closed=s.turn;c.result=result;
+  summaryCount('case.'+result);
+  for(const id of c.knows)if(id!=='player'&&s.npcs[id])ledger(id,result,c.target,row.title);
+  if(c.view||publicCase){
+    if(!publicCase&&!c.view?.by&&!c.view?.proof.length&&!c.view?.filed)
+      text='后来没有再听见这件事的消息。';
+    learn(c,publicCase?'公报':'回话',text,reveal||publicCase);
+    c.view.status='已结';c.view.finish=s.turn;
+    if(publicCase)chronicleAdd(text);
+  }
+  if(publicCase&&c.target!=='player'&&inCourt(c.target)&&inCourt(c.by))
+    link(c.by,c.target,result==='反制'?'查实':result==='议和'?'议和':'结怨',row.title,true);
+}
+function fileCase(c){
+  const a=actorName(c.by),b=actorName(c.target),row=OFFENCES[c.topic];
+  c.step=3;c.next=state.turn+2;c.filed=state.turn;
+  if(!c.knows.includes(c.target))c.knows.push(c.target);
+  learn(c,'递状',a+'具名指称'+b+row.harm+'。两旬后覆核，尚未定案。',true);
+  Object.assign(c.view,{status:'待审',filed:true,due:c.next});
+}
+function ruleCase(c){
+  const s=state,a=actorName(c.by),b=actorName(c.target),row=OFFENCES[c.topic];
+  const force=c.aides.length+(c.warned?1:0)+(c.guarded?1:0);
+  const examined=c.submitted||c.judge==='verify'||c.opposed||force>=2;
+  const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
+  const publicCase=true;
+  if(c.judge&&c.judge!=='wait'){
+    if(c.judge==='verify'&&c.view.proof.length>=2)awardMerit('核清'+row.title);
+    if(c.judge==='bury'&&c.truth){delete s.palaceOffice;changeRelation('皇帝',-4);brief('复查时原簿与批文不符，你被收回了核查权。')}
+  }
+  if(exposure){
+    const text=a+'递上的'+row.receipt+'与'+row.counter+'不符。'+c.clerk+'承认受托改过凭据，'+b+'的嫌疑已清。';
+    closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text),{publicCase});
+    if(c.submitted){awardMerit('辨出假凭');s.provedForgery=true}
+  }else if(c.truth&&c.original||c.forged&&!examined&&dice()<.6){
+    const text=c.truth?row.book+'与'+row.counter+'都记着同一笔。经核，'+b+row.harm+'。':
+      '经手人坚持凭据无误，内务府照状作了处分。';
+    const paid=penalty(c.target,c.truth?'actual':'unproven',row.value,text);
+    s.npcs[c.by].repute=within(s.npcs[c.by].repute+4);
+    closeCase(c,'得手',text+paid,{publicCase});
+  }else{
+    closeCase(c,'驳回',a+'指称'+b+row.title+'，现有凭据不足，未予处分。',{publicCase});
+    s.npcs[c.by].repute=within(s.npcs[c.by].repute-2);
+  }
+}
+function advanceCase(c){
+  const s=state,n=s.npcs[c.by],m=personal(c.target),row=OFFENCES[c.topic];
+  if(c.closed)return;
+  if(!inCourt(c.by)||!activeParty(c.target))return closeCase(c,'归档','有关人物已经退场，原案封存。');
+  if(c.next>s.turn)return;
+  c.trail.push({turn:s.turn,step:c.step});
+  c.next=s.turn+1;
+  if(c.step===0){
+    if(n.silver<Flow.bribe&&!c.truth)return closeCase(c,'撤告','经手人没有再收到查账的帖子。');
+    const k=s.clerks[c.topic];
+    c.response=clerkIntent(c);summaryCount('clerk.'+c.response);
+    c.step=1;
+    if(c.response==='agree'){
+      if(c.truth)c.original=true;
+      else{
+        n.silver-=Flow.bribe;k.silver+=Flow.bribe;c.forged=true;
+      }
+      if(observed(c.by))learn(c,'眼线',actorName(c.by)+'私下见过'+k.name+'。两人谈的内容无人听全。',true);
+    }else if(c.response==='warn'){
+      c.warned=true;c.knows.push(c.target);
+      if(c.target==='player'||affinity(c.target)>=30||observed(c.target))
+        learn(c,'经手人',k.name+'说，'+actorName(c.by)+'找他打听过'+row.receipt+'。',true);
+      if(c.target!=='player'&&!c.truth)link(c.target,c.by,'结怨','得知对方正在搜集凭据');
+    }
+    return;
+  }
+  if(c.step===1){
+    const support=consorts().filter(id=>id!==c.by&&id!==c.target&&PalaceBonds.pair(s,c.target,id)?.ally);
+    if(c.warned&&support.length){
+      const helper=wlPick(support);
+      if(dice()<Flow.allyRefusal||situation(helper,c.target).trust<0){
+        link(helper,c.target,'背弃','未按约作证',true);
+      }else{c.aides.push(helper);link(helper,c.target,'作证',row.title,true)}
+    }
+    if(!c.original&&!c.forged){
+      const access=n.authority>0||n.silver>=2;
+      if(access&&c.truth){
+        if(!n.authority)n.silver-=2;
+        c.original=true;
+      }else return closeCase(c,'失败','查不到第二份凭据，事情没有再往下办。');
+    }
+    if(c.warned&&!c.truth&&c.aides.length&&n.motive.caution>=4)
+      return closeCase(c,'撤告','递状的人在具名前收回了帖子。');
+    c.step=2;
+    if(c.view)learn(c,'传闻','听说有人正在整理'+row.book+'，尚未正式递状。');
+    return;
+  }
+  if(c.step===2){
+    if(c.peace&&n.motive.mercy+n.motive.caution+Math.max(0,affinity(c.by))/15>=5){
+      if(c.target!=='player')link(c.by,c.target,'议和','撤下呈词，核返用度',true);
+      if(c.truth)m.silver=Math.max(0,m.silver-row.value);
+      return closeCase(c,'议和','双方同意重核原单，不再追诉。',{reveal:true});
+    }
+    if(c.guarded&&!c.truth&&n.motive.caution>=4)return closeCase(c,'撤告','得知副本已经封存，递状人收回了帖子。');
+    return fileCase(c);
+  }
+  ruleCase(c);
+}
+function tidyCourt(s){
+  const exited=id=>id!=='player'&&!inCourt(id);
+  for(const pair of Object.values(s.npcLife.bonds||{}))if(pair.ids.some(exited)){
+    pair.ally=false;pair.owed=[0,0];pair.retired=true;
+    for(const id of pair.ids)delete s.npcs[id]?.lifeArc?.ties?.[pair.ids.find(x=>x!==id)];
+  }
+  for(const c of s.cases)if(!c.closed){
+    c.aides=c.aides.filter(id=>!exited(id));
+    if(exited(c.by)||!activeParty(c.target))closeCase(c,'归档','有关人物已退出六宫，此案归档。');
+  }
+  for(const d of s.disputes)if(exited(d.a)||exited(d.b))d.used=true;
+  for(const n of Object.values(s.npcs))if(n.spy&&npcStoryExit(s,n.name,n))n.spy.active=false;
+  for(const x of [...s.jobs,...s.appointments,...s.letters,...s.plans]){
+    if(!['pending','booked','draft'].includes(x.status))continue;
+    if([x.target,x.actor,x.helper].some(id=>id&&s.npcs[id]&&npcStoryExit(s,id))){
+      x.status='cancelled';brief('相关人物已退场，'+x.title+'不再办理。');
+    }
+  }
+}
+function exitCourt(id,reason){
+  const s=state,n=s.npcs[id];
+  requireGame(n&&inCourt(id)&&['已故','离宫','废后'].includes(reason));
+  const name=actorName(id);
+  n.status=reason;n.authority=0;
+  if(reason==='已故'){n.dead=true;n.lifeArc.dead=true}
+  delete n.lifeArc.pregnancy;
+  syncPalaceRoster(s,id);tidyCourt(s);
+  const msg=reason==='废后'?name+'被废，中宫出缺。':name+(reason==='已故'?'病逝。':'获准离宫。');
+  chronicleAdd(msg);brief(msg,id);
+}
+hooks.turn.push(s=>{
+  tidyCourt(s);
+  for(const c of s.cases)advanceCase(c);
+  for(const c of s.cases)if(c.closed&&c.view)s.caseArchive.unshift(c.view);
+  s.caseArchive=s.caseArchive.slice(0,18);
+  s.cases=s.cases.filter(c=>!c.closed);
+  s.evidence=s.evidence.filter(p=>s.cases.some(c=>c.id===p.id)||s.caseArchive.some(c=>c.id===p.id));
+  simulatePalace(s);
+  for(const id of consorts()){
+    const n=s.npcs[id],spy=n.spy;
+    if(!spy?.active||spy.since>=s.turn)continue;
+    spy.risk=within((spy.risk||6)+npcSpyRiskGrowth(spy),0,95);
+    if(dice()*100<spy.risk){
+      spy.active=false;spy.exposed=true;changeRelation(id,-8,-6);brief(actorName(id)+'发现了你布下的眼线。',id,'眼线');continue;
+    }
+    const seen=n.ledger.findLast(r=>r.turn===s.turn&&['献艺','变卖'].includes(r.kind));
+    if(seen)brief(actorName(id)+'身边传话，'+seen.detail+'。',id,'眼线');
+  }
+});
+

@@ -1,0 +1,96 @@
+/* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
+const RoomPan=(()=>{
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=517`:null;
+  // 六幅画使用同一构图。坐标是画面本身的比例，不随窗口滚动或改变屏幕方向。
+  const layoutPoints={
+    hsAllowance:[.060,.682],hsIntrigue:[.152,.804],hsCraft:[.330,.789],
+    hsDressing:[.134,.501],hsOut:[.432,.404],hsCourtyard:[.432,.636],
+    hsMeal:[.498,.789],hsSkills:[.627,.677],hsRest:[.926,.638],
+    hsButterfly:[.817,.555],hsScroll:[.785,.703]
+  };
+  // 横放时签条大小不随画幅等比缩小，把书案上的两枚签错开，仍落在书案范围。
+  const shortLayoutPoints={hsIntrigue:[.238,.804],hsCraft:[.357,.789]};
+  function projectProp(room,key,canvasWidth,viewWidth,viewHeight,ratio=16/9){
+    if(!imageFor(room)||!Object.hasOwn(layoutPoints,key))return null;
+    const [x,y]=(viewHeight<=540&&shortLayoutPoints[key])||layoutPoints[key],paintWidth=Math.min(canvasWidth,viewHeight*ratio);
+    const left=key==='hsRest'?Math.max(56,canvasWidth-viewWidth+56):56;
+    return {x:Math.min(canvasWidth-56,Math.max(paintWidth*x,left)),y:viewHeight*y};
+  }
+  const projectBed=(room,w,vw,vh,r)=>projectProp(room,'hsRest',w,vw,vh,r);
+  const panOffset=(left,delta,limit)=>Math.max(0,Math.min(left+delta,Math.max(0,limit)));
+  let viewport,canvas,picture,original,target='',loaded='',ready=false,revision=0,room='suju',ratio=16/9;
+  const limit=()=>Math.max(0,viewport.scrollWidth-viewport.clientWidth);
+  function scrollTo(left,animate){
+    if(!viewport?.clientWidth)return;
+    viewport.scrollTo({left,behavior:animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+  }
+  function nudge(dir){
+    if(!ready)return;
+    scrollTo(panOffset(viewport.scrollLeft,dir*viewport.clientWidth*.62,limit()),true);
+  }
+  function setReady(on){
+    ready=on;viewport.toggleAttribute('data-room-ready',on);
+    if(typeof UI!=='undefined')UI.layoutHotspots();
+    if(on&&typeof Game!=='undefined'&&document.body.classList.contains('guide-active')&&revealHotspot(Game._tutorialTarget)){
+      Game._tutorialPosition(false,true);
+    }
+  }
+  function init(){
+    if(viewport)return;
+    viewport=document.getElementById('homePan');if(!viewport)return;
+    canvas=document.getElementById('homeRoomCanvas');
+    original=canvas.querySelector('.homebg');
+    picture=document.getElementById('homeRoomPanorama');
+    // 浏览器完成宽度重排后，再把热区对到长景上的物件。
+    if(typeof ResizeObserver==='function'){
+      new ResizeObserver(()=>{if(ready&&typeof UI!=='undefined')UI.layoutHotspots()}).observe(canvas);
+    }
+    viewport.addEventListener('keydown',e=>{
+      if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
+      e.preventDefault();nudge(e.key==='ArrowLeft'?-1:1);
+    });
+  }
+  function sync(id){
+    init();if(!picture)return;
+    const url=imageFor(id)||imageFor('suju');
+    if(url===target)return; // 同一张图加载中也复用，避免重复刷新使旧回调失效、视点跳回左端。
+    target=url;room=imageFor(id)?id:'suju';const seq=++revision;
+    if(url===loaded){setReady(true);return}
+    scrollTo(0,false);setReady(false);
+    const img=new Image();
+    img.onload=()=>{
+      if(seq!==revision)return;
+      picture.style.backgroundImage=`url("${url}")`;
+      ratio=img.naturalWidth/img.naturalHeight;
+      canvas.style.setProperty('--home-picture-ratio',ratio);
+      loaded=url;scrollTo(0,false);setReady(true);
+    };
+    img.onerror=()=>{if(seq===revision){target='';setReady(false)}};
+    img.src=url;
+  }
+  function main(){
+    // 事发简报仍可使用另一个场景原图，不让住处横景覆盖它。
+    init();if(!viewport)return;
+    cancelGreeting();revision++;target='';scrollTo(0,false);setReady(false);
+  }
+  function art(){return ready?picture:original||null}
+  function hotspotAnchor(key){
+    if(!ready||!viewport.clientWidth||!canvas.clientWidth)return null;
+    return projectProp(room,key,canvas.clientWidth,viewport.clientWidth,viewport.clientHeight,ratio);
+  }
+  function revealHotspot(selector){
+    if(!ready||!selector||!/^#hs[A-Z][a-zA-Z]+$/.test(selector))return false;
+    const spot=canvas.querySelector(selector);
+    if(!spot)return false;
+    const x=spot.offsetLeft,w=viewport.clientWidth;
+    const force=['#hsIntrigue','#hsSkills','#hsMeal','#hsRest'].includes(selector);
+    if(force||x<viewport.scrollLeft+52||x>viewport.scrollLeft+w-52){
+      scrollTo(panOffset(0,x-w*.53,limit()),false);
+    }
+    return true;
+  }
+  function cancelGreeting(){}
+  function resetView(){cancelGreeting();scrollTo(0,false)}
+  return {sync,main,art,panOffset,imageFor,hotspotAnchor,projectBed,projectProp,revealHotspot,resetView,init};
+})();
+RoomPan.init();
