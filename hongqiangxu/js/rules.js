@@ -528,6 +528,14 @@ function courtLabel(rank,id='',s=state){
 }
 function courtCount(s,grade){
   const same=rank=>addressGrade(rank)===grade;
+  if(s.roster){
+    let count=Number(same(s.protagonist.rank));
+    for(const id of s.roster){
+      const n=s.npcs[id];
+      if(same(n.rank)&&!npcStoryExit(s,id,n))count++;
+    }
+    return count;
+  }
   if(grade==='正一品')return Number(same(s.protagonist.rank))+Number(!!occupyingQueen(s));
   return Number(same(s.protagonist.rank))+Object.entries(s.npcs||{}).filter(([id,n])=>
     // 未识、请假和暂时禁足仍有位号。能否正常走动不是空出名额的依据。
@@ -827,6 +835,13 @@ function heirSeatCount(s){ // 主控亲生或抚养的子女，加上已确认�
   return heirMine(s).length+Number(pregnancyDiagnosed(s));
 }
 function occupyingQueen(s){
+  if(s?.roster){
+    for(const id of s.roster){
+      const n=s.npcs[id];
+      if(rankTitleOf(n.rank)==='皇后'&&(!n.topGrant||n.topGrant.office==='中宫')&&!npcStoryExit(s,id,n))return id;
+    }
+    return '';
+  }
   return Object.entries(s?.npcs||{}).find(([id,n])=>{
     if(!n)return false;
     const title=rankTitleOf(n.rank);
@@ -928,7 +943,16 @@ function rankTitleOf(name){
   return result;
 }
 const ADDRESS_GRADES=[...new Set(RANK_ORDER.map(t=>RANK_GRADE[t]))];
-function addressGrade(rank,title){ // 册命品阶优先；未带品级的旧档使用内部位号。
+const gradeMemo=new Map();
+function addressGrade(rank,title){
+  if(title!==undefined)return addressGradeOf(rank,title);
+  if(!gradeMemo.has(rank)){
+    if(gradeMemo.size>=512)gradeMemo.clear();
+    gradeMemo.set(rank,addressGradeOf(rank));
+  }
+  return gradeMemo.get(rank);
+}
+function addressGradeOf(rank,title){ // 册命品阶优先；未带品级的旧档使用内部位号。
   const r=String(rank||'').trim();
   if(CHAMBER_BLOCK.test(r)||EMPEROR_ID_RE.test(r))return '';
   return /^(?:正|从)[一二三四五六七八九]品/.exec(r)?.[0]||RANK_GRADE[title??rankTitleOf(r)]||'';
@@ -1635,8 +1659,16 @@ function npcLifeName(id,s=state){
   if(!n)return id;
   const title=npcTitleFromRank(s,id,n);
   if(!title||title===n.name||!n.realName)return title||n.name||id;
-  const clash=Object.entries(s.npcs).some(([other,x])=>x&&other!==id&&
-    (other===title||x.name===title||x.realName===title||npcTitleFromRank(s,other,x)===title));
+  // 住在同一宫的人晋降以后可能撞称。优先保留旧名册中的称谓，新称有歧义才用本名。
+  let clash=!!s.npcs[title]&&title!==id;
+  for(const other in s.npcs){
+    if(clash)break;
+    const x=s.npcs[other];
+    if(!x||other===id)continue;
+    if(x.name===title||x.realName===title){clash=true;break}
+    if(s.roster&&(!x.part||rankTitleOf(n.rank)!==rankTitleOf(x.rank)))continue;
+    clash=npcTitleFromRank(s,other,x)===title;
+  }
   return clash?n.realName:title;
 }
 function dialogueActorAvailable(s,npc){
@@ -1738,6 +1770,7 @@ function npcLifeSetRank(id,title,verb){
   }
   const n=state.npcs[id],a=n.lifeArc??(n.lifeArc={}),oldName=npcLifeName(id);
   n.rank=normalizeNpcRank(title);
+  n.authority=residenceIsQueen(n.rank)?3:addressIsHighRank(n.rank)?1:0;
   syncNpcAvatar(state,id);
   if(verb==='晋')a.fearAfterPromotion=npcFearOf(n,id);
   a.rankChanged=true;a.rankTurn=state.turn||0;a.rankVerb=verb;a.previousTitle=oldName;

@@ -6,7 +6,9 @@ const Flow=Object.freeze({
   appeal:2, dealDelay:2, targetCooldown:8, grantFavor:4, presentationCost:4,
   consider:{rest:18,study:10,earn:6,show:6,join:5,reconcile:4,dispute:3,support:5,break:2,accuse:3,move:2},
   scale:{caution:3,mercy:3,ambition:3,envy:3,honor:2,cold:2,debt:8,office:4,weak:9},
-  clerk:{agree:18,refuse:24,warn:12}, retirement:72, career:18
+  clerk:{agree:18,refuse:24,warn:12}, retirement:72, career:18,
+  circle:12, extraSeats:3, loyalty:12, grateful:6, factionAid:5, factionTrust:3, elderHelp:3,
+  neglect:3, rivalry:8, exposure:.6, privateDelay:2, failedPromise:4
 });
 const OFFENCES={
   cloth:{title:'冒领份例',resource:'绢料',book:'发放簿',counter:'库房存根',place:'palaceOffice',witness:'库吏',
@@ -63,7 +65,8 @@ function situation(a,b){
   const tie=player?affinity(a):PalaceBonds.tie(state,a,b);
   const trust=player?n.trust:pair?.trust[idx]||0;
   const shared=!!sharedResidencePalace(state,a,b);
-  return {tie,trust,shared,favor,ally:!!pair?.ally,debt:pair?.owed[idx]||0,
+  const aligned=!player&&!!n.faction&&n.faction===m.faction;
+  return {tie,trust,shared,favor,aligned,ally:player?!!n.allied:!!pair?.ally,debt:pair?.owed[idx]||0,
     past:state.disputes.findLast(x=>x.a===a&&x.b===b&&!x.used&&state.turn-x.turn<=10),
     danger:Math.max(0,(player?m.attributes.忌惮:m.fear)-n.fear),higher:courtStanding(m.rank)>courtStanding(n.rank),
     threat:Math.max(0,favor-n.favor),scarce:n.silver<Flow.upkeep*2};
@@ -82,22 +85,26 @@ function possibleActions(id,ids){
   if(risk)return list;
   if(n.silver>=Flow.presentationCost)add('show',W.show+fall*3+t.ambition*C.ambition+Math.floor(skill/12)+(n.favor<22?10:0));
   if(n.authority&&s.turn>12&&residenceOptions(s,id).length>1)add('move',W.move);
+  const rivals=ids.filter(o=>o!==id&&PalaceBonds.tie(s,id,o)<-4);
   for(const b of ids){
     if(id===b)continue;
     const r=situation(id,b),m=personal(b),low=r.higher&&r.scarce;
-    const sameInterest=ids.some(o=>o!==id&&o!==b&&PalaceBonds.tie(s,id,o)<-4&&PalaceBonds.tie(s,b,o)<-4);
-    const support=W.support+r.debt*C.debt+(sameInterest?8:0)+(r.shared?4:0)+r.trust+r.tie/3;
+    const sameInterest=rivals.some(o=>o!==b&&PalaceBonds.tie(s,b,o)<-4);
+    const support=W.support+r.debt*C.debt+(sameInterest?8:0)+(r.shared?4:0)+r.trust+r.tie/3+
+      (r.aligned?Flow.factionAid:0)+(r.ally?Flow.elderHelp:0);
     if(b!=='player'){
-      if(n.silver>=3&&m.silver<n.silver&&(r.debt||r.shared||r.tie>0||sameInterest))
-        add('support',support+t.honor*C.honor,b);
-      if(n.silver>=2&&r.tie>=0&&(r.higher||r.shared||sameInterest||r.ally===false&&r.tie>4))
-        add('join',W.join+(low?C.weak:0)+(sameInterest?9:0)+(r.ally?0:3),b);
+      if(r.debt&&n.silver>=3&&m.silver>=n.silver)
+        add('return',support+Flow.grateful*t.honor-t.cold,b);
+      if(n.silver>=3&&m.silver<n.silver&&(r.debt||r.shared||r.tie>0||sameInterest||r.aligned))
+        add('support',support+t.honor*(r.debt?Flow.grateful:C.honor),b);
+      if(n.silver>=2&&r.tie>=0&&(r.higher||r.shared||sameInterest||r.aligned||!r.ally&&r.tie>4))
+        add('join',W.join+(low?C.weak:0)+(sameInterest?9:0)+(r.ally?0:3)+(r.aligned?Flow.factionTrust:0),b);
       if(r.ally&&(r.trust<3||r.threat>8||r.scarce&&r.debt||m.brokeWord===id))
         add('break',W.break+t.cold*C.cold-t.honor+Math.min(15,r.threat/2),b);
-      if(r.tie<0)add('reconcile',W.reconcile+t.mercy*C.mercy+Math.min(9,r.danger/3)-t.envy,b);
+      if(r.tie<0&&PalaceBonds.admissible(s,id,b,'修好',s.turn))add('reconcile',W.reconcile+t.mercy*C.mercy+Math.min(9,r.danger/3)-t.envy,b);
     }
     const heat=t.envy*C.envy+t.ambition+Math.min(14,r.threat/2+fall)+Math.max(0,-r.tie/3)+office*C.office;
-    const penalty=r.danger/5+t.caution*2+t.mercy*2+(r.ally?25:0)+Math.max(0,r.trust)+r.debt*C.debt;
+    const penalty=r.danger/5+t.caution*2+t.mercy*2+(r.ally?25:0)+(r.aligned?Flow.factionTrust:0)+Math.max(0,r.trust)+r.debt*C.debt;
     if(r.past&&s.cases.filter(x=>!x.closed).length<Flow.maxCases&&s.turn>(r.past.turn)&&
        (n.lastPlot??-10)+Flow.revisit<=s.turn&&n.silver>=Flow.openingFee&&!s.cases.some(c=>!c.closed&&(c.by===id||c.target===b))){
       add('accuse',W.accuse+heat-penalty+(r.past.truth?18:0),b,r.past);
@@ -152,6 +159,14 @@ function npcStep(plan){
       if(roll()||observed(a))brief(text,a,'御前见闻');break;
     }
     case 'dispute':makeDispute(a,b);break;
+    case 'return':{
+      // 受助者已不缺现银时，替她出三两脚钱。相应的人情只抵一笔。
+      if(PalaceBonds.admissible(s,a,b,'还情',s.turn)){
+        n.silver-=3;m.repute=within(m.repute+1);
+        link(a,b,'还情','出三两银子，替对方办妥搬送的差事',roll());
+      }
+      break;
+    }
     case 'support':{
       n.silver-=3;m.silver+=3;
       const due=situation(a,b).debt;
@@ -176,12 +191,12 @@ function simulatePalace(s){
     n.authority=residenceIsQueen(n.rank)?3:addressIsHighRank(n.rank)?1:0;
     n.children=s.heirs.filter(h=>h.mother===id).map(h=>h.id);
     if(s.time.xun==='上旬'||s.time.fastMonth)n.silver=within(n.silver+Math.round(monthlySalaryFor(n.rank)*Flow.monthlyIncome)-Flow.upkeep,0,145);
-    n.prevFavor=n.favor;
     if(s.bedchamber.last?.who===id)n.favor=within(n.favor+3);
     else if(n.favor>0&&dice()<.24)n.favor--;
   }
   // 旧事另有一次续办机会。低风险的和解、放弃同样参与抽选。
   const resumed=new Set();
+  keepCounsel(s,ids,resumed);
   for(const x of s.disputes){
     if(x.used||s.turn!==x.turn+Flow.gap||!ids.includes(x.a)||!activeParty(x.b)||resumed.has(x.a))continue;
     const agenda=possibleActions(x.a,[x.b]).filter(p=>['rest','reconcile','accuse'].includes(p.type));
@@ -189,7 +204,9 @@ function simulatePalace(s){
     if(decision){npcStep(decision);resumed.add(x.a)}
     if(decision?.type==='reconcile')x.used=true;
   }
-  const count=weighted(Flow.activity.map((weight,i)=>({i,weight}))).i;
+  // 人多时循人数补少量机会。仍可整旬无事，且每人至多选一次。
+  const slots=weighted(Flow.activity.map((weight,i)=>({i,weight}))).i;
+  const count=slots?slots+Math.min(Flow.extraSeats,Math.floor(Math.max(0,ids.length-8)/Flow.circle)):0;
   const actors=ids.filter(id=>!resumed.has(id));
   for(let i=0;i<count&&actors.length;i++){
     const id=weighted(actors,id=>Math.min(6,s.turn-(s.npcs[id].lastAction??-2)));
@@ -209,5 +226,6 @@ function simulatePalace(s){
       if(next&&courtVacant(s,next)){n.repute-=10;npcLifeSetRank(id,next,'晋')}
     }
   }
+  for(const id of ids)s.npcs[id].prevFavor=s.npcs[id].favor;
   s.disputes=s.disputes.filter(d=>s.turn-d.turn<20);
 }

@@ -62,6 +62,7 @@ panes['相见']=()=>{
       n.servant&&openPane('赏银与委托','托付',[id]),
       inCourt(id)&&openPane('谈彼此的立场','表态',[id]),
       inCourt(id)&&openPane('请她相助','请援',[id]),
+      inCourt(id)&&openPane('替人说项','说项',[id]),
       inCourt(id)&&(q.mist?q.mist.length<3:s.inventory.some(it=>it.name==='迷魂香')&&!hereToday('mist/'+id))&&openPane(q.mist?'接着问话':'取出迷魂香','问话'),
       openPane('翻看往来','人物',[id,'往来']))+
     cmd('告辞','leave');
@@ -93,6 +94,20 @@ panes['表态']=id=>{
   return speechHead(id,personBond(id))+stack(n.allied?act('从今往后，各自照料各自的事','break'):act('若遇人诬攀，咱们替彼此作证','join'),
     (affinity(id)<0||n.trust<0)&&act('前些日子得罪了你，今日来赔个不是','apology'),
     ...Object.entries(OFFENCES).map(([k,t])=>onVisit('责问她为何独占'+t.resource,side,'stance',effort(5),1,['offend',k])));
+};
+panes['说项']=(id,peer)=>{
+  const rows=PalaceBonds.known(state).filter(x=>x.a===id||x.b===id);
+  const busy=hereToday('counsel/'+id,Counsel.interval);
+  const head=para('从亲见或听说的事谈起。她也许当面推辞，或答应后又改了主意。若肯考虑，两旬内到书匣看回音。','note');
+  if(!peer)return head+(rows.map(r=>{
+    const other=Counsel.other(r,id);
+    return entryRow(actorName(other),r.tag+' · '+r.events[0].text,()=>UI.openSheet('说项',id,other),'›',faceMark(other));
+  }).join('')||empty('你还没听说她与谁有来往。可向当值的人查探，或等到听说一件事再开口。'));
+  const pair=rows.find(r=>Counsel.other(r,id)===peer);
+  if(!pair)return empty('眼下不宜谈这件事。');
+  return cap('谈起'+actorName(peer))+para(pair.events[0].text)+head+
+    stack(counselOptions(id,peer).map(k=>cmd(PETITION_TALK[k].offer,'interact',['counsel',k,peer],
+      busy?'过几旬再说':effort(Counsel.cost),{disabled:busy})));
 };
 panes['请援']=id=>{
   const files=[...currentViews().filter(v=>!v.finish),...state.plans.filter(v=>v.status==='draft')].filter(v=>v.target!==id&&v.by!==id);
@@ -199,6 +214,7 @@ function socialCalendar(){
   return booked.map(b=>entryRow(actorName(b.actor)+' · '+moveLabel(b.place),relativeTurn(b.due),
     b.due===s.turn&&s.at===b.place?()=>UI.run('keepDate',[b.actor]):null,(s.at===b.place&&b.due===s.turn?'赴约\n'+effort(SOCIAL.company):'待赴约'),faceMark(b.actor))).join('')+
     priv.map(p=>entryRow(p.name+' · '+moveLabel(p.date.place),p.date.time,()=>UI.openSheet('故交',p.id),'私帖',faceMark(p.id))).join('')+
+    (s.dialogueReceipts||[]).filter(pendingCounsel).map(r=>entryRow(actorName(r.npc)+' · '+r.action+' · '+actorName(r.target),relativeTurn(r.due)+'前回话',null,'待回信')).join('')+
     todo.map(j=>entryRow(actorName(j.helper)+'打听'+actorName(j.target)+'的近况',relativeTurn(j.due)+'交差，办妥后付二两。',null,'已托付')).join('');
 }
 panes['书信']=(tab='来信')=>{

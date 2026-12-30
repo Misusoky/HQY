@@ -141,3 +141,9 @@ function touchChoices(){
   if(!n||chamberOffer(n)?.action!=='share'||n.events.length)return [];
   return chamberChoices(n).filter(k=>owns(TOUCH_WORDS,k));
 }
+
+function canShareEvening(q){
+  const n=chamberCurrent();
+  return q?.mode==='night'&&q.actor==='皇帝'&&chamberAvailable(n)&&chamberOffer(n)?.action==='share'&&
+    !n.events.length;
+}

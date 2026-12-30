@@ -86,7 +86,7 @@ function banish(reason){
   s.world.residence='冷宫';s.location='冷宫';s.world.mainConsort='';
   for(const r of s.appointments)if(r.status==='booked')r.status='cancelled';
   for(const n of Object.values(s.npcs))if(n.spy)n.spy.active=false;
-  syncPalaceRoster(s,'player');
+  syncPalaceRoster(s,'player');tidyCourt(s);
   const text=reason+'。你被撤了牌子，迁入冷宫。';
   chronicleAdd(text);brief(text);
 }
@@ -115,7 +115,7 @@ function fileCase(c){
 }
 function ruleCase(c){
   const s=state,a=actorName(c.by),b=actorName(c.target),row=OFFENCES[c.topic];
-  const force=c.aides.length+(c.warned?1:0)+(c.guarded?1:0);
+  const force=new Set(c.aides.filter(id=>inCourt(id)&&!npcLifeRestricted(s.npcs[id],s))).size+(c.warned?1:0)+(c.guarded?1:0);
   const examined=c.submitted||c.judge==='verify'||c.opposed||force>=2;
   const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
   const publicCase=true;
@@ -127,7 +127,7 @@ function ruleCase(c){
     const text=a+'递上的'+row.receipt+'与'+row.counter+'不符。'+c.clerk+'承认受托改过凭据，'+b+'的嫌疑已清。';
     closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text),{publicCase});
     if(c.submitted){awardMerit('辨出假凭');s.provedForgery=true}
-  }else if(c.truth&&c.original||c.forged&&!examined&&dice()<.6){
+  }else if(c.truth&&c.original||c.forged&&!examined&&dice()<Flow.exposure){
     const text=c.truth?row.book+'与'+row.counter+'都记着同一笔。经核，'+b+row.harm+'。':
       '经手人坚持凭据无误，内务府照状作了处分。';
     const paid=penalty(c.target,c.truth?'actual':'unproven',row.value,text);
@@ -167,10 +167,20 @@ function advanceCase(c){
   if(c.step===1){
     const support=consorts().filter(id=>id!==c.by&&id!==c.target&&PalaceBonds.pair(s,c.target,id)?.ally);
     if(c.warned&&support.length){
-      const helper=wlPick(support);
-      if(dice()<Flow.allyRefusal||situation(helper,c.target).trust<0){
+      const helper=weighted(support,id=>1+Math.max(0,PalaceBonds.leaning(s,id,c.target)));
+      const r=situation(helper,c.target),h=s.npcs[helper];
+      const abandon=within(Flow.allyRefusal+(h.motive.cold-h.motive.honor)*.05-r.debt*.08+
+        (situation(helper,c.by).ally?.25:0)+(r.threat>20?.14:0),.02,.88);
+      if(npcLifeRestricted(h,s)||h.silver<2){
+        ledger(helper,'未赴',c.target,'未能到场作证');
+      }else if(dice()<abandon||r.trust<0){
         link(helper,c.target,'背弃','未按约作证',true);
-      }else{c.aides.push(helper);link(helper,c.target,'作证',row.title,true)}
+      }else{
+        h.silver-=2;
+        if(!c.knows.includes(helper))c.knows.push(helper);
+        if(!c.aides.includes(helper))c.aides.push(helper);
+        link(helper,c.target,'作证','请内务府核对'+row.book,true);
+      }
     }
     if(!c.original&&!c.forged){
       const access=n.authority>0||n.silver>=2;
@@ -198,6 +208,7 @@ function advanceCase(c){
 }
 function tidyCourt(s){
   const exited=id=>id!=='player'&&!inCourt(id);
+  clearCounsel(s);
   for(const pair of Object.values(s.npcLife.bonds||{}))if(pair.ids.some(exited)){
     pair.ally=false;pair.owed=[0,0];pair.retired=true;
     for(const id of pair.ids)delete s.npcs[id]?.lifeArc?.ties?.[pair.ids.find(x=>x!==id)];
@@ -239,8 +250,8 @@ function exitCourt(id,reason){
   const msg=reason==='废后'?name+'被废，中宫出缺。':name+(reason==='已故'?'病逝。':'获准离宫。');
   chronicleAdd(msg);brief(msg,id);
 }
+// 永久退出时立即清理。查案仍按每一桩目前的实际资格复核。
 hooks.turn.push(s=>{
-  tidyCourt(s);
   for(const c of s.cases)advanceCase(c);
   for(const c of s.cases)if(c.closed&&c.view)s.caseArchive.unshift(c.view);
   s.caseArchive=s.caseArchive.slice(0,18);

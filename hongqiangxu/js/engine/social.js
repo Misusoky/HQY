@@ -247,9 +247,13 @@ function pledge(q,stance,issue){
 }
 commands.interact=(action,key,other)=>{
   const s=state,q=s.scene,id=q.actor,n=s.npcs[id];
-  requireGame(q.step==='menu'&&['visit','feast'].includes(q.mode));
+  requireGame(q.step==='menu'&&['visit','feast','night'].includes(q.mode));
+  if(q.mode==='night'){
+    requireGame(canShareEvening(q),'今晚已经说好各自歇下。');
+    requireGame(['perform','offer','recover','knot'].includes(action),'此刻只宜献艺或赠礼。');
+  }
   if(action==='perform')return performArt(q,key,other);
-  requireGame(q.mode==='visit'&&meetingPlace(id));
+  requireGame((q.mode==='visit'||q.mode==='night')&&meetingPlace(id));
   switch(action){
     case 'mist':return mistQuestion(q,key,other);
     case 'offer':return offerObject(q,goods(key));
@@ -261,6 +265,7 @@ commands.interact=(action,key,other)=>{
     case 'invite':return company(q,key);
     case 'office':return requestOffice(q);
     case 'stance':return pledge(q,key,other);
+    case 'counsel':return askCounsel(q,key,other);
     case 'pass':{
       const rule=palacePetition(s);
       requireGame(id==='皇帝'&&rule.eligible&&!courtDetained(s),'宠爱须超过五十，且手上还没有腰牌。');

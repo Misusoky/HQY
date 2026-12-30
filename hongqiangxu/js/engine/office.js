@@ -29,7 +29,7 @@ function requestOffice(q){
     '要管份例，得能看懂旧账。你若查出有人改了凭据，带证人来，本宫便可荐你。');
   s.palaceOffice={name:'份例核查',staffing:isEmperor?'御前裁定':'中宫委任',delegated:true,since:s.turn};
   chronicleAdd('你受命核查六宫份例。',[id]);
-  sayBack(q,isEmperor?'朕准了。查到自己宫里，记着回避。':'明日领了印，你就可以去调各宫的原簿了。|*中宫将核查份例的印交给了你。');
+  sayBack(q,isEmperor?'朕准了。查到自己宫里，记着回避。':'这方印给你，往后你就可以去调各宫的原簿了。|*中宫将核查份例的印交给了你。');
 }
 commands.office=mode=>{
   atPlace('palaceOffice');
@@ -135,6 +135,7 @@ function performArt(q,k,pieceId){
   }else changeRelation(id,[0,1,3,4][tier],tier>=2?1:0);
   const title=pc?.name||CR_SKILLNAME[k];
   chronicleAdd('你在'+(fest?fest.name:actorName(id)+'面前')+'展示了'+title+'。',[id]);
+  if(q.mode==='night')return sayBack(q,lampPerformance(k,tier));
   sayBack(q,'*'+ART_RESPONSE[k][tier<1?0:1]+'|*'+(fest?FEAST_RESPONSE[tier]:actorName(id)+PRIVATE_RESPONSE[tier]));
 }
 hooks.turn.push(s=>{

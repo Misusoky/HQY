@@ -22,7 +22,9 @@ function showLine(q){
   $('#stepLabel').hidden=picking;$('#storyStep').disabled=picking;
   box.classList.toggle('choosing',picking);box.classList.toggle('plain',!image);
   $('#stepLabel').textContent=q.cursor+1<q.lines.length?'继续':q.story&&q.step==='reading'?'回应':q.mode==='report'?'收起':'继续';
-  $('#shownDelta').textContent=q.step==='reply'||!q.story&&q.mode!=='report'?(q.deltas||[]).join('　'):'';
+  const changes=$('#shownDelta');
+  changes.textContent=picking||q.mode==='report'&&q.cursor>0?'':(q.deltas||[]).join('　');
+  changes.scrollTop=0;
   pageAnimation?.finish();node.textContent=line.text;node.scrollTop=0;
   if(options.speed==='instant'||options.reduce||picking||q.mode==='report'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
   const letters=[...line.text],start=performance.now(),rate=options.speed==='slow'?55:27;
@@ -77,11 +79,16 @@ function nightChoices(){
   if(!action)return row('各自歇下','separate');
   if(action!=='share')return row('应允'+CHAMBER_ACTS[action],'accept')+row('先等一等','hesitate')+row('今夜各自安寝','separate');
   return row('愿意一同安寝','shared')+
-    (touchChoices().length?openPane('先问问他的意思','夜话',[],'',{cls:'reply-button'}):'')+
+    (canShareEvening(state.scene)?openPane('再坐一会儿','夜话',[],'',{cls:'reply-button'}):'')+
     row('各自安寝','separate');
 }
-panes['夜话']=()=>stack(...touchChoices().map(k=>cmd('问他是否愿意'+CHAMBER_ACTS[k], 'nightDecision',[k])),
-  cmd('说想等一等','nightDecision',['hesitate']));
+panes['夜话']=()=>{
+  const q=state.scene;
+  return cap('灯下相处')+group(canPerform(q)&&openPane('献艺','献艺',[],effort(focusEnergyCost('献艺'))),
+    openPane('拿出礼物','赠礼',[],hereToday('gift/'+q.actor)?'本旬已送':''))+
+    cap('先问问他的意思')+stack(touchChoices().map(k=>cmd('问他是否愿意'+CHAMBER_ACTS[k],'nightDecision',[k])),
+      cmd('说想等一等','nightDecision',['hesitate']));
+};
 panes['回看']=()=>UI.readingLog.length?
   [...UI.readingLog].reverse().map(m=>cap(m.name)+para(m.line)).join(''):empty('还没有读过的对白。');
 clicks.readLog=()=>UI.openSheet('回看');
