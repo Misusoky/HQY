@@ -1586,21 +1586,33 @@ async function reviewDutyClosures(result,data,rows,correct){
   const candidates=(result.taskUpdates||[]).filter(v=>['done','update'].includes(v.op)&&data.tasks.some(t=>t.id===v.id&&!t.gift&&
     (ordinaryDutyScope(t.scope)||!t.scope)&&(!t.scope||data.deliveries.length||data.tasks.some(o=>o.id!==t.id&&
       (!o.npc||!t.npc||o.npc===t.npc)))));
-  if(!candidates.length)return;
-  const valid=new Set();
+  const legacy=data.tasks.filter(t=>t.legacyListeners?.length);
+  if(!candidates.length&&!legacy.length)return;
+  const valid=new Set(),recovered=[];
   try{
-    const raw=await correct(['taskClosures'],'核对 taskOrders 里普通原单的进展或终态。每个候选逐项确认该行实际针对的就是原单目标，而不是其他事务、银款代递撤回、退银、反问、试探或历史复述。working 或 rescheduled 必须有针对原单的明确新进展或双方同意的新期限；不得将另一项医嘱或问询的回复填到无关的原单。withdrawn 只在玩家明确撤回该原单，或原承办人亲口明确撤回自己的这笔承诺时成立；NPC 明确拒办或实际失败用 refused/failed；done 只在承办人确切完成这张原单时成立。若候选把另一笔钱物或另一项事务的终态套到本单，一律 unchanged。填 taskClosures:[{id,stage,line}]，完全一致的有效进展或终态照抄候选 id、stage、line；没有确定证据填 unchanged，不填 line。',
-      {rows:data.rows,taskOrders:data.tasks.filter(t=>candidates.some(c=>c.id===t.id)),
+    const raw=await correct(['taskClosures'],'核对 taskOrders 里普通原单的进展或终态。每个候选逐项确认该行实际针对的就是原单目标，而不是其他事务、银款代递撤回、退银、反问、试探或历史复述。working 或 rescheduled 必须有针对原单的明确新进展或双方同意的新期限；不得将另一项医嘱或问询的回复填到无关的原单。withdrawn 只在玩家明确撤回该原单，或原承办人亲口明确撤回自己的这笔承诺时成立；NPC 明确拒办或实际失败用 refused/failed；done 只在承办人确切完成这张原单时成立。若候选把另一笔钱物或另一项事务的终态套到本单，一律 unchanged。填 taskClosures:[{id,stage,line}]，完全一致的有效进展或终态照抄候选 id、stage、line；没有确定证据填 unchanged，不填 line。另逐项独立核对有 legacyListeners 的旧版个人琐事，即使候选漏报：只有主控明确撤销该原单，并由 legacyListeners 中当面被吩咐的人随后回应确认不再办理，才填 {id,stage:"withdrawn",line:玩家明确撤销行,answerLine:该听者确认行}。按原单 topic、note、next 与完整实录判定指向，不因一句泛泛的不要了而匹配其他事务。无撤销证据不处理该旧单。',
+      {rows:data.rows,taskOrders:data.tasks.filter(t=>legacy.includes(t)||candidates.some(c=>c.id===t.id)),
         candidates:candidates.map(v=>({id:v.id,stage:v.stage,line:v.line})),deliveries:data.deliveries},
-      Math.min(900,220+100*candidates.length));
+      Math.min(1200,220+100*(candidates.length+legacy.length)));
     const {p}=parseModelObject(raw);
+    const closures=Array.isArray(p.taskClosures)?p.taskClosures:[];
+    for(const t of legacy){
+      const matches=closures.filter(c=>c?.id===t.id);
+      if(matches.length!==1||matches[0].stage!=='withdrawn')continue;
+      const c=matches[0],j=dialogueIndex(c.line),i=dialogueIndex(c.answerLine),who=canonicalSceneWho(rows[i]?.who);
+      if(j<0||i<=j||!t.legacyListeners.includes(who)||!dialoguePlayerLine(rows,c.line,who)||!dialogueWitnessFor(rows[i]))continue;
+      if(t.lastLine&&j<=dialogueIndex(t.lastLine))continue;
+      recovered.push({op:'done',id:t.id,stage:'withdrawn',result:'failed',effective:true,npc:who,line:'L'+(j+1),orderVerified:true});
+    }
     for(const v of candidates){
+      if(v.stage==='withdrawn'&&legacy.some(t=>t.id===v.id))continue;
       const matches=Array.isArray(p.taskClosures)?p.taskClosures.filter(c=>c?.id===v.id):[];
       if(matches.length===1&&matches[0].stage===v.stage&&dialogueIndex(matches[0].line)===dialogueIndex(v.line))valid.add(v);
     }
-    result.taskUpdates=result.taskUpdates.filter(v=>!candidates.includes(v)||valid.has(v));
+    result.taskUpdates=(result.taskUpdates||[]).filter(v=>!recovered.some(x=>x.id===v.id)&&(!candidates.includes(v)||valid.has(v)));
     for(const v of valid)v.orderVerified=true;
-    if(valid.size)return raw;
+    result.taskUpdates.push(...recovered);
+    if(valid.size||recovered.length)return raw;
   }catch(e){if(e.name==='AbortError')throw e;result.taskUpdates=result.taskUpdates.filter(v=>!candidates.includes(v));}
 }
 // 拒绝别人请托自己站队与主动劝说第三方是不同的言语行为。一般事实复核误判时，再核对明确的行为对象。
@@ -1663,7 +1675,8 @@ async function reviewDialogueRecord(s,ctx,rows,entries,items,fields,proposals=[]
     proposals:proposals.slice(0,16).map(({id,topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId,scope,actor,effective,npc,part,draftOnly},i)=>
       ({ref:'P'+(i+1),...(entries.some(x=>x.ref===id)?{taskId:id}:{}),topic,op,stage,wait,kind,item,carrier,target,amount,deliveryId,scope,actor,effective,npc,part,draftOnly})),
     tasks:entries.map(({ref,row})=>({id:ref,draftOnly:row.dialogueTask?.draftOnly,scope:row.dialogueTask?.scope,target:row.dialogueTask?.target,npc:row.dialogueTask?.npc||row.dialogueGift?.npc||row.work?.who,
-      actor:row.dialogueTask?.actor,gift:row.dialogueGift,topic:pendText(row),request:row.dialogueTask?.request,next:row.work?.next??row.next,due:row.work?.due,
+      actor:row.dialogueTask?.actor,gift:row.dialogueGift,topic:pendText(row),request:row.dialogueTask?.request,note:row.work?.note??row.note,next:row.work?.next??row.next,due:row.work?.due,
+      legacyListeners:loosePending(row,s)?[...witnesses].filter(id=>servingHere(id,s)&&dialogueKnownPending(row,id,s)&&rows.some((r,i)=>dialoguePlayerLine(rows,'L'+(i+1),id)&&rows.slice(i+1).some(w=>dialogueWitnessFor(w)&&canonicalSceneWho(w.who)===id))):undefined,
       dueDate:turnDateLabel(row.work?.due,s),stage:row.dialogueTask?.stage,lastLine:ctx.taskLastLine?.[pendingKey(row)]!=null?'L'+(ctx.taskLastLine[pendingKey(row)]+1):undefined})),
     closed:(s.dialogueTaskClosed||[]).filter(x=>s.turn-x.turn<=1&&witnesses.has(x.npc)).slice(-12).map(row=>({
       id:dialogueTaskRef(ctx,row,false),npc:row.npc,target:row.target,topic:row.topic,stage:row.stage})),

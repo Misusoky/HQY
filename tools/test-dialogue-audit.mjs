@@ -2346,6 +2346,38 @@ test('公开试玩回归：旧医嘱撤销不能更新请安原单，旧单按�
   assert.equal(f.s.pending[0].work.note,'已经入殿回话');
   assert.equal(f.s.dialogueTaskClosed.at(-1).stage,'withdrawn');
 });
+test('正常传唤宫女可撤销无承办编号的旧琐事，不依赖预先选中待办或首轮提案',async()=>{
+  const f=fixture('抱琴');
+  f.s.npcs.抱琴.servant={role:'maid',job:'贴身',status:'在册'};
+  const unrelated={t:'向主位宋良妃请安，认一认宫里的人',touch:5,staleMiss:0,work:{note:'已入正殿回话，宋良妃许缺物可来正殿说',next:'侧殿缺炭火汤药时打发人去正殿',due:6}};
+  const soup={t:'孕中调养：红参炖鸡汤',touch:11,staleMiss:1,createdTurn:9,staleCheckedTurn:15,note:'秦院判医嘱：每日午后红参炖鸡汤一盅，忌辛辣骑射，炭火勿烈，卧房当风处贴封',next:'命抱琴每日午后备汤，并请方姑姑照看炭火与卧房封窗'};
+  const fixed={id:'hospital-pregnancy-care',t:'孕中保养：太医请脉、忌骑射出宫',touch:5,createdTurn:5,staleMiss:0};
+  const privateRow={t:'旁人的私事',note:'私话',knownTo:['方嫔']};
+  f.s.pending=[unrelated,soup,fixed,privateRow];
+  f.s.turn=16;
+  assert.equal(f.run('dialogueTaskEntries(state,sceneCtx).some(x=>x.row===state.pending[1])'),false);
+  const lines=[player('秦院判先前吩咐的每日午后红参炖鸡汤，往后不必再备了。这件差事就此撤下；其他待办仍照旧。','抱琴'),say('奴婢记下了。那日日午后的红参汤，往后就不备了。其他的还是照旧。','抱琴')];
+  await f.audit(lines,{taskUpdates:[]},{more:[{taskClosures:[{id:'T2',stage:'withdrawn',line:'L1',answerLine:'L2'}]}]});
+  assert.equal(f.run('requests[0].tasks.find(x=>x.id==="T2").note'),soup.note);
+  assert.deepEqual(list(f.run('requests[0].tasks.find(x=>x.id==="T2").legacyListeners')),['抱琴']);
+  assert.equal(f.run('requests[0].tasks.some(x=>x.topic==="旁人的私事")'),false);
+  assert.deepEqual(list(f.s.pending),[unrelated,fixed,privateRow]);
+  f.run('reload()');
+  const before=list(f.s.pending);
+  await f.audit(lines,{taskUpdates:[]},{end:true,more:[{taskClosures:[{id:'T2',stage:'withdrawn',line:'L1',answerLine:'L2'}]}]});
+  assert.deepEqual(list(f.s.pending),before);
+});
+test('旧琐事撤销必须由实际受命的本宫宫人随后确认；无确认或第三人回话不得销单',async()=>{
+  for(const answerLine of ['L1','L3',undefined]){
+    const f=fixture('抱琴');
+    f.s.npcs.抱琴.servant={role:'maid',job:'贴身',status:'在册'};
+    f.s.pending=[{t:'添置屏风',note:'与宫人预备',next:'另日添置'}];
+    const lines=[player('今日的屏风不必添置了。','抱琴'),say('奴婢听明白了。','抱琴'),say('此事我也知道。','方嫔')];
+    await f.audit(lines,{taskUpdates:[{op:'done',id:'T1',stage:'withdrawn',line:'L1',npc:'抱琴',effective:true}]},
+      {more:[{taskClosures:[{id:'T1',stage:'withdrawn',line:'L1',answerLine}]}]});
+    assert.equal(f.s.pending.length,1);
+  }
+});
 test('公开试玩回归：拒绝参入不等于调停；记录本人决定供以后相见，不变更关系或另立答复单',async()=>{
   const f=fixture();
   f.run("location.hostname='dev.hongqiangyin-preview.pages.dev'");

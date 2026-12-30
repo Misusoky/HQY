@@ -11889,7 +11889,9 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
   const peers=new Set([ctx?.wantWho||ctx?.who,...(Array.isArray(hint)?hint:[])].map(canonicalSceneWho).filter(Boolean));
   const turn=s.turn||0;
   const included=x=>ctx?.errands?.includes(x)||ctx?.taskRefKeys?.includes(pendingKey(x));
-  return (s.pending||[]).filter(x=>x?.work||x?.dialogueTask||included(x)&&loosePending(x,s))
+  // 旧版自家琐事没有结构化承办人，不能只按标题找单。独立复核从实际发言的在役宫人获取本人知情的候选。
+  const legacyVisible=x=>Array.isArray(hint)&&loosePending(x,s)&&[...peers].some(id=>servingHere(id,s)&&dialogueKnownPending(x,id,s));
+  return (s.pending||[]).filter(x=>x?.work||x?.dialogueTask||(included(x)||legacyVisible(x))&&loosePending(x,s))
     .filter(x=>!ctx||included(x)&&loosePending(x,s)||!peers.size&&!x.dialogueTask&&!x.dialogueGift&&!Array.isArray(x.knownTo)||
       [...peers].some(id=>dialogueKnownPending(x,id,s)))
     .filter(x=>!isHeirRiteRow(x)&&!hospitalCareRow(x)&&!feastDutyPending(x)&&!x.proxyGift&&!x.spyLeverage&&x.id!==HEQIN_LETTER_ID&&pendingKey(x)!==ctx?.pendingWork?.key)
