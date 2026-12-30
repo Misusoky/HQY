@@ -213,7 +213,7 @@ function advanceCase(c){
       if(npcLifeRestricted(h,s)||h.silver<2){
         ledger(helper,'未赴',c.target,'未能到场作证');
       }else if(dice()<abandon||r.trust<0){
-        link(helper,c.target,'背弃','未按约作证',true);
+        link(helper,c.target,'背弃','未按约作证',false);
       }else{
         h.silver-=2;
         if(!c.knows.includes(helper))c.knows.push(helper);
@@ -249,8 +249,9 @@ function advanceCase(c){
 function tidyCourt(s){
   const exited=id=>id!=='player'&&!inCourt(id);
   clearCounsel(s);
+  if(s.glimpses)s.glimpses=s.glimpses.filter(x=>!exited(x.a)&&!exited(x.b));
   for(const pair of Object.values(s.npcLife.bonds||{}))if(pair.ids.some(exited)){
-    pair.ally=false;pair.owed=[0,0];pair.retired=true;
+    pair.ally=false;delete pair.agreement;pair.owed=[0,0];pair.retired=true;
     for(const id of pair.ids)delete s.npcs[id]?.lifeArc?.ties?.[pair.ids.find(x=>x!==id)];
   }
   for(const c of s.cases)if(!c.closed){

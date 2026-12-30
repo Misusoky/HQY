@@ -147,12 +147,18 @@ const UI={
   updateHomebar(){
     this.syncGlobalBar();if(!state)return;
     const {time,protagonist:p,energy}=state;
-    $('#tbEra').textContent=time.era+toCN(time.year)+'年';
-    $('#tbXun').textContent=MONTHS[time.month]+displayedXun(time);
+    const write=(id,value,limit=4)=>{
+      const cell=$(id),text=String(value);
+      cell.textContent=text;
+      cell.classList.toggle('compact',text.length>limit);
+      cell.classList.toggle('long',text.length>limit+1);
+    };
+    write('#tbEra',time.era+toCN(time.year)+'年');
+    write('#tbXun',MONTHS[time.month]+displayedXun(time));
     $('#tbRank').textContent=rankWithoutGrade(courtLabel(p.rank));
     $('#tbEnergy').textContent=energy;
-    $('#tbSilver').textContent=p.silver;
-    $('#tbPoints').textContent=p.points;
+    write('#tbSilver',p.silver);
+    write('#tbPoints',p.points);
     $('#globalbar').classList.toggle('quiet',!!(state.scene||state.mini));
     for(const b of $$('#globalbar button:not(.gb-settings)'))b.disabled=!!(state.scene||state.mini);
     this.syncGlobalBar();

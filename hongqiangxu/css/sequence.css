@@ -253,3 +253,27 @@ body:has(#reading:not([hidden])) #toast,body:has(#sheet.on) #toast{top:calc(var(
   .guide-stub p{line-height:1.38}
 }
 @media(prefers-reduced-motion:reduce){.guide-stub{animation:none}}
+/* 关系图只从宫谱已经能看见的条目绘制。给每个人同样大小的触摸区。 */
+.thread-sheet{border:1px solid #ba8d6257;border-radius:7px;background:var(--grain),#f9f0e2c9;text-align:center;margin-top:8px}
+.thread-nav{display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px;background:var(--gauze-line) bottom center/92% 1px no-repeat}
+.thread-nav strong{color:#7b392e;font:400 19px/1.3 var(--brush);min-width:53%}
+.thread-nav button,.thread-more{color:#7f4a38;min-height:41px}
+.thread-nav button{width:44px;font:24px/1 var(--serif)}
+.thread-more{display:block;width:100%;border-top:1px solid #b48b6440;font-size:var(--note)}
+.thread-chart{position:relative;height:246px}
+.thread-chart.short{height:141px}
+.thread-chart svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateY(-22px)}
+.thread-chart line{stroke:var(--thread);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.thread-chart .main{--thread:#81572c}
+.thread-chart .pending{--thread:#846c5a;stroke-dasharray:4 4}
+.thread-chart .sworn{--thread:#977126;stroke-width:2.5}
+.thread-chart .met{--thread:#40665c}
+.thread-chart .crossed{--thread:#9a3a36}
+.thread-pin{position:absolute;width:32%;transform:translate(-50%,-50%)}
+.thread-person{display:flex;width:100%;flex-direction:column;align-items:center;gap:2px;color:#573627;font-size:15px;line-height:1.25}
+.thread-person span,.thread-person small{background:#f8eedf;border-radius:3px;padding-inline:3px}
+.thread-person small{color:var(--thread);font:14px/1.3 var(--serif);border:1px solid color-mix(in srgb,var(--thread) 43%,transparent)}
+.thread-person.main small{border-color:transparent}
+.thread-person .ink-face{width:50px;height:50px;border:2px solid #fff5df;outline:1px solid var(--thread);box-shadow:0 2px 6px #65311820;margin-bottom:4px}
+.thread-person.main .ink-face{width:59px;height:59px;outline:3px double var(--thread)}
+@media(max-width:340px){.thread-person{font-size:14px}.thread-person .ink-face{width:43px;height:43px}.thread-person.main .ink-face{width:52px;height:52px}}

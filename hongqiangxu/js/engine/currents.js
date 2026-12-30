@@ -53,7 +53,12 @@ function link(a,b,kind,detail,open=false){
   if(open)brief(PalaceBonds.describe(s,PalaceBonds.pair(s,a,b),e)+'。',a);
   else if((observed(a)||observed(b))&&!PalaceBonds.secret.includes(kind)&&dice()<Flow.discover){
     // 目击只证明这一次接触。暗中交易的内情仍不能写入宫谱。
-    brief('眼线见'+actorName(a)+'与'+actorName(b)+'在廊下交谈，没有听清说了什么。',a,'眼线');
+    const text='眼线看见'+actorName(a)+'与'+actorName(b)+'在廊下交谈，没有听清说了什么。';
+    brief(text,a,'眼线');
+    const [one,two]=[a,b].sort();
+    const list=s.glimpses??=[];
+    list.unshift({ref,a:one,b:two,text,turn:s.turn});
+    list.length=Math.min(32,list.length);
     e.witnessed=true;
   }
   return e;

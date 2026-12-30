@@ -74,3 +74,50 @@ function keepCounsel(s,ids,resumed){
     npcMemoryAdd(a,'谈到'+actorName(b)+'，她回信说「'+content+'」');
   }
 }
+
+// 宫谱的输入只有见过的记录和未核线索。后者连事情的种类都不存，不能拿来请人劝和或离间。
+const Inquiry={effort:5,cooldown:2,minimum:12,trust:5,confide:40,close:15};
+function contactRows(s=state,member=''){
+  const rows=new Map();
+  for(const v of PalaceBonds.known(s))rows.set(PalaceBonds.key(v.a,v.b),{...v,clues:[]});
+  for(const {a,b,turn,text} of s.glimpses||[]){
+    if(!inCourt(a,s)||!inCourt(b,s))continue;
+    const k=PalaceBonds.key(a,b);
+    if(!rows.has(k))rows.set(k,{a,b,turn,tag:'未核',events:[],clues:[]});
+    const row=rows.get(k);
+    row.clues.push({turn,text,source:'眼线 · 未核'});
+    row.turn=Math.max(row.turn,turn);
+  }
+  return Array.from(rows.values()).filter(r=>!member||r.a===member||r.b===member).sort((a,b)=>b.turn-a.turn);
+}
+function canTalkOfPact(a,s=state){
+  const n=s.npcs[a];
+  return inCourt(a,s)&&affinity(a,s)>=Inquiry.minimum&&n.trust>=Inquiry.trust;
+}
+function askWitness(q,peer){
+  const s=state,id=q.actor,n=s.npcs[id],a=n.motive;
+  const row=contactRows(s,id).find(r=>Counsel.other(r,id)===peer);
+  requireGame(inCourt(id)&&row&&meetingPlace(id),'先听到两人的往来，才好开口。');
+  once('askTie/'+id+'/'+peer,Inquiry.cooldown);spend(Inquiry.effort);
+  const p=PalaceBonds.pair(s,id,peer);
+  const unspoken=e=>e?.direct&&!p.seen.some(r=>r.ref===e.ref);
+  const willing=canTalkOfPact(id)&&(n.allied||affinity(id)>=Inquiry.confide&&n.trust>=Inquiry.close||
+    dice()*100<within(25+affinity(id)+2*n.trust+3*a.mercy-5*a.caution,10,94));
+  // 只有当事人才可能向玩家说明相互许过什么。拒绝的回答不会因幕后是否有约而改口。
+  let e=willing&&p.ally&&unspoken(p.agreement)?p.agreement:null;
+  if(!e&&willing&&!p.ally)e=p.events.findLast(x=>x.kind==='背弃'&&unspoken(x));
+  if(!e&&affinity(id)>=0)e=p.events.findLast(x=>unspoken(x)&&PalaceBonds.tellable.includes(x.kind)&&
+    (willing||x.by===id&&x.witnessed));
+  const start=row.clues.length?'*你问起她和'+actorName(peer)+'在廊下说话的事。':'*你们谈起'+actorName(peer)+'。';
+  const answer=(kind,detail='')=>sayBack(q,start+'|'+tieSpeech(id,peer,kind)+(detail?'|*'+detail:''));
+  if(!e||!PalaceBonds.reveal(s,id,peer,e.ref,'本人证实')){
+    npcMemoryAdd(id,'你问起'+actorName(peer)+'，她没有多谈。');
+    return answer('decline');
+  }
+  const fact=PalaceBonds.describe(s,p,e)+'。';
+  const pact=e===p.agreement;
+  const pledge=e.kind==='背弃';
+  if(pact)Achievements.grant(s,'confidence');
+  npcMemoryAdd(id,'她亲口对你讲起与'+actorName(peer)+'的往来。'+fact);
+  answer(pact?'agreement':pledge?'broken':'ordinary',fact);
+}

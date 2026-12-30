@@ -278,6 +278,7 @@ commands.interact=(action,key,other)=>{
     case 'office':return requestOffice(q);
     case 'stance':return pledge(q,key,other);
     case 'counsel':return askCounsel(q,key,other);
+    case 'askTie':return askWitness(q,key);
     case 'pass':{
       const rule=palacePetition(s);
       requireGame(id==='皇帝'&&rule.eligible&&!courtDetained(s),'宠爱须超过五十，且手上还没有腰牌。');

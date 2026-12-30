@@ -34,11 +34,12 @@ commands.inquire=id=>{
       '听说有人来查'+actorName(c.target)+'的'+row.book+'，说不准是谁。',named,'',false);
     return;
   }
-  const pair=Object.values(s.npcLife.bonds||{}).find(p=>p.ids.includes(id)&&p.events.some(x=>x.witnessed&&!p.seen.some(e=>e.ref===x.ref)));
-  if(pair&&observed(id)){
-    const e=pair.events.findLast(x=>x.witnessed&&!pair.seen.some(r=>r.ref===x.ref));
-    if(!PalaceBonds.secret.includes(e.kind)&&e.kind!=='结盟'){
-      e.open=true;PalaceBonds.reveal(s,...pair.ids,e.ref,'亲见');note('你查明了那次往来的缘由。'+PalaceBonds.describe(s,pair,e));return;
+  if(observed(id))for(const hint of s.glimpses||[]){
+    if(hint.a!==id&&hint.b!==id)continue;
+    const pair=PalaceBonds.pair(s,hint.a,hint.b);
+    const e=pair?.events.find(x=>x.ref===hint.ref);
+    if(e&&PalaceBonds.reveal(s,hint.a,hint.b,e.ref,'查探')){
+      note('眼线核实了那次往来。'+PalaceBonds.describe(s,pair,e)+'。');return;
     }
   }
   const x=s.disputes.findLast(r=>r.b===id&&!r.sealed&&s.turn-r.turn<12&&!s.intel.some(i=>i.key===r.key));

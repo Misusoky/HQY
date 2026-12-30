@@ -4,7 +4,7 @@ function speechHead(id,sub=''){
   const n=state.npcs[id],who=actorName(id);
   let name=who;
   if(n?.realName&&n.realName!==name&&(n.met||id==='皇帝'))name+='　'+n.realName;
-  return entryRow(name,sub||[n?.rank,n?.residence].filter(Boolean).join(' · '),null,'',faceMark(id,'close-face'));
+  return entryRow(name,sub||[n?.part?courtLabel(n.rank,id):n?.rank,n?.residence].filter(Boolean).join(' · '),null,'',faceMark(id,'close-face'));
 }
 function personBond(id){
   const n=state.npcs[id];
@@ -102,18 +102,19 @@ panes['表态']=id=>{
     ...Object.entries(OFFENCES).map(([k,t])=>onVisit('责问她为何独占'+t.resource,side,'stance',effort(5),1,['offend',k])));
 };
 panes['说项']=(id,peer)=>{
-  const rows=PalaceBonds.known(state).filter(x=>x.a===id||x.b===id);
-  const busy=hereToday('counsel/'+id,Counsel.interval);
-  const head=para('从亲见或听说的事谈起。她也许当面推辞，或答应后又改了主意。若肯考虑，两旬内到书匣看回音。','note');
-  if(!peer)return head+(rows.map(r=>{
+  const rows=contactRows(state,id),busy=hereToday('counsel/'+id,Counsel.interval);
+  if(!peer)return rows.map(r=>{
     const other=Counsel.other(r,id);
-    return entryRow(actorName(other),r.tag+' · '+r.events[0].text,()=>UI.openSheet('说项',id,other),'›',faceMark(other));
-  }).join('')||empty('你还没听说她与谁有来往。可向当值的人查探，或等到听说一件事再开口。'));
+    return entryRow(actorName(other),(r.clues.length?'未核':r.tag)+' · '+(r.clues[0]||r.events[0]).text,()=>UI.openSheet('说项',id,other),'›',faceMark(other),{tag:'tie-subject'});
+  }).join('')||empty('你还没听说她与谁有来往。可向当值的人查探，或等到听说一件事再开口。');
   const pair=rows.find(r=>Counsel.other(r,id)===peer);
   if(!pair)return empty('眼下不宜谈这件事。');
-  return cap('谈起'+actorName(peer))+para(pair.events[0].text)+head+
-    stack(counselOptions(id,peer).map(k=>cmd(PETITION_TALK[k].offer,'interact',['counsel',k,peer],
-      busy?'过几旬再说':effort(Counsel.cost),{disabled:busy})));
+  const asked=hereToday('askTie/'+id+'/'+peer,Inquiry.cooldown);
+  return cap('谈起'+actorName(peer))+para((pair.clues[0]||pair.events[0]).text)+
+    cmd('问她两人如今可还来往','interact',['askTie',peer],asked?'刚问过':effort(Inquiry.effort),{tag:'ask-witness',disabled:asked})+
+    (pair.events.length?cap('请她出面')+para('若肯考虑，两旬内到书匣看回音。','note')+
+      stack(counselOptions(id,peer).map(k=>cmd(PETITION_TALK[k].offer,'interact',['counsel',k,peer],
+        busy?'过几旬再说':effort(Counsel.cost),{disabled:busy}))):para('只见过两人碰面。没问明白，不便说项。','note'));
 };
 panes['请援']=id=>{
   const files=[...currentViews().filter(v=>!v.finish),...state.plans.filter(v=>v.status==='draft')].filter(v=>v.target!==id&&v.by!==id);
@@ -134,9 +135,9 @@ panes['对弈']=()=>cap('请对方下盘棋',effort(focusEnergyCost('对弈')))+
   stack(converse('随手落子','chess'),(state.repertoire||[]).filter(x=>x.skill==='棋').map(x=>cmd(x.name,'interact',['chess',x.id],x.quality+' · 熟习 '+x.mastery)));
 
 
-panes['宫谱']=(tab='内廷')=>{
+panes['宫谱']=(tab='内廷',focus='',page=0)=>{
   const s=state,buttons=sections('宫谱',['内廷','宫人','故交','关系网'],tab);
-  if(tab==='关系网')return buttons+panes['关系网']();
+  if(tab==='关系网')return buttons+panes['关系网'](focus,page);
   if(tab==='故交'){
     const friends=Romance.directory(s);
     return buttons+(friends.length?friends.map(id=>{
@@ -168,13 +169,13 @@ panes['人物']=(id,tab='小传')=>{
       (s.at==='home'&&!s.scene&&met&&meetingPlace(id)?group(openPane('寄信','写信',[id])):'');
   }
   if(tab==='见闻'){
-    const a=PalaceBonds.known(s,id),saw=[...(n.sightings||[])].reverse();
+    const a=contactRows(s,id),saw=[...(n.sightings||[])].reverse();
     return content+(a.length?a.map(r=>entryRow(actorName(r.a===id?r.b:r.a),r.tag,()=>UI.openSheet('两人往来',r.a,r.b))).join(''):'')+
       (saw.map(r=>entryRow(r.text,r.source+' · '+r.time,null,'')).join('')||empty('暂无新消息。'));
   }
   const known=knownNpcTastes(s,id),friends=s.heirs.filter(h=>h.mother===id),sv=n.servant;
   const detail=exit||n.residence||(meetingPlace(id)?moveLabel(meetingPlace(id)):'');
-  const pos=n.rank+(n.part&&n.authority>0?' · 主位':'');
+  const pos=(n.part?courtLabel(n.rank,id):n.rank)+(n.part&&n.authority>0?' · 主位':'');
   const traits=id==='皇帝'?s.world.emperor.traits:n.profile?.traits?.join('、');
   content+=facts(['年纪',n.age&&n.age+'岁'],['身份',pos],['住处',detail],sv&&['当值',sv.job],
     n.part&&['宠爱',n.favor],n.part&&['忌惮',n.fear],n.part&&['声望',n.repute],n.part&&['宫权',n.authority],
@@ -198,17 +199,68 @@ panes['人物']=(id,tab='小传')=>{
   }
   return content;
 };
-panes['关系网']=()=>{
-  const s=state,own=consorts().filter(id=>s.npcs[id].allied),seen=PalaceBonds.known(s);
-  return (own.length?cap('与你有约')+peopleList(own):'')+
-    cap('亲见与听闻')+para('只记下自己听到或看见的事。旁人传的话未必当真。','note')+
-    (seen.length?seen.map(r=>entryRow(actorName(r.a)+'、'+actorName(r.b),r.events[0].source+' · '+r.tag,
-      ()=>UI.openSheet('两人往来',r.a,r.b),'›',faceMark(r.a))).join(''):empty('暂未听说各宫的往来。'));
+function centerCourt(id,page=0){
+  const nav=UI.history;
+  if(UI.pane?.key==='两人往来'&&['宫谱','关系网'].includes(nav.at(-2)?.key))nav.pop();
+  if(UI.pane?.key==='宫谱')UI.swap('宫谱','关系网',id,page);
+  else if(UI.pane?.key==='关系网')UI.swap('关系网',id,page);
+  else UI.openSheet('关系网',id,page);
+}
+function courtGraph(rows,focus,page){
+  if(!rows.length)return '';
+  const index=new Map();
+  for(const r of rows)for(const id of [r.a,r.b]){
+    if(!index.has(id))index.set(id,[]);
+    index.get(id).push(r);
+  }
+  const ids=[...index.keys()].sort((a,b)=>index.get(b).length-index.get(a).length);
+  const id=index.has(focus)?focus:ids[0],peers=index.get(id);
+  const pages=Math.ceil(peers.length/4),current=within(page,0,pages-1),set=peers.slice(current*4,current*4+4);
+  const coords=[
+    [],[[25,50],[75,50]],[[50,50],[16,50],[84,50]],
+    [[50,50],[17,25],[83,50],[17,75]],[[50,50],[17,25],[83,25],[17,75],[83,75]]
+  ][set.length];
+  const short=set.length<=2;
+  let paths='',buttons='';
+  function person(who,i,tag,fn,tone){
+    const [x,y]=coords[i],text=actorName(who),hint=i?'查看与'+text+'的往来 · '+tag:'看'+text+'的小传';
+    const card=action(faceMark(who)+'<span>'+esc(text)+'</span><small>'+tag+'</small>',fn,
+      {raw:true,cls:'thread-person '+tone,tag:i?'tie-edge':'tie-center',aria:hint});
+    buttons+='<div class="thread-pin" style="left:'+x+'%;top:'+y+'%">'+card+'</div>';
+    if(i)paths+='<line x1="'+coords[0][0]+'" y1="50" x2="'+x+'" y2="'+y+'" class="'+tone+'"/>';
+  }
+  person(id,0,'小传',()=>UI.openSheet('人物',id),'main');
+  set.forEach((r,i)=>{
+    const color=r.tag==='未核'?'pending':['有隙','反目','盟友有隙'].includes(r.tag)?'crossed':r.ally?'sworn':'met';
+    person(Counsel.other(r,id),i+1,r.tag,()=>UI.openSheet('两人往来',r.a,r.b),color);
+  });
+  const rotate=(label,step)=>action(label,()=>centerCourt(ids[(ids.indexOf(id)+step+ids.length)%ids.length]),{tag:'tie-rotate',aria:step>0?'后一人':'前一人'});
+  const header='<div class="thread-nav">'+rotate('‹',-1)+'<strong>'+esc(actorName(id))+'的往来</strong>'+rotate('›',1)+'</div>';
+  const graph='<div class="thread-chart'+(short?' short':'')+'"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+paths+'</svg>'+buttons+'</div>';
+  const more=pages<2?'':action('再看几人　'+(current+1)+' / '+pages,()=>centerCourt(id,(current+1)%pages),{cls:'thread-more',tag:'tie-more'});
+  return '<section class="thread-sheet">'+header+graph+more+'</section>';
+}
+panes['关系网']=(focus='',page=0)=>{
+  const s=state,own=consorts().filter(id=>s.npcs[id].allied),seen=contactRows(s);
+  return courtGraph(seen,focus,page)+(own.length?cap('与你有约')+peopleList(own):'')+
+    cap('亲见与听闻',seen.length?seen.length+' 对':'')+
+    (seen.length?seen.map(r=>{
+      const text=r.clues.length?r.clues[0].source+(r.events.length?'　此前'+r.tag:''):r.events[0].source+' · '+r.tag;
+      return entryRow(actorName(r.a)+'、'+actorName(r.b),text,()=>UI.openSheet('两人往来',r.a,r.b),'›',faceMark(r.a),{tag:'tie-open'});
+    }).join(''):empty('尚未听说各宫的往来。有人传话或亲眼见过，才会记在这里。'));
 };
 panes['两人往来']=(a,b)=>{
-  const r=PalaceBonds.known(state).find(r=>r.a===a&&r.b===b);
-  return cap(actorName(a)+'、'+actorName(b),r?.tag)+
-    (r?.events.map(e=>entryRow(e.text,e.source+' · '+relativeTurn(e.turn),null,'')).join('')||empty('这页已经收入旧档。'));
+  const r=contactRows().find(r=>r.a===a&&r.b===b);
+  if(!r)return empty('这页已经收入旧档。');
+  const choices=[a,b].map(id=>action('看'+actorName(id)+'的往来',()=>centerCourt(id),{tag:'tie-focus',cls:'ink-act'}));
+  const rows=[...r.clues,...r.events].sort((x,y)=>y.turn-x.turn);
+  const q=state.scene;
+  const ask=q?.mode==='visit'&&q.step==='menu'&&[a,b].includes(q.actor);
+  const reach=id=>!q&&state.at===meetingPlace(id)&&!hereToday('meet/'+id)&&openPane('拜访'+actorName(id),'拜访',[id],effort(meetingCost(id)));
+  return cap(actorName(a)+'、'+actorName(b),r.tag)+group(choices)+
+    rows.map(e=>entryRow(e.text,e.source+' · '+relativeTurn(e.turn),null,'')).join('')+
+    group(ask&&openPane('当面问一问','说项',[q.actor,Counsel.other(r,q.actor)]),reach(a),reach(b))+
+    (r.clues.length?para('廊下的事还没问明白。可拜访当事人，谈起另一位。','note'):'');
 };
 function relativeTurn(turn){
   const gap=state.turn-turn;

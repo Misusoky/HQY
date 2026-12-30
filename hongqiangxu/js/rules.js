@@ -151,7 +151,7 @@ const PalaceBonds=(()=>{
   const truce=['修好','议和','联署'];
   const secret=['构陷','谋划'];
   const tellable=['相助','还情','互惠','交好','结怨','修好','争宠'];
-  const sources=['公报','亲见','亲述','布局','宫权'];
+  const sources=['公报','亲见','亲述','布局','宫权','查探','本人证实'];
   const story={
     相助:'帮了对方一把',还情:'向对方还了人情',互惠:'与对方互换所需',交好:'主动向对方示好',结怨:'与对方生隙',
     争宠:'与对方争宠',相争:'与对方各自陈情',修好:'与对方和解',结盟:'与对方立约互助',背弃:'撤回对对方的支持，改了立场',
@@ -159,7 +159,7 @@ const PalaceBonds=(()=>{
     联署:'与对方联名陈情，共担问话',议和:'与对方撤回呈词言和',收帖:'收下对方递来的帖子，未曾应承',
     构陷:'曾暗中对对方出手',查实:'针对对方的手脚已被查实',施压:'向对方施压',离间:'与对方的往来受挑拨',
     反制:'曾帮你应对对方的发难',联查:'联署核实了对方授意冒领一事',补位:'在席间替对方补了漏签',
-    谋划:'曾帮主控对付对方',提醒:'向对方递了警信',作证:'为对方出面作证',互保:'与对方约定互保',
+    谋划:'曾帮你对付对方',提醒:'向对方递了警信',作证:'为对方出面作证',互保:'与对方约定互保',
     撤诉:'撤回了对对方的指控',撤保:'不再替对方出面说明'
   };
   const other=(p,id)=>p.ids[0]===id?p.ids[1]:p.ids[0];
@@ -222,15 +222,23 @@ const PalaceBonds=(()=>{
     if(rupture.includes(kind)||amount<0&&!secret.includes(kind)&&p.trust.some(t=>t<=-8))p.ally=false;
     if(truce.includes(kind))p.truce=turn;
     else if(amount<0&&!secret.includes(kind))delete p.truce;
+    if(pact.includes(kind))p.agreement=event;
+    if(!p.ally)delete p.agreement;
     p.events=[...p.events,event].slice(-8);
     if(seen)reveal(s,by,to,ref,seen);
     return event;
   }
   // 只保留这次看见的那一层事实，不从当下的暗账推算玩家应当知道的态度。
   function reveal(s,a,b,ref,source){
-    const p=pair(s,a,b),e=p?.events.find(x=>x.ref===ref);
-    if(!e||!sources.includes(source)||!(source==='亲述'?canTell(e,a):e.open)||p.seen.some(x=>x.ref===ref))return false;
+    const p=pair(s,a,b),e=p?.events.find(x=>x.ref===ref)||(p?.agreement?.ref===ref?p?.agreement:null);
+    if(!e||!sources.includes(source)||secret.includes(e.kind)||p.seen.some(x=>x.ref===ref)||!active(s,a)||!active(s,b))return false;
+    if(source==='查探'){
+      if(!e.witnessed||pact.includes(e.kind)||rupture.includes(e.kind))return false;
+    }else if(source==='本人证实'){
+      if(!e.direct||!(tellable.includes(e.kind)||pact.includes(e.kind)&&p.ally&&p.agreement?.ref===e.ref||rupture.includes(e.kind)))return false;
+    }else if(!(source==='亲述'?canTell(e,a):e.open))return false;
     // 私下亲述只使主控知情，不能把底稿改成可供旁人转述的公事。
+    if(s.glimpses)s.glimpses=s.glimpses.filter(v=>v.ref!==ref);
     const list=[...p.seen,{...e,source,open:true}].sort((x,y)=>x.turn-y.turn);
     // 只按已经听到的先后经过判断。若最近仍有盟约，留下一件足以说明来历的事。
     const agreement=list.findLast(x=>pact.includes(x.kind)||rupture.includes(x.kind));
