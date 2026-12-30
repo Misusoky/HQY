@@ -1,7 +1,7 @@
 'use strict';
 function smallTalk(role,title,words,a,b,close=false){
   tale('visit.'+role+(close?'.near':'.early'),title,'visit',role,words,[a,b],
-    {group:'日常',cool:close?5:4,weight:9,...(close?{bond:18,trust:4}:{below:30,bond:-4})});
+    {group:'日常',weight:9,...(close?{bond:18,trust:4}:{below:30,bond:-4,trust:-4})});
 }
 smallTalk('queen','迟到的帖子','这封问安帖送到本宫这里，比人还晚。|若传话的宫人脚程慢，主子该不该跟着挨罚？',
  ['先查这一路经了几个人的手','正是。若过了三道门，每人耽误一阵，末了那个只好跑断腿。',{like:4,trust:2}],

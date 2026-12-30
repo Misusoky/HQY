@@ -16,7 +16,7 @@ function meetingCost(id,s=state){
 }
 function relationTier(id,s=state){
   const a=affinity(id,s);
-  return a<0?3:a>=45?2:a>=15?1:0;
+  return a<0||s.npcs[id]?.part&&s.npcs[id].trust<=-5?3:a>=45?2:a>=15?1:0;
 }
 function greeting(id){
   const n=state.npcs[id],tier=relationTier(id);
@@ -50,7 +50,7 @@ function recentVisitWords(id,s=state){
   gift.noticed=true;
   if(gift.back)return imperial?'你把{旧物}还回来那一日，朕还有话想问。今日又不想问了。':
     '上回{您}把{旧物}还给了{我}。往后再送东西给{您}，得先问一声。';
-  if(affinity(id)<0||!n.inventory?.some(x=>gift.piece?x.pieceId===gift.piece:x.name===gift.name))return '';
+  if(relationTier(id)===3||!n.inventory?.some(x=>gift.piece?x.pieceId===gift.piece:x.name===gift.name))return '';
   return text?.[2]||'前回的{旧物}是{您}亲自送来的。{我}还想着，什么时候也能给{您}回一份礼。';
 }
 function beginVisit(id,requested='',visit='visit'){
@@ -73,7 +73,8 @@ function beginVisit(id,requested='',visit='visit'){
   }else{
     const words=visit==='date'?meetingWords(id,s.at):recall||greeting(id);
     setScene('visit',visit==='date'?'如约而来':actorName(id),id,words,context);
-    changeRelation(id,id==='皇帝'?1:2,1);
+    // 为旧事翻了脸的两人只打过照面，不能当作已经修好。
+    if(!n.part||relationTier(id)!==3)changeRelation(id,id==='皇帝'?1:2,1);
   }
   commentAttire(s,id);
   if(visit==='date')scentAtHome(id);
@@ -258,6 +259,22 @@ function settleSocial(s){
 }
 hooks.turn.push(settleSocial);
 
+// 只记玩家亲口提出的质疑，绝不根据 NPC 暗中谋划与否改变面上的答话。
+function latestChallenge(s,id){
+  const r=s.disputes.findLast(x=>x.a===id&&x.b==='player'&&x.challenge);
+  return r&&!r.answer&&r.turn<s.turn&&s.turn-r.turn<=7?r:null;
+}
+function answerChallenge(x,response){
+  x.answer=response;
+  // 只消解尚未动用的动机。不回收旧案、证物、已经支付的银两或他人已知的事实。
+  if(response==='withdraw'&&!x.used)x.used=true;
+}
+function settleChallenge(s,id,how){
+  const r=latestChallenge(s,id);
+  requireGame(r);
+  answerChallenge(r,how);
+  npcMemoryAdd(id,'你'+(how==='withdraw'?'撤回了对她独占':'仍然质疑她独占')+OFFENCES[r.topic].resource+(how==='withdraw'?'的指责。':'。'));
+}
 function pledge(q,stance,issue){
   const s=state,id=q.actor,n=s.npcs[id],active=n.allied;
   requireGame(inCourt(id)&&['join','break','apology','offend'].includes(stance));
@@ -274,13 +291,15 @@ function pledge(q,stance,issue){
   }else if(stance==='offend'){
     const topic=issue??wlPick(Object.keys(OFFENCES));
     requireGame(owns(OFFENCES,topic));
-    const r={a:id,b:'player',topic,key:'r'+(++s.issueSeq),turn:s.turn,used:false,truth:false};
+    const r={a:id,b:'player',topic,challenge:true,key:'r'+(++s.issueSeq),turn:s.turn,used:false,truth:false};
     s.disputes.push(r);changeRelation(id,-7,-6);
     npcMemoryAdd(id,'你当面质疑她在'+OFFENCES[topic].resource+'上的用度。');
     sayBack(q,'*你当面指责'+actorName(id)+'不该独占'+OFFENCES[topic].resource+'。|这些东西都有原单。{您}既然要查，最好把自己那一份也拿来。');
   }else{
     requireGame(affinity(id)<0||n.trust<0);
     if(affinity(id)<-15&&dice()<.34)return sayBack(q,'方才的话听清了。要当这件事没发生过，{我}做不到。');
+    const dispute=latestChallenge(s,id);
+    if(dispute)answerChallenge(dispute,'withdraw');
     changeRelation(id,5,4);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'{您}肯当面跟{我}说清楚，咱们往后还有话可说。');
   }
 }

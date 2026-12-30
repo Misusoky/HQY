@@ -18,7 +18,7 @@ const real={
   'court.departure.1':'在宫满三年且对方仍在后位','court.departure.3':'中宫未孕','caller':'长乐岁安，收到来访帖子'
 };
 const prop={like:'好感',trust:'信任',silver:'银两',energy:'精力',points:'积分',health:'体质',talent:'才华',fear:'忌惮',heart:'知心',favor:'宠爱',repute:'名声',merit:'功绩',confide:'私谊',look:'外貌'};
-const acts={oldYardstick:'库吏信任',silkThread:'彩线',moonChild:'孩子依赖',markInquiry:'标记待查',skipInquiry:'暂时搁置',auditSeal:'掌份例核查',abdicate:'交印倒计时'};
+const acts={withdrawChallenge:'撤回责问，已立案件照旧',pressChallenge:'保留质疑',oldYardstick:'库吏信任',silkThread:'彩线',moonChild:'孩子依赖',markInquiry:'标记待查',skipInquiry:'暂时搁置',auditSeal:'掌份例核查',abdicate:'交印倒计时'};
 const bonds={understanding:'体谅',repair:'和解',dispute:'分歧',same:'照旧'};
 const steps={friend:'相熟',confidant:'知己',mutual:'两情相悦',secret:'私约',talk:'交谈',part:'暂别',end:'告别',vow:'约定来日'};
 const parts={秦阿素:'秦阿素',吴巧娘:'吴巧娘',桑宜:'桑宜',静慈师父:'静慈师父',maid:'贴身侍女',consort:'妃嫔',child:'子女',any:'宴上众人',queen:'中宫',ferry:'渡口记账',opera:'教坊旧曲',loom:'织样暗记',rider:'边地骑手',plum:'合香姊妹',herbs:'医家姊妹',ink:'旧京画师',皇帝:'帝'};
@@ -29,7 +29,7 @@ function provenance(a,d){
     d.bond!=null&&'好感≥'+d.bond,d.trust!=null&&'信任≥'+d.trust,d.below!=null&&'好感＜'+d.below,d.heart!=null&&'知心≥'+d.heart,
     d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
     d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),(d.date||d.place==='date')&&'须有约',d.venue&&labels[d.venue],d.urgent&&'优先',
-    real[d.id]||(d.id.startsWith('tip.')?'本案待核，未取证或标记':d.id.startsWith('old.')?'已经相识':'')];
+    real[d.id]||(d.id.startsWith('challenge.')?'近七个行动旬内曾当面责问对方'+(d.topic?({cloth:'绢料',feast:'宴银',rota:'夜班津贴'}[d.topic])+'，无未读专属答话':'')+'，尚未回应':d.id.startsWith('tip.')?'本案待核，未取证或标记':d.id.startsWith('old.')?'已经相识':'')];
   if(d.when)assert(r.at(-1),'缺剧情条件说明 '+d.id);
   return r.filter(Boolean).join('，')||'到场';
 }
@@ -71,6 +71,10 @@ export function fixture(a,d,mask=0){
   }
   if(a.Romance.isId(id)){
     const n=a.Romance.person(s,id);n.stage=d.stageIn?.[0]||'known';n.first={turn:1};n.visits=1;
+  }
+  if(d.id.startsWith('challenge.')){
+    if(d.topic)s.events['challenge.'+s.npcs[id].part]={turn:79,actor:id,choice:0};
+    s.disputes.push({key:'r01',a:id,b:'player',topic:d.topic||'cloth',challenge:true,turn:s.turn-1,used:!!mask,truth:false});
   }
   if(d.place==='date'){
     s.at=d.venue||'garden';
@@ -118,6 +122,14 @@ function rows(a){
             if(d.same){s.events[d.after]={...before,actor:'其他人'};assert(!a.eligible(d,s,id))}
             if(d.follow!=null){s.events[d.after]={...before,choice:1-d.follow};assert(!a.eligible(d,s,id))}
             s.events[d.after]=before;
+          }
+          if(d.id.startsWith('challenge.')){
+            const x=s.disputes.at(-1);
+            for(const patch of [{a:'无关'},{b:'无关'},{challenge:false},{answer:'press'},{turn:s.turn},{turn:s.turn-8},...(d.topic?[{topic:d.topic==='rota'?'cloth':'rota'}]:[])]){
+              s.disputes[s.disputes.length-1]={...x,...patch};
+              assert(!a.eligible(d,s,id));
+            }
+            s.disputes[s.disputes.length-1]=x;
           }
           if(d.persona!=null){
             s.emperorType=(d.persona+1)%10;assert(!a.eligible(d,s,id));s.emperorType=d.persona;
@@ -172,6 +184,11 @@ function rows(a){
           assert.equal(s.events[d.id].choice,i);
           assert(!a.eligible(d,s,id),'未冷却');
           assert.equal(s.protagonist.silver,wallet+(fx.silver||0));
+          if(d.id.startsWith('challenge.')){
+            const x=s.disputes.at(-1),truce=fx.act==='withdrawChallenge';
+            assert.equal(x.answer,truce?'withdraw':'press');
+            assert.equal(x.used,truce||!!mask);
+          }
           if(fx.flag)assert(s.flags[fx.flag]);
           if(fx.token)assert(s.inventory.some(o=>o.name===fx.token));
           const text=[moving,...shown.map(x=>x.text),...s.scene.lines.map(l=>l.text)].join('');
@@ -191,7 +208,7 @@ function rows(a){
   const summary={events:scripts.size,choices,chains:chains.size,exercised};
   const doc=['# 《红墙序》手写事件清单','',
     '共 '+scripts.size+' 个事件，'+choices+' 个回应，'+chains.size+' 组至少间隔一旬的章节。仅计入独立注册且有选择和回应的故事。循环闲谈、信件回音、游戏评价、程序结算和暗流的实例另计。',
-    '','下表含剧透。权重是同场候选的相对值，初见优先，有前置的续篇乘四。冷却按行动旬计。结果是基础变化，实际数值还会受体质上限、长赐、快进或履约条件影响。每项的具体对白在 `hongqiangxu/js/story/`。','',
+    '','下表含剧透。权重是同场候选的相对值，拜访已当面责问的人会优先选取符合条件的回话，初见优先，有前置的续篇乘四。冷却按行动旬计。结果是基础变化，实际数值还会受体质上限、长赐、快进或履约条件影响。每项的具体对白在 `hongqiangxu/js/story/`。','',
     '| 编号 | 剧情 | 类别 | 场合 | 主体 | 另需满足 | 权重 / 冷却 | 意图与基础结果 |',
     '| --- | --- | --- | --- | --- | --- | --- | --- |',...out,''].join('\n');
   return {doc,summary};

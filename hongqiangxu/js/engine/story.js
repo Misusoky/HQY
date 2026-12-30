@@ -52,7 +52,8 @@ function selectTale(place,actor,requested){
     requireGame(event&&event.chain,'眼下没有这件事可接着谈。');return event;
   }
   // 旧事续篇优先，但不以数组次序轮播。
-  const fresh=pool.filter(d=>!state.events[d.id]);
+  const urgent=place==='visit'?pool.filter(d=>d.urgent):[];
+  const fresh=(urgent.length?urgent:pool).filter(d=>!state.events[d.id]);
   const missed=pool.filter(d=>d.id!==sLastEpisode(place,actor));
   return weighted(fresh.length?fresh:missed.length?missed:pool,d=>d.weight*(d.after?4:1));
 }
@@ -70,6 +71,7 @@ function word(text,actor='',s=state){
     姓名:p.name,住处:s.world.residence,位份:courtLabel(p.rank,'',s),对方:actorName(actor,s),本名:n?.realName||actorName(actor,s),
     侍女:s.maid,主位:actorName(s.world.mainConsort,s),朝代:s.world.dynasty,帝名:s.world.emperor.name,
     身世:CR_FAMILIES[s.familyId].d,志向:MAIN_LINES[s.mainLine.id].wish,节名:festivalOf(s.time)?.name,
+    get 争物(){return OFFENCES[latestChallenge(s,actor)?.topic]?.resource},
     旧物:s.lastGift?.[actor]?.name,孩子:heirMine(s)[0]?.name,皇姓:s.world.surname
   };
   return text.replace(/\{([^}]+)\}/g,(_,k)=>{

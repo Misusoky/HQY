@@ -5,8 +5,8 @@ import {healthcare,checkRoster,growthExtras} from './lifespan.mjs';
 import {writeFileSync} from 'node:fs';
 const sum=(r,field)=>r.reduce((n,w)=>n+w[field],0);
 const bins=(r,field)=>[0,.1,.5,.9,1].map(p=>r.map(w=>w[field]).sort((a,b)=>a-b)[Math.floor(p*(r.length-1))]);
-export function run(seed,turns,fast){
-  const g=driver(seed,{family:seed%6,emperor:seed%10},growthExtras);
+export function run(seed,turns,fast,opening={family:seed%6,emperor:seed%10}){
+  const g=driver(seed,opening,growthExtras);
   const {s,api:t,play,d,income,next}=g,p=s.protagonist;
   play();if(fast)d('pace',true);
   const seen=new Set(),pairs=new Set(),holders=new Set(),open=new Map(),first=[];
@@ -71,7 +71,10 @@ export function run(seed,turns,fast){
     favor:t.mlFavor(s),ending:s.butterflyEnd?.id||'',stats};
 }
 export function report(n=24,turns=120,start=2050){
-  const rows=Array.from({length:n},(_,i)=>run(start+i,turns,Math.floor(i/6)%2===1));
+  // 每 120 局覆盖 6 种身世、10 种帝王性情和两种历法的全部组合。不要让相同性情只分配给某几种身世。
+  const rows=Array.from({length:n},(_,i)=>run(start+i,turns,Math.floor(i/6)%2===1,
+    {family:i%6,emperor:(Math.floor(i/12)+i%6)%10}));
+  if(n>=120)assert.equal(new Set(rows.map(r=>[r.family,r.emperor,r.fast].join('/'))).size,120);
   const stats={};
   for(const r of rows)for(const [k,v] of Object.entries(r.stats))stats[k]=(stats[k]||0)+v;
   const fields=['turn','still','people','active','exposed','hidden','openNpc','openPlayer','solo','quiet','ally','breach','returnFavor','help','rivals','bonds','nb','children','med','ready'];
