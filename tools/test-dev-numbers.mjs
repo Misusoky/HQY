@@ -142,7 +142,7 @@ test('新档慧心未写入也能按默认值显示、保存到真实属性并�
   const x=setup(),s=x.ctx.state;
   x.ctx.wisdomOf=s=>s.protagonist.attributes?.才华??60;
   x.run('open()');
-  const [i]=pendingRows(x,'慧心',/主控 · 属性 · 慧心/);
+  const [i]=pendingRows(x,'慧心',/主角 · 属性 · 慧心/);
   assert.match(x.get('devNumberList').innerHTML,/value="60"/);
   x.input(i,'33.5');assert.equal(x.run('apply()'),false);
   x.input(i,'1000');assert.equal(x.run('apply()'),false);
@@ -156,5 +156,5 @@ test('旧档从慧心或旧称才华都能搜到同一个数值',()=>{
   x.ctx.wisdomOf=s=>s.protagonist.attributes?.才华??60;
   x.run('open()');
   assert.equal(pendingRows(x,'慧心',/value="77"/).length,1);
-  assert.equal(pendingRows(x,'才华',/主控 · 属性 · 慧心/).length,1);
+  assert.equal(pendingRows(x,'才华',/主角 · 属性 · 慧心/).length,1);
 });

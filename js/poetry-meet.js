@@ -220,7 +220,7 @@ const PoetryMeet=(()=>{
       if(r.verdict==='uncertain'){note.textContent='出处未核实，可换一句。';return}
     }catch(e){
       if(!stillHere())return;
-      note.textContent=e?.noKey?'请先配置评诗用的模型。':'暂未判出分数（'+channel+' · '+failure(e)+'），可以重试。';
+      note.textContent=e?.noKey?'请先配置评诗用的模型。':'暂未判出分数，请重试；若持续失败，请检查「设置 · 模型分工」中的其他用途接口。';
       return;
     }finally{
       if(pending===req){pending=null;togglePending(false)}

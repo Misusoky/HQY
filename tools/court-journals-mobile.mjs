@@ -65,7 +65,7 @@ export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,
   await click('#restModal button:text-is("再撑一撑")');
   assert.equal(await page.evaluate(()=>state.npcLife.journals?.length||0),0);
   await rest();await tour('歇下',[]);
-  await click('#restModal button:text-is("休息，进入下一旬")');
+  await click('#restModal button:text-is("确认歇下")');
   await page.waitForFunction(()=>state.turn===1&&phase==='FOCUS_SELECT');
   assert.equal(requests.length,count+1);
   assert.equal(await $('#busyModal.on').count(),0);
@@ -141,7 +141,7 @@ export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,
   // 第二次真实点歇下，模拟上游写到一半截断。前台不重试，局势仍向前，缺稿说明在实际展开后出现。
   replies.push(route=>route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{finish_reason:'length',
     message:{content:'{"statePatch":{"npcLife":{'}}],usage:{prompt_tokens:1511,completion_tokens:1740}}}));
-  await rest();await click('#restModal button:text-is("休息，进入下一旬")');
+  await rest();await click('#restModal button:text-is("确认歇下")');
   await page.waitForFunction(()=>state.turn===2&&state.npcLife.journalStat?.turn===1);
   await page.waitForTimeout(440);await notices();
   assert.equal(requests.length,count+2);

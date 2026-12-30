@@ -58,8 +58,8 @@ const RomanceTalk=(()=>{
         '<span class="nr-depth">'+esc(R.dead(state,id)?'已故':unavailable(id)?'暂别':OutsideTalk.tag(id,tag(id)))+'</span></button>';
     }).join('');
     return '<details class="libgroup npcgroup" data-romance-registry'+(rows?' open':'')+'><summary>宗室与宿卫（'+people().length+'）</summary>'+
-      (rows||note('你可到御花园、曲水亭或宫宴结识王爷。你也可在宫城图选「出宫」到宫门找侍卫，或在御花园、马球场和持牌出行时遇见他。'))+
-      note('相识后，你可点名字查近况、托人递信，或去「宫务 · 邀请」相约。你们可倾心，也可只做知己。若有人问起旧事，你可到「布局 · 暗流账」说明。')+'</details>';
+      (rows||note('可于御花园、曲水亭或宫宴结识王爷；可于宫门、御花园、马球场或持牌出宫时结识侍卫。'))+
+      note('相识后可在此看近况、递信或相约；若有风声问话，可在「布局 · 暗流账」说明。')+'</details>';
   }
   function controls(id){
     const why=unavailable(id);
@@ -153,7 +153,7 @@ const RomanceTalk=(()=>{
   function escortHint(){
     const trip={...state,outsidePalace:'pass'};
     const market=['eastMarket','westMarket'].find(place=>R.ids.some(id=>!R.meetingReason(trip,id,place)));
-    return market?note('持牌出宫时，当班侍卫会送你到'+R.places[market]+'。你可在宫门与他说话，也可到那里再谈，本旬见一回。'):'';
+    return market?note('持牌出宫时，当班侍卫会护送至'+R.places[market]+'，可在宫门或抵达后交谈（本旬一次）。'):'';
   }
   function meeting(place,cls='place-act'){
     if(!state?.romance||!R.adult(state))return '';
@@ -324,7 +324,7 @@ const RomanceTalk=(()=>{
       '<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)">结束对话</button></div>';
     $('#chatOpts').innerHTML=(x.error?'<div class="chat-warn" role="status">'+esc(x.error)+'</div>':'')+controls+
       (x.done?'':'<div class="chat-act" id="chatDraft" data-guide-page="'+(p?'私下往来':'说明原委')+'"><div class="chat-compose">'+
-        '<textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你的话或动作" oninput="RomanceTalk.captureDraft(this.value)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea>'+
+        '<textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你想说的话，或用括号写动作" oninput="RomanceTalk.captureDraft(this.value)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea>'+
         '<button id="chatMiaoRetry" type="button" class="miao-retry" title="'+esc(retryLabel)+'" aria-label="'+esc(retryLabel)+'" '+(canRetry?'':'hidden')+' '+(req?.busy?'disabled':'')+' onclick="Game.makeMiaoyan()">↻</button></div>'+
         '<button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>');
     if(!x.done){$('#chatInput').value=x.words||'';Game.renderActChip()}
@@ -417,7 +417,7 @@ const RomanceTalk=(()=>{
     // 无论有无暗中转述，玩家看到的提示相同。
     if(!state.romance?.traces.some(t=>K.visible(state,t))||!routedModelReady('other'))return '';
     const ink=typeof Trial!=='undefined'&&Trial.scope&&Trial.usesInk(loadSettings(),'other');
-    return note('你的私下往来若有下文，每旬至多另问一人。'+(ink?'保存后才计笔墨。':'自配接口按请求计费。'));
+    return note('私下往来若有下文，每旬至多另问一人（'+(ink?'保存后计笔墨':'自配接口按次计费')+'）。');
   }
   // 有亲历或明确转述才单独问知情人。每次过旬最多处理一人；失败保留原事实，不代判泄露。
   async function beforeRest(t,next){

@@ -2586,7 +2586,7 @@ const Game={
   /* 开局 */
   continueGame(){
     const cur=loadCurrent();
-    if(!cur){refreshCoverContinue();toast('没有可继续的本机进度，可在设置中读取或导入存档。');return}
+    if(!cur){refreshCoverContinue();toast('暂无可继续的进度，可到「设置 · 存档」读取或导入。');return}
     try{restoreSave(cur,false)}
     catch(e){console.warn('[继续] 进度无法恢复',e);toast('进度无法读取，可在设置中读取其他存档。');return}
     toast('已恢复本机进度（第'+xunNo()+'旬）');
@@ -2797,7 +2797,7 @@ const Game={
   },
   async askNewGame(){ // 确认覆盖本机进度后直接题名；真正入宫时才写新进度
     if(this._pathMoving)return;
-    if(loadCurrent()&&!confirm('开新档会替换本机当前进度（可在 设置→存档 先把旧档存入手动档位）。确认开新档？'))return;
+    if(loadCurrent()&&!confirm('开新档会覆盖本机当前进度。如需保留，请先到「设置 · 存档」存入手动档。确认开新档？'))return;
     const cover=$('#screen-start'),creator=$('#screen-create');
     this._pathMoving=true;
     cover.inert=true;
@@ -2914,7 +2914,7 @@ const Game={
     else{const c=$('#'+countId);if(c)c.textContent=ta.value.length+'/1000';syncEmpPresets(taId)}
     ta.focus();ta.selectionStart=ta.selectionEnd=s+8;
   },
-  rerollCreator(){crRollAll();renderCreator();toast('重新掷过了')},
+  rerollCreator(){crRollAll();renderCreator();toast('已重新随机')},
   confirmCreate(){ // 捏定主控 → 本地世界书库组装其余世界
     if(!$('#screen-court').classList.contains('active'))return;
     const fam=CR_FAMILIES[cr.family];
@@ -3051,7 +3051,7 @@ const Game={
     state=null;history=[];
     const stream=$('#stream');if(stream)stream.innerHTML='';cardCount=0;
     resetSessionNotes();sceneCtx=null;
-    UI.showBusy('正在生成初始时代背景与宫册名录','从世界书库中抽取时代、帝后、妃嫔与派系——不必等模型落笔。',false);
+    UI.showBusy('正在生成宫廷名录','正在排定朝代、帝后、六宫与派系……',false);
     const request=lastRequest={type:'newgame'},epoch=runEpoch;
     const player=this._createdProtagonist,table=this.openingTable;
     setTimeout(()=>{
@@ -3285,7 +3285,7 @@ const Game={
     const current=nightIntentStatus(),issue=mode==='strive'?current.strive:current.issue;
     if(issue){toast(issue);return}
     if(current.mode===mode)return;
-    if(current.mode==='strive'&&!confirm('已递过牌子，改口不退已花的精力和银两。本旬再选争取不另扣。仍要改吗？'))return;
+    if(current.mode==='strive'&&!confirm('已递过牌子，改选不退已耗精力与银两（本旬改回「争取」不重复扣费）。确认更改？'))return;
     const turn=state.turn||0,petition=mode==='strive',cost=NIGHT_PETITION_COST;
     let paid=current.paid;
     if(petition&&!current.submitted){
@@ -3300,7 +3300,7 @@ const Game={
     syncActionState();UI.updateStatusbar();gongPane='承宠';UI.renderSheet('宫务');
     const receipt=current.submitted?'仍按本旬递过的牌子办，没有再花精力或银两':
       paid?'牌子递上去了，敬事房也打点过了':'银两不足，只递了牌子，敬事房那边未必肯上心';
-    toast(petition?receipt:mode==='avoid'?'你称病避了牌子，这一旬图个安稳，恩宠可能缓跌':'本旬静候敬事房安排',3000);
+    toast(petition?receipt:mode==='avoid'?'已称病避宠，本旬宠爱可能缓跌':'本旬静候敬事房安排',3000);
   },
   closeDawn(){
     if(!palaceNoticesActive())return;
@@ -3580,7 +3580,7 @@ const Game={
     ctx.miaoyan?.controller?.abort();
     if(answer==='accept'){
       if(!offer)return;
-      if(draft.trim()||ctx.pendingAct){toast('你还有未发出的话或动作。请先发送，或清空后再确认。');return}
+      if(draft.trim()||ctx.pendingAct){toast('还有未发出的话或动作，请先发送或清除。');return}
       if(offer.action==='share')return this.restChamber('shared',step);
       if(!chamberAcceptTouch(n,offer.action,step))return;
       this.sayNarrative(chamberTouchText(offer),true);
@@ -3796,7 +3796,7 @@ const Game={
     if(place==='出宫'){this.goCity(true);return} // 出宫先过门禁，通过才进京城图
     const key=PLACE_BY_NAME[place];
     if(key){this.enterPlace(key);return}
-    toast(place+' · 暂未开放，敬请期待');
+    toast(place+'暂未开放');
   },
   goCity(atGate=false){ // 每次离宫过一次门禁：腰牌免费，或自愿打点十五两
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
@@ -5969,7 +5969,7 @@ const Game={
     const reminder=appointments.length?'<div class="sheet-note">尚有约未赴：'+appointments.map(r=>esc(dispName(r.who))).join('、')+'。歇下会失约。</div>':'';
     const privateNotice=typeof RomanceTalk!=='undefined'?RomanceTalk.restNotice():'';
     if(body)body.innerHTML=UI.responseHtml(true)+reminder+privateNotice+xunSummaryHtml()+(journal?
-      '<div class="sheet-note journal-rest">六宫近况 · '+journal.draft.people.length+' 人合写一回'+(journal.ink?' · 过旬采用后计笔墨':' · 自配接口按请求计费')+'</div>':'');
+      '<div class="sheet-note journal-rest">六宫近况（'+journal.draft.people.length+' 人）'+(journal.ink?' · 过旬采用后计笔墨':' · 自配接口按次计费')+'</div>':'');
     $('#dim').classList.add('on');
     $('#hotspots').classList.add('sleeping');
     const ticket=this._restTicket=xunStamp();
@@ -7274,7 +7274,7 @@ const Game={
       const f=sceneCtx.heirFamily||sceneCtx.outside;
       $('#chatOpts').innerHTML=(f.error?'<div class="chat-warn" role="status">'+esc(f.error)+'</div>':'')+
         '<div class="chat-tools"><button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)">结束对话</button></div>'+
-        '<div class="chat-act" id="chatDraft" data-guide-page="'+(sceneCtx.outside?'宫外交谈':'子女聊天')+'"><div class="chat-compose"><textarea id="chatInput" rows="2" maxlength="500" placeholder="接句话、或描述你的动作" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div>';
+        '<div class="chat-act" id="chatDraft" data-guide-page="'+(sceneCtx.outside?'宫外交谈':'子女聊天')+'"><div class="chat-compose"><textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你想说的话，或用括号写动作" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div>';
       $('#chatInput').value=f.draft||'';
       return;
     }
@@ -7302,8 +7302,8 @@ const Game={
         (hasIncense?interItem('incense','迷魂香'):'');
     const sch=sceneCtx?sceneCtx.scheme:null;
     const hearing=sceneCtx?.supplyHearing;
-    const warn=hearing?'<div class="chat-warn">当面对证：用案卷证据回答对方，再结束对证。证据齐全也不等于结案。</div>':
-      sch?`<div class="chat-warn">暗流当前：如何应对、后果如何，由你的选择、当场局势与她的人设决定。</div>`:'';
+    const warn=hearing?'<div class="chat-warn">当面对证：须亲口说出案卷证据再结束对证，仅备齐证据不会自动结案。</div>':
+      sch?`<div class="chat-warn">暗流当前：应对方式将影响本场结果，请谨慎开口。</div>`:'';
     const inquiry=sceneCtx?.investigation;
     const caseWithLetter=inquiry?.stepId==='letter'?courtIntelById(inquiry.id):null;
     const readOriginal=courtLetterHeld(caseWithLetter)&&!caseWithLetter.closed&&!caseWithLetter.archived&&!caseWithLetter.found.includes('letter')
@@ -7323,7 +7323,7 @@ const Game={
     const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const entry=strategy?interItem('strategy','锦囊',' id="chatStrategyTrigger" aria-controls="chatStrategyMenu" aria-expanded="false"'):'';
     const actions=(hearing||inquiry?'':interMenu)+entry;
-    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${actions||'<span class="chat-menu-empty">这场暂没有其他互动。</span>'}</div>`;
+    const interaction=`<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>${actions||'<span class="chat-menu-empty">本场暂无其他互动</span>'}</div>`;
     const tips=strategy?`<div class="miao-panel strategy-panel" id="chatStrategyMenu" role="group" aria-label="锦囊妙计" hidden>
       <div class="strategy-list">${Object.entries(STRATEGY_TIPS).map(([name,hint])=>
         `<button type="button" class="chat-tool" onclick="Game.makeMiaoyan('${name}')"><span>${name}</span><span>${hint}</span></button>`).join('')}</div></div>`:'';
@@ -7335,7 +7335,7 @@ const Game={
     const stop=night&&!offer&&night.events.at(-1)?.result==='mutual'?choice('withdraw',CHAMBER_BUTTONS.stop):'';
     box.innerHTML=decision+warn+intelPrompt+forgedPrompt+(night?'':UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
       `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">${miaoyanMenuHtml(sceneCtx)}${interBtn}${interaction}${tips}${stop}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${endLabel}</button></div>`+
-      `<div class="chat-act" id="chatDraft"${night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'接句话、或描述你的动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
+      `<div class="chat-act" id="chatDraft"${night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'写下你想说的话，或用括号写动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
     const input=$('#chatInput');
     if(input&&draft!=null)input.value=draft;
     if(previous&&input!==previous.input)req?.controller?.abort();
@@ -9939,7 +9939,7 @@ const Game={
     if(e.name==='AbortError')return;
     if(e.trialError){UI.errCard(e.message,e.detail);return}
     if(e.noKey){UI.errCard('尚未填写 API Key',null);return}
-    if(e.empty){UI.errCard('生成失败：模型连续返回空内容（接口 JSON 模式偶发，已自动重试）',e.detail||'');return}
+    if(e.empty){UI.errCard('模型未返回内容，请点「重试」或换一个模型试试。',e.detail||'');return}
     UI.errCard('生成失败：'+e.message,[e.detail,e.raw].filter(Boolean).join('\n'));
   },
   retry(){
@@ -10084,7 +10084,7 @@ const Game={
     if(abortCtrl&&!abortCtrl.signal?.aborted){toast('已有请求正在进行，稍候再采买');return}
     const s=state,epoch=runEpoch,turn=state.turn,old=s.market?.ym===ym?s.market.items:null,draw={controller:new AbortController()};
     this._marketRequest=draw;
-    UI.showBusy('宫人采买中','正去取本月手作料，并打听有哪些新鲜吃食和玩意儿……<br><button type="button" class="btn btn-line" onclick="Game.cancelMarket()">取消采买</button>',true);
+    UI.showBusy('宫人采买中','正在采买本月货色与手作料……<br><button type="button" class="btn btn-line" onclick="Game.cancelMarket()">取消采买</button>',true);
     let rows=null,fallback=false;
     try{rows=await marketGenerate(ym,draw.controller.signal,draw);}
     catch(e){
@@ -11657,11 +11657,11 @@ const Game={
 /* 兜底：未捕获异常至少给出可见提示，不再静默留下"空白/点不动"的界面 */
 window.addEventListener('error',e=>{
   if(!e||!e.message)return;
-  try{toast('脚本出错：'+e.message,6000)}catch(_){}
+  try{toast('页面出现异常，建议先到「设置 · 存档」备份进度后刷新（'+e.message+'）',6000)}catch(_){}
 });
 window.addEventListener('unhandledrejection',e=>{
   const r=e&&e.reason;if(!r||r.name==='AbortError')return;
-  try{toast('脚本出错：'+((r&&(r.message||r))||'未知错误'),6000)}catch(_){}
+  try{toast('页面出现异常，建议先到「设置 · 存档」备份进度后刷新（'+((r&&(r.message||r))||'未知错误')+'）',6000)}catch(_){}
 });
 
 /* DEV 实时预览：URL 加 ?dev=1 开启；检查页面以及加载的样式和脚本。 */

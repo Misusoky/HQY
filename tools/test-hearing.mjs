@@ -82,7 +82,7 @@ test('顶层空或无效时使用有效的嵌套选项，无可靠选项也能�
   assert.equal(run(`scenePayloadReplies({options:[{},null,{text:'问副册。'}],scene:{options:['问副册','请作证']}}).length`),2);
   run(`sceneCtx={who:'管事',lines:[{who:'npc',text:'库房副册收在西架上。'}]};Game.renderSceneOpts([{text:'昨夜来过的妃子早已答应了'}])`);
   const html=get('#chatOpts').innerHTML;
-  assert.match(html,/接句话、或描述你的动作/);
+  assert.match(html,/placeholder="写下你想说的话，或用括号写动作"/);
   assert.doesNotMatch(html,/早已答应/);
   assert.equal((html.match(/class="chat-opt"/g)||[]).length,0);
   run(`sceneCtx.lines=[];Game.renderSceneOpts([])`);

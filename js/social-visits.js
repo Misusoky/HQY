@@ -167,7 +167,7 @@ const SocialVisits=(()=>{
       if(stale){r.status='cancelled';persistCurrent()}
       else answer(r.id,yes,true);
       next();
-    }, {invite:true,text:name(v.id)+'遣人送来帖子，邀你到'+location(r)+' '+kinds[kind].label+'。应约后可在本旬赴约。'});
+    }, {invite:true,text:name(v.id)+'遣人递帖，邀你到'+location(r)+' '+kinds[kind].label+'。应约后本旬可赴约。'});
     if(!shown){toast(name(v.id)+'递来邀帖，可在宫务答复');next()}
     return true;
   }
@@ -228,7 +228,7 @@ const SocialVisits=(()=>{
     const foods=suitable?`<div class="sec"><div class="sec-cap">备食 · ${selection.length}/4</div>${foodRows(state).map((f,i)=>`<button class="itemrow" aria-pressed="${selection.some(x=>x.key===f.key)}" onclick="SocialVisits.toggleFood('${r.id}',${i})"><span>${esc(f.item.name)} ×${f.count}</span><span class="cnt">${selection.some(x=>x.key===f.key)?'已备':'择取'}</span></button>`).join('')||'<div class="sheet-note">行囊暂无可备的吃食。</div>'}</div>`:'';
     const look=typeof Wardrobe!=='undefined'?Wardrobe.worn(state).map(x=>x?.name).filter(Boolean).join('、'):'';
     return back+text+`<div class="sec"><div class="sec-cap">赴约衣着</div><div class="sheet-note">${esc(look)}</div><button class="btn btn-line" onclick="UI.closeSheet();Fitting.open()">梳妆</button></div>`+foods+
-      (r.openingFailed===true?'<div class="sheet-note">先前没能生成会面，可以重新赴约；本旬结束仍未能相见，不计失约。</div>':'')+
+      (r.openingFailed===true?'<div class="sheet-note">上次未能进入会面，可重新赴约；若本旬仍未成行，不计失约。</div>':'')+
       `<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.attend('${r.id}')">赴约</button></div>`;
   }
   function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">详情 ›</span></button>`).join('')}

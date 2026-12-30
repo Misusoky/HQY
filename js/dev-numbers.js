@@ -7,10 +7,10 @@ const DevNumbers=(()=>{
   const canEdit=()=>supported()&&!!state?.protagonist&&phase==='FOCUS_SELECT';
   const get=id=>document.getElementById(id);
   const quick={energy:'精力',vitality:'气血',formulaVitality:'气血',formulaVitalityMax:'气血上限',maxVitality:'气血上限',constitutionBase:'气血根基',体质:'气血（体质）',qi:'气血',silver:'银两',points:'积分',turn:'旬数',favor:'好感／恩宠',loyalty:'忠诚',fear:'忌惮',bond:'好感',value:'数值',purity:'成色',qty:'数量',count:'数量',age:'年龄',stage:'阶段',rank:'位份',year:'年份',month:'月份'};
-  const stateLabels={protagonist:'主控',attributes:'属性',skills:'才艺',inventory:'行囊',items:'物品',npcs:'宫中人物',relationships:'人物关系',npcLife:'宫中动态',heirs:'子女',time:'日期',library:'藏书',mainLine:'命途',pregnancy:'身孕',servant:'宫人',butterflyTask:'蝶笺'};
+  const stateLabels={protagonist:'主角',attributes:'属性',skills:'才艺',inventory:'行囊',items:'物品',npcs:'宫中人物',relationships:'人物关系',npcLife:'宫中动态',heirs:'子女',time:'日期',library:'藏书',mainLine:'命途',pregnancy:'身孕',servant:'宫人',butterflyTask:'蝶笺'};
   Object.assign(quick,{favorability:'好感',merit:'功绩',appearance:'外貌',talent:'才华',wisdom:'慧心',affection:'亲近',maxEnergy:'精力上限',paid:'已付',serial:'旬号',level:'等级',exposure:'暴露程度',amount:'数额',price:'价格',familiarity:'熟练度',learned:'学识',etiquette:'礼仪',body:'体魄',dependence:'依赖',birthTurn:'出生旬',dueTurn:'到期旬',startTurn:'起始旬',endTurn:'结束旬',monthIndex:'月份序号',meetCount:'见面次数'});
   Object.assign(stateLabels,{rankProg:'晋位',emperor:'皇帝',servants:'宫人',repertoire:'手上作品',skillWorks:'才艺功课',wisdomPractice:'实练进度',allowance:'份例',factions:'派系',imperialFavor:'宠爱',hidden:'隐情',profile:'人物档案'});
-  const labels={all:'全部',basic:'主控',people:'人物',skills:'才艺',other:'其他'};
+  const labels={all:'全部',basic:'主角',people:'人物',skills:'才艺',other:'其他'};
   const skillNames={琴:'琴艺',棋:'棋艺',书:'书法',画:'绘画',歌:'歌艺',舞:'舞艺'};
   const PAGE=24;
   const wisdomPath=['protagonist','attributes','才华'];
@@ -65,7 +65,7 @@ const DevNumbers=(()=>{
     };
     walk(s,[]);
     // New saves calculate 慧心 as 60 before the first gain, so the saved field may not exist.
-    if(s.protagonist)out.push({path:wisdomPath,name:'主控 · 属性 · 慧心',aliases:'才华',group:'basic',kind:'wisdom',
+    if(s.protagonist)out.push({path:wisdomPath,name:'主角 · 属性 · 慧心',aliases:'才华',group:'basic',kind:'wisdom',
       original:at(s,wisdomPath),display:typeof wisdomOf==='function'?wisdomOf(s):60});
     const sk=object(s.protagonist?.skills)?s.protagonist.skills:{};
     const pool=typeof SKILL_POOL!=='undefined'?SKILL_POOL:[];

@@ -59,13 +59,13 @@ if (navigator.standalone === true ||
         <summary>挑选预设</summary>
         <div id="courtChips" class="court-preset-pop"></div>
       </details>
-      <textarea id="crEmpPersona" maxlength="1000" rows="7" placeholder="可按人格、特质、处事、待人、私下相处和忌讳来写。留空则随机。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
+      <textarea id="crEmpPersona" maxlength="1000" rows="7" placeholder="可写性情、好恶、待人方式与忌讳，留空则随机。" oninput="Game.crSetEmpPersona(this.value)"></textarea>
       <div class="cr-empbar">
         <button class="cr-varbtn" onclick="Game.crInsertPlayerVar('crEmpPersona','crEmpCount')">插入 &lt;player&gt;</button>
         <button class="cr-varbtn" onclick="Game.clearEmpPersona()">清空</button>
         <span class="cr-count num" id="crEmpCount">0/1000</span>
       </div>
-      <div class="cr-note">&lt;player&gt; 会换成你的名讳。预设可改写，留空则随机。</div>
+      <div class="cr-note">可用 &lt;player&gt; 代指你的名讳；预设可任意改写。</div>
     </div>
     <div class="court-table">
       <div>位份表</div>
@@ -76,14 +76,14 @@ if (navigator.standalone === true ||
       <div class="cr-note" id="courtRank"></div>
       <div id="courtFields" hidden>
         <button class="minibtn" onclick="Game.resetCourt()">恢复默认</button>
-        <p>每阶 1 至 12 个位号，每名 1 至 6 个汉字。用「、」或「/」隔开，同品异称共用名额，默认位号也可以换到别的品级，同一张表内不可重名。正一品填 1 至 99，其他品级填 0 至 99，官女子不限。初封用首名；晋位时若该品有并列位号，可任选一名。</p>
-        <p>开局中宫占正一品一席，有「皇后」用皇后，否则用首名。想与中宫并列，请填至少两席并另设位号。晋至正一品时，只有中宫空缺才可选「皇后」。其他位号沿用从一品份例和宫人编制，不自动掌权。</p>
-        <p>扣除主控后，原贵妃、四妃、妃、贵嫔、嫔合计至少 2 席，正九品至正五品合计至少 5 席。晋位路线沿用原品级，设为 0 会影响达成。</p>
+        <p>每阶填 1～12 个位号（每名 1～6 个汉字，用「、」或「/」隔开，全表不可重名）。位号可调换品级，同品位号共用名额；初封用首名，晋位可任选。正一品限 1～99 席，其余 0～99 席，官女子不限。</p>
+        <p>正一品由中宫占一席（有「皇后」用皇后，否则用首名）。想与中宫并列，至少填两席并另设位号；中宫空缺方可晋为皇后。其他正一品位号沿用从一品份例与宫人编制，不自动掌权。</p>
+        <p>除你之外，原贵妃至嫔须留至少 2 席，正九品至正五品须留至少 5 席；某品级设为 0 会影响对应晋位。</p>
         <button class="minibtn" onclick="Game.courtRows(defaultCourtTable())">重填初始值</button>
         <div id="courtRows" oninput="Game.updateOpeningRank()"></div>
         <div>从九品　官女子　不限</div>
       </div>
-      <p><small>本游戏为架空历史背景，请爱好历史的朋友们不要深究～</small></p>
+      <p><small>本作为架空历史背景，官制位份仅作行文参考。</small></p>
     </div>
     <section class="court-origin" aria-labelledby="courtOriginTitle">
       <h2 id="courtOriginTitle">自定义家世</h2>
@@ -106,8 +106,8 @@ if (navigator.standalone === true ||
           <label for="courtFamilyStory">自拟身世 <small>（可留空）</small></label>
           <button type="button" class="cr-varbtn" onclick="Game.randomFamilyStory()">⟳ 随机身世</button>
         </div>
-        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可按门第、身世、身份、家中、性情和入宫缘由来写。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
-        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">你可以改写身世，再拟定初封与家谱。留空则随机初封。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
+        <textarea id="courtFamilyStory" maxlength="300" rows="6" placeholder="可写门第、家中情形、性情与入宫缘由。" aria-describedby="courtFamilyHint" oninput="Game.updateFamilyStoryCount()"></textarea>
+        <div class="court-origin-foot"><span class="cr-note" id="courtFamilyHint">填写后点「拟定初封和家谱」生成；留空则随机初封。</span><span class="cr-count num" id="courtFamilyCount">0/300</span></div>
         <div class="court-origin-rank"><button id="courtRankConfirm" type="button" class="minibtn" onclick="Game.generateOpeningRank()">拟定初封和家谱</button><output id="courtRankResult" aria-live="polite"></output></div>
       </div>
     </section>
@@ -300,8 +300,8 @@ if (navigator.standalone === true ||
 <div class="restmodal menu-gauze" id="restModal">
   <div class="rm-card">
     <div class="rm-title" id="restTitle">歇下一旬</div>
-    <div class="rm-body" id="restBody">灯花渐暗，夜色四合。就此歇下，醒来又是新的一旬。</div>
-    <div class="rm-ops"><button class="btn btn-line" onclick="Game.dismissRest()">再撑一撑</button><button class="btn btn-primary btn-paper" onclick="Game.restNow()">休息，进入下一旬</button></div>
+    <div class="rm-body" id="restBody">就此歇下，结算本旬并进入下一旬。</div>
+    <div class="rm-ops"><button class="btn btn-line" onclick="Game.dismissRest()">再撑一撑</button><button class="btn btn-primary btn-paper" onclick="Game.restNow()">确认歇下</button></div>
   </div>
 </div>
 <!-- 本旬末夜账：歇下一旬时弹敬事房记档（前端生成，不调模型） -->
@@ -501,7 +501,7 @@ if (navigator.standalone === true ||
 <!-- 要紧事发布与了结 -->
 <div class="restmodal duty-intro quest-note" id="questModal" role="dialog" aria-modal="true" aria-labelledby="questTitle">
   <div class="rm-card">
-    <div class="rm-title" id="questTitle">宫斗系统 · 要紧事</div>
+    <div class="rm-title" id="questTitle">要紧事</div>
     <div class="rm-body" id="questBody"></div>
     <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" id="questBtn" onclick="Game.closeQuestNotice()">记下了</button></div>
   </div>
@@ -557,7 +557,7 @@ if (navigator.standalone === true ||
   <div class="rm-card">
     <div class="rm-title">眼前一黑</div>
     <div id="collapseEffort"></div>
-    <div class="rm-body">这旬排得太满，你眼前一黑，栽倒在榻前。宫人七手八脚将人抬回寝殿，太医令静养——本旬戛然而止，体质也受了损。</div>
+    <div class="rm-body">这旬排得太满，你眼前一黑栽倒在榻前。太医令静养，本旬就此结束，体质受损。</div>
     <div class="rm-ops"><button class="btn btn-primary" onclick="Game.collapseConfirm()">不知过了多久……</button></div>
   </div>
 </div>
@@ -672,7 +672,7 @@ if (navigator.standalone === true ||
 <div class="restmodal" id="pillModal" aria-hidden="true">
   <section class="rm-card pill-card" role="dialog" aria-modal="true" aria-labelledby="pillTitle" aria-describedby="pillRules">
     <header class="incense-head"><div><p>手作 · 制药</p><h2 id="pillTitle" tabindex="-1">合模压丸</h2></div><div id="pillDots" role="img"><i></i><i></i></div></header>
-    <p class="pill-rules" id="pillRules">按住木模蓄力，力度进到金色标记里就松手。压好两颗即可。按键也可用空格或回车。</p>
+    <p class="pill-rules" id="pillRules">按住木模蓄力，力度进入金色区域时松手，压好两颗即可。也可用空格或回车。</p>
     <button type="button" id="pillHold" class="pill-hold" aria-label="按住木模蓄力">
       <span id="pillMold" aria-hidden="true"><i></i><b></b></span><span class="pill-hold-label">按住木模</span>
     </button>
@@ -689,7 +689,7 @@ if (navigator.standalone === true ||
   <section class="rm-card catch-card" role="dialog" aria-modal="true" aria-labelledby="catchTitle" aria-describedby="catchRules">
     <header class="catch-head"><div><p>手作 · 小厨房</p><h2 id="catchTitle" tabindex="-1">翻牌备料</h2></div><b class="num" id="catchCount" aria-label="菜谱配对进度"></b></header>
     <div class="catch-recipe"><span>本次菜谱</span><ul id="catchRecipe"></ul></div>
-    <p class="catch-rule" id="catchRules">每次翻两张。相同就留下，不同会盖回。配齐上方菜谱即可下厨。</p>
+    <p class="catch-rule" id="catchRules">每次翻两张，相同则留下，不同会盖回。配齐菜谱即可下厨。</p>
     <div class="catch-grid" id="catchGrid" role="group" aria-label="十六张食材牌"></div>
     <p class="catch-status" id="catchStatus" role="status"></p>
     <div class="rm-ops catch-ops">
@@ -728,7 +728,7 @@ if (navigator.standalone === true ||
 <!-- 错误弹窗 -->
 <div class="restmodal" id="errModal">
   <div class="rm-card">
-    <div class="rm-title" id="errTitle">出了岔子</div>
+    <div class="rm-title" id="errTitle">未能完成</div>
     <div class="rm-body" id="errBody" style="max-height:44vh;overflow:auto"></div>
     <div class="rm-ops"><button class="btn btn-line" onclick="Game.errBackHome()">回主界面</button><button class="btn btn-line" onclick="$('#errModal').classList.remove('on');Game.openSettings('API')">去设置</button><button class="btn btn-primary" onclick="Game.errRetry()">重试</button></div>
   </div>
@@ -739,19 +739,19 @@ if (navigator.standalone === true ||
 <script src="js/rules.js?v=518"></script>
 <script src="js/family-origins.js?v=487"></script>
 <script src="js/outside-palace.js?v=515"></script>
-<script src="js/wardrobe.js?v=467"></script>
-<script src="js/social-visits.js?v=517"></script>
+<script src="js/wardrobe.js?v=519"></script>
+<script src="js/social-visits.js?v=519"></script>
 <script src="js/storage.js?v=514"></script>
-<script src="js/trial.js?v=514"></script>
+<script src="js/trial.js?v=519"></script>
 <script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=518"></script>
-<script src="js/ui.js?v=517"></script>
-<script src="js/outside-talk.js?v=514"></script>
+<script src="js/model.js?v=519"></script>
+<script src="js/ui.js?v=519"></script>
+<script src="js/outside-talk.js?v=519"></script>
 <script src="js/forbidden-romance.js?v=514"></script>
 <script src="js/romance-risk.js?v=514"></script>
 <script src="js/romance-model.js?v=515"></script>
-<script src="js/romance-talk.js?v=514"></script>
-<script src="js/dev-numbers.js?v=493"></script>
+<script src="js/romance-talk.js?v=519"></script>
+<script src="js/dev-numbers.js?v=519"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=514"></script>
 <script src="js/fit-pose.js?v=262"></script>
@@ -765,7 +765,7 @@ if (navigator.standalone === true ||
 <script src="js/go-puzzle.js?v=514"></script>
 <script src="js/butterfly-catalog.js?v=514"></script>
 <script src="js/butterfly-save-consent.js?v=514"></script>
-<script src="js/butterfly.js?v=517"></script>
+<script src="js/butterfly.js?v=519"></script>
 <script src="js/life-endings.js?v=514"></script>
 <script src="js/life-card.js?v=445"></script>
 <script src="js/butterfly-chronicle.js?v=514"></script>
@@ -773,9 +773,9 @@ if (navigator.standalone === true ||
 <script src="js/life-ending-ui.js?v=514"></script>
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=513"></script>
-<script src="js/poetry-meet.js?v=514"></script>
-<script src="js/game.js?v=517"></script>
-<script src="js/panel-guides.js?v=517"></script>
+<script src="js/poetry-meet.js?v=519"></script>
+<script src="js/game.js?v=519"></script>
+<script src="js/panel-guides.js?v=519"></script>
 <script src="js/courtyard-planting.js?v=514"></script>
 </body>
 </html>

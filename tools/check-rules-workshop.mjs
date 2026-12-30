@@ -79,18 +79,18 @@ async function testSize(width,height){
       if(k==='骑射'){
         await tap('#sheetBody button:has-text("往马球场")');
         await tap('#sheetBody button:has-text("下场学骑射")');
-      }else await tap('#sheetBody button:has-text("独自苦练")');
+      }else await tap('#sheetBody button:has-text("独自修习")');
       await cancel(id);
     }
     await page.evaluate(()=>Game.openSkills());
     await tap('.skillcell:has(.sk-name:text-is("棋"))');
-    await tap('#sheetBody button:has-text("独自苦练")');
+    await tap('#sheetBody button:has-text("独自修习")');
     await page.waitForFunction(()=>document.querySelector('#goPuzzle.on')?.contains(document.activeElement));
     await page.keyboard.press('Escape');
     await page.waitForFunction(()=>phase==='FOCUS_SELECT');
     assert.equal(await page.evaluate(()=>state.energy),80);
-    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'独自苦练');
-    await tap('#sheetBody button:has-text("独自苦练")');
+    assert.equal(await page.evaluate(()=>document.activeElement.textContent),'独自修习');
+    await tap('#sheetBody button:has-text("独自修习")');
     await tap('#goSkip');
     await page.waitForSelector('#actModal.on');
     assert.equal(await page.evaluate(()=>state.energy),65);

@@ -2026,7 +2026,7 @@ async function callModel(userMsg,opts){
         const err=new Error('输出达到长度上限被截断，JSON 未闭合');err.raw=content;err.truncated=true;throw err;
       }
       if(!String(content).trim()){ // JSON 模式会把无法识别的输出替换成空格：这是接口已知问题，自动重试
-        const err=new Error('模型返回了空内容（接口 JSON 模式偶发）');
+        const err=new Error('模型未返回内容，请点「重试」或换一个模型试试。');
         err.empty=true;err.raw='';err.detail=`模型：${respModel||s.model||'—'}${finish?`｜finish_reason：${finish}`:''}`;
         throw err;
       }
@@ -2036,7 +2036,7 @@ async function callModel(userMsg,opts){
     }catch(e){
       if(timedOut){const err=new Error(`请求超时（${Math.round(timeoutMs/1000)} 秒），请重试或换更快的模型`);err.timeout=true;throw err}
       if(e&&e.name==='TypeError'&&/load failed|failed to fetch|networkerror|network error/i.test(String(e.message||''))){ // Safari 只说 Load failed：多半是接口没允许本站来源
-        const err=new Error(`请求没有到达接口（跨域被拒或网络不可达）。若网络正常，请让中转站允许本站来源 ${location.origin}`);
+        const err=new Error(`无法连接接口，请检查网络或确认该接口支持浏览器跨域访问（来源：${location.origin}）。`);
         err.cors=true;
         throw err;
       }

@@ -119,14 +119,14 @@ const Trial=(()=>{
     if(!snapshot||(snapshot.nextRefillAt&&Date.now()>=snapshot.nextRefillAt))void refresh();
     const info='<style>#devInkClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style><dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" tabindex="-1" autofocus style="font-size:15px;outline:none">笔墨说明</strong><button type="button" id="devInkClose" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
-      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用在哪？</strong> 松烟墨两条线路共等 12 秒还没回话，会改用徽墨备用，但仍按松烟墨扣费。</p>'+
-      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨用完了怎么办？</strong> 每段成功生成按实际用量扣 1～24 笔墨，缓存命中扣得更少。只收实际采用的答复。妙言写入草稿就算采用，换一句另计。未填入就取消、生成失败不扣，为修复格式而重生成也不重复扣。每天北京时间零点只补免费笔墨到 1000，不是每天再加 1000。兑换笔墨可以叠加，不受每日免费额度限制。</p>'+
-      '<p class="sheet-note" style="margin:0"><strong>想用自己的接口？</strong> 先去「API设置」添加并存为常用，再回笔墨页分配「剧情对话」和「其他用途」。指定过的就按分工走，用自己的接口不扣这里的笔墨。</p></dialog>';
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨怎么扣？</strong> 每段成功采用的回复按用量扣 1～24 笔墨，命中缓存更少。妙言写入草稿即扣，换一句另计；生成失败或填入前取消不扣，修复格式的重试不重复扣费。</p>'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>每日额度与兑换</strong> 每日零点（北京时间）免费笔墨补足至 1000，不是每天再加 1000；兑换笔墨可叠加。松烟墨两条线路共等 12 秒仍未回话时切换徽墨，仍按松烟墨扣费。</p>'+
+      '<p class="sheet-note" style="margin:0"><strong>换用自配接口</strong> 到「API设置」添加并存为常用，再回本页分配剧情对话与其他用途。指定过的就按分工走，自配接口不扣笔墨。</p></dialog>';
     return '<div class="sec"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'+
       '<div class="sec-cap" style="flex:1;margin:0">笔墨</div>'+
       '<button type="button" aria-label="笔墨说明" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkInfo" onclick="Trial.showInfo(this)" style="display:grid;place-items:center;width:36px;height:36px;min-width:36px;padding:0;appearance:none;border:0;border-radius:50%;background:transparent;color:var(--ink);box-shadow:none;cursor:pointer"><span aria-hidden="true" style="display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:600 italic 12px/1 Georgia,serif">i</span></button></div>'+info+
       '<div class="sheet-note" id="trialQuotaText" aria-live="polite" style="margin:0 0 5px">'+statusText()+'</div>'+
-      '<p class="sheet-note"><strong>徽墨：</strong>回话更快，行文直白，叙述偏长；同等用量多扣约四分之一。<br><strong>松烟墨：</strong>回话稍慢，文风凝练灵动；同等用量更省。</p>'+
+      '<p class="sheet-note"><strong>徽墨：</strong>响应快、行文直白偏长（同等用量多扣约四分之一）<br><strong>松烟墨：</strong>响应稍慢、文风凝练（更省笔墨）</p>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div>'+
       '<div id="devRedeemInk"'+(snapshot?.redeemEnabled?'':' hidden')+'>'+

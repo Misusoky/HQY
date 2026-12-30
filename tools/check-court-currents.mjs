@@ -161,7 +161,7 @@ async function advance(turn,keepNews=false,rest=false){
   if(rest){
     await click('#hsRest');
     await page.waitForSelector('#restModal.on');
-    await click('#restModal button:text-is("休息，进入下一旬")');
+    await click('#restModal button:text-is("确认歇下")');
     await page.waitForFunction(next=>state.turn===next,turn);
     await page.waitForTimeout(390);
     await notices(keepNews);

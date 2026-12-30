@@ -5,7 +5,7 @@ const ButterflyGuide=(()=>{
   function handbook(){
     if(!manualRequest){
       const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),7000);
-      manualRequest=fetch('./docs/butterfly-manual.md?v=517',{signal:ctrl.signal}).then(async res=>{
+      manualRequest=fetch('./docs/butterfly-manual.md?v=519',{signal:ctrl.signal}).then(async res=>{
         if(!res.ok)throw new Error('手册未载入');
         const text=await res.text();
         if(!text.startsWith('# 《红墙引》玩家手册'))throw new Error('手册格式不对');
@@ -124,7 +124,7 @@ const ButterflyGuide=(()=>{
       `<label><input type="checkbox" value="${id}" onchange="ButterflyGuide.change()"><span><b>${label}</b><small>${desc}</small></span></label>`).join('');
     el('butterflyAnswer').textContent='';
     el('butterflyAnswer').hidden=true;
-    el('butterflyStatus').textContent=known&&!configuredApi(loadSettings(),'other').apiKey?'先在设置 → API 设置填好接口，再来问我。':'';
+    el('butterflyStatus').textContent=known&&!configuredApi(loadSettings(),'other').apiKey?'先在设置 → API设置填好接口，再来问我。':'';
     if(known&&typeof ButterflyChronicle!=='undefined')ButterflyChronicle.onOpen(state);
     update();
     UI.openNativePopup(dlg);
@@ -142,7 +142,7 @@ const ButterflyGuide=(()=>{
     if(!saveChange(()=>{delete state.butterflyKnown}))return;
     el('butterflyMeet').hidden=true;
     el('butterflyForm').hidden=false;
-    el('butterflyStatus').textContent=configuredApi(loadSettings(),'other').apiKey?'':'先在设置 → API 设置填好接口，再来问我。';
+    el('butterflyStatus').textContent=configuredApi(loadSettings(),'other').apiKey?'':'先在设置 → API设置填好接口，再来问我。';
     if(typeof ButterflyChronicle!=='undefined')ButterflyChronicle.onOpen(state);
     update();
     // 不抢手机键盘；先把焦点放回新面板标题。
@@ -159,7 +159,7 @@ const ButterflyGuide=(()=>{
   }
   function readyToAsk(){
     if(!questionText()||request||active!==state||!available()||state.butterflyKnown!==true||!el('butterflyDialog').open)return false;
-    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API 设置填好接口，再来问我。';return false}
+    if(!configuredApi(loadSettings(),'other').apiKey){el('butterflyStatus').textContent='先在设置 → API设置填好接口，再来问我。';return false}
     if(points()<cost){el('butterflyStatus').textContent='积分不足。';return false}
     return true;
   }
@@ -228,7 +228,7 @@ const ButterflyGuide=(()=>{
       status.textContent='已扣 '+cost+' 积分';
       try{UI.updateStatusbar()}catch(err){console.error('问答已保存，积分显示刷新失败',err)}
     }catch(err){
-      if(current())status.textContent=err.noKey?'先在设置 → API 设置填好接口，再来问我。':'这回没问成，未扣积分。可以再问一次。';
+      if(current())status.textContent=err.noKey?'先在设置 → API设置填好接口，再来问我。':'这回没问成，未扣积分。可以再问一次。';
     }finally{
       if(request===run){request=null;if(active===state)update()}
     }

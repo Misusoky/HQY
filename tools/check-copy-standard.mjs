@@ -12,7 +12,7 @@ await checkMobile(async({page,tap,width,height})=>{
     Game.openSkills();
   });
   await tap('.skillcell:has(.sk-name:text-is("棋"))');
-  await tap('#sheetBody button:has-text("独自苦练")');
+  await tap('#sheetBody button:has-text("独自修习")');
   await tap('#goSkip');
   await page.waitForSelector('#actModal.on');
   const result=await page.locator('#actBody').innerText();

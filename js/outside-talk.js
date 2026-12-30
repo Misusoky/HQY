@@ -55,9 +55,9 @@ const OutsideTalk=(()=>{
     $('#familyDecline').hidden=!reply||kind!=='letter';
     $('#familyComposeStatus').textContent=why||(
       kind==='errand'?O.errandHint(draft.id,route.value):
-      kind==='remit'?'递出即扣五两，信路中断会退还给你。':
-      reply&&draft.q.ask.kind==='funds'?'若要接济，请选「随信寄五两」。只写答应不会扣银。':
-      kind==='letter'?'下一旬看回音。若要托事，请另选「另托一事」。':'');
+      kind==='remit'?'递出即扣 5 两，未送达会退还。':
+      reply&&draft.q.ask.kind==='funds'?'接济须选「随信寄五两」，仅口头答应不扣银。':
+      kind==='letter'?'下旬看回音；要托事请改选「另托一事」。':'');
     $('#familyComposeSend').disabled=!!why||!!form.dataset.busy;
   }
   async function generate(c,words,signal,lines){

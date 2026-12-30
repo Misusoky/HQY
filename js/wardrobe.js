@@ -105,7 +105,7 @@ const Wardrobe=(()=>{
   const sewingFee=20;
   const ordering=s=>Array.isArray(s?.wardrobeOrders)?s.wardrobeOrders:[];
   const noMatch='这样的衣服暂时还制不出来';
-  const already='小主已经制过这样的衣裳了，宫中不尚奢靡，小主还是另择样式吧';
+  const already='已有同款衣裳，请另选衣料或风格。';
   // 限定染色只认当前浏览器。旧档穿着记录、持有列表和制衣订单均不能授予染色。
   function layers(s){
     const saved=s?.dressLayers||{};
@@ -272,7 +272,7 @@ const Wardrobe=(()=>{
     }).join('');
     return `<div class="wardrobe-tailor"><div class="sec"><div class="sec-cap">选衣料</div>${buttons||'<div class="sheet-note">行囊里还没有衣料，可从月份例领取。</div>'}</div>
       <div class="sec"><div class="sec-cap">选风格</div><div class="wardrobe-styles">${styles.map((s,i)=>`<button type="button" class="btn btn-line" onclick="Wardrobe.selectStyle(${i})" aria-pressed="${s===selectedStyle}">${s}</button>`).join('')}</div></div>
-      <p class="sheet-note">每件用一匹衣料、二十两银子。下旬旬首送到，届时见「本旬新鲜事」。</p>
+      <p class="sheet-note">每件耗衣料 1 匹、银两 20 两，下旬旬首送达。</p>
       ${ordering(state).length?'<p class="sheet-note">正在制衣：'+ordering(state).length+' 件</p>':''}
       <p class="wardrobe-notice" role="status">${esc(notice)}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${viable&&selectedStyle?'':'disabled'}>制衣 · 20 两</button></div>`;
   }
@@ -289,7 +289,7 @@ const Wardrobe=(()=>{
   function sew(){
     if(source!==state||phase!=='FOCUS_SELECT'||!fabricItem||!selectedStyle)return;
     const result=settle(state,fabricItem,selectedStyle,persistCurrent);
-    notice=result.message||'已收下一匹衣料和二十两银子，下旬旬首送来。';
+    notice=result.message||'已接单（耗衣料 1 匹、20 两），下旬旬首送达。';
     if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
