@@ -31,7 +31,7 @@ hooks.init.push(s=>{
     n.motive={ambition,envy,caution,cold,honor,mercy};
     n.profile.traits=[a,b];n.bio=life;n.goal=goal;
     n.hidden={当前目标:goal};
-    n.house=n.profile.biography[0]?.text||'门第未详';
+    n.house=n.profile.biography[0]?.text.replace(/^出身/,'')||'门第未详';
     n.skills={...n.skills,[CR_SKILLNAME[skill]]:wlInt(45,86)};
     n.fear=npcFearOf(n,id);
     n.silver=monthlySalaryFor(n.rank)+wlInt(0,14);
@@ -46,7 +46,7 @@ hooks.init.push(s=>{
   present(intro,'intro',s.maid);
 });
 tale('arrival','入宫','opening','maid',
-  '*{朝代}，{帝名}在位。你出身{身世}，初封{位份}，被安置在{住处}。|~{你}，箱子刚抬进来，门外就有人来问，咱们先收拾屋子，还是先往主位那里走一趟？',
+  '*大{朝代}，{帝名}在位。你出身{身世}，初封{位份}，住进了{住处}。|~{你}，箱子刚抬进来，门外就有人来问，咱们先收拾屋子，还是先往主位那里走一趟？',
   [['请她先递一张问安的帖子','~奴婢这就送去。您若要去请安，从宫门出去，顺着宫道进六宫。',{flag:'calling'}],
    ['一起把箱笼里的东西清点清楚','~这一匣宫花和两条素缎帕子都在。玉佩您自己收好。',{like:4,trust:3}],
    ['先问清份例在哪里领','~每月头一回送到门口的就是。料子和食材另有单子，您一并核对。',{flag:'stock'}]],{group:'人生'});

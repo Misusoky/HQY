@@ -10,11 +10,11 @@ const Flow=Object.freeze({
 });
 const OFFENCES={
   cloth:{title:'冒领份例',resource:'绢料',book:'发放簿',counter:'库房存根',place:'palaceOffice',witness:'库吏',
-    harm:'多领了一匹绢',innocent:'只领了一匹绢',dispute:'为最后一匹软绢争执',receipt:'领绢的花押',value:6},
+    harm:'多领了一匹绢',innocent:'只领了一匹绢',dispute:'为最后一匹软绢争执',receipt:'领绢花押',value:6},
   rota:{title:'私换当值',resource:'夜班津贴',book:'值房轮班簿',counter:'宫门交班簿',place:'gate',witness:'门吏',
-    harm:'私调了一班人',innocent:'没有更换当值的人',dispute:'为谁出人值夜起了争执',receipt:'换班的签条',value:4},
+    harm:'私调了一班人',innocent:'没有更换当值的人',dispute:'为谁出人值夜起了争执',receipt:'换班签条',value:4},
   feast:{title:'挪用宴银',resource:'宴银',book:'尚仪局用度簿',counter:'小厨房收条',place:'kitchen',witness:'掌勺',
-    harm:'多支了一笔宴银',innocent:'只支了原定的宴银',dispute:'为席面上该由谁出钱添菜起了争执',receipt:'支银的凭条',value:8}
+    harm:'多支了一笔宴银',innocent:'只支了原定的宴银',dispute:'为席面上该由谁出钱添菜起了争执',receipt:'支银凭条',value:8}
 };
 const clerks=[
   ['周顺','在库房经手绢料，欠过几笔赌债。',5,2,1],['徐兰','当值多年，最看重交班簿上的名字。',1,5,3],

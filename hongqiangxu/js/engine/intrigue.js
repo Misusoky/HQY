@@ -63,7 +63,7 @@ commands.trace=(id,way)=>{
     if(!ready){
       note(k.name+'只肯报自己的班次，须先拿到两份书证，或请有权核查的人来。');return;
     }
-    const say=k.name+'愿意作证，'+actorName(c.by)+(c.forged?'给过改动凭据的银子。':'来问过'+row.receipt+'。');
+    const say=k.name+'愿意作证，'+actorName(c.by)+(c.forged?'出过一笔银子，叫人改了凭据。':'来问过'+row.receipt+'。');
     learn(c,'证词',say,true,way,false);v.notes.at(-1).tampered=!!c.forged;
   }
 };

@@ -1,0 +1,74 @@
+'use strict';
+function feastPending(s=state){
+  return !!festivalOf(s.time)&&s.lastFestSerial!==xunSerial(s.time)&&!courtDetained(s);
+}
+function openRoomDoor(){
+  const p=$('#homePan'),limit=p.scrollWidth-p.clientWidth;
+  $('.home-distance').hidden=limit<10;
+  $('[data-local="left"]').disabled=p.scrollLeft<4;
+  $('[data-local="right"]').disabled=p.scrollLeft>limit-4;
+  $('#roomStep').textContent=p.scrollLeft<limit*.30?'去宫门':p.scrollLeft<limit*.8?'去床榻':'回书案';
+}
+UI.home=()=>{
+  const s=state;
+  $('#homeName').textContent=s.world.residence;
+  $('.homebg').style.backgroundImage='url("'+placeImage('home')+'")';
+  $('#hsAllowance').hidden=!allowanceDue();
+  $('#hsOut').disabled=!!courtDetained(s);
+  $('#hsCaller').hidden=!(s.caller&&!s.openingWoo?.done&&inCourt(s.caller)&&xunSerial(s.time)<=s.openingWoo.until);
+  $('#hsScroll').classList.toggle('has-news',LifeEndings.available(s).length>0);
+  const dot=$('.festival-tab-dot');
+  dot.hidden=!(feastPending(s)||hasBusiness(s)||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
+  dot.style.display=dot.hidden?'none':'block';
+  RoomPan.sync(s.decor.current);
+  openRoomDoor();
+};
+const room=$('#homePan');
+room.addEventListener('scroll',openRoomDoor,{passive:true});
+new ResizeObserver(()=>openRoomDoor()).observe($('#homeRoomCanvas'));
+function shiftView(n){
+  room.scrollBy({left:n*room.clientWidth*.74,behavior:options.reduce?'instant':'smooth'});
+}
+Object.assign(clicks,{
+  allowance:()=>UI.run('allowance'),map:()=>to('map'),courtyard:()=>to('courtyard'),meal:()=>UI.openSheet('传膳'),
+  caller:()=>UI.run('caller'),rest:()=>UI.openSheet('歇下'),craft:()=>UI.openSheet('备料','craft'),study:()=>UI.openSheet('才艺修习'),
+  market:()=>UI.openSheet('采买'),exchange:()=>UI.openSheet('积分兑换'),endings:()=>UI.openSheet('绘卷'),dress:()=>Fitting.open(),
+  left:()=>shiftView(-1),right:()=>shiftView(1),jump:()=>{
+    const progress=room.scrollLeft/Math.max(1,room.scrollWidth-room.clientWidth);
+    if(progress>=.8)RoomPan.resetView();else RoomPan.revealHotspot(progress<.30?'#hsOut':'#hsRest');
+  }
+});
+panes['传膳']=()=>{
+  const menu=mealMenu();
+  return cap(menu.theme,'本旬余 '+mealLeft()+' 餐')+stack(menu.dishes.map((d,i)=>
+    cmd(d.name,'meal',[i],d.cost+' 两 · 精力 '+Math.min(100-state.energy,paceDelta(mealGainOf(d,i))),
+    {disabled:!mealLeft()||state.energy>=100||state.protagonist.silver<d.cost})));
+};
+function nightPlan(){
+  const s=state,n=nightIntentStatus(),intent=n.mode||'wait',fee=NIGHT_PETITION_COST;
+  const access=s.protagonist.silver>=fee.silver;
+  const pick=(mode,label,hint,off)=>cmd(label,'intent',[mode],hint,{disabled:!!off||intent===mode,pressed:intent===mode});
+  const intel=chamberIntelCurrent(s),intercept=chamberIntelCanAct(s);
+  return cap('今夜打算',n.incense?'已点承恩香':n.submitted?(n.paid?'已打点':'已递帖'):'')+
+    stack(pick('strive','争宠',n.submitted?'已递帖':effort(fee.energy,access?fee.silver:0),n.strive),pick('wait','候着','',n.issue),pick('avoid','避宠','',n.issue))+
+    ((n.issue||n.strive)?para(n.issue||n.strive,'note'):'')+
+    (intercept?para('御前递话，今晚原定召'+actorName(intel.target)+'。')+cmd('托人改递自己的帖子','intercept'): '');
+}
+panes['歇下']=()=>{
+  const s=state,reminders=[];
+  if(allowanceDue())reminders.push('本月还未领份例');
+  if(feastPending())reminders.push(festivalOf(s.time).name+'尚未出席');
+  for(const x of s.appointments)if(x.status==='booked'&&x.due===s.turn)reminders.push('与'+actorName(x.actor)+'约在'+moveLabel(x.place));
+  for(const id of Romance.directory(s))if(privateAppointment(s,id))reminders.push('今日与'+actorName(id)+'有约');
+  for(const v of currentViews(s))if(v.due===s.turn+1&&!v.finish)reminders.push(OFFENCES[v.topic].title+'即将审结');
+  return cap('入夜前',fmtTime())+reminders.map(t=>para(t,'note')).join('')+
+    group(allowanceDue()&&cmd('领取份例','allowance'),feastPending()&&cmd('入席','feast'))+
+    nightPlan()+cmd('歇下 · '+fmtTime(advanceTime(s.time,requestedFastPace(s))),'rest',[],'',{cls:'ink-act accent'});
+};
+panes['大事记']=(active='近来')=>{
+  const s=state;
+  return sections('大事记',['近来','旬报','曾经说过的话'],active)+(active==='旬报'?(s.reports.map(r=>
+    cap(r.time)+r.entries.map(x=>tag(x.source)+para(x.text)).join('')).join('')||empty('尚无旬报。')):
+    active==='近来'?[...s.chronicle].reverse().map(x=>entryRow(x.text,x.time,null,'')).join(''):
+    [...s.emperor.memories].reverse().map(m=>entryRow(m.text,m.xun||'',null,m.open?'待续':m.type)).join('')||empty('尚未说过话。'));
+};

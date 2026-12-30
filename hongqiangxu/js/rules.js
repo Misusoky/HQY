@@ -4780,7 +4780,7 @@ function buildOpeningWorld(proto,table=null){
     const queen={name:takeName(()=>'皇后'+surname+'氏'), realName, rank:'正一品 皇后', short:'皇后',
       age:wlInt(21,29), palace:jiaofang, isQueen:true, faction:'',
       traits:queenTraits,
-      family:wlPick(WORLD_LIB.highFamilies),
+      family:wlPick(WORLD_LIB.highFamilies).replace(/.(?=氏)/u,consortSurname(realName)),
       hidden:{真实性情:personaLine(queenTraits,'最重中宫体面'), 当前目标:'稳住六宫次序，不让任何一派坐大',aimTags:[], 对主控:'尚未留意'}};
     consorts.push(queen);
   }
@@ -4792,7 +4792,7 @@ function buildOpeningWorld(proto,table=null){
     const traits=dealPersona(wlInt(2,3));
     consorts.push({name, realName, rank, short, age:wlInt(18,30), palace, isQueen:false, faction:'',
       traits,
-      family:wlPick(WORLD_LIB.highFamilies),
+      family:wlPick(WORLD_LIB.highFamilies).replace(/.(?=氏)/u,consortSurname(realName)),
       hidden:{
         真实性情:personaLine(traits),
         ...npcInitialAim('high'),

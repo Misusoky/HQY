@@ -11,16 +11,10 @@ const LifeEndings=(()=>{
     quiet:{label:'深宫自守',text:'你替自己留住了一方清静。日影移过窗棂，宫墙外又是一春，门内仍有一盏为自己留的灯。'},
     cold:{label:'失势冷宫',text:'旧牌已折，殿前无人唱名。你亲手掩上了那扇门，把外头的脚步声关在了风里。'},
     passed:{label:'红颜早逝',text:'帘前的光从白移到昏黄，再没有人起来挑灯。后来翻过这一页的人，只知道有人曾在这里住过。'},
-    poison:{label:'红颜早逝',text:'门只开了一条缝。一碗汤递了进来，没有食单，也没人试味。你尝到一丝苦，想敲碗唤人，手却已抬不起来。翌日，起居簿只添了一个「薨」字。那碗毒汤是谁送的，始终无人提起。'},
     friends:{label:'隔墙知己',text:'你们约好，谁先得了一旬的空，就把帖子送到对方宫里。门房早认得那一笔字，看见信来，总要多备一副碗筷。'},
     steward:{label:'一印六宫',text:'执印的最后一日，你把原簿和副本分交两个人保管。新任女官问起缘由，你翻出当年亲自查过的一桩案子。'},
     artist:{label:'宫中有集',text:'你把这些年的功课按日子排好，最生疏的一件也没舍得丢。来学手艺的新人翻开第一页，先认出了你的名字。'},
     age:{label:'岁晚长安',text:'宫里的旧树又添了一圈年轮。你让人把小几搬到日头底下，慢慢翻过这些年记下的日子。'},
-    // 旧案终章辞。
-    tong:{label:'白首同心',text:'临去，他握住你的手，像很多年前在帘后那样。你想还有一句话没告诉他，才开口，先松开的却是你自己的手。'},
-    an:{label:'长乐岁安',text:'院里有人把早饭搁在窗下。你听着瓷盏碰在木案上的轻响，心想今日不必赶着去见谁，便又闭了会儿眼。'},
-    fan:{label:'翻手为云',text:'各宫递来的文书齐整地搁在案上。你最后一次拿起那方印，没有落下。窗外天色尚早，你忽然想出去走走。'},
-    regicide:{label:'弑君',text:'丧钟在宫墙之间回荡。你以为还会响第三声，等了很久，却只听见有人在窗外扫落花。'}
   };
   const voluntary=['phoenix','together','mother','quiet','cold','kindred','vow','farewell','friends','steward','artist','age'];
   const duration=s=>Math.max(0,s.time?paceElapsedSince(s,0):Number(s.turn)||0);
@@ -56,7 +50,6 @@ const LifeEndings=(()=>{
   }
   function eligible(s,id){
     if(!s||s.butterflyEnd)return false;
-    if(id==='regicide')return s.heqinFinale?.id==='regicide';
     return available(s).includes(id);
   }
   // 继续游玩不消耗结局。条件消失后再次成立，将重新提示。
@@ -79,7 +72,7 @@ const LifeEndings=(()=>{
     const achievements=[];
     const companion=typeof Romance!=='undefined'&&Romance.endings({...s,butterflyEnd:null})[id];
     if(crowned(s))achievements.push('册立中宫');
-    if(id==='together'||id==='tong')achievements.push('与帝同心');
+    if(id==='together')achievements.push('与帝同心');
     if(kids.length)achievements.push('膝下子女 '+kids.length+' 人');
     if(heirAidSpent(s.rankProg))achievements.push('曾以子嗣晋位');
     if(kid&&grownClose(s,kid))achievements.push(kid.name+' · '+strength(s,kid)+'有成');
@@ -110,8 +103,7 @@ const LifeEndings=(()=>{
       together:'数度春秋，终得帝心相知，以此相守。',
       mother:heirAidSpent(s.rankProg)?'你曾因子嗣得晋位份，母子之缘，自此写入册命。':'宫里再说起你来，常连着孩子的名字一同提起。',
       quiet:'如今无印在手，你把余日留给了自己。',cold:'后来牌子被撤，迁居冷宫，门前渐无人问。',
-      poison:'一碗毒汤，断了余生。',passed:'芳年遽逝，宫中旧事至此停笔。',
-      regicide:'一朝丧钟起，你的和亲旧梦也由此醒来。'
+      passed:'芳年遽逝，宫中旧事至此停笔。',
     };
     life.push(last[id]||'此生至此，以「'+routes[id].label+'」收笔。');
     return {name,rank:title,tenure:time,years:Math.floor(duration(s)/24),date:s.time?fmtTime(s.time):'',

@@ -1,0 +1,96 @@
+'use strict';
+let pageAnimation=null;
+function sayAs(who){
+  if(who==='me'||who==='player')return state.protagonist.name;
+  return who==='皇帝'?'帝':actorName(who);
+}
+function showLine(q){
+  const line=q.lines[q.cursor]||q.lines.at(-1),node=$('#spoken');
+  const who=line.who,id=who||(q.mode==='visit'||q.mode==='romance'||q.mode==='night'||q.mode==='family'?q.actor:'');
+  const image=portrait(id),portraitSlot=$('#castFrame');
+  const sig=id+'|'+image+'|'+runEpoch;
+  if(portraitSlot.dataset.last!==sig){
+    portraitSlot.dataset.last=sig;
+    portraitSlot.innerHTML=!image?'':id==='me'||id==='player'?'<hqy-avatar aria-label="你"></hqy-avatar>':
+      '<img src="'+htmlAttr(image)+'" alt="'+htmlAttr(sayAs(id))+'">';
+    if(!options.reduce&&image)portraitSlot.animate?.([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:310,easing:'ease-out'});
+  }
+  portraitSlot.hidden=!image;portraitSlot.classList.toggle('narration',!who);
+  $('#speaker').textContent=who?sayAs(who):q.mode==='report'?'本旬见闻':q.title;
+  $('#speaker').classList.toggle('narration',!who);
+  const box=$('#reading'),picking=['pick','menu'].includes(q.step);
+  $('#stepLabel').hidden=picking;$('#storyStep').disabled=picking;
+  box.classList.toggle('choosing',picking);box.classList.toggle('plain',!image);
+  $('#stepLabel').textContent=q.cursor+1<q.lines.length?'继续':q.story&&q.step==='reading'?'回应':q.mode==='report'?'收起':'继续';
+  $('#shownDelta').textContent=q.step==='reply'||!q.story&&q.mode!=='report'?(q.deltas||[]).join('　'):'';
+  pageAnimation?.finish();node.textContent=line.text;node.scrollTop=0;
+  if(options.speed==='instant'||options.reduce||picking||q.mode==='report'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const letters=[...line.text],start=performance.now(),rate=options.speed==='slow'?55:27;
+  const next=time=>{
+    if(pageAnimation!==a)return;
+    const n=Math.max(1,Math.floor((time-start)/rate));
+    if(n>=letters.length){a.finish();return}
+    node.textContent=letters.slice(0,n).join('');requestAnimationFrame(next);
+  };
+  const a={finish(){if(a!==pageAnimation)return;node.textContent=line.text;pageAnimation=null}};
+  node.textContent=letters[0];pageAnimation=a;requestAnimationFrame(next);
+}
+UI.logReading=function(q,command,args){
+  if(!q)return;
+  const r=this.readingLog;
+  if(command==='page'&&q.lines[q.cursor]){
+    const l=q.lines[q.cursor];
+    r.push({name:sayAs(l.who)||q.title,line:l.text});
+  }else if(command==='choose'&&q.story)r.push({name:state.protagonist.name,line:word(Stories.get(q.story).choices[args[0]][0],q.actor)});
+  if(r.length>60)r.splice(0,r.length-60);
+};
+UI.read=q=>{
+  $('#readPlace').textContent=moveLabel(q.at);
+  $('#readTitle').textContent=q.title;
+  $('.read-backdrop').style.backgroundImage='url("'+placeImage(q.at)+'")';
+  $('#reading').classList.toggle('lamp',['summon','night','morning'].includes(q.mode));
+  $('#reading').classList.toggle('report',q.mode==='report');
+  showLine(q);
+  draw('#readChoices',()=>{
+    if(q.step==='pick'){
+      const d=Stories.get(q.story);
+      return shownOptions(q).map(o=>{
+        const f=d.choices[o.i][2],p=state.protagonist,disabled=f.silver < -p.silver||f.energy < -state.energy||f.points < -p.points;
+        return cmd(o.text,'choose',[o.i],o.costs.join(' · '),{cls:'reply-button',disabled});
+      }).join('');
+    }
+    if(q.step==='menu'){
+      if(q.mode==='summon')return cmd('应召相见','nightDecision',['meet'],'',{cls:'reply-button'})+
+        cmd('婉辞，今夜不见','nightDecision',['declined'],'',{cls:'reply-button'});
+      if(q.mode==='night')return nightChoices();
+      const feast=q.mode==='feast';
+      return (!feast?openPane('与'+actorName(q.actor)+'说话','相见',[],'',{cls:'reply-button'}):canPerform(q)&&openPane('席间献艺','献艺',[],'',{cls:'reply-button'})||'')+
+        cmd(feast?'散席':'告辞','leave',[],'',{cls:'reply-button'});
+    }
+    return '';
+  });
+  $('#readChoices').scrollTop=0;
+};
+function nightChoices(){
+  const n=chamberCurrent(),action=chamberOffer(n)?.action;
+  const row=(label,key)=>cmd(label,'nightDecision',[key],'',{cls:'reply-button'});
+  if(!action)return row('各自歇下','separate');
+  if(action!=='share')return row('应允'+CHAMBER_ACTS[action],'accept')+row('先等一等','hesitate')+row('今夜各自安寝','separate');
+  return row('愿意一同安寝','shared')+
+    (touchChoices().length?openPane('先问问他的意思','夜话',[],'',{cls:'reply-button'}):'')+
+    row('各自安寝','separate');
+}
+panes['夜话']=()=>stack(...touchChoices().map(k=>cmd('问他是否愿意'+CHAMBER_ACTS[k], 'nightDecision',[k])),
+  cmd('说想等一等','nightDecision',['hesitate']));
+panes['回看']=()=>UI.readingLog.length?
+  [...UI.readingLog].reverse().map(m=>cap(m.name)+para(m.line)).join(''):empty('还没有读过的对白。');
+clicks.readLog=()=>UI.openSheet('回看');
+clicks.page=()=>{
+  if(pageAnimation){pageAnimation.finish();return}
+  if(state.scene&&['reading','reply'].includes(state.scene.step))UI.run('page');
+};
+$('#readingPanel').addEventListener('click',e=>{if(!e.target.closest('button'))clicks.page()});
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||UI.pane||$('dialog[open]')||!state?.scene)return;
+  if(['Enter',' '].includes(e.key)&&!e.repeat&&!e.target.closest('button,input,textarea,select')){e.preventDefault();clicks.page()}
+});

@@ -1,4 +1,4 @@
-/* 相纸只留在本机。先制好 PNG，点分享时仍在系统要求的用户手势内。 */
+/* 相纸与 PNG 都只留在本机。 */
 const LifeCard=(()=>{
   let current=null;
   const byId=id=>document.getElementById(id);
@@ -82,8 +82,8 @@ const LifeCard=(()=>{
     if(!card)return;
     const token=current={owner:s,card};
     const box=byId('lifeCard'),status=byId('lifeCardStatus'),img=byId('lifeCardImage');
-    const save=byId('lifeSave'),send=byId('lifeShare');
-    box.hidden=false;save.disabled=true;send.hidden=true;
+    const save=byId('lifeSave');
+    box.hidden=false;save.disabled=true;
     const plain=[card.title,card.name+' · '+card.rank+' · 入宫'+card.tenure,
       card.achievements.join('　·　'),card.biography,card.date].join('\n');
     byId('lifeCardText').textContent=plain;byId('lifeCardText').hidden=false;
@@ -103,12 +103,6 @@ const LifeCard=(()=>{
         };
         img.alt=plain;img.hidden=false;byId('lifeCardText').hidden=true;save.disabled=false;
         status.textContent='也可长按图片保存。';img.src=token.url;
-        try{
-          if(typeof File==='function'&&navigator.share&&navigator.canShare){
-            const file=new File([blob],token.filename,{type:'image/png'});
-            if(navigator.canShare({files:[file]})){token.file=file;send.hidden=false}
-          }
-        }catch{send.hidden=true}
       },'image/png');
     }catch{fail()}
   }
@@ -118,11 +112,5 @@ const LifeCard=(()=>{
     const a=document.createElement('a');a.href=current.url;a.download=current.filename;
     document.body.appendChild(a);a.click();a.remove();
   }
-  async function share(){
-    if(!usable()||!current.file)return;
-    const token=current;
-    try{await navigator.share({files:[token.file],title:'红墙序 · '+token.card.title})}
-    catch(e){if(e.name!=='AbortError'&&token===current)byId('lifeCardStatus').textContent='暂不能调起分享，请先保存图片。'}
-  }
-  return {paint,reset,save,share};
+  return {paint,reset,save};
 })();

@@ -141,7 +141,7 @@ function ruleCase(c){
 function advanceCase(c){
   const s=state,n=s.npcs[c.by],m=personal(c.target),row=OFFENCES[c.topic];
   if(c.closed)return;
-  if(!inCourt(c.by)||!activeParty(c.target))return closeCase(c,'归档','有关人物已经退场，原案封存。');
+  if(!inCourt(c.by)||!activeParty(c.target))return closeCase(c,'归档','当事人已不在宫中，原案封存。');
   if(c.next>s.turn)return;
   c.trail.push({turn:s.turn,step:c.step});
   c.next=s.turn+1;
@@ -159,7 +159,7 @@ function advanceCase(c){
     }else if(c.response==='warn'){
       c.warned=true;c.knows.push(c.target);
       if(c.target==='player'||affinity(c.target)>=30||observed(c.target))
-        learn(c,'经手人',k.name+'说，'+actorName(c.by)+'找他打听过'+row.receipt+'。',true);
+        learn(c,'经手人',k.name+'说，'+actorName(c.by)+'曾来打听'+row.receipt+'。',true);
       if(c.target!=='player'&&!c.truth)link(c.target,c.by,'结怨','得知对方正在搜集凭据');
     }
     return;

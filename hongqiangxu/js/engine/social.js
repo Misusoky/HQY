@@ -124,9 +124,9 @@ function jobRequest(q,target){
 }
 function signFor(q,id){
   const s=state,a=q.actor,c=s.cases.find(r=>r.id===id&&r.view&&!r.closed),p=s.plans.find(r=>r.id===id&&r.status==='draft');
-  requireGame(inCourt(a)&&a!==(c||p)?.target&&a!==c?.by&&!!(c||p)&&!((c?.view||p).aides.includes(a)));
+  requireGame(inCourt(a)&&a!==(c||p)?.target&&a!==c?.view?.by&&!!(c||p)&&!((c?.view||p).aides.includes(a)));
   once('pledge/'+id+'/'+a,3);spend(SOCIAL.aid);
-  if(affinity(a)<SOCIAL.sign||s.npcs[a].trust<0||dice()<.10){
+  if(a===c?.by||affinity(a)<SOCIAL.sign||s.npcs[a].trust<0||dice()<.10){
     npcMemoryAdd(a,'你请她帮忙作证，她没有答应。');
     return sayBack(q,'我不知道当时的情形。要具名，还是另请旁人吧。');
   }
@@ -215,7 +215,7 @@ function settleSocial(s){
 }
 hooks.turn.push(settleSocial);
 
-function pledge(q,stance){
+function pledge(q,stance,issue){
   const s=state,id=q.actor,n=s.npcs[id],active=n.allied;
   requireGame(inCourt(id)&&['join','break','apology','offend'].includes(stance));
   once('side/'+id);spend(5);
@@ -229,7 +229,8 @@ function pledge(q,stance){
     requireGame(active);delete n.allied;changeRelation(id,-6,-9);
     npcMemoryAdd(id,'你主动解除了盟约。');sayBack(q,'往后再有人来问，我只说我自己知道的。');
   }else if(stance==='offend'){
-    const topic=wlPick(Object.keys(OFFENCES));
+    const topic=issue??wlPick(Object.keys(OFFENCES));
+    requireGame(owns(OFFENCES,topic));
     const r={a:id,b:'player',topic,key:'r'+(++s.issueSeq),turn:s.turn,used:false,truth:false};
     s.disputes.push(r);changeRelation(id,-7,-6);
     npcMemoryAdd(id,'你当面质疑她在'+OFFENCES[topic].resource+'上的用度。');
@@ -254,7 +255,7 @@ commands.interact=(action,key,other)=>{
     case 'sign':return signFor(q,key);
     case 'invite':return company(q,key);
     case 'office':return requestOffice(q);
-    case 'stance':return pledge(q,key);
+    case 'stance':return pledge(q,key,other);
     case 'pass':{
       const rule=palacePetition(s);
       requireGame(id==='皇帝'&&rule.eligible&&!courtDetained(s),'宠爱须超过五十，且手上还没有腰牌。');

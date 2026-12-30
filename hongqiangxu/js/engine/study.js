@@ -8,7 +8,7 @@ commands.book=(action,id)=>{
     const pool=libUnseenBooks(L);
     requireGame(pool.length,'书架上的书都已翻过。');spend(LIB_SEARCH_COST);
     L.lastSearchTurn=s.turn;
-    const b=wlPick(pool);
+    const b=wlPick(pool);L.justFound=b.id;
     (b.category?L.classicsRevealed:L.revealed).push(b.id);
     note('寻得'+(b.category?'《'+b.name+'》':b.name)+'。'+b.desc);
     return;
