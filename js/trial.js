@@ -5,7 +5,7 @@ const Trial=(()=>{
   const selectedKey='hqy_dev_ink_on';
   const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
   const write=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch{}};
-  let snapshot=null,sequence=0,pending=null,selected=null;
+  let snapshot=null,sequence=0,pending=null,selected=null,pendingDaily=false;
   const enabled=id=>snapshot?.available===true&&Array.isArray(snapshot.enabledInkTypes)&&snapshot.enabledInkTypes.includes(id);
   const active=()=>scope&&(selected??(read(selectedKey)==='1'));
   const select=on=>{selected=on;write(selectedKey,on?'1':null);paint()};
@@ -21,9 +21,29 @@ const Trial=(()=>{
   }
   const canToggle=()=>snapshot?.available&&(snapshot.active||snapshot.eligible);
   const toggleText=()=>snapshot?.active?'优先使用笔墨':'领取并使用笔墨';
+  const daily=()=>snapshot?.available?snapshot.dailyReward:null;
+  const dailyCanClaim=()=>!!daily()?.funded&&!daily()?.claimed&&canToggle()&&!pendingDaily;
+  const dailyLabel=()=>daily()?.claimed?'今日已领':daily()?.funded?'每日领取 '+daily().amount+' 笔墨':'免费份额暂已用完';
+  function dailyText(){
+    const r=daily();if(!r)return '';
+    const parts=['每日最多 '+r.amount+' 笔墨，北京时间零点清除未用免费额度。'];
+    if(r.claimed)parts.push('今日已领，免费余 '+r.remaining+'。');
+    if(!r.funded)parts.push(snapshot.paidFunded===false?'免费份额暂已用完。':'免费份额暂已用完，兑换笔墨仍可使用。');
+    if(snapshot.active&&Number.isFinite(snapshot.redeemedInk))parts.push('兑换余 '+snapshot.redeemedInk+'；'+(snapshot.paidFunded===false?'兑换线路暂不可用，余额保留。':'免费额度或份额不足时使用兑换笔墨。'));
+    return parts.join('');
+  }
+  function dailyInfo(){
+    const transition='2027年1月1日起改为每日手动领取，最多200笔墨，免费份额用完即暂停领取和使用。北京时间零点清除未用免费额度；兑换笔墨不受影响。';
+    return (daily()?'': '2026年12月31日前，每日零点（北京时间）免费笔墨补足至 1000，不是每天再加 1000。')+
+      transition+'兑换笔墨可叠加。松烟墨两条线路共等 12 秒仍未回话时切换徽墨，仍按松烟墨扣费。';
+  }
   function paint(){
     const get=id=>document.getElementById(id);
     const status=get('trialQuotaText');if(status)status.textContent=statusText();
+    const dailyEntry=get('devDailyInk');if(dailyEntry)dailyEntry.hidden=!daily();
+    const dailyNote=get('devDailyInkNote');if(dailyNote)dailyNote.textContent=dailyText();
+    const dailyButton=get('devDailyInkClaim');if(dailyButton){dailyButton.disabled=!dailyCanClaim();dailyButton.textContent=dailyLabel()}
+    const dailyInfoText=get('devInkDailyInfo');if(dailyInfoText)dailyInfoText.textContent=dailyInfo();
     const entry=get('devRedeemInk');if(entry)entry.hidden=!snapshot?.redeemEnabled;
     const action=get('devInkUse');if(action){if(active())action.remove();else{action.disabled=!canToggle();action.textContent=toggleText()}}
     for(const option of document.querySelectorAll('option[data-ink-type]'))option.disabled=!enabled(option.dataset.inkType);
@@ -59,6 +79,20 @@ const Trial=(()=>{
   async function toggle(button){
     if(active())return;
     button.disabled=true;try{await claim();select(true);toast('已优先使用笔墨')}catch(e){toast(e.message||'暂时领不到内测名额。')}finally{paint()}
+  }
+  async function dailyClaim(){
+    if(!dailyCanClaim())return;
+    pendingDaily=true;paint();
+    try{
+      await claim(); // preserve ordinary seat acquisition; do not force model selection
+      const r=await request('daily-claim',true);
+      if(!r.ok||!r.data.claimed)throw Error(r.data.message||'暂时领不到免费笔墨。');
+      await refresh();
+      toast(r.data.alreadyClaimed?'今日已领。':'已领取 '+r.data.amount+' 笔墨。');
+    }catch(e){
+      await refresh();
+      toast(e.name==='AbortError'?'请求超时，请先查看余额再试。':e.message||'暂时领不到免费笔墨。');
+    }finally{pendingDaily=false;paint()}
   }
   let redeemTrigger=null;
   function showRedeem(button){
@@ -120,7 +154,7 @@ const Trial=(()=>{
     const info='<style>#devInkClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style><dialog id="devInkInfo" aria-labelledby="devInkInfoTitle" onclose="Trial.infoClosed()" onkeydown="if(event.key===\'Escape\')event.stopPropagation()" style="position:fixed;inset:0;margin:auto;width:min(330px,calc(100vw - 36px));max-height:76vh;box-sizing:border-box;overflow:auto;background:var(--card);color:var(--ink);border:0;border-radius:12px;padding:14px 16px 16px;box-shadow:0 12px 36px #382a2340">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 6px"><strong id="devInkInfoTitle" tabindex="-1" autofocus style="font-size:15px;outline:none">笔墨说明</strong><button type="button" id="devInkClose" aria-label="关闭笔墨说明" onclick="this.closest(\'dialog\').close()" style="appearance:none;background:transparent;border:0;border-radius:50%;padding:0;width:34px;height:34px;color:var(--ink);font-size:20px;cursor:pointer">×</button></div>'+
       '<p class="sheet-note" style="margin:0 0 7px"><strong>笔墨怎么扣？</strong> 每段成功采用的回复按用量扣 1～24 笔墨，命中缓存更少。妙言写入草稿即扣，换一句另计；生成失败或填入前取消不扣，修复格式的重试不重复扣费。</p>'+
-      '<p class="sheet-note" style="margin:0 0 7px"><strong>每日额度与兑换</strong> 每日零点（北京时间）免费笔墨补足至 1000，不是每天再加 1000；兑换笔墨可叠加。松烟墨两条线路共等 12 秒仍未回话时切换徽墨，仍按松烟墨扣费。</p>'+
+      '<p class="sheet-note" style="margin:0 0 7px"><strong>每日额度与兑换</strong> <span id="devInkDailyInfo">'+dailyInfo()+'</span></p>'+
       '<p class="sheet-note" style="margin:0"><strong>换用自配接口</strong> 到「API设置」添加并存为常用，再回本页分配剧情对话与其他用途。指定过的就按分工走，自配接口不扣笔墨。</p></dialog>';
     return '<div class="sec"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'+
       '<div class="sec-cap" style="flex:1;margin:0">笔墨</div>'+
@@ -129,6 +163,8 @@ const Trial=(()=>{
       '<p class="sheet-note"><strong>徽墨：</strong>响应快、行文直白偏长（同等用量多扣约四分之一）<br><strong>松烟墨：</strong>响应稍慢、文风凝练（更省笔墨）</p>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" onclick="Trial.refresh()">刷新笔墨</button>'+
       (active()?'':'<button id="devInkUse" type="button" class="btn btn-paper" onclick="Trial.toggle(this)"'+(canToggle()?'':' disabled')+'>'+toggleText()+'</button>')+'</div>'+
+      '<div id="devDailyInk"'+(daily()?'':' hidden')+'><p class="sheet-note" id="devDailyInkNote" aria-live="polite">'+dailyText()+'</p>'+
+      '<div class="setbtns"><button id="devDailyInkClaim" type="button" class="btn btn-line" onclick="Trial.dailyClaim()"'+(dailyCanClaim()?'':' disabled')+'>'+dailyLabel()+'</button></div></div>'+
       '<div id="devRedeemInk"'+(snapshot?.redeemEnabled?'':' hidden')+'>'+
       '<div class="setbtns"><button type="button" class="btn btn-line" aria-haspopup="dialog" aria-expanded="false" aria-controls="devInkRedeemDialog" onclick="Trial.showRedeem(this)">兑换笔墨</button></div>'+
       '<style>#devInkRedeemTitle:focus{outline:none}#devInkRedeemClose:focus-visible{outline:none;text-decoration:underline;text-underline-offset:3px}</style>'+
@@ -141,6 +177,6 @@ const Trial=(()=>{
       '<p class="sheet-note">仅限内测，不用于正式或试玩；内测凭证保留 3 天。</p></form></dialog></div></div>'+routes;
   }
   if(scope)document.addEventListener('DOMContentLoaded',refresh);
-  return {scope,active,usesInk,routeModel,routeType,enabled,claim,refresh,pane,redeem,showRedeem,redeemClosed,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
+  return {scope,active,usesInk,routeModel,routeType,enabled,claim,dailyClaim,refresh,pane,redeem,showRedeem,redeemClosed,priorityPane,toggle,showInfo,infoClosed,stop:()=>select(false),endpoint:()=>new URL('chat',root).href};
 })();
 function hasStoryApi(){const s=loadSettings();return Trial.usesInk(s,'story')||!!configuredApi(s,'story').apiKey}

@@ -1,6 +1,18 @@
 import {demoCodeSet} from './dev-ink-code-list.mjs';
 const checks=new WeakMap();
 const DEMO_TTL=3*86400000;
+// Grant policy begins at 2027-01-01 Beijing time. A claim expires at the next
+// Beijing midnight; prior automatic daily credit expires the same way.
+export const REWARD_START=Date.parse('2027-01-01T00:00:00+08:00');
+export const REWARD_AMOUNT=200_000, LEGACY_DAILY=1_000_000;
+export const dailyGrantSql=(id,day)=>`CASE WHEN (${day})<${REWARD_START} THEN ${LEGACY_DAILY}
+ ELSE COALESCE((SELECT amount FROM dev_ink_daily_claims WHERE pass_id=${id} AND day=${day}),0) END`;
+export const freeSpentSql=(id,day)=>`COALESCE((SELECT SUM(c.charge-COALESCE(d.amount,0))
+ FROM dev_ink_calls c LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
+ WHERE c.pass_id=${id} AND c.created_at>=${day} AND c.created_at<(${day})+86400000
+ AND c.outcome IN ('billed','generated')),0)`;
+export const freeBalanceSql=(id,day)=>`MAX(0,(${dailyGrantSql(id,day)})-${freeSpentSql(id,day)})`;
+
 const schema=[
  `CREATE TABLE IF NOT EXISTS dev_ink_redemption_sessions(pass_id TEXT PRIMARY KEY NOT NULL REFERENCES dev_ink_passes(id))`,
  `CREATE TABLE IF NOT EXISTS dev_ink_code_redemptions(
@@ -11,7 +23,12 @@ const schema=[
    bill_id TEXT PRIMARY KEY NOT NULL REFERENCES dev_ink_calls(id),
    pass_id TEXT NOT NULL REFERENCES dev_ink_passes(id),amount INTEGER NOT NULL CHECK(amount>0))`,
  `CREATE INDEX IF NOT EXISTS dev_ink_code_debits_pass ON dev_ink_code_debits(pass_id)`,
- `CREATE TRIGGER IF NOT EXISTS dev_ink_code_debit_after_bill AFTER INSERT ON dev_ink_calls WHEN NEW.outcome='billed'
+ `CREATE TABLE IF NOT EXISTS dev_ink_daily_claims(
+   pass_id TEXT NOT NULL REFERENCES dev_ink_passes(id),day INTEGER NOT NULL,
+   amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 200000),
+   PRIMARY KEY(pass_id,day))`,
+];
+const legacyTrigger=`CREATE TRIGGER IF NOT EXISTS dev_ink_code_debit_after_bill AFTER INSERT ON dev_ink_calls WHEN NEW.outcome='billed'
    AND EXISTS(SELECT 1 FROM dev_ink_code_redemptions WHERE pass_id=NEW.pass_id)
    BEGIN INSERT INTO dev_ink_code_debits(bill_id,pass_id,amount)
      SELECT NEW.id,NEW.pass_id,amt FROM (SELECT MAX(0,NEW.charge-MAX(0,1000000-COALESCE(
@@ -19,15 +36,39 @@ const schema=[
         LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
         WHERE c.id<>NEW.id AND c.pass_id=NEW.pass_id AND c.outcome IN('billed','generated')
         AND c.created_at>=NEW.created_at-((NEW.created_at+28800000)%86400000)),0))) AS amt)
+     WHERE amt>0; END`;
+const rewardSchema=[
+ // Replace the old automatic-1000 trigger in one D1 transaction. The
+ // :p bill suffix denotes a paid-only debit (free provider fund unavailable).
+ 'DROP TRIGGER IF EXISTS dev_ink_code_debit_after_bill',
+ `CREATE TRIGGER IF NOT EXISTS dev_ink_code_debit_after_bill AFTER INSERT ON dev_ink_calls WHEN NEW.outcome='billed'
+   AND EXISTS(SELECT 1 FROM dev_ink_code_redemptions WHERE pass_id=NEW.pass_id)
+   BEGIN INSERT INTO dev_ink_code_debits(bill_id,pass_id,amount)
+     SELECT NEW.id,NEW.pass_id,amt FROM (
+       SELECT CASE WHEN NEW.id GLOB 'bill:*:p' THEN NEW.charge ELSE
+         MAX(0,NEW.charge-MAX(0,(${dailyGrantSql('NEW.pass_id','NEW.created_at-((NEW.created_at+28800000)%86400000)')})-COALESCE(
+           (SELECT SUM(c.charge-COALESCE(d.amount,0)) FROM dev_ink_calls c
+            LEFT JOIN dev_ink_code_debits d ON d.bill_id=c.id
+            WHERE c.id<>NEW.id AND c.pass_id=NEW.pass_id AND c.outcome IN('billed','generated')
+            AND c.created_at>=NEW.created_at-((NEW.created_at+28800000)%86400000)
+            AND c.created_at<NEW.created_at-((NEW.created_at+28800000)%86400000)+86400000),0))) END AS amt)
      WHERE amt>0; END`
 ];
-export function ensureDevInkCodes(db){
-  if(checks.has(db))return checks.get(db);
+export function ensureDevInkCodes(db,rewardPolicy=false){
+  // Before midnight only create missing tables and the existing legacy
+  // trigger. The first post-cutover request atomically replaces the trigger.
+  let byPolicy=checks.get(db);
+  if(!byPolicy){byPolicy=new Map();checks.set(db,byPolicy)}
+  if(byPolicy.has(rewardPolicy))return byPolicy.get(rewardPolicy);
+  const statements=[...schema,...(rewardPolicy?rewardSchema:[legacyTrigger])];
   const result=(async()=>{try{
-    for(const sql of schema)await db.prepare(sql).bind().run();
+    // D1 batch is transactional. Sequential mode is used only by the
+    // repository's isolated single-connection SQLite fixtures.
+    if(db.batch)await db.batch(statements.map(sql=>db.prepare(sql).bind()));
+    else for(const sql of statements)await db.prepare(sql).bind().run();
     return true;
-  }catch{checks.delete(db);return false}})();
-  checks.set(db,result);return result;
+  }catch{byPolicy.delete(rewardPolicy);return false}})();
+  byPolicy.set(rewardPolicy,result);return result;
 }
 export const demoBalanceSql=id=>`MAX(0,COALESCE((SELECT SUM(amount) FROM dev_ink_code_redemptions WHERE pass_id=${id}),0)
   -COALESCE((SELECT SUM(amount) FROM dev_ink_code_debits WHERE pass_id=${id}),0))`;
