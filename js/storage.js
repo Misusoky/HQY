@@ -1439,7 +1439,10 @@ const Keepsakes=(()=>{
   function receive(s,it,receipt){
     if(!eligible(it,receipt)||it.count!==1)return;
     const book=s.keepsakeBook??={records:[]};
-    let n=book.records.length+1;while(book.records.some(r=>r.id==='K'+n))n++;const id='K'+n;
+    // 旧档可能保留实物而缺少对应的原账。编号不得挪给新件，也不能改变旧件的归属。
+    let n=book.records.length+1;
+    while(book.records.some(r=>r?.id==='K'+n)||s.inventory?.some(x=>x?.pieceId==='K'+n)||inOtherBag(s,'K'+n,'player'))n++;
+    const id='K'+n;
     it.pieceId=id;
     const {npc,reason,proof,witnesses=[]}=receipt;
     const origin={npc,name:npcLifeName(npc,s),turn:s.turn,date:date(s),reason,proof};

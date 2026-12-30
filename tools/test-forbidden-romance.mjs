@@ -52,10 +52,13 @@ function game(){
       return {id:c.key,who:c.id,say:'我也愿意。',act:c.face?'他朝你点头。':'',step:'talk',you:'yes',he:'yes',
         basis:c.words,reply:'我也愿意。',visit:'none',gift:'none',mail:'none',reveal:'',witness:'',...over};
     }
-    function audit(r){return {...Object.fromEntries(R.audited.map(k=>[k,r[k]])),verdict:'confirmed'}}
+    function audit(r,c={words:r.basis}){
+      const ref=({give:c.item?.name,return:c.back?.id,accept:c.p?.offered,decline:c.p?.offered,retract:c.p?.offered})[r.gift]||'';
+      return {...r,words:c.words,ref,verdict:'confirmed',...(c.itemKey?{selection:c.itemKey}:{})};
+    }
     function send(c,over){
       const r=response(c,over);
-      return R.commit(c,r,audit(r));
+      return R.commit(c,r,audit(r,c));
     }
     function conversation(session,step,extras={},words='这件事，我是愿意的。',item=null){
       const c=R.context(state,session.id,words,'face',session,item);
@@ -664,7 +667,7 @@ test('当前档写入失败回滚原件、记忆和目击，重试一次；仅�
 
 test('一次草稿的并发发送只请求一次；独立复核未通过不推进且不结算笔墨',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id,x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase="EVENT_CHOICE";Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase="EVENT_CHOICE"};Game.bubble=()=>{};UI.updateStatusbar=()=>{};let calls=0,settled=0,accept=false,release;storyInk=()=>({});settleTrialInk=()=>{settled++};callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(!opts.privateLife||!opts.noRetry)throw Error("渠道错误");if(msg.proposal)return JSON.stringify(accept?msg.format:{verdict:"rejected"});await new Promise(r=>release=r);return JSON.stringify({...msg.format,say:"我愿意与你往来。",step:"friend",you:"yes",he:"yes",basis:msg.words,reply:"我愿意"})}');
+  run('const se=open(),id=se.id,x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase="EVENT_CHOICE";Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase="EVENT_CHOICE"};Game.bubble=()=>{};UI.updateStatusbar=()=>{};let calls=0,settled=0,accept=false,release;storyInk=()=>({});settleTrialInk=()=>{settled++};callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(!opts.privateLife||!opts.noRetry)throw Error("渠道错误");if(msg.proposal)return JSON.stringify(accept?{...msg.format,verdict:"confirmed"}:{verdict:"rejected"});await new Promise(r=>release=r);return JSON.stringify({...msg.format,say:"我愿意与你往来。",step:"friend",you:"yes",he:"yes",basis:msg.words,reply:"我愿意"})}');
   const first=run('T.say("可愿相识？")');
   await run('T.say("可愿相识？")');
   assert.equal(run('calls'),1);
@@ -981,7 +984,7 @@ test('六张专属像按个人键登记，缺图用本人姓氏，常规发像�
 
 test('普通试探无需捏造行动凭据，拒绝者由模型明确报告并独立核对',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id;const c=R.context(state,id,"不愿再有私下往来。","face",se);storyInk=()=>null;let mode="probe",calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,say:"我记下了。",step:mode,basis:mode==="refuse"?d.words:"",reply:mode==="refuse"?"我记下了。":"",boundaryBy:mode==="refuse"?"player":"none",you:"yes",he:"yes",reveal:"none",witness:"none"})}');
+  run('const se=open(),id=se.id;const c=R.context(state,id,"不愿再有私下往来。","face",se);storyInk=()=>null;let mode="probe",calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify({...d.format,verdict:"confirmed"});return JSON.stringify({...d.format,say:"我记下了。",step:mode,basis:mode==="refuse"?d.words:"",reply:mode==="refuse"?"我记下了。":"",boundaryBy:mode==="refuse"?"player":"none",you:"yes",he:"yes",reveal:"none",witness:"none"})}');
   assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.confirmed(c,x.r,x.audit))'),true);
   assert.equal(run('calls'),1);
   assert.equal(await run('mode="refuse";M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
@@ -1000,7 +1003,7 @@ test('宗室与宿卫在宫谱妃嫔及皇嗣之后、其他宫人之前',()=>{
 
 test('真实赠物动作与关系阶段分别分类；坏格式可低温纠错，仍需独立核对再交割',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id;state.inventory.push({name:"绣梅荷包",kind:"礼物",count:2,crafted:true});const it=state.inventory.at(-1);const c=R.context(state,id,"这枚绣梅荷包是我送给你的，请收下。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(calls===1)return "回包不完整";if(msg.proposal)return JSON.stringify(msg.format);if(opts.expect!=="dialogueReview"||!msg.choices.includes("give"))throw Error("没有纠错选项");return JSON.stringify({...msg.format,decision:"give",say:"我收下了。",act:"他伸手接过荷包。",basis:msg.words})}');
+  run('const se=open(),id=se.id;state.inventory.push({name:"绣梅荷包",kind:"礼物",count:2,crafted:true});const it=state.inventory.at(-1);const c=R.context(state,id,"这枚绣梅荷包是我送给你的，请收下。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(calls===1)return "回包不完整";if(msg.proposal)return JSON.stringify({...msg.format,verdict:"confirmed"});if(opts.expect!=="dialogueReview"||!msg.choices.includes("give"))throw Error("没有纠错选项");return JSON.stringify({...msg.format,decision:"give",say:"我收下了。",act:"他伸手接过荷包。",basis:msg.words})}');
   assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
   assert.equal(run('calls'),3);
   assert.equal(run('state.inventory.find(i=>i.name==="绣梅荷包").count'),1);
@@ -1019,7 +1022,7 @@ test('递信宫女本人亲历与玩家身份明确，封中原文不进入知�
 test('正式邀帖只由模型回帖决定应允或婉拒，独立核对后每旬只计一帖',async()=>{
   for(const decision of ['agree','decline']){
     const {run}=game();
-    run('const id=linked();while(!R.venue(state,id))next();const c=R.context(state,id,"本旬得空，愿相见吗？","invite");const before=state.energy;storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,decision:"'+decision+'",say:"'+(decision==='agree'?'可以，届时相见。':'这次不便赴约。')+'",basis:d.words})}');
+    run('const id=linked();while(!R.venue(state,id))next();const c=R.context(state,id,"本旬得空，愿相见吗？","invite");const before=state.energy;storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify({...d.format,verdict:"confirmed"});return JSON.stringify({...d.format,decision:"'+decision+'",say:"'+(decision==='agree'?'可以，届时相见。':'这次不便赴约。')+'",basis:d.words})}');
     assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
     assert.equal(run('calls'),2);
     assert.equal(run('before-state.energy'),5);
@@ -1122,7 +1125,7 @@ test('写进邀帖的假设、改口和转述可保持未递状态，不强求�
 test('短句也必须核实模型引用，错引、拼接或缺证不能按整句替换后交割',async()=>{
   for(const value of ['他愿意收下','把给你','',null]){
     const {run}=game();
-    run('const se=open(),id=se.id;state.inventory.push({name:"月白荷包",kind:"礼物",count:1,crafted:true});const it=state.inventory.at(-1),c=R.context(state,id,"我把这枚荷包给你。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify(d.format);return JSON.stringify({...d.format,decision:"give",act:"他接过荷包。",say:"我收下了。",basis:'+JSON.stringify(value)+'})}');
+    run('const se=open(),id=se.id;state.inventory.push({name:"月白荷包",kind:"礼物",count:1,crafted:true});const it=state.inventory.at(-1),c=R.context(state,id,"我把这枚荷包给你。","face",se,it);storyInk=()=>null;let calls=0;callModel=async(_,opts)=>{calls++;const d=JSON.parse(opts.messages.at(-1).content);if(d.proposal)return JSON.stringify({...d.format,verdict:"confirmed"});return JSON.stringify({...d.format,decision:"give",act:"他接过荷包。",say:"我收下了。",basis:'+JSON.stringify(value)+'})}');
     assert.equal(await run('M.turn(c,new AbortController().signal,[])'),false);
     assert.equal(run('state.inventory.includes(it)&&it.count===1'),true);
     assert.equal(run('calls'),2);
@@ -1132,10 +1135,283 @@ test('短句也必须核实模型引用，错引、拼接或缺证不能按整�
 
 test('双方都明确说不时照实记下并在读档后保留，不能抹去另一人的拒绝',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id,c=R.context(state,id,"我们暂且都退一步。","face",se);storyInk=()=>null;callModel=async(_,opts)=>{const d=JSON.parse(opts.messages.at(-1).content);return JSON.stringify(d.proposal?d.format:{...d.format,step:"refuse",you:"no",he:"no",boundaryBy:"player",say:"我也不愿再进一步。",reply:"我也不愿再进一步。",basis:d.words})}');
+  run('const se=open(),id=se.id,c=R.context(state,id,"我们暂且都退一步。","face",se);storyInk=()=>null;callModel=async(_,opts)=>{const d=JSON.parse(opts.messages.at(-1).content);return JSON.stringify(d.proposal?{...d.format,verdict:"confirmed"}:{...d.format,step:"refuse",you:"no",he:"no",boundaryBy:"player",say:"我也不愿再进一步。",reply:"我也不愿再进一步。",basis:d.words})}');
   assert.equal(await run('M.turn(c,new AbortController().signal,[]).then(x=>R.commit(c,x.r,x.audit))'),true);
   assert.equal(run('se.p.boundary.by'),'both');
   run('load()');
   assert.equal(run('R.person(state,id).boundary.by'),'both');
   assert.match(run('T.detail(id)'),/你们都已表明界限/);
+});
+
+// 走生成、独立复核、验收及读档的完整链路。每种意愿由离线回包明确给出。
+for(const place of ['qushui','gate']){
+  test((place==='gate'?'侍卫':'王爷')+' 从相熟到互许，再分轮提赠、实收、赠出与退还。每笔交割仅一件，不借旧情代答',async()=>{
+    const {run,result}=game();
+    run(`let se=open('`+place+`'),id=se.id;
+      const calls=[],reviewed=[];
+      storyInk=()=>null;
+      let action;
+      callModel=async(_,opts)=>{
+        const input=JSON.parse(opts.messages.at(-1).content);
+        calls.push(input);
+        if(input.proposal){reviewed.push(input);return JSON.stringify({...input.format,verdict:'confirmed'})}
+        const {words,format}=input;
+        if(input.choices)return JSON.stringify({...format,basis:words,...action});
+        return JSON.stringify({...format,basis:words,reply:action.say,...action});
+      };
+      const sendTurn=async(words,over,item)=>{
+        action=over;
+        const c=R.context(state,id,words,'face',se,item);
+        const reply=await M.turn(c,new AbortController().signal,[]);
+        if(!reply)return false;
+        const {r,audit}=reply;
+        return R.commit(c,r,audit)&&!R.commit(c,r,audit);
+      };
+      const reload=()=>{load();load();se=meetAgain(id)};
+      const both={you:'yes',he:'yes'};
+      const count=state.inventory.length;
+      const token=R.cast[id].keepsake;
+      const held=()=>state.inventory.filter(it=>it.name===token);`);
+    assert.equal(run('se.p.role'),place==='gate'?'guard':'prince');
+    assert.ok(await run("sendTurn('愿以后与你以朋友相待。',{...both,step:'friend',say:'我也愿与你做朋友。'})"));
+    assert.equal(run('se.p.stage'),'friend');
+    run('reload()');
+    assert.ok(await run("sendTurn('我对你有意，你不必现在答我。',{step:'you',you:'yes',he:'unclear',say:'容我认真想一想。'})"));
+    assert.equal(run('se.p.stage'),'you');
+    assert.ok(await run("sendTurn('我仍愿与你相知。',{...both,step:'mutual',say:'我也心悦你。'})"));
+    assert.ok(await run("sendTurn('只在彼此面前以恋人相待，你愿意吗？',{...both,step:'secret',say:'我愿守着这份私情。'})"));
+    assert.equal(run('se.p.stage'),'secret');
+    assert.ok(await run("sendTurn('可愿谈谈手中那一件？',{gift:'offer',he:'yes',say:'想将这件'+token+'赠给你，你可愿收？'})"));
+    assert.equal(run('held().length'),0);
+    run(`const offered=se.p.offered;
+      for(let n=0;n<12;n++)conversation(se,'talk',{say:'我记下了。',reply:'我记下了。',act:''},'这一回闲谈第'+n+'句。');
+      reload()`);
+    assert.equal(run('se.p.offered'),run('offered'));
+    const prompt=result("JSON.parse(M.messages(R.context(state,id,'你说的是何物？','face',se))[1].content)");
+    assert.equal(prompt.pendingGift.source,run('offered'));
+    assert.equal(prompt.pendingGift.name,run('token'));
+    assert.ok(prompt.past.some(x=>x.key===prompt.pendingGift.source&&x.gift==='offer'&&x.say.includes(prompt.pendingGift.name)));
+    assert.ok(await run("sendTurn('我愿意收，先放在你那里。',{...both,say:'先由我收好。'})"));
+    assert.equal(run('se.p.offered'),run('offered'));
+    assert.equal(run('held().length'),0);
+    assert.ok(await run("sendTurn('现在请交给我吧，我收下了。',{...both,gift:'accept',say:'交给你了。',act:'他将'+token+'交到你手中。'})"));
+    assert.equal(run('held().length'),1);
+    assert.equal(run('se.p.offered'),undefined);
+    assert.equal(run('held()[0].pieceId'),run('se.p.token'));
+    assert.equal(run("reviewed.at(-1).context.pendingGift.source"),run('offered'));
+    run(`const bag={name:'梅花香囊',kind:'礼物',crafted:true,count:2};state.inventory.push(bag);`);
+    assert.ok(await run("sendTurn('原想送你，现在先给你瞧瞧。',{decision:'show',say:'我看清针脚了。',act:'他低头看了看。'},bag)"));
+    assert.equal(run('bag.count'),2);
+    assert.ok(await run("sendTurn('这只香囊给你。',{decision:'refuse',say:'这次恕我不能收。'},bag)"));
+    assert.equal(run('bag.count'),2);
+    assert.equal(run('se.p.boundary'),undefined);
+    assert.ok(await run("sendTurn('我再问一次，你愿收吗？',{decision:'give',say:'这回我愿意收下。',act:'他从你手里接过香囊。'},bag)"));
+    assert.equal(run('bag.count'),1);
+    run("const piece=se.p.memories.at(-1).piece;reload()");
+    assert.ok(await run("sendTurn('请把我送的梅花香囊还给我。',{...both,gift:'return',say:'物归原主。',act:'他把那只香囊递还给你。'})"));
+    assert.equal(run('se.p.stage'),'secret');
+    assert.equal(run("reviewed.at(-1).context.returning"),'梅花香囊');
+    assert.equal(run("calls.filter(d=>d.choices).every(d=>!Object.hasOwn(d.context,'words'))"),true);
+    run('load();load()');
+    assert.deepEqual(result('R.person(state,id).memories.filter(m=>m.gift!=="none").map(m=>m.gift)'),['offer','accept','show','refuse','give','return']);
+    assert.deepEqual(result('state.keepsakeBook.records.find(x=>x.id===piece).events.map(x=>x.kind)'),['交付','退回']);
+    assert.equal(run('state.inventory.filter(it=>it.pieceId===piece).length'),1);
+    assert.equal(run('held().length'),1);
+    assert.equal(run('reviewed.length'),10);
+    assert.equal(run('calls.length'),21);
+  });
+}
+
+test('婉拒与赠主改口只结束这一笔提议，未交割不能凭旧答复收物或撤销情意',()=>{
+  for(const [gift,you,he] of [['decline','no','unclear'],['retract','unclear','no']]){
+    const {run}=game();
+    run("let se=tender(),id=se.id;const count=state.inventory.length;conversation(se,'talk',{gift:'offer',you:'unclear'})");
+    assert.equal(run("conversation(se,'talk',"+JSON.stringify({gift,you,he})+")"),true,gift);
+    assert.equal(run('se.p.offered'),undefined);
+    assert.equal(run('se.p.boundary'),undefined);
+    assert.equal(run('se.p.stage'),'secret');
+    run('load();load();se=meetAgain(id)');
+    assert.equal(run('se.p.memories.at(-1).gift'),gift);
+    assert.equal(run('conversation(se,"talk",{gift:"accept"})'),false);
+    assert.equal(run('state.inventory.length'),run('count'));
+  }
+});
+
+test('慢回包不认换过的提议、已经更名的退回原件、伪造交付凭证或冒领同名物',()=>{
+  for(const edit of ['se.p.offered="fr-900"','se.p.memories.at(-1).say="我不想送了。"','se.p.memories.pop()']){
+    const {run}=game();
+    run(`const se=tender(),id=se.id,cnt=state.inventory.length;
+      conversation(se,'talk',{gift:'offer',you:'unclear'});
+      const c=R.context(state,id,'我收下了。','face',se);`+edit);
+    assert.equal(run('send(c,{gift:"accept"})'),false,edit);
+    assert.equal(run('state.inventory.length'),run('cnt'));
+  }
+  for(const edit of ['rec.item.name="别的东西"','rec.events[0].proof.receipt="fr-9999"','rec.item={...rec.item,src:"替代品"}',
+    'rec.item.pieceId="仿件"','se.p.memories.at(-1).piece=""']){
+    const {run}=game();
+    run(`const se=tender(),id=se.id,it={name:'旧香囊',kind:'礼物',count:1,crafted:true};
+      state.inventory.push(it);
+      conversation(se,'talk',{gift:'give'},'这个送给你。',it);
+      const rec=state.keepsakeBook.records.at(-1),c=R.context(state,id,'请把它还给我。','face',se);
+      `+edit);
+    assert.equal(run('send(c,{gift:"return"})'),false,edit);
+    assert.equal(run('state.inventory.some(x=>x.pieceId===rec.id)'),false,edit);
+    assert.equal(run('rec.owner'),run('id'));
+  }
+});
+
+test('独立核对后不能换原话、交接动作或引句，旧版有效凭据重读仍可承接',async()=>{
+  const {run}=game();
+  run(`const se=open(),id=se.id,it={name:'兰囊',kind:'礼物',count:2,crafted:true};
+    state.inventory.push(it);
+    const c=R.context(state,id,'这件兰囊请收下。','face',se,it);
+    storyInk=()=>null;
+    callModel=async(_,opts)=>{
+      const msg=JSON.parse(opts.messages.at(-1).content);
+      return JSON.stringify(msg.proposal?{...msg.format,verdict:"confirmed"}:{...msg.format,decision:'give',say:'我愿收下。',act:'他接过兰囊。',basis:'请收下。'});
+    };let approved;`);
+  await run('M.turn(c,new AbortController().signal,[]).then(x=>approved=x)');
+  for(const edit of ['act:"他没有接。"','say:"原来如此。我愿收下。"','basis:"这件兰囊"','reply:"愿收下"']){
+    assert.equal(run('R.commit(c,{...approved.r,'+edit+'},approved.audit)'),false,edit);
+  }
+  assert.equal(run('R.commit({...c,words:"我没说请收下。"},approved.r,approved.audit)'),false);
+  assert.equal(run('it.count'),2);
+  assert.ok(run('R.commit(c,approved.r,approved.audit)'));
+  run(`const last=se.p.memories.at(-1);
+    const ok=structured(state);
+    last.act='他推还给你。';load()`);
+  assert.equal(run("R.person(state,id).memories.some(x=>x.gift==='give')"),false);
+  run(`state=ok;
+    const row=R.person(state,id).memories.at(-1);
+    row.review=Object.fromEntries(['id','who','step','you','he','visit','gift','mail','reveal','witness','verdict'].map(k=>[k,row.review[k]]));
+    load();load()`);
+  assert.equal(run("R.person(state,id).memories.at(-1).gift"),'give');
+});
+
+test('旧档原账遗失的两件物品各有持有人，新收与新赠不能占用原件编号',()=>{
+  for(const gift of ['give','accept']){
+    const {run,result}=game();
+    run(`const se=open(),id=se.id;
+      state.keepsakeBook={records:[]};
+      state.inventory.push({name:'旧件一',pieceId:'K1',count:1});
+      state.npcs[courier].inventory=[{name:'旧件二',pieceId:'K2',count:1}];
+      const item={name:'手缝针囊',kind:'礼物',count:2,crafted:true};
+      state.inventory.push(item);`);
+    if(gift==='accept'){
+      assert.ok(run('conversation(se,"talk",{gift:"offer",you:"unclear"})'));
+      assert.ok(run('conversation(se,"talk",{gift:"accept"})'));
+    }else{
+      assert.ok(run('conversation(se,"talk",{gift:"give"},"我把这件送给你。",item)'));
+      assert.equal(run('item.count'),1);
+      assert.ok(run('conversation(se,"talk",{gift:"return"})'));
+    }
+    assert.equal(run('se.p.memories.at(-1).piece'),'K3');
+    assert.equal(run("state.keepsakeBook.records.length"),1);
+    run('load();load()');
+    assert.deepEqual(result('state.inventory.filter(x=>x.pieceId).map(x=>x.pieceId)'),['K1','K3']);
+    assert.equal(run('state.npcs[courier].inventory[0].pieceId'),'K2');
+    assert.equal(run('state.inventory.find(x=>x.pieceId==="K1").name'),'旧件一');
+  }
+});
+
+test('重读归还必须有前一笔实交和同一原件，不可把断链的行事写成亲历',()=>{
+  for(const edit of ['se.p.memories.shift()','rec.events.shift()','rec.item.pieceId="K999"','se.p.memories[0].review.verdict="rejected"']){
+    const {run}=game();
+    run(`const se=open(),id=se.id,it={name:'素绢扇',kind:'礼物',count:1,crafted:true};
+      state.inventory.push(it);
+      conversation(se,'talk',{gift:'give'},'是我送你的。',it);
+      const rec=state.keepsakeBook.records.at(-1);
+      conversation(se,'talk',{gift:'return'},'请还我原物。');`);
+    assert.equal(run('se.p.memories.length'),2);
+    run(edit+';load();load()');
+    assert.equal(run('R.person(state,id).memories.some(m=>m.gift==="return")'),false,edit);
+    assert.equal(run('state.inventory.filter(x=>x.pieceId===rec.id).length'),1,edit);
+  }
+});
+
+test('核收方照抄空模板没有表态，不能替双方同意。换人或撤议后不再发起纠正',async()=>{
+  for(const late of [false,true]){
+    const {run}=game();
+    run(`const se=open(),id=se.id,c=R.context(state,id,'我们做朋友吧。','face',se);let calls=0;
+      storyInk=()=>null;callModel=async(_,opts)=>{
+        calls++;const d=JSON.parse(opts.messages.at(-1).content);
+        if(d.proposal)return JSON.stringify(d.format);
+        if(`+late+`){se.p.away=true;return JSON.stringify({...d.format,who:'别的人'});}
+        return JSON.stringify({...d.format,step:'friend',say:'我愿意。',you:'yes',he:'yes',basis:d.words,reply:'我愿意。'});
+      };`);
+    assert.equal(await run('M.turn(c,new AbortController().signal,[])'),false);
+    assert.equal(run('calls'),late?1:2);
+    assert.equal(run('se.p.stage'),'known');
+    assert.equal(run('state.romance.seq'),0);
+  }
+});
+
+test('重逢只带真实赠还状态。提议跨过闲谈窗口仍未交付，收回后不再带入',()=>{
+  const {run,result}=game();
+  run(`let se=open();const id=se.id;
+    conversation(se,'talk',{gift:'offer',you:'unclear',say:'你愿意收这件么？',reply:'你愿意收这件么？'});
+    const source=se.p.offered;
+    const again=()=>{
+      for(let i=0;i<12;i++)conversation(se,'talk');
+      load();let place='';
+      do{next();place=['garden','qushui','gate','polo'].find(k=>R.assignment(state,id,k))}while(!place);
+      const prompt=JSON.parse(M.openingMessages(R.openingContext(state,id,place))[1].content);
+      se=open(place,id);
+      return prompt;
+    };
+    const first=again()`);
+  assert.deepEqual(result('first.pendingGift'),{source:run('source'),name:run('R.cast[id].keepsake')});
+  assert.equal(run("first.past.find(m=>m.key===source).gift"),'offer');
+  assert.equal(run("first.past.find(m=>m.key===source).say"),'你愿意收这件么？');
+  assert.equal(run('se.p.token'),undefined);
+  assert.ok(run('conversation(se,"talk",{gift:"retract",he:"no",you:"unclear"})'));
+  assert.equal(run('again().pendingGift'),undefined);
+});
+
+test('原件转手早于最近十轮，他仍知道哪一笔是实收，后来的展示和拒收均不挤掉交割原话',()=>{
+  const {run,result}=game();
+  run(`let se=open(),id=se.id;
+    const it={name:'旧香囊',kind:'礼物',count:2,crafted:true};
+    state.inventory.push(it);
+    conversation(se,'talk',{gift:'give',act:'他接过旧香囊。'},'这一只赠你。',it);
+    const source=se.p.memories.at(-1).key;
+    for(let n=0;n<7;n++)conversation(se,'talk',n%2?{gift:'show',act:'他看了一眼。'}:
+      {gift:'refuse',he:'no',say:'不敢再收。',reply:'不敢再收。'},n%2?'另一只先给你看。':'这一只也送给你。',it);
+    for(let n=0;n<12;n++)conversation(se,'talk');
+    load();se=meetAgain(id);
+    const c=R.context(state,id,'先前给你的那只可还在？','face',se);
+    const msg=JSON.parse(M.messages(c)[1].content);
+    const review=JSON.parse(M.review(c,response(c,{gift:'return'}))[1].content).context`);
+  for(const name of ['msg','review']){
+    const value=result(name);
+    assert.equal(value.returning,'旧香囊');
+    assert.equal(value.returnSource,run('source'));
+    const original=value.past.filter(m=>m.key===value.returnSource);
+    assert.equal(original.length,1);
+    assert.equal(original[0].words,'这一只赠你。');
+    assert.equal(original[0].act,'他接过旧香囊。');
+    assert.equal(original[0].gift,'give');
+    assert.deepEqual(value.past.slice(-10).map(m=>m.step),Array(10).fill('talk'));
+  }
+});
+
+test('核过的赠礼不能拿同一复核换成闲谈，换成同名另一件也须重问',async()=>{
+  const {run}=game();
+  run(`const se=open(),id=se.id,a={name:'梅囊',kind:'礼物',count:2,crafted:true,note:'亲手所制'},b={...a,note:'宫市购入'};
+    state.inventory.push(a,b);
+    const select=it=>R.context(state,id,'这一只给你。','face',se,it);
+    const c=select(a);let ok;
+    storyInk=()=>null;
+    callModel=async(_,opts)=>{
+      const msg=JSON.parse(opts.messages.at(-1).content);
+      return JSON.stringify(msg.proposal?{...msg.format,verdict:'confirmed'}:{...msg.format,decision:'give',say:'我收下了。',act:'他接过梅囊。',basis:msg.words});
+    }`);
+  await run('M.turn(c,new AbortController().signal,[]).then(v=>ok=v)');
+  assert.equal(run("R.commit(c,{...ok.r,gift:'none'},ok.audit)"),false);
+  assert.equal(run("R.commit(select(b),ok.r,ok.audit)"),false);
+  assert.equal(run('a.count===2&&b.count===2&&!se.p.memories.length'),true);
+  assert.equal(run('R.commit(c,ok.r,ok.audit)'),true);
+  assert.equal(run('a.count===1&&b.count===2'),true);
+  assert.equal(run("Object.hasOwn(se.p.memories.at(-1).review,'selection')"),false);
+  assert.equal(run("load();R.person(state,id).memories.at(-1).gift"),'give');
 });

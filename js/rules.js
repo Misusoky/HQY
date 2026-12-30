@@ -4497,25 +4497,26 @@ function courtLetterHeld(row){
     Number.isSafeInteger(item.turn)&&typeof item.quote==='string'&&!!item.quote.trim();
 }
 function intelWitnessLine(witness,v,step,type,after=0){
-  if(!Number.isSafeInteger(v?.n)||v.n<=after||typeof v.text!=='string'||!v.text.trim())return null;
+  if(!Number.isSafeInteger(v?.n)||v.n<=after||typeof v.text!=='string'||!v.text.trim()||
+    sceneUnverified(v)||v.who!=null&&v.who!==step.who)return null;
   const line=witness?.[v.n-1];
-  if(!line||line.type!==type||line.who!==step.who||line.rumor||line.unverified||line.text!==v.text.trim())return null;
+  if(!line||line.type!==type||line.who!==step.who||sceneUnverified(line)||line.text!==v.text.trim())return null;
   return line;
 }
 function courtIntelAssessment(row,step,verdict,witness,{prior=0,choice=''}={}){
   if(!courtIntelBasis(row)||row.archived||step?.who===row.suspect||!row.steps.includes(step)||
-      verdict?.caseId!==row.id||verdict.stepId!==step.id||verdict.who!==step.who||
+      verdict?.caseId!==row.id||verdict.stepId!==step.id||verdict.who!==step.who||sceneUnverified(verdict)||
       !Array.isArray(witness)||!Number.isSafeInteger(prior)||prior<0||prior>=witness.length)return null;
   const {status,lines,letter,concern}=verdict;
   const result={status,excerpts:[]},held=courtLetterHeld(row);
   if(letter!=null){
-    if(step.id!=='letter'||step.type!=='act'||verdict.rumor||verdict.unverified||letter.rumor||letter.unverified||letter.stage!=='done'||letter.accepted!==true||letter.effective!==true||
+    if(step.id!=='letter'||step.type!=='act'||letter.stage!=='done'||letter.accepted!==true||letter.effective!==true||
       letter.item!=='letter'||letter.from!==(held?'player':step.who)||letter.to!==(held?step.who:'player')||
       (held&&(!choice||letter.request!==choice))||!intelWitnessLine(witness,letter,step,'act',prior))return null;
     result.letter={to:letter.to,from:letter.from,turn:state.turn,quote:letter.text};
   }
   if(concern!=null){
-    if(!step.reserve||!['addressed','declined','raised'].includes(concern.stage))return null;
+    if(!step.reserve||sceneUnverified(concern)||!['addressed','declined','raised'].includes(concern.stage))return null;
     if(concern.stage==='raised'){
       if(!intelWitnessLine(witness,concern,step,'say',prior)||row.concerns?.[step.id])return null;
       result.concern={stage:'raised',quote:concern.text};
@@ -4527,7 +4528,7 @@ function courtIntelAssessment(row,step,verdict,witness,{prior=0,choice=''}={}){
   if(!Array.isArray(lines))return null;
   if(status==='open')return lines.length?null:result;
   if(!currentCourtIntel(row,step)||!['partial','confirmed'].includes(status)||!lines.length||lines.length>4||
-      verdict.source!==(step.type==='act'?'document':'firsthand')||verdict.rumor||verdict.unverified)return null;
+      verdict.source!==(step.type==='act'?'document':'firsthand'))return null;
   if(step.type==='act'&&!held&&result.letter?.to!=='player')return null;
   const seen=new Set();
   for(const v of lines){
@@ -8609,7 +8610,8 @@ function caseParticipant(s,sc,id){
   const parties=[sc.who,sc.insider,sc.response?.source?.origin,sc.response?.ally,sc.receipt?.ally,sc.supply?.coSigner,
     ...(sc.response?.aid||[]).filter(a=>a?.points>0).map(a=>a.id||a.name)];
   if(!sc.who)parties.push(sc.receipt?.accuser);
-  return parties.some(w=>sameSchemeActor(s,id,w));
+  // 未具名的内务府管事没有名册键，仍须按同一职名回避。
+  return parties.some(w=>id===w||sameSchemeActor(s,id,w));
 }
 function supplyHoldText(s){
   return s.palaceOffice?'暂扣你的份例和查账权':'暂扣你的份例';
@@ -8707,13 +8709,45 @@ const SUPPLY_HEARING_ROUTES=Object.freeze({
     options:['请先对验领用簿与副册，证实绸缎不曾由我领走；再把经手人的签证与传令存根逐一对上签押，按案追究授意者。','不要让经手人先认错了事。请把签证和传令存根摆在一处，当众问清他奉谁的令、在哪一步改了领用簿。']
   }
 });
+function supplyProof(sc,now){
+  const c=sc.supply,ledger=c.ledger===true,witness=ledger&&c.witness===true;
+  const order=witness&&c.order===true&&(c.orderDue==null||Number.isSafeInteger(c.orderDue)&&c.orderDue<=now);
+  return {ledger,witness,order};
+}
 function supplyHearingRoute(sc,action,now,turn){
-  if(!Object.hasOwn(SUPPLY_HEARING_ROUTES,action)||!sc?.supply||sc.done||sc.clueAt>now)return null;
-  const c=sc.supply;
-  if(!c.ledger||!supplyCaseProgress(sc,now).hearing||c.hearingAttemptTurn===turn)return null;
-  if(action!=='clear'&&!c.witness)return null;
-  if(action==='expose'&&!c.order)return null;
-  return SUPPLY_HEARING_ROUTES[action];
+  if(!Object.hasOwn(SUPPLY_HEARING_ROUTES,action)||!sc?.supply||sc.done||sc.clueAt>now||sc.supply.disposition||
+    !(sc.fireAt<=now)||sc.supply.hearingAttemptTurn===turn)return null;
+  const proof=supplyProof(sc,now);
+  return supplyHearingEvidence(action).every(key=>proof[key])?SUPPLY_HEARING_ROUTES[action]:null;
+}
+function unlistedSupplyOfficer(s){
+  const title='内务府管事';
+  return !Object.hasOwn(s.npcs||{},title)&&!Object.values(s.npcs||{}).some(n=>n?.name===title||n?.realName===title)?title:'';
+}
+// 只认本场打开的那一卷。案情和取证进度不从对白摘要、旧草稿或回包反推。
+const hearingCases=new WeakMap();
+function supplyHearingCase(s,h){
+  if(!h?.id)return null;
+  const rows=s.schemes?.filter(sc=>sc?.id===h.id),original=hearingCases.get(h);
+  if(rows?.length!==1||original&&(original.sc!==rows[0]||original.host!==h.host||original.action!==h.action||
+    original.actor!==s.npcs?.[h.host]))return null;
+  return rows[0];
+}
+function supplyHearingView(s,ctx){
+  const h=ctx?.supplyHearing,sc=supplyHearingCase(s,h);
+  if(!sc||!h.host||!ctx.who||ctx.wantWho||ctx.departed?.includes(ctx.who)||sc.supply?.disposition)return null;
+  const now=xunSerial(s.time||{}),route=supplyHearingRoute(sc,h.action,now,s.turn||0);
+  const host=courtNpcKey(s,h.host)||(h.host===unlistedSupplyOfficer(s)?h.host:'');
+  if(!route||!host||host!==ctx.who&&!sameSchemeActor(s,host,ctx.who)||caseParticipant(s,sc,host)||
+    !mlFanActiveOf(s,host,s.npcs?.[host]))return null;
+  const c=supplyProof(sc,now);
+  const proof=['已核副册：库房副册的押记与领用簿对不上',c.witness?'经手人核过副册，已签字作证':'',
+    c.order?'传令存根：签押与证词相合，指向'+npcLifeName(sc.who,s)+'授意':''].filter(Boolean).join('；');
+  return {场景:'份例案对证',主持人:host,听者职责:'主持对证、核验凭据并听取你的请求',
+    告发方:'提出冒领指控的一方，只有该方能答应撤告。主持人不能代为承诺。',
+    证人:c.witness?'经手人已签字，只证实核过的经手环节。':'未得经手人的签证，不能引用其口供。',
+    路线:({clear:'自辩',peace:'私下对质',expose:'当众举证'})[h.action],所求:route.goal,已核凭据:proof,
+    证据范围:c.order?'存根已验，须把授意与冒领相联。':'授意者尚待核实，猜测和待验材料不能作凭据。'};
 }
 function supplyHearingTranscript(lines){
   let seq=0;
@@ -8727,7 +8761,7 @@ function supplyHearingEvidence(action){
   return action==='clear'?['ledger']:action==='peace'?['ledger','witness']:action==='expose'?['ledger','witness','order']:[];
 }
 function supplyHearingVerdict(value,lines,h){
-  if(!h||!value||value.caseId!==h.id||value.action!==h.action||typeof value.reason!=='string'||
+  if(!h||!value||sceneUnverified(value)||value.caseId!==h.id||value.action!==h.action||typeof value.reason!=='string'||
     !value.reason.trim()||!lines.length||!supplyHearingEvidence(h.action).length)return null;
   const reason=filterText(value.reason).trim().slice(0,85);
   if(!reason)return null;
@@ -8737,7 +8771,7 @@ function supplyHearingVerdict(value,lines,h){
   const required=supplyHearingEvidence(h.action),seen=new Set();
   for(const e of value.evidence){
     const i=dialogueIndex(e?.line);
-    if(!required.includes(e?.kind)||!lines[i]||e.line!=='L'+(i+1)||e.applied!==true||
+    if(!required.includes(e?.kind)||sceneUnverified(e)||!lines[i]||e.line!=='L'+(i+1)||e.applied!==true||
       e.quote!=null&&e.quote!==lines[i])return null;
     seen.add(e.kind);
   }
@@ -11840,9 +11874,13 @@ function storyAudienceAllows(s,ids,who){
   if(!Array.isArray(ids))return true;
   return !!who&&(ids.includes(who)||isEmperorInSave(s,who)&&ids.some(id=>isEmperorInSave(s,id)));
 }
+function npcFactUnverified(row){
+  return sceneUnverified(row)||!!row?.doubt||row?.proof===false;
+}
 function biographyKnownTo(s,rows,who){
   if(!Array.isArray(rows))return [];
-  return rows.filter(b=>b&&!b.doubt&&!['传闻','听说'].includes(b.src)&&storyAudienceAllows(s,b.knownTo,who));
+  return rows.filter(b=>b&&!npcFactUnverified(b)&&!['传闻','听说'].includes(b.src)&&!['传闻','听说'].includes(b.source)&&
+    (b.turn==null||Number.isSafeInteger(b.turn)&&b.turn>=0&&b.turn<=s.turn)&&storyAudienceAllows(s,b.knownTo,who));
 }
 function storyRecordKnown(s,row,who){
   if(!row||!storyAudienceAllows(s,row.knownTo,who)||retiredHeqinRecord(s,row))return false;
@@ -13979,12 +14017,19 @@ function npcLifePregnancyTick(){
     npcLifeIssue(id,'皇嗣',npcLifeName(id)+'平安诞下'+gender+name+'。',name);
   }
 }
+// 同一份时序供知情判断、接话和拟稿使用。传闻可以供玩家问起，不能据此断定本人做过。
+function npcActivityRows(s,person){
+  const now=s.time?xunSerial(s.time):Infinity;
+  return Object.entries(person?.activityByXun||{}).filter(([n,rows])=>
+    Number.isSafeInteger(Number(n))&&Number(n)>=0&&Number(n)<=now&&Array.isArray(rows))
+    .sort(([a],[b])=>Number(b)-Number(a)).flatMap(([,rows])=>rows.slice().reverse())
+    .filter(r=>r&&NPC_ACTIVITY_SOURCES.includes(r.source)&&typeof r.text==='string'&&r.text);
+}
 function playerKnowsNpcFact(id,fact,s=state){
   const key=timelineTextKey(fact);
   if(!key)return false;
-  const n=s?.npcs?.[id],rows=Object.values(n?.activityByXun||{}).flatMap(list=>Array.isArray(list)?list:[]);
-  return rows.some(r=>NPC_ACTIVITY_SOURCES.includes(r?.source)&&timelineTextKey(r.text).includes(key))||
-    (s?.recentConfirmedFacts||[]).some(text=>timelineTextKey(text).includes(key));
+  return npcActivityRows(s,s.npcs?.[id]).some(r=>r.source!=='传闻'&&!npcFactUnverified(r)&&timelineTextKey(r.text)===key)||
+    (s?.recentConfirmedFacts||[]).some(text=>timelineTextKey(text)===key);
 }
 function ordinaryVisitNews(s,id){
   if(!s||!id||!['familiar','close','ally'].includes(relTier(id,s).key))return false;
@@ -14021,12 +14066,12 @@ function npcLifeMeeting(id,recall=null){
   npcLifeMeetings.set(m,{owner:state,turn:state.turn,person:npcLifeSnapshot(id)});
   return m;
 }
-function npcDisclosureBrief(id,recall=null){
-  const ledger=state.npcs?.[id]?.activityByXun;
+function npcDisclosureBrief(id,recall=null,inScene=false){
   const refusals=(state.dialogueReceipts||[]).filter(r=>r.kind==='stance'&&r.npc===id&&r.actorName===PalaceBonds.identity(state,id)&&state.turn-r.turn<=12).slice(-3);
-  const known=Object.entries(ledger||{}).sort(([a],[b])=>Number(b)-Number(a)).slice(0,3)
-    .flatMap(([,rows])=>Array.isArray(rows)?rows.filter(x=>x?.source==='亲见'&&!x.storyKey&&(!recall||recall.keep(x))).map(x=>x.text):[]).slice(0,3);
-  return (known.length?`\n【已听过的近况】${known.join('；')}。除非玩家追问，不要再当作新消息重讲。`:'')+
+  const known=npcActivityRows(state,state.npcs?.[id]).filter(x=>x.source==='亲见'&&!x.storyKey&&
+    !npcFactUnverified(x)&&storyAudienceAllows(state,x.knownTo,id)&&(!recall||recall.keep(x))).slice(0,3).map(x=>x.text);
+  const heard=inScene?'visibleActivity 中的亲见条目':known.join('；');
+  return (known.length?`\n【已听过的近况】${heard}。除非玩家追问，不要再当作新消息重讲。`:'')+
     (refusals.length?'\n【玩家已当面作答】'+JSON.stringify(refusals.map(r=>({旬:r.turn,所问:r.subject,答复:r.decision})))+
       '。本人已听到拒绝，不重启同一站队询问；有真正新事由才可另行相见，不能自行替玩家改口、调停或许诺。':'')+
     '\n只在本人亲口说出具体见闻时按近况入册规则写 scene.npcActivity。';
@@ -14301,16 +14346,14 @@ function saveNpcActivity(archive,serial,text,source){
   log[serial]=[...row,{text:summary,source}];
   return true;
 }
-function sceneReplyArchive(s,who,recall=null){
+function sceneReplyArchive(s,who,recall=null,forActor=false){
   const target=/^(?:皇帝|帝|陛下)$/.test(who)?s?.emperor:s?.npcs?.[who];
   if(!target||target.known===false)return [];
   const layout=layoutResultRows(s).filter(r=>(r.judge||r.target)===who&&(!recall||s.turn===r.turn||recall.mentions([r.goal,r.leverage]))).slice(-2).reverse().map(r=>({source:'亲见',text:r.summary.slice(0,80)}));
-  const now=s.time?xunSerial(s.time):Infinity;
-  const rows=Object.entries(target.activityByXun||{}).filter(([n,row])=>Number(n)<=now&&Array.isArray(row))
-    .sort(([a],[b])=>Number(b)-Number(a)).flatMap(([,row])=>row.slice().reverse());
-  // 暗流里的私话只随许可的经手人提示发出，不能随全员的可见近况转给别宫。
-  return [...layout,...rows.filter(x=>x&&(!recall||recall.keep(x))&&(!x.storyKey||x.source==='宫中公报')&&NPC_ACTIVITY_SOURCES.includes(x.source)&&x.text).slice(0,6)
-    .map(x=>({source:x.source,text:String(x.text).slice(0,80)}))].slice(0,6);
+  // 主控可以知道传闻或眼线消息，对话人不能凭这份消息获得他人私下的见闻。
+  const rows=npcActivityRows(s,target).filter(x=>(!recall||recall.keep(x))&&(!x.storyKey||x.source==='宫中公报')&&
+    (!forActor||!['传闻','眼线'].includes(x.source)&&!npcFactUnverified(x)&&storyAudienceAllows(s,x.knownTo,who)));
+  return [...layout,...rows.slice(0,6).map(x=>({source:x.source,text:x.text.slice(0,80)}))].slice(0,6);
 }
 // 锦囊与互动入口共用这份只读判断。案卷只摘主控已经看到的部分，不带底本、暗账或预定结果。
 function strategyScene(s,ctx,visitor){
@@ -14324,17 +14367,12 @@ function strategyScene(s,ctx,visitor){
       手中材料:intrigue.fact,来源:intrigue.forgery?'主控伪造，不是真凭实据':item?.discoverySource||(intrigue.level?'已核实的证据':'尚未当众查实的见闻'),
       旁证题名:leverageEvidenceRows(intrigue).map(e=>e.title),上次交涉:item?.note};
   }
-  if(hearing){
-    const sc=s.schemes?.find(x=>x.id===hearing.id);
-    if(!supplyHearingRoute(sc,hearing.action,xunSerial(s.time||{}),s.turn||0)||
-      hearing.host&&!sameSchemeActor(s,hearing.host,ctx.who)||caseParticipant(s,sc,ctx.who)||
-      !mlFanActiveOf(s,ctx.who,s.npcs?.[ctx.who]))return null;
-    return {场景:'份例案对证',听者职责:'主持对证、核验凭据并听取你的请求',所求:hearing.goal,已核凭据:hearing.proof,证据范围:'只据已核凭据辨明本案，未取到的证词与授意者均待核实'};
-  }
+  if(hearing)return supplyHearingView(s,ctx);
   if(investigation){
     const row=courtIntelById(investigation.id,s);
-    if(!courtIntelShape(row)||row.source==='spy'||row.closed||row.archived||row.found.includes(investigation.stepId))return null;
-    const step=courtIntelInquiry(row,row.steps.find(x=>x.id===investigation.stepId),s);
+    const original=row?.steps?.find?.(x=>x?.id===investigation.stepId);
+    if(!original||row.source==='spy'||!currentCourtIntel(row,original,s))return null;
+    const step=courtIntelInquiry(row,original,s);
     if(!step||step.who!==ctx.who)return null;
     return {场景:'追查问证',听者职责:'可能了解线索的证人，提供自己所知的经过',待核情报:row.report,眼前线索:step.lead,原信已到手未读:courtLetterHeld(row)&&!row.found.includes('letter'),
       此人已说:row.partialWitness?.[step.id]===ctx.who?row.partial?.[step.id]:undefined,
@@ -18903,7 +18941,7 @@ function sceneEarlierExchanges(lines,windowSize){
 
 // 模型区分无意重问、合理再问、改口和真实受阻。这里仅查同一说话人、逐字来源与结构化冲突。
 // 没有判断或依据时保留原回话。不能在复核交割前按词面删掉一轮。
-const SCENE_PACE_RULE='只在整份回话无新进展、非玩家要求重述，且无新事实、条件、拒绝、改口、授权、交割、复命时，才可报 scene.pace:{kind:repeat（同一人无意重问或空诺）或 stall（明示当场请求却只空等）或 echo（只把玩家的问话冒充本人答复）,who:本人,quote:本次完整台词,priorQuote:repeat时填本人之前的完整台词,basisQuote:stall或echo时填本轮玩家完整输入}，同时 dialogueCheck 填 none。首次明确阻碍、主动闲谈和真正的跟进不能报。';
+const SCENE_PACE_RULE='只在整份回话无新进展、非玩家要求重述，且无新事实、条件、拒绝、改口、授权、交割、复命时，才可报 scene.pace:{kind:repeat（同一人无意重问或空诺）或 stall（明示当场请求却只空等）或 echo（只把玩家本轮所说的话冒充本人答复，包括换词复述）,who:本人,quote:本次完整台词,priorQuote:repeat时填本人之前的完整台词,basisQuote:stall或echo时填本轮玩家完整输入}，同时 dialogueCheck 填 none。首次明确阻碍、主动闲谈和真正的跟进不能报。';
 function scenePaceEffect(p){
   const sc=p?.scene||{};
   return !!(sc.skillTest||sc.npcRumor||sc.npcActivity||sc.disclosures?.length||sc.entered||sc.transition||
@@ -18918,7 +18956,7 @@ function sceneLiteralQuestionEcho(ctx,p,parts,choice){
   if(!id||!['？','?'].some(mark=>question.endsWith(mark))||p.narrative?.trim())return false;
   const raw=Array.isArray(p.scene?.parts)?p.scene.parts:[];
   const rows=raw.length?raw:parts||[];
-  if(!rows.length||rows.some(x=>x.unverified||!['say','act'].includes(x.type)||
+  if(!rows.length||rows.some(x=>sceneUnverified(x)||!['say','act'].includes(x.type)||
     canonicalSceneWho(x.who||p.scene?.who)!==id||x.to&&x.to!=='player'))return false;
   const said=rows.filter(x=>x.type==='say');
   if(said.length!==1)return false;
@@ -18929,19 +18967,29 @@ function sceneLiteralQuestionEcho(ctx,p,parts,choice){
 }
 function scenePaceIssue(ctx,p,parts,choice){
   const sc=p?.scene||{},v=sc.pace;
+  if(sceneUnverified(sc)||sceneUnverified(p))return '';
+  // 旧回包只有一行本人台词。没有分段可用时按同一身份和引文校验，不替含混署名猜人。
+  if(!parts?.length&&!sc.parts?.length&&typeof sc.line==='string'&&sc.line.trim()){
+    const who=canonicalSceneWho(sc.who||sc.speaker);
+    if(!who||sc.speaker&&canonicalSceneWho(sc.speaker)!==who||
+      sc.speakers&&(!Array.isArray(sc.speakers)||sc.speakers.some(id=>canonicalSceneWho(id)!==who)))return '';
+    parts=[{type:'say',who,text:sc.line,to:sc.to}];
+  }
   if(ctx&&!ctx.wantWho&&!scenePaceEffect(p)&&(p.dialogueCheck??sc.dialogueCheck)==='none'&&
     sceneLiteralQuestionEcho(ctx,p,parts,choice))return '本轮整句复写玩家问话，尚未答复';
-  if(!ctx||!v||ctx.wantWho||scenePaceEffect(p)||(p.dialogueCheck??sc.dialogueCheck)!=='none'||
+  if(!ctx||!v||sceneUnverified(v)||ctx.wantWho||scenePaceEffect(p)||(p.dialogueCheck??sc.dialogueCheck)!=='none'||
     !['repeat','stall','echo'].includes(v.kind)||typeof v.who!=='string'||typeof v.quote!=='string'||!v.quote.trim())return '';
   const id=canonicalSceneWho(v.who);
   if(!id||id!==canonicalSceneWho(ctx.who)||!parts?.length||
-     parts.some(x=>x.unverified||!['say','act'].includes(x.type)||canonicalSceneWho(x.who||sc.who)!==id)||
-     !parts.some(x=>x.type==='say'&&x.text.trim()===v.quote.trim()))return '';
-  if(v.kind==='stall'||v.kind==='echo')return choice&&v.basisQuote===choice?(v.kind==='echo'?'本轮只复述问话，尚未答复':'只空等，尚未回答本轮请求'):'';
+     parts.some(x=>sceneUnverified(x)||!dialogueWitnessFor(x)||canonicalSceneWho(x.who||sc.who)!==id))return '';
+  // 标记只能证明这一句。另有不同的直接答复时，不得连同后文整轮弃掉。
+  const said=parts.filter(x=>x.type==='say');
+  if(!said.length||!said.every(x=>x.text?.trim()===v.quote.trim()))return '';
+  if(v.kind==='stall'||v.kind==='echo')return choice&&v.basisQuote===choice?(v.kind==='echo'?'本轮只复述玩家的话，尚未答复':'只空等，尚未回答本轮请求'):'';
   if(typeof v.priorQuote!=='string'||!v.priorQuote.trim())return '';
-  const prior=sceneLinesForListener(ctx.lines,id).some(l=>l.who==='npc'&&!l.rumor&&!l.layoutHelp&&
+  const prior=sceneLinesForListener(ctx.lines,id).some(l=>l.who==='npc'&&!sceneUnverified(l)&&!l.layoutHelp&&!l.unclearTo&&(!l.to||l.to==='player')&&
     canonicalSceneWho(l.name)===id&&(Array.isArray(l.evidence)?
-      l.evidence.some(x=>x.type==='say'&&x.text.trim()===v.priorQuote.trim()):
+      l.evidence.some(x=>x.type==='say'&&dialogueWitnessFor(x)&&x.text.trim()===v.priorQuote.trim()):
       l.text?.trim()===v.priorQuote.trim()));
   return prior?'重复旧话，没有新的答复':'';
 }
@@ -21777,9 +21825,35 @@ function departureCheck(sc,parts){
   return {gone,conflict};
 }
 function sceneDepartures(sc,parts){return departureCheck(sc,parts).gone}
+// 对证与问证都只有一位当面答话人。先看原始分段，避免格式兼容时丢掉另一处署名或听者。
+function caseSceneParts(sc){
+  let rows=sc.parts;
+  if(typeof rows==='string'){try{rows=JSON.parse(rows)}catch{return null}}
+  if(rows==null)return [];
+  return Array.isArray(rows)?rows:typeof rows==='object'?[rows]:null;
+}
+function caseSpeakerOnly(row,matches,quoted=false){
+  const scope=ids=>ids==null||Array.isArray(ids)&&ids.every(matches);
+  if(!row||!scope(row.listeners)||!scope(row.speakers))return false;
+  if(quoted)return true;
+  return !sceneUnverified(row)&&(!row.to||['player','主控','你',state.protagonist?.name].includes(row.to))&&
+    [row.who,row.speaker,row.name].every(id=>!id||matches(id));
+}
+function sceneQuoteType(type){
+  return ['quote','quoted','cite','citation','refer','references','引用','转述','引述'].includes(type);
+}
 function scenePresenceIssue(p,ctx,parts){
-  if(!ctx||!Array.isArray(parts))return '';
+  if(!ctx||!ctx.supplyHearing&&!Array.isArray(parts))return '';
   const sc=p.scene,here=new Set([ctx.who,ctx.envoy?.who,...(ctx.cast||[])].map(canonicalSceneWho).filter(Boolean));
+  if(ctx.supplyHearing){
+    const view=supplyHearingView(state,ctx);
+    const matches=id=>typeof id==='string'&&!!id&&(id===view?.主持人||sameSchemeActor(state,view?.主持人,id));
+    if(!view||!caseSpeakerOnly(sc,matches)||sc.focus&&!matches(sc.focus)||sc.entered||sc.move||sc.transition||
+      sc.departures?.length||sc.where&&ctx.meta?.where&&sc.where!==ctx.meta.where||!parts||
+      parts.some(row=>!caseSpeakerOnly(row,matches,sceneQuoteType(String(row?.type||row?.t||row?.role||'').trim().toLowerCase()))))
+      return '只由本案主持人当面回应主控。告发方与证人的话只能据已核材料转述，不换人、不添听者。';
+    return '';
+  }
   const {gone,conflict}=departureCheck(sc,parts);
   if(conflict)return '已写明退场后不能再让此人说话、听见或经手。请核对本轮先后。';
   const entering=canonicalSceneWho(sc.entered),arrived=entering&&sceneEntered(p,entering);
@@ -21805,17 +21879,18 @@ function scenePresenceIssue(p,ctx,parts){
   return '';
 }
 function guardScenePresence(p,ctx){
-  if(!p||ctx?.destiny||p._fest)return '';
+  if(!p||ctx?.destiny||p._fest&&!ctx?.supplyHearing)return '';
   const sc=p.scene;
   if(typeof p.narrative==='string')p.narrative=sceneNameNow(p.narrative);
   if(!sc)return ctx?.envoy?sceneEnvoyBrief(ctx):'';
+  const original=ctx?.supplyHearing?caseSceneParts(sc):undefined;
   if(sc.parts&&(!Array.isArray(sc.parts)||sc.parts.some(x=>x&&!x.type||x?.type&&!x.text))&&
       typeof Game!=='undefined'&&Game.sceneParts){
     const normalized=Game.sceneParts(sc);
     if(normalized?.length)sc.parts=normalized;
   }
   const parts=Array.isArray(sc.parts)?sc.parts:[];
-  const issue=scenePresenceIssue(p,ctx,parts);
+  const issue=scenePresenceIssue(p,ctx,original===undefined?parts:original);
   if(issue)return issue;
   if(ctx?.banquet)return '';
   if(typeof sc.line==='string')sc.line=sceneNameNow(sc.line);

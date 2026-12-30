@@ -266,8 +266,17 @@ const Romance=(()=>{
     if(step==='ease'||step==='withdraw')return stage==='known'?'known':'friend';
     return stage;
   }
-  const returned=(s,id)=>s.keepsakeBook?.records?.findLast(r=>r.owner===id&&r.events?.at(-1)?.kind==='交付'&&
-    r.events.at(-1).from==='player'&&!s.inventory.some(it=>it.pieceId===r.id));
+  // 退回只认这人确实接过、仍由本人持有的那一件。同名物和旧称不能充当凭据。
+  function originalTransfer(p,rec,event){
+    const proof=event?.proof;
+    if(event?.kind!=='交付'||event.from!=='player'||event.to!==p.id||!proof?.receipt)return false;
+    return p.memories.some(m=>m.key===proof.receipt&&m.turn===event.turn&&m.gift==='give'&&m.piece===rec.id&&
+      m.name===rec.item.name&&m.basis===proof.player&&m.reply===proof.reply);
+  }
+  function returned(s,p){
+    return s.keepsakeBook?.records?.findLast(rec=>rec?.owner===p.id&&rec.item?.pieceId===rec.id&&
+      Array.isArray(rec.events)&&Keepsakes.canMove(s,rec.item,p.id)&&originalTransfer(p,rec,rec.events.at(-1)));
+  }
   const selectedItem=(s,it)=>!!it&&s.inventory.includes(it)&&Number.isSafeInteger(Number(it.count))&&it.count>0&&
     (!it.pieceId||it.count===1)&&!it.displayed&&Keepsakes.canMove(s,it);
   function context(s,id,words,channel,session=null,item=null){
@@ -281,7 +290,9 @@ const Romance=(()=>{
       (place==='feast'&&isConsortNpc(w,s.npcs[w])||activePersonalMaids(s).some(x=>x.id===w))):[];
     const route=letter?OutsidePalace.privateRoute(s.familyHouse,id):null;
     if(route)route.identity=RomanceRisk.identity(s,route.maid);
-    const back=face?returned(s,id):null;
+    const offer=p.offered&&p.memories.findLast(m=>['offer','accept','decline','retract'].includes(m.gift));
+    if(p.offered&&(!offer||offer.key!==p.offered||offer.gift!=='offer'||offer.he!=='yes'||offer.review?.who!==id))return;
+    const back=face&&!item?returned(s,p):null;
     const gifts=['none'];
     if(item){
       gifts.push('show','refuse');
@@ -289,7 +300,7 @@ const Romance=(()=>{
     }else if(face){
       if(!p.boundary&&!p.token)gifts.push(p.offered?'accept':'offer');
       if(back)gifts.push('return');
-      if(p.offered)gifts.push('decline');
+      if(p.offered)gifts.push('decline','retract');
     }
     const visits=channel==='invite'?['agree','decline']:['none'];
     const where=letter?venueAt({time:advanceTime(s.time,requestedFastPace(s))},id):venue(s,id);
@@ -299,7 +310,10 @@ const Romance=(()=>{
     }
     // 可在回信内另附一张下旬邀帖，须到信时仍能赴约，且玩家另行答复。
     if(letter&&where&&!p.boundary)visits.push('offer');
-    return {s,id,p,channel,face,letter,place,words,session,item,back,near,route,gifts,visits,
+    return {s,id,p,channel,face,letter,place,words,session,item,offer,back,near,route,gifts,visits,
+      // 核收前对象可能原地变化，保留送审时的提议、证物与当场身份。
+      record:JSON.stringify([words,p.offered,offer,p.token,back,item?.pieceId&&Keepsakes.lookup(s,item),
+        p.boundary,p.mailAllowed,session?.meeting,p.memories.length,p.memories.at(-1)]),
       venue:where,turn:time(s),binding:binding(s,p),key:'fr-'+(s.romance.seq+1),
       itemKey:item&&JSON.stringify([s.inventory.indexOf(item),item]),
       allowed:channel==='invite'?['talk']:possible(p,face,time(s))};
@@ -325,7 +339,7 @@ const Romance=(()=>{
     if((['refuse','withdraw','part','end'].includes(r.step)||r.mail==='close'||r.visit==='decline'||
       ['refuse','decline'].includes(r.gift))&&!no)return false;
     if((r.visit==='decline'||r.gift==='refuse')&&(r.you!=='yes'||r.he!=='no')||
-      r.gift==='decline'&&r.you!=='no'||r.visit!=='none'&&r.gift!=='none')return false;
+      r.gift==='decline'&&r.you!=='no'||r.gift==='retract'&&r.he!=='no'||r.visit!=='none'&&r.gift!=='none')return false;
     if(r.step==='end'&&c.p.stage==='ended'||r.visit==='offer'&&(r.he!=='yes'||no)||r.gift==='offer'&&(r.he!=='yes'||no))return false;
     if(c.channel==='invite'&&(r.step!=='talk'||r.mail!=='none'||r.reveal)||c.letter&&r.mail==='open')return false;
     if(r.mail==='open'&&c.p.mailAllowed||r.mail==='close'&&!c.p.mailAllowed)return false;
@@ -340,14 +354,27 @@ const Romance=(()=>{
     }
     return true;
   }
-  function confirmed(c,r,review){
-    return validate(c,r)&&(!material(r)||review?.verdict==='confirmed'&&audited.every(k=>review[k]===r[k])&&
-      Object.keys(review).every(k=>k==='verdict'||audited.includes(k)));
+  // 独立复核只确认刚送审的一份。原话与实际动作分开保存，不能拿同一决定套另一段话。
+  function receipt(c,r){
+    const ref=['accept','decline','retract'].includes(r.gift)?c.p.offered:
+      r.gift==='return'?c.back?.id:r.gift==='give'?c.item?.name:'';
+    // 未编号的同名物也须核对本次选中的原物。交割成功后改由原件账作证，不把行囊快照写入存档。
+    return {...r,words:c.words,ref,verdict:'confirmed',...(c.itemKey?{selection:c.itemKey}:{})};
+  }
+  function confirmed(c,r,review,restoring=false){
+    if(!validate(c,r))return false;
+    if(!material(r)&&review==null)return true;
+    if(review?.verdict!=='confirmed')return false;
+    // v519 及以前的旧档、在途原信只有行动字段。绝不把残缺的新复核降为旧格式。
+    if(restoring&&r.gift!=='retract'&&Object.keys(review).every(k=>k==='verdict'||audited.includes(k)))
+      return audited.every(k=>review[k]===r[k]);
+    const expected=receipt(c,r);
+    return Object.keys(review).length===Object.keys(expected).length&&Object.keys(expected).every(k=>review[k]===expected[k]);
   }
   function current(c){
     if(!c||c.s!==state||c.turn!==time(state)||c.p!==person(state,c.id)||c.binding!==binding(state,c.p))return;
     const fresh=context(state,c.id,c.words,c.channel,c.session,c.item);
-    if(!fresh||c.key!==fresh.key||fresh.back!==c.back||fresh.itemKey!==c.itemKey||c.venue!==fresh.venue||
+    if(!fresh||c.key!==fresh.key||c.record!==fresh.record||fresh.offer!==c.offer||fresh.back!==c.back||fresh.itemKey!==c.itemKey||c.venue!==fresh.venue||
       fresh.route?.identity!==c.route?.identity||fresh.near[0]!==c.near[0])return;
     return fresh;
   }
@@ -381,7 +408,7 @@ const Romance=(()=>{
     if(row.mail==='open')p.mailAllowed=true;
     if(row.mail==='close'||['part','end'].includes(row.step))p.mailAllowed=false;
     if(row.gift==='offer')p.offered=row.key;
-    if(['accept','decline'].includes(row.gift))delete p.offered;
+    if(['accept','decline','retract'].includes(row.gift))delete p.offered;
     if(row.gift==='accept')p.token=row.piece;
     if(['refuse','withdraw','part','end'].includes(row.step)){
       p.boundary={turn:row.turn,by:row.you==='no'?(row.he==='no'?'both':'you'):'him',step:row.step};
@@ -392,10 +419,11 @@ const Romance=(()=>{
   }
   function remember(p,turn,c,r,review,goods={}){
     const {id:key,who,...action}=r;
+    const {selection,...proof}=review||{};
     applyMemory(p,{key,turn,place:c.place,words:c.words,...action,...goods,
       before:p.stage,after:outcome(p.stage,r.step),meeting:c.face?p.visits:undefined,
       appointment:c.session?.visit?.id,post:c.post,venue:c.post?c.venue:undefined,
-      review:material(r)?{...review}:undefined});
+      review:material(r)?proof:undefined});
     p.rev++;
   }
   // 重读在途信时仍须与寄出时的信纸、递信人和到信旬一致。
@@ -452,7 +480,7 @@ const Romance=(()=>{
     const ok=p&&time(s)===m.due&&privateMail(m)&&m.plan?.seal===seal(m)&&met(s,id)&&!contactReason(s,id)&&p.mailAllowed&&m.bind===binding(s,p)&&
       m.route.identity===RomanceRisk.identity(s,m.route.maid)&&RomanceRisk.live(s,m.route.maid)&&
       OutsidePalace.courierValid(s.familyHouse,id,m.route)&&
-      !p.memories.some(x=>x.key===m.id)&&confirmed(c,r,review);
+      !p.memories.some(x=>x.key===m.id)&&confirmed(c,r,review,true);
     m.arrived=true;m.received=time(s);delete m.plan;
     if(ok&&r.visit==='offer')c.post=SocialVisits.privatePost(s,id,'npc',m.venue,'offered',m.id)?.id;
     if(!ok||r.visit==='offer'&&!c.post){
@@ -511,19 +539,23 @@ const Romance=(()=>{
     if(face){
       gifts.push('show','refuse','give','return');
       if(!p.token)gifts.push(p.offered?'accept':'offer');
-      if(p.offered)gifts.push('decline');
+      if(p.offered)gifts.push('decline','retract');
       if(!row.appointment&&!p.boundary)visits.push('offer','agree','decline');
     }else if(letter&&!p.boundary)visits.push('offer');
     if(['give','accept','return'].includes(row.gift)){
       if(!validText(row.name,160))return false;
-      const rec=row.piece&&s.keepsakeBook?.records.find(r=>r.id===row.piece&&r.item.name===row.name);
+      const rec=row.piece&&s.keepsakeBook?.records.find(r=>r.id===row.piece&&r.item?.name===row.name);
+      if(row.piece&&(!rec||rec.item.pieceId!==rec.id||!Array.isArray(rec.events)))return false;
       const matches=proof=>proof?.receipt===row.key&&proof.player===row.basis&&proof.reply===row.reply;
-      if(row.gift==='accept'&&(!rec||rec.origin.npc!==id||rec.origin.turn!==turn||!matches(rec.origin.proof)))return false;
+      if(row.gift==='accept'&&(row.name!==cast[id].keepsake||!rec||rec.origin.npc!==id||rec.origin.turn!==turn||!matches(rec.origin.proof)))return false;
       if(row.gift==='return'&&!rec)return false;
       // 非信物的消耗品没有编号。已编号的原件不能删掉编号后按普通礼物重放。
       if(!row.piece&&s.keepsakeBook?.records.some(r=>Array.isArray(r.events)&&r.events.some(e=>e?.proof?.receipt===row.key)))return false;
-      if(row.gift!=='accept'&&row.piece&&!rec?.events.some(e=>matches(e?.proof)&&e.turn===turn&&
-        (row.gift==='give'?e.kind==='交付'&&e.to===id&&e.from==='player':e.kind==='退回'&&e.to==='player'&&e.from===id)))return false;
+      if(row.gift!=='accept'&&row.piece){
+        const index=rec.events.findIndex(e=>matches(e?.proof)&&e.turn===turn&&
+          (row.gift==='give'?e.kind==='交付'&&e.to===id&&e.from==='player':e.kind==='退回'&&e.to==='player'&&e.from===id));
+        if(index<0||row.gift==='return'&&!originalTransfer(p,rec,rec.events[index-1]))return false;
+      }
     }else if(row.name||row.piece)return false;
     if(row.visit!=='none'){
       const from=row.visit==='offer'?'npc':'player';
@@ -535,7 +567,9 @@ const Romance=(()=>{
     const c={p,id,key:row.key,words:row.words,channel:face?'face':row.place,face,letter,
       allowed:possible(p,face,letter?mail.sent:turn),gifts,visits,near:meeting?.near||[]};
     const action=Object.fromEntries(fields.map(k=>[k,row[k]]));
-    return confirmed(c,{...action,id:row.key,who:id},row.review);
+    c.item={name:row.name};
+    c.back={id:row.piece};
+    return confirmed(c,{...action,id:row.key,who:id},row.review,true);
   }
   function normalizeItems(s){
     const records=s.keepsakeBook?.records;
@@ -653,5 +687,5 @@ const Romance=(()=>{
   }
   return {cast,ids,isId,person,label,reserved,labels,places,steps,profileKeys,age,adult,dead,contactReason,met,directory,markVisit,validPost,
     cost,assignment,venue,placeOf,postKey,meetingReason,visitReason,mailReason,openingContext,openingCurrent,open,ongoing,context,confirmed,
-    validate,material,audited,commit,deliver,tick,cancelVisits,normalize,unread,sealedPost,endings};
+    validate,material,receipt,current,commit,deliver,tick,cancelVisits,normalize,unread,sealedPost,endings};
 })();

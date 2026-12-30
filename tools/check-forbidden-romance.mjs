@@ -34,7 +34,7 @@ async function run(width,height){
         journals.push(text);
       }
       if(input)calls.push(input);
-      const reply=!input?{statePatch:{npcLife:{}}}:input.proposal?input.format:
+      const reply=!input?{statePatch:{npcLife:{}}}:input.proposal?{...input.format,verdict:'confirmed'}:
         input.format?.id?.startsWith('opening-')?{...input.format,narrative:`你看见${input.profile.name}在${input.scene.where}停步。${input.scene.duty||''}${input.near.map(w=>w.name).join('、')}` ,say:input.firstMeeting?`见过${input.player.address}。今日也来此处走走？`:'你来了，可还记得我们上次所谈之事？'}:await replies.shift()?.(input);
       if(!reply)errors.push('意外请求 '+Object.keys(input||{}));
       return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{
@@ -122,6 +122,37 @@ async function run(width,height){
     assert.equal(await $('.chat-warn').count(),0,await $('#chatOpts').innerText());
     assert.ok((await $('#chatBody').innerText()).includes(over.say||'我也愿意。'));
   };
+  const giveBag=async()=>{
+    await tap('#chatInterTrigger');await tap('#chatInter button:text-is("物品")');await dismiss();
+    await tap('#sheet button:has-text("绣梅荷包")');
+    assert.match(await $('#actChip').innerText(),/绣梅荷包/);
+    await speak('这一只荷包，请你收下。',{gift:'give',say:'多谢，我收下了。'});
+    const gift=calls.at(-1);
+    assert.equal(gift.proposal.gift,'give');
+    assert.equal(gift.context.item,'绣梅荷包');
+    assert.equal(gift.proposal.you,'yes');assert.equal(gift.proposal.he,'yes');
+    return page.evaluate(()=>sceneCtx.romance.session.p.memories.at(-1).piece);
+  };
+  const waitGift=async()=>{
+    const token=await page.evaluate(()=>Romance.cast[sceneCtx.who].keepsake);
+    await speak('那一件是你常带着的吗？',{gift:'offer',you:'unclear',he:'yes',act:'',say:'你愿意收下这件'+token+'吗？'});
+    const source=calls.at(-1).proposal.id;
+    assert.equal(await page.evaluate(()=>sceneCtx.romance.session.p.offered),source);
+    await speak('我愿收，晚些时候再交给我。',{say:'我先收好，等你方便。',act:''});
+    assert.deepEqual(await page.evaluate(name=>[sceneCtx.romance.session.p.offered,state.inventory.filter(x=>x.name===name).length],token),[source,0]);
+    return {source,token};
+  };
+  const exchange=async({source,token},piece)=>{
+    await speak('现在我可以收下了。',{gift:'accept',act:'他把'+token+'交到你手里。',say:'给你。'});
+    assert.equal(calls.at(-1).context.pendingGift.source,source);
+    assert.equal(await page.evaluate(name=>state.inventory.filter(x=>x.name===name&&x.pieceId===sceneCtx.romance.session.p.token).length,token),1);
+    await speak('请把我先前送的荷包还给我。',{gift:'return',act:'他把原来那只绣梅荷包还给你。',say:'这就是你送我的那只。'});
+    assert.equal(calls.at(-1).context.returning,'绣梅荷包');
+    assert.deepEqual(await page.evaluate(piece=>{
+      const rec=state.keepsakeBook.records.find(x=>x.id===piece);
+      return [rec.owner,rec.events.map(e=>e.kind),state.inventory.filter(it=>it.pieceId===piece).length];
+    },piece),['player',['交付','退回'],1]);
+  };
   const go=async name=>{
     await page.evaluate(k=>Game.enterPlace(k),name);
     await $('[data-romance-meet="'+name+'"]').waitFor();
@@ -154,7 +185,7 @@ async function run(width,height){
   try{
     await setup();
     await go('garden');
-    await guide(/在这里能做什么/,2);
+    await guide(/御花园闲逛花 10 点精力「闲逛」/,2);
     assert.match(seen.at(-1),/过客/);
     const openingBefore=calls.length;
     await tap('[data-romance-meet="garden"]');
@@ -171,10 +202,7 @@ async function run(width,height){
     await tap('#chatInter button:text-is("试探心意")');
     assert.match(await $('#chatInput').inputValue(),/情分/);
     await speak('你谈的事很有意思。以后可以托人递信问你吗？',{step:'friend',mail:'open',say:'我很愿与你交个朋友，日后也可托人捎信。'});
-    await tap('#chatInterTrigger');await tap('#chatInter button:text-is("物品")');await dismiss();
-    await tap('#sheet button:has-text("绣梅荷包")');
-    assert.match(await $('#actChip').innerText(),/绣梅荷包/);
-    await speak('这一只荷包，请你收下。',{gift:'give',say:'多谢，我收下了。'});
+    const princeBag=await giveBag(),princeOffer=await waitGift();
     assert.equal(await page.evaluate(()=>state.inventory[0].count),1);
     await end();
     await page.evaluate(()=>UI.openSheet('宫谱'));
@@ -274,6 +302,12 @@ async function run(width,height){
     assert.equal(await page.evaluate(()=>Romance.cast[sceneCtx.who].role),'guard');
     await portrait();
     await speak('你们什么时候换班？',{say:'你慢行，再过半个时辰才换。'});
+    const guard=await page.evaluate(()=>sceneCtx.who);
+    await speak('我愿交你这个朋友。',{step:'friend',say:'往后便是朋友。'});
+    const guardBag=await giveBag();
+    assert.notEqual(guardBag,princeBag);
+    await exchange(await waitGift(),guardBag);
+    assert.equal(await page.evaluate(()=>sceneCtx.romance.session.p.stage),'friend');
     await end();
     assert.equal(await $('#sheetTitle').textContent(),'出宫');
     await tap('#sheet .sheet-close');
@@ -286,7 +320,9 @@ async function run(width,height){
     });
     await dismiss();
     assert.equal(await $('[data-romance-meet="gate"]').count(),1);
-    assert.ok((await $('#sheet').innerText()).includes(market==='eastMarket'?'送你到东市':'送你到西市'));
+    assert.ok(['eastMarket','westMarket'].includes(market));
+    const destination=market==='eastMarket'?'东市':'西市';
+    assert.ok((await $('#sheet').innerText()).includes('当班侍卫会护送至'+destination+'，可在宫门或抵达后交谈（本旬一次）'));
     await tap('#sheet button:has-text("持腰牌出宫")');
     await dismiss();
     assert.equal(await page.evaluate(()=>state.outsidePalace),'pass');
@@ -332,6 +368,7 @@ async function run(width,height){
     await go(where);await dismiss();
     await tap('[data-romance-meet="'+where+'"]');await dismiss();
     assert.equal(await page.evaluate(()=>sceneCtx.who),id);
+    await exchange(princeOffer,princeBag);
     await speak('我确实喜欢你，你可也有意？',{step:'mutual',say:'与你几次相见，我也动了心。'});
     await speak('你若也愿意，我们便悄悄相恋。',{step:'secret',say:'我愿意，先只你我知道。'});
     assert.match(await $('#chatBody').innerText(),/秘密恋人/);
@@ -350,6 +387,14 @@ async function run(width,height){
       const p=Romance.person(state,id);
       return [p.stage,p.boundary?.by,p.memories.filter(x=>x.step==='touch').length,state.romance.traces.length];
     },id),['friend','you',1,1]);
+    for(const [who,piece] of [[id,princeBag],[guard,guardBag]]){
+      const proof=await page.evaluate(({who,piece})=>{
+        const p=Romance.person(state,who);
+        const held=id=>state.inventory.filter(it=>it.pieceId===id).length;
+        return [held(piece),held(p.token),p.memories.filter(m=>m.gift!=='none').map(m=>m.gift),!!p.offered];
+      },{who,piece});
+      assert.deepEqual(proof,[1,1,['give','offer','accept','return'],false]);
+    }
     assert.equal(replies.length,0);assert.deepEqual(errors,[]);
     console.log(width+'×'+height,'本地模拟',calls.length,'次，引导',seen.length,'步，通过');
   }catch(e){

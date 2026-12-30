@@ -233,3 +233,95 @@ test('有明确当场请求时纠正连拖，但新阻碍、真结论与主动�
   assert.equal(action.run('reqs.length'),1);
   assert.match(action.run('sceneCtx.lines.at(-1).text'),/名册放到/);
 });
+
+test('同场连续两轮空转，各用当轮仅有的一次纠偏。拒绝与最新指令不被旧问句盖过',async()=>{
+  const b=fixture();
+  b.run("say('你愿意带我同去吗？')");
+  for(const [ask,echo,answer] of [
+    ['此行我不去，你自己看着办。','你愿意带我同去吗？','那我自己去，回来告诉你见闻。'],
+    ['请先告诉我你打算到哪里去。','请先告诉我你打算到哪里去。','我去曲水亭看新开的荷花。']
+  ]){
+    const bad=pace(response(speech(echo)),null,ask);
+    if(echo===ask)bad.scene.pace.kind='echo';
+    b.run('globalThis.sequence=['+JSON.stringify(bad)+']');
+    await b.turn(ask,response(speech(answer)));
+    assert.equal(b.run('sceneCtx.lines.at(-1).text'),answer);
+    assert.equal(b.run('reqs.at(-1).opts.noRetry'),true);
+    assert.equal(b.run("sceneCtx.lines.filter(x=>x.who==='me'&&x.text===player).length"),1);
+  }
+  assert.equal(b.run('reqs.length'),4);
+  assert.equal(b.run('reviews.length'),0);
+  assert.equal(b.run('sceneCtx.lines.length'),5);
+});
+
+test('模型标出复述仍须核完整答话、对象和引文，已接住本轮的新话不能被丢弃',async()=>{
+  const question='今日去看花好么？',follow='午后雨停，我在曲水亭等你。';
+  const b=fixture();
+  const packet=pace(response(speech(question),speech(follow)),null,question);
+  packet.scene.pace.kind='echo';
+  await b.turn(question,packet);
+  assert.equal(b.run('reqs.length'),1);
+  assert.match(b.run('sceneCtx.lines.at(-1).text'),/午后雨停/);
+  const check=(part,pace)=>b.run("scenePaceIssue(sceneCtx,"+JSON.stringify({scene:{who:'赵更衣',pace},dialogueCheck:'none'})+','+JSON.stringify([part])+','+JSON.stringify(question)+')');
+  assert.ok(check(speech(question),packet.scene.pace));
+  assert.equal(check({...speech(question),to:'沈美人'},packet.scene.pace),'');
+  assert.equal(check({...speech(question),rumor:true},packet.scene.pace),'');
+  assert.equal(check(speech(question),{...packet.scene.pace,basisQuote:'上一轮'}),'');
+});
+
+test('玩家前轮末尾的改口保留完整，本轮实话只传一次，旁人的转述不当作本人答复',async()=>{
+  const b=fixture(),last='先前的安排都作罢，今夜不必送去。';
+  b.run("Game.recordLine('me','这是先前商量的计划。'.repeat(24)+"+JSON.stringify(last)+");say('好，我记下了。')");
+  await b.turn('如今你准备怎么办？',response(speech('我先把匣子收起来。')));
+  const prompt=b.run('reqs[0].msg');
+  assert.ok(prompt.includes(last));
+  assert.equal(prompt.split('如今你准备怎么办？').length,2);
+  assert.match(prompt,/回应.*本轮|本轮.*回应/);
+});
+
+test('旧格式单行答话也按本人和完整引句处理复述，疑似标记与冲突署名不能抹去有效新话',async()=>{
+  const ask='你打算怎样安排这些种子呢？',answer='我想先留一小包，余下的交给花房。';
+  const repeated={narrative:'',dialogueCheck:'none',scene:{who:'赵更衣',line:ask,state:'ongoing',
+    pace:{kind:'echo',who:'赵更衣',quote:ask,basisQuote:ask}}};
+  const b=fixture();
+  b.run('globalThis.sequence=['+JSON.stringify(repeated)+']');
+  await b.turn(ask,response(speech(answer)));
+  assert.equal(b.run('reqs.length'),2);
+  assert.equal(b.run('sceneCtx.lines.at(-1).text'),answer);
+  const c=fixture(),p=pace(response(speech(answer)),null,ask);
+  p.scene.pace.verified=false;
+  await c.turn(ask,p);
+  assert.equal(c.run('reqs.length'),1);
+  assert.equal(c.run('sceneCtx.lines.at(-1).text'),answer);
+  const conflict=fixture();
+  repeated.scene.speaker='沈美人';
+  await conflict.turn(ask,repeated);
+  assert.equal(conflict.run('reqs.length'),1);
+});
+
+test('未报节奏的逐字照抄被过滤后若整轮空白，沿用一次纠偏。另有正文、转引或行动时保留',async()=>{
+  const choice='这趟先不去了，明日再商议吧。',answer='那就明日再来找你。';
+  const copy={...response(speech(choice)),dialogueCheck:'none'};
+  const b=fixture();
+  b.run('globalThis.sequence=['+JSON.stringify(copy)+']');
+  await b.turn(choice,response(speech(answer)));
+  assert.equal(b.run('reqs.length'),2);
+  assert.equal(b.run('reqs[1].opts.noRetry'),true);
+  assert.equal(b.run('sceneCtx.lines.at(-1).text'),answer);
+  assert.equal(b.run('reviews.length'),0);
+  const c=fixture();
+  await c.turn(choice,copy);
+  assert.equal(c.run('reqs.length'),2);
+  assert.deepEqual(Array.from(c.run('sceneCtx.lines.map(r=>r.who)')),['me']);
+  assert.ok(c.run("messages.some(m=>m.who==='sys'&&m.text.includes('没有新答复'))"));
+  for(const extra of [
+    {scene:{...copy.scene,line:answer}},{narrative:'她收过行囊，放回原处。'},
+    response(speech(choice),{type:'quote',who:'沈美人',text:choice}),
+    response(speech(choice),{type:'act',who:'赵更衣',text:'她把折扇放回桌上。'}),
+    {dialogueCheck:'action'}, {dialogueCheck:'uncertain'}
+  ]){
+    const d=fixture();
+    await d.turn(choice,{...copy,...extra});
+    assert.equal(d.run('reqs.length'),1,JSON.stringify(extra));
+  }
+});
