@@ -8,9 +8,9 @@ const RomanceModel=(()=>{
     const address=first&&p.role==='prince'?courtLabel(rankWithoutGrade(s.protagonist.rank),'',s)+
       (addressIsHighRank(s.protagonist.rank)?'娘娘':''):a.callMe;
     return {name:first?undefined:s.protagonist.name,adult:protagonistAdult(s),
-      rank:a.protagonistRank,address,speakerSelf:a.对方自称};
+      rank:a.protagonistRank,address,speakerSelf:a.对方自称,playerSelf:a.mySelf,listenerRole:a.对方身份};
   }
-  const etiquette='player.address 是你对玩家的称呼，player.speakerSelf 是你自己的自称。本人发言用第一人称，旁白称玩家为「你」。';
+  const etiquette='player.address 是你对玩家的正式称呼，player.speakerSelf 是你自己的自称，player.playerSelf 是玩家对你的自称，三者不能混用。正常交谈可用「你」或省略称呼；位份只是身份，不把玩家自称理解成自报位号。王爷与侍卫不是皇帝，按实际身份和这次关系说话。听见措辞不合习惯时继续自然接话，不把礼数资料当成台词，不讲解或纠正称呼规则；只有玩家主动询问礼数或确有合理的剧情缘由才谈称呼本身。本人发言用第一人称，旁白称玩家为「你」。';
   const voice=[
     etiquette,
     COPY_STYLE_RULE,

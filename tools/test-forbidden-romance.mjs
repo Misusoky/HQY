@@ -667,15 +667,23 @@ test('当前档写入失败回滚原件、记忆和目击，重试一次；仅�
 
 test('一次草稿的并发发送只请求一次；独立复核未通过不推进且不结算笔墨',async()=>{
   const {run}=game();
-  run('const se=open(),id=se.id,x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase="EVENT_CHOICE";Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase="EVENT_CHOICE"};Game.bubble=()=>{};UI.updateStatusbar=()=>{};let calls=0,settled=0,accept=false,release;storyInk=()=>({});settleTrialInk=()=>{settled++};callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(!opts.privateLife||!opts.noRetry)throw Error("渠道错误");if(msg.proposal)return JSON.stringify(accept?{...msg.format,verdict:"confirmed"}:{verdict:"rejected"});await new Promise(r=>release=r);return JSON.stringify({...msg.format,say:"我愿意与你往来。",step:"friend",you:"yes",he:"yes",basis:msg.words,reply:"我愿意"})}');
+  run('const se=open(),id=se.id,x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase="EVENT_CHOICE";Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase="EVENT_CHOICE"};const visible=[];document.createElement=()=>({textContent:"",setAttribute(){},remove(){this.removed=true}});Game.bubble=(who,name,text)=>{const row={who,text,querySelector(){return {appendChild(v){row.status=v}}},remove(){row.removed=true}};visible.push(row);return row};UI.updateStatusbar=()=>{};let calls=0,settled=0,accept=false,release;storyInk=()=>({});settleTrialInk=()=>{settled++};callModel=async(_,opts)=>{calls++;const msg=JSON.parse(opts.messages.at(-1).content);if(!opts.privateLife||!opts.noRetry)throw Error("渠道错误");if(msg.proposal)return JSON.stringify(accept?{...msg.format,verdict:"confirmed"}:{verdict:"rejected"});await new Promise(r=>release=r);return JSON.stringify({...msg.format,say:"我愿意与你往来。",step:"friend",you:"yes",he:"yes",basis:msg.words,reply:"我愿意"})}');
   const first=run('T.say("可愿相识？")');
+  assert.equal(run('visible.filter(v=>v.who==="me").length'),1);
+  assert.equal(run('visible[0].status.textContent'),'等待回复…');
+  assert.equal(run('sceneCtx.lines.length'),0);
   await run('T.say("可愿相识？")');
   assert.equal(run('calls'),1);
   run('release()');await first;
   assert.equal(run('calls'),2);assert.equal(run('settled'),0);
   assert.equal(run('se.p.stage'),'known');assert.equal(run('x.words'),'可愿相识？');
+  assert.equal(run('visible[0].status.textContent'),'未得到回复，可重试');
+  assert.equal(run('sceneCtx.lines.length'),0);
   const second=run('accept=true;T.say(x.words)');
+  assert.equal(run('visible.filter(v=>v.who==="me").length'),1);
   run('release()');await second;
+  assert.equal(run('visible[0].status.removed'),true);
+  assert.equal(run('sceneCtx.lines.filter(v=>v.who==="me").length'),1);
   assert.equal(run('calls'),4);assert.equal(run('settled'),2);
   assert.equal(run('se.p.stage'),'friend');
   assert.equal(run('JSON.parse(localStorage.getItem(SV.auto)).state.romance.seq'),1);
@@ -738,7 +746,7 @@ test('沈怀朔的妙言话题和态度只取实际话头，生成稿、重试�
 test('对话或知情回包在读档后到达，取消旧请求，不能换档结算、扣费或推动下一旬',async()=>{
   for(const risk of [false,true]){
     const {run}=game();
-    run('saveActionProgress(true);const se=tender(),id=se.id;conversation(se,"touch",{witness:courier});const t=K.next(state);let release,calls=0,advanced=0,paid=0,signal;Game.chatBusy=()=>{};storyInk=()=>({});settleTrialInk=()=>paid++;routedModelReady=()=>true;callModel=async(_,opts)=>{calls++;signal=opts.signal;const data=JSON.parse(opts.messages.at(-1).content);await new Promise(r=>release=r);return JSON.stringify(data.format?{...data.format,say:"这就过去。"}:{receipt:data.receipt,action:"warn",who:data.who,to:"",say:"你要小心。"})}');
+    run('saveActionProgress(true);const se=tender(),id=se.id;conversation(se,"touch",{witness:courier});const t=K.next(state);let release,calls=0,advanced=0,paid=0,signal;Game.chatBusy=()=>{};Game.bubble=()=>{};Game.scrollChatEnd=()=>{};storyInk=()=>({});settleTrialInk=()=>paid++;routedModelReady=()=>true;callModel=async(_,opts)=>{calls++;signal=opts.signal;const data=JSON.parse(opts.messages.at(-1).content);await new Promise(r=>release=r);return JSON.stringify(data.format?{...data.format,say:"这就过去。"}:{receipt:data.receipt,action:"warn",who:data.who,to:"",say:"你要小心。"})}');
     const action=risk?run('T.beforeRest(t,()=>advanced++)'):run('sceneCtx={who:id,lines:[],romance:{owner:state,turn:state.turn,epoch:runEpoch,session:se}};phase="EVENT_CHOICE";T.say("你来了。")');
     if(risk)await run('T.beforeRest(t,()=>advanced++)');
     assert.equal(run('calls'),1);
@@ -1484,4 +1492,45 @@ test('核过的赠礼不能拿同一复核换成闲谈，换成同名另一件�
   assert.equal(run('a.count===1&&b.count===2'),true);
   assert.equal(run("Object.hasOwn(se.p.memories.at(-1).review,'selection')"),false);
   assert.equal(run("load();R.person(state,id).memories.at(-1).gift"),'give');
+});
+
+
+test('宗亲面前妙言使用实际听者礼数，王爷自然接话，不把玩家自称当成位号',async()=>{
+  const {run,get}=game();
+  get('#actChip').remove=()=>{};
+  run(`state.protagonist.rank='官女子';state.protagonist.name='岑清妍';
+    const se=open(),id=se.id;
+    const x={owner:state,turn:state.turn,epoch:runEpoch,session:se};
+    sceneCtx={romance:x,who:id,lines:[{who:'npc',name:id,text:'这里倒清静。'},{who:'me',text:'嫔妾也这么觉得。'}],meta:{where:'御花园'}};
+    phase='EVENT_CHOICE';
+    let got;toast=()=>{};callModel=async(msg,opts)=>{got={data:JSON.parse(msg),system:opts.messages[0].content};return JSON.stringify({reply:'王爷，我也喜欢这里。'})};
+    Game.renderSceneOpts([]);`);
+  assert.equal(run('se.p.role'),'prince');
+  assert.equal(run('sceneAddress(id).mySelf'),'我');
+  assert.equal(run('miaoyanAddress(id,se.p).我自称'),'我');
+  assert.match(run('miaoyanAddress(id,se.p).当面礼数'),/不沿用对皇帝的嫔妾、臣妾/);
+  await run("Game.makeMiaoyan('拟一句')");
+  assert.equal(get('#chatInput').value,'王爷，我也喜欢这里。');
+  assert.equal(run('got.data.称谓.我自称'),'我');
+  assert.match(run('got.system'),/历史台词.*不得覆盖本轮礼数/);
+  const m=run('M.messages(R.context(state,id,"我也这么觉得。","face",se))');
+  const data=JSON.parse(m[1].content);
+  assert.equal(data.player.playerSelf,'我');
+  assert.equal(data.player.speakerSelf,'本王');
+  assert.match(m[0].content,/不把玩家自称理解成自报位号/);
+  assert.match(m[0].content,/继续自然接话/);
+});
+
+test('发送失败后修改草稿，旧未确认气泡可替换而不入实录',()=>{
+  const {run}=game();
+  run(`const holder={},rows=[];Game.scrollChatEnd=()=>{};
+    document.createElement=()=>({textContent:'',setAttribute(){},remove(){this.removed=true}});
+    Game.bubble=(who,name,text)=>{const row={who,text,querySelector(){return {appendChild(v){row.status=v}}},remove(){row.removed=true}};rows.push(row);return row;};
+    const first=Game.beginPlayerDelivery(holder,'前一句');Game.finishPlayerDelivery(holder,first,false);
+    const second=Game.beginPlayerDelivery(holder,'改过的话');`);
+  assert.equal(run('rows.length'),2);assert.equal(run('rows[0].removed'),true);
+  assert.equal(run('rows[1].status.textContent'),'等待回复…');
+  run('Game.finishPlayerDelivery(holder,second,true)');
+  assert.equal(run('rows[1].status.removed'),true);
+  assert.equal(run('holder.pendingPlayerBubble'),undefined);
 });

@@ -266,7 +266,7 @@ const OutsideTalk=(()=>{
     const controller=s.controller=new AbortController();
     const live=()=>valid(s)&&ctx===sceneCtx&&phase==='RESOLVING'&&!controller.signal.aborted;
     phase='RESOLVING';
-    Game.chatBusy(true);
+    const delivery=Game.beginPlayerDelivery(s,words);Game.chatBusy(true);
     let accepted;
     try{
       const receipt=await generate(c,words,controller.signal,ctx.lines);
@@ -278,7 +278,7 @@ const OutsideTalk=(()=>{
       if(!s.charged)logXunAction('宫外 · 与'+O.label(s.p)+'说话');
       s.charged=true;s.draft='';accepted=receipt;
       ctx.lines.push({who:'me',text:words},{who:'npc',text:r.text,act:r.act});
-      Game.bubble('me','',words,Game.playerSegs(words));
+      Game.finishPlayerDelivery(s,delivery,true);
       Game.bubble('npc',ctx.who,'',[...(r.act?[{act:r.act}]:[]),{text:r.text}],[]);
       if(notes.length)Game.bubble('sys','',notes.join(' · '));
       syncActionState();UI.updateStatusbar();
@@ -286,6 +286,7 @@ const OutsideTalk=(()=>{
       if(live())s.error=accepted?'你们已经谈过，此处未能显示全。':failure(error);
     }finally{
       if(live()){
+        if(!accepted)Game.finishPlayerDelivery(s,delivery,false);
         s.busy=false;s.controller=null;
         Game.renderSceneOpts([]);
         if(accepted&&saveActionProgress(false,true)&&accepted.inkAction)void settleTrialInk(accepted.inkAction,accepted.raw);

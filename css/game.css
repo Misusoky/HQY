@@ -1927,6 +1927,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .msg .mcol{display:flex;flex-direction:column;gap:4px;min-width:0}
 .msg .mwho{font-size:11px;color:var(--emphasis);letter-spacing:.1em;padding:0 3px;line-height:1}
 .msg.me .mwho{text-align:right}
+.msg-send-status{display:block;text-align:right;font-family:var(--sans);font-size:11px;color:var(--ink-light,#7f7061);line-height:1.3;padding:0 3px}
 .av{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--line);box-shadow:var(--shadow-flat);background:var(--card)}
 .av.av-portrait{display:inline-block;overflow:hidden}
 .av-portrait>img{display:block;width:100%;height:100%;object-fit:cover;transform:scale(1.24);transform-origin:50% 28%}

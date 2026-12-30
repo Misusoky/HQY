@@ -345,7 +345,9 @@ const RomanceTalk=(()=>{
     if(!words||words.length>500){toast('请写下你的话或动作，至多五百字。');return}
     const c=x.session?R.context(state,x.session.id,words,'face',x.session,item):K.context(state,x.trace,words);
     if(!c){toast('你眼下不便再谈，先核对去处和物件。');return}
-    x.error='';x.words=words;x.busy=true;phase='RESOLVING';Game.chatBusy(true);
+    x.error='';x.words=words;x.busy=true;phase='RESOLVING';
+    const sent=(item?'（拿出「'+item.name+'」）':'')+words;
+    const delivery=Game.beginPlayerDelivery(x,sent);Game.chatBusy(true);
     const ctrl=x.controller=new AbortController(),receipts=[];
     const live=()=>valid(x)&&sceneCtx===ctx&&phase==='RESOLVING'&&!ctrl.signal.aborted;
     let accepted=false;
@@ -356,10 +358,10 @@ const RomanceTalk=(()=>{
         console.warn('[私下往来] 未结算', reply?'行动校验或保存':'回包校验');x.error=rejected;return;
       }
       accepted=true;x.words='';ctx.pendingAct=null;delete x.item;
+      Game.finishPlayerDelivery(x,delivery,true);
       M.settle(receipts);
-      const r=x.session?reply.r:reply,sent=(item?'（拿出「'+item.name+'」）':'')+words;
+      const r=x.session?reply.r:reply;
       ctx.lines.push({who:'me',text:sent},{who:'npc',name:ctx.who,text:r.say,act:r.act});
-      Game.bubble('me','',sent,Game.playerSegs(sent));
       Game.bubble('npc',ctx.who,'',[...(r.act?[{act:r.act}]:[]),{text:r.say}],[]);
       const text=x.session?(reply.safeTalk?'这次只记下对话，物件仍在行囊。':feedback(c,r)):'你已说明原委，可在「布局 · 暗流账」回看。';
       if(text)Game.bubble('sys','',text);
@@ -369,6 +371,7 @@ const RomanceTalk=(()=>{
       if(live())x.error=accepted?'你们的往来已记下，请到宫谱查看。':failure(e);
     }finally{
       if(live()){
+        if(!accepted)Game.finishPlayerDelivery(x,delivery,false);
         x.busy=false;x.controller=null;
         Game.renderSceneOpts([]);
         Game.scrollChatEnd();

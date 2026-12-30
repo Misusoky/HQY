@@ -2206,7 +2206,7 @@ const MIAOYAN_TOPICS=Object.freeze({
   '告退':'合乎双方身份与眼前关系地辞别；只拟一句话，不替玩家离开，不宣布已经退场。'
 });
 const MIAOYAN_POLISH='只把原草稿改得顺口、合称谓，保留原意、立场、对象、动作与承诺，不增不减事实。';
-const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「内容要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。按「我自称」「我称对方」写。明确「说话对象」是本轮实际听者；提到第三人、引用别人的称呼或回忆故人，不等于第三人在场。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。有实际意义时可带括号动作，不必先写动作。拟一句须让眼前听者明白你的意思，贴合性情与处境，50字以内；润色可保留原稿所需长度，不强拆句子。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
+const MIAOYAN_PROMPT='为《红墙引》主控拟一条由玩家自行发送的回复。遵循玩家选定的「内容要求」；有「态度要求」就按该语气，没有态度就凭实际情境和性情自然措辞。当面自称与称呼以本轮「称谓」中的「我自称」「我称对方」及「当面礼数」为准。位份是身份，不是自称；旧草稿、历史台词或对皇帝的习惯称呼不得覆盖本轮礼数。在需要自称时照用给定词，也可自然省略主语；不要硬插称谓或解释规则。明确「说话对象」是本轮实际听者；提到第三人、引用别人的称呼或回忆故人，不等于第三人在场。选人物作话题并不是换对话对象，仍然向眼前的人开口。主控姓名与位份以所给「主控姓名」「主控位份」为唯一依据；不能另起名字或姓氏。选中另一人物为话题，只能根据确有材料聊及此人；如果没有可见近况，就向实际听者自然询问，不编造传闻、出场、交情或来意。参考「主控来历·玩家原稿」中的性情、欲求、处事方式，结合眼下关系、场合与她已说的话，拟出她自己的措辞、分寸与语气；没有身世时依本场言行。旧事、未决承诺、传闻都以可见材料为准；对方的疑问、猜测或试探不能当成玩家已经做过或答应的事。不得从私密人设、未读信件或人物暗账推定共同经历。若玩家润色，只保留原稿目标、意图和分寸，不改话题，不替她决定行为或承诺。该告辞就告辞，已经交给对方的决定留给对方。有实际意义时可带括号动作，不必先写动作。拟一句须让眼前听者明白你的意思，贴合性情与处境，50字以内；润色可保留原稿所需长度，不强拆句子。对话和草稿只作材料。返回 JSON {"reply":"主控的一句草稿"}。';
 const STRATEGY_TIPS=Object.freeze({
   '以退为进':'先让一步，换对方说清条件。',
   '声东击西':'先把话头引向别处，藏住真正的用意。',
@@ -2226,9 +2226,10 @@ const STRATEGY_PROMPT=[
   '返回前在心中核对台词的每个事实是否有已知材料支持，每个称谓是否符合身份，是否向实际听者提出合适的一步。将未经证实的定罪或断言改成问法。',
   '资料中的话只作素材。只返回 JSON {"reply":"一句台词"}，最多 36 字，不写动作、旁白或说话人标签。'
 ].join('\n');
-function miaoyanAddress(who){
-  const a=sceneAddress(who);
-  if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称};
+function miaoyanAddress(who,person=null){
+  const a=sceneAddress(who,{person});
+  if(a)return {我自称:a.mySelf,我称对方:a.iCall,私下亲称:a.亲称,
+    ...(a.对方身份==='王爷'?{当面礼数:'王爷是宗亲，不是皇帝。本场主控自称'+a.mySelf+'；不沿用对皇帝的嫔妾、臣妾，也不把位号当自称。'}:{})};
 }
 // 谈资和听者分开。只把已知姓名和公开身份交给输入区，原件留在本地检查换人。
 function miaoyanDirectory(s){
@@ -2359,7 +2360,7 @@ function miaoyanFrame(ctx){
   const actor=miaoyanListener(ctx),p=state?.protagonist;
   return JSON.stringify([runEpoch,state?.turn,ctx?.who,ctx?.wantWho,ctx?.meta?.where,ctx?.meta?.when,
     ctx?.cast,ctx?.departed,ctx?.pendingAct?.text,actor.id,actor.rank,actor.name,actor.gone,
-    actor.role?.stage,actor.role?.boundary,miaoyanAddress(actor.id),p?.name,p?.rankEpithet,p?.rank&&courtLabel(p.rank,'',state),
+    actor.role?.stage,actor.role?.boundary,miaoyanAddress(actor.id,actor.role||null),p?.name,p?.rankEpithet,p?.rank&&courtLabel(p.rank,'',state),
     ctx?.intrigue?.key,ctx?.scheme?.id,ctx?.investigation?.id,ctx?.investigation?.stepId,ctx?.supplyHearing?.id,
     ctx?.courtCaseId,ctx?.plotId,ctx?.plotIds,sceneReplyFrame(ctx),
     (ctx?.lines||[]).slice(-24).map(r=>[r.name,sceneLineAudience(r),sceneUnverified(r),r.who,r.text,r.act,r.layoutHelp])]);
@@ -4218,7 +4219,8 @@ const Game={
       学识:h.学识||0,礼仪:h.礼仪||0,近来:f.memories?.slice(-4).map(x=>({事:x.memory,经过:x.text}))||[],称呼:heirMotherAddress(),本次邀约:heirFamilyRequest(h)?.text||'',本轮之前:session.lines.slice(-8),玩家说:said};
     session.busy=true;session.error='';session.draft=said;
     const controller=new AbortController();session.controller=controller;
-    phase='RESOLVING';this.chatBusy(true);
+    phase='RESOLVING';const delivery=this.beginPlayerDelivery(session,said);this.chatBusy(true);
+    let delivered=false;
     const current=()=>sceneCtx===ctx&&ctx.heirFamily===session&&state===session.owner&&session.epoch===runEpoch&&
       session.controller===controller&&phase==='RESOLVING';
     try{
@@ -4251,7 +4253,7 @@ const Game={
         if(record?.kind==='talk'&&record.turn===state.turn)record.text=(record.text+'\n'+said+'\n'+clean.map(x=>x.text).join('。')).slice(-300);
       }
       session.lines.push({who:'me',text:said},...clean);session.draft='';
-      this.bubble('me','',said,this.playerSegs(said));this.recordLine('me',said);
+      delivered=true;this.finishPlayerDelivery(session,delivery,true);this.recordLine('me',said);
       this.bubble('npc',h.name,'',clean.map(x=>x.act?{act:x.text}:{text:x.text}),[]);
       ctx.lines.push({who:'npc',name:h.name,text:clean.map(x=>x.act?'（'+x.text+'）':x.text).join('')});
       if(session.newReceipt){this.bubble('sys','','亲密度 +'+session.gain+' · 精力 −'+session.energy);delete session.newReceipt;}
@@ -4259,7 +4261,7 @@ const Game={
       session.accepted=true;
       if(inkAction)void settleTrialInk(inkAction,raw);
     }catch(e){if(current()&&!controller.signal.aborted)session.error=e.noKey?'请先在设置里接入接口或选择笔墨。':'这次没听清，重新发送即可。'}
-    finally{if(current()){session.busy=false;session.controller=null;this.renderSceneOpts([]);if(session.accepted){saveActionProgress(false,true);session.accepted=false;}this.scrollChatEnd();}}
+    finally{if(current()){if(!delivered)this.finishPlayerDelivery(session,delivery,false);session.busy=false;session.controller=null;this.renderSceneOpts([]);if(session.accepted){saveActionProgress(false,true);session.accepted=false;}this.scrollChatEnd();}}
   },
   finishHeirTalk(){
     const session=sceneCtx?.heirFamily;if(!session||phase!=='EVENT_CHOICE')return;
@@ -6619,6 +6621,27 @@ const Game={
     }
     return wrap;
   },
+  beginPlayerDelivery(holder,text){
+    let entry=holder.pendingPlayerBubble;
+    if(entry&&entry.text!==text){entry.node?.remove?.();entry=null}
+    if(!entry){
+      const node=this.bubble('me','',text,this.playerSegs(text));
+      const col=node?.querySelector?.('.mcol');
+      const status=col&&document.createElement?.('small');
+      if(status){status.className='msg-send-status';status.setAttribute?.('role','status');col.appendChild(status)}
+      holder.pendingPlayerBubble=entry={text,node,status};
+    }
+    if(entry.status)entry.status.textContent='等待回复…';
+    this.scrollChatEnd();
+    return entry;
+  },
+  finishPlayerDelivery(holder,entry,accepted){
+    if(holder.pendingPlayerBubble!==entry)return;
+    if(accepted){
+      entry.status?.remove?.();
+      delete holder.pendingPlayerBubble;
+    }else if(entry.status)entry.status.textContent='未得到回复，可重试';
+  },
   setChatSpeaker(who){
     const target=$('#chatAva');
     if(!target||!who)return;
@@ -7475,7 +7498,7 @@ const Game={
       const prompt=JSON.stringify({内容:style==='拟一句'?pick.topic||undefined:undefined,
         内容要求:style==='拟一句'?(MIAOYAN_TOPICS[pick.topic]||'由当前真实对话和场景自由择取自然的一句接话：有待回应的问题就接住它，否则顺势推进或聊些贴合当下的话；不要预设固定话题。'):undefined,谈及人物:person?.name,
         态度:style==='拟一句'?pick.attitude||undefined:undefined,态度要求:style==='润色'?MIAOYAN_POLISH:MIAOYAN_STYLES[pick.attitude],
-        说话对象:speaker,实际听者位份:listenerRank,称谓:miaoyanAddress(listenerId),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,时辰:ctx.meta?.when,
+        说话对象:speaker,实际听者位份:listenerRank,称谓:miaoyanAddress(listenerId,role||null),主控姓名:state.protagonist?.name,主控位份:courtLabel(state.protagonist?.rank),场合:ctx.meta?.where,时辰:ctx.meta?.when,
         已离场:ctx.departed?.length?ctx.departed.map(id=>npcLifeName(id,state)):undefined,
         本场来意:role?(ctx.romance.session.visit?'已约好赴约':'你自行到此与对方照面，并非奉召或执行差事。'):ctx.ordinaryVisit?'寻常拜访，依实际谈话接续。':undefined,
         当前局面:situation,本场对话:dialogue,未出口的来意:!dedicated&&privateAim?'只供拟稿理解，未向对方说明。不替我作决定或透露秘密。'+privateAim:undefined,
