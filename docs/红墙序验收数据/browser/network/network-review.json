@@ -1,0 +1,35 @@
+{
+  "label": "network",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 320,
+    "height": 568
+  },
+  "offline": true,
+  "ms": 26565,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "seed": 1,
+      "goal": "clue",
+      "A": "皇后王氏",
+      "B": "郭宝林",
+      "when": 30
+    },
+    {
+      "seed": 1,
+      "goal": "alliance",
+      "A": "皇贵妃",
+      "B": "柳宝林",
+      "when": 94
+    },
+    {
+      "goal": "five",
+      "name": "裴答应",
+      "count": 5,
+      "turn": 35
+    }
+  ]
+}

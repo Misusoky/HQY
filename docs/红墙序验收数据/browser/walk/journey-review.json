@@ -1,0 +1,102 @@
+{
+  "label": "journey",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 82928,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": {
+    "investigation": {
+      "revealed": "赵选侍递上的领绢花押与库房存根不符。周顺承认受托改过凭据，裴选侍的嫌疑已清。赵选侍罚银8两。",
+      "silent": "经手人坚持凭据无误，内务府照状作了处分。裴选侍罚银6两。",
+      "reopen": "内务府查明原案错判，撤去了裴选侍的处分。原罚的6两银子已退还。"
+    },
+    "bench": {
+      "verify": [
+        true,
+        true
+      ],
+      "bury": [
+        "听说有人在找柳德妃的换班签条。还没见到原件。",
+        "听说有人正在整理值房轮班簿，尚未正式递状。",
+        "董妃具名指称柳德妃私调了一班人。两旬后覆核，尚未定案。",
+        "堂上交来的值房轮班簿，列着原定值夜的人。",
+        "宫门交班簿记明，柳德妃没有更换当值的人。",
+        "暂缓的批文已被驳回，改由内务府依原件裁处。",
+        "董妃递上的换班签条与宫门交班簿不符。徐兰承认受托改过凭据，柳德妃的嫌疑已清。董妃罚银6两。"
+      ]
+    },
+    "scheme": [
+      {
+        "status": "得手",
+        "result": "柳常在送来6两银子，请你收回手上的凭据。",
+        "strikes": 0
+      },
+      {
+        "status": "得手",
+        "result": "冯妃 · 私换当值，内务府依呈词裁处。冯妃罚银4两。",
+        "strikes": 0
+      },
+      {
+        "status": "未成",
+        "result": "原件未见异常，你的指控被驳回。你被罚去8两银子。",
+        "strikes": 1
+      }
+    ],
+    "eveningPlay": [
+      {
+        "seed": 3,
+        "option": "declined",
+        "kind": "declined",
+        "turn": 8,
+        "n": 1,
+        "pregnant": false
+      },
+      {
+        "seed": 4,
+        "option": "hesitate",
+        "kind": "company",
+        "turn": 12,
+        "n": 1,
+        "pregnant": false
+      },
+      {
+        "seed": 9,
+        "option": "accept",
+        "kind": "me",
+        "turn": 2,
+        "n": 1,
+        "pregnant": false
+      },
+      {
+        "seed": 10,
+        "option": "declineOffer",
+        "kind": "company",
+        "turn": 12,
+        "n": 1,
+        "pregnant": false
+      },
+      {
+        "seed": 16,
+        "option": "separate",
+        "kind": "company",
+        "turn": 7,
+        "n": 1,
+        "pregnant": false
+      },
+      {
+        "seed": 18,
+        "option": "imperial",
+        "kind": "company",
+        "turn": 6,
+        "n": 1,
+        "pregnant": false
+      }
+    ]
+  }
+}

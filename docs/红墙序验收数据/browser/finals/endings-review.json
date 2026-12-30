@@ -1,0 +1,145 @@
+{
+  "label": "endings",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 36513,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "id": "phoenix",
+      "turn": 49,
+      "seed": 831,
+      "caption": "凤仪天下",
+      "card": "凤仪天下",
+      "width": 1080,
+      "height": 1460,
+      "ms": 724
+    },
+    {
+      "id": "together",
+      "turn": 25,
+      "seed": 831,
+      "caption": "白首同心",
+      "card": "白首同心",
+      "width": 1080,
+      "height": 1460,
+      "ms": 270
+    },
+    {
+      "id": "friends",
+      "turn": 24,
+      "seed": 741,
+      "caption": "隔墙知己",
+      "card": "隔墙知己",
+      "width": 1080,
+      "height": 1460,
+      "ms": 303
+    },
+    {
+      "id": "artist",
+      "turn": 36,
+      "seed": 714,
+      "caption": "宫中有集",
+      "card": "宫中有集",
+      "width": 1080,
+      "height": 1460,
+      "ms": 394
+    },
+    {
+      "id": "quiet",
+      "turn": 37,
+      "seed": 57,
+      "caption": "深宫自守",
+      "card": "深宫自守",
+      "width": 1080,
+      "height": 1460,
+      "ms": 336
+    },
+    {
+      "id": "mother",
+      "turn": 164,
+      "seed": 613,
+      "caption": "母凭子贵",
+      "card": "母凭子贵",
+      "width": 1080,
+      "height": 1460,
+      "ms": 505
+    },
+    {
+      "id": "steward",
+      "turn": 48,
+      "seed": 682,
+      "caption": "一印六宫",
+      "card": "一印六宫",
+      "width": 1080,
+      "height": 1460,
+      "ms": 272
+    },
+    {
+      "id": "cold",
+      "turn": 33,
+      "seed": 421,
+      "caption": "失势冷宫",
+      "card": "失势冷宫",
+      "width": 1080,
+      "height": 1460,
+      "ms": 348
+    },
+    {
+      "id": "passed",
+      "turn": 238,
+      "seed": 57,
+      "caption": "红颜早逝",
+      "card": "红颜早逝",
+      "width": 1080,
+      "height": 1460,
+      "ms": 596
+    },
+    {
+      "id": "age",
+      "turn": 383,
+      "seed": 57,
+      "caption": "岁晚长安",
+      "card": "岁晚长安",
+      "width": 1080,
+      "height": 1460,
+      "ms": 1400
+    },
+    {
+      "id": "kindred",
+      "turn": 3,
+      "seed": 405,
+      "caption": "山水知音",
+      "card": "山水知音",
+      "width": 1080,
+      "height": 1460,
+      "ms": 200
+    },
+    {
+      "id": "farewell",
+      "turn": 16,
+      "seed": 401,
+      "caption": "各自珍重",
+      "card": "各自珍重",
+      "width": 1080,
+      "height": 1460,
+      "ms": 202
+    },
+    {
+      "id": "vow",
+      "turn": 17,
+      "seed": 404,
+      "caption": "灯下有约",
+      "card": "灯下有约",
+      "width": 1080,
+      "height": 1460,
+      "ms": 437
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-// 给交接验收用的普通速度长档。从十八岁过完五十二年，对照五十岁首个归宿和七十岁自动收卷。
+// 给交接验收用的普通速度长档。从十八岁跨年五十二次，对照五十岁首个归宿和七十岁自动收卷。
 import {lifespan} from './lifespan.mjs';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';

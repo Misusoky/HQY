@@ -1,0 +1,71 @@
+{
+  "label": "court",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 39971,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": {
+    "messages": [
+      {
+        "seed": 1,
+        "reply": "推辞",
+        "silver": 52
+      },
+      {
+        "seed": 2,
+        "reply": "收下",
+        "silver": 32
+      },
+      {
+        "seed": 1,
+        "op": "passNote",
+        "changed": false,
+        "kind": "npc"
+      },
+      {
+        "seed": 1,
+        "op": "intercept",
+        "changed": true,
+        "kind": "declined"
+      },
+      {
+        "seed": 3,
+        "op": "intercept",
+        "changed": false,
+        "kind": "npc"
+      }
+    ],
+    "slots": {
+      "entries": [
+        4,
+        0,
+        1,
+        2,
+        3,
+        4,
+        1
+      ],
+      "wrongFiles": 3,
+      "download": {
+        "name": "宋明珠",
+        "rank": "采女（正九品）",
+        "time": "景元六年·三月下旬",
+        "rev": 6,
+        "turn": 1,
+        "random": 2737649685,
+        "at": "home",
+        "story": "",
+        "cursor": -1,
+        "step": "",
+        "board": 0,
+        "end": ""
+      }
+    }
+  }
+}

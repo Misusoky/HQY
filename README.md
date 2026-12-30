@@ -47,3 +47,36 @@ node tools/hqx/regression.mjs ../hqx-results
 - 新增脚本要在本作 `index.html` 注册，保持规则与手写剧情的加载顺序与 `tests/hqx/harness.mjs` 一致。新增面板同步检查 `js/panel-guides.js`，运行 `node tools/test-intrigue-tutorial.mjs`。
 - `tools/hqx/` 提供本地静态服务、离线打包和回归工具。`tests/hqx/` 提供动作回放、长局、存档和浏览器测试。每次完整验收输出 `result.json`、`logs/`、`sim/`、`saves/`、`browser/` 和 `build/`。
 - 本作只读写 `hqx.offline.1.` 下的本地键。目录缓存按路径、内容版本隔离，Service Worker 限于 `/hongqiangxu/` 路径。单文件使用内嵌资源。独立试玩应使用专属站点和该子目录，由小砚另行安排。原游戏的站点、部署脚本与发布分支不参与本作流程。
+
+## 复验交接包
+
+直接玩不需要这些工具。复查本次交付时，先按上一节生成完整回归结果，再用下面的附加脚本。示例使用空目录，当前工作目录为本分支仓库根。打 ZIP 用 Python 3 标准库。第二浏览器检查需在本机备好 Firefox、`puppeteer-core@26.3.0`。整理 HTML 手册时另需 `marked@17.0.5`。这些工具均不随游戏分发。
+
+```sh
+# 用一次完整的回归结果，另存普通速度跨年五十二次的两份进度
+r=../hqx-results
+node tests/hqx/yearbook.mjs "$r"
+python3 tools/hqx/archives.py games "$r" ../hqx-pack --extract ../hqx-readback
+# HQX_FIREFOX 指向本机 Firefox 的可执行文件
+HQX_FIREFOX="$(command -v firefox)" node tests/hqx/file-entry.mjs "$r" ../hqx-readback
+# 从同一轮资料重新选取验收进度。对照仓库已有文件，保持原件不变
+node tools/hqx/samples.mjs "$r" ../hqx-selected
+diff -qr 验收存档 ../hqx-selected
+HQX_RESULTS="$r/browser/handover" node tests/hqx/handover.mjs ../hqx-selected
+```
+
+维护者更新正式交接记录时，先核对进度差异，确保 `验收存档/` 是拟交付的同版进度。下列命令会将这轮报告和原始记录写到 `docs/`，只应在独立分支运行。
+
+```sh
+node tools/hqx/report.mjs "$r"
+node tools/hqx/handbook.mjs "$r"
+node tools/hqx/handbook.mjs "$r" ../hqx-pack/hongqiangxu-guide.html
+HQX_RESULTS="$r/guide" node tests/hqx/pocket.mjs ../hqx-pack/hongqiangxu-guide.html
+python3 tools/hqx/archives.py review "$r" ../hqx-pack
+python3 tools/hqx/archives.py hashes "$r" ../hqx-pack
+# 验收包解压后再用 Firefox 检查手册和相对链接
+python3 -m zipfile -e ../hqx-pack/hongqiangxu-check.zip ../hqx-book
+HQX_FIREFOX="$(command -v firefox)" node tests/hqx/booklet.mjs ../hqx-book
+```
+
+只做复验时不需要重新生成或提交报告。试运行结果、图片、日志与构建物保留在仓库外的本机目录。

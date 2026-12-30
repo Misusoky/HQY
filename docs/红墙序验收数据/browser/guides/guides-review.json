@@ -1,0 +1,79 @@
+{
+  "label": "guides",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 320,
+    "height": 568
+  },
+  "offline": true,
+  "ms": 28233,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": {
+    "rows": [
+      {
+        "label": "筹谋",
+        "title": "找线索"
+      },
+      {
+        "label": "查探",
+        "title": "先选一个人"
+      },
+      {
+        "label": "试穿",
+        "title": "先试一试"
+      },
+      {
+        "label": "发型",
+        "title": "换发式或妆面"
+      },
+      {
+        "label": "发型回看",
+        "title": "换发式或妆面"
+      },
+      {
+        "label": "到六宫",
+        "title": "登门拜访"
+      },
+      {
+        "label": "拜访",
+        "title": "选一处登门"
+      },
+      {
+        "label": "回看",
+        "title": "选一处登门"
+      },
+      {
+        "label": "有待核案",
+        "title": "先看由来"
+      },
+      {
+        "label": "卷宗",
+        "title": "留意下一旬"
+      },
+      {
+        "label": "关闭首见后仍可查",
+        "title": "先认人"
+      },
+      {
+        "label": "窄屏人物",
+        "title": "先认人"
+      },
+      {
+        "label": "窄屏内务府",
+        "title": "调卷"
+      },
+      {
+        "label": "窄屏待核",
+        "title": "先看由来"
+      }
+    ],
+    "heights": [
+      420.3125,
+      420.3125,
+      420.3125,
+      420.3125
+    ]
+  }
+}

@@ -1,0 +1,555 @@
+{
+  "version": "1.ba19ec94a11869ed",
+  "paths": [
+    {
+      "path": "01-起居与家人/01-司衣坊已收料.json",
+      "source": "browser/living/裁衣待取.json",
+      "steps": "歇到下一旬，去梳妆台点新衣，看过详情再点一次试穿。"
+    },
+    {
+      "path": "01-起居与家人/02-梳妆后.json",
+      "source": "browser/living/换装.json",
+      "steps": "点梳妆台查衣饰、发式和妆容。试穿后暂不更衣，关闭再进。"
+    },
+    {
+      "path": "01-起居与家人/03-庭院的青菜.json",
+      "source": "browser/living/明日摘菜.json",
+      "steps": "回住处过旬，再进庭院浇水，采收后核对行囊。"
+    },
+    {
+      "path": "01-起居与家人/04-刚收过菜.json",
+      "source": "browser/living/庭院收成.json",
+      "steps": "查看菜与剩余种子，检查原来那块地不能再收一次。"
+    },
+    {
+      "path": "01-起居与家人/05-藏书阁借书.json",
+      "source": "browser/living/抄录食谱.json",
+      "steps": "已经借阅并抄录《庖厨初习》。查藏书与借期，过旬再看抄本。"
+    },
+    {
+      "path": "01-起居与家人/06-回府以后.json",
+      "source": "browser/living/重返宫中.json",
+      "steps": "点宫务里的家书，去信问候。过两旬查看回信。"
+    },
+    {
+      "path": "01-起居与家人/07-家信已收.json",
+      "source": "browser/living/亲人回信.json",
+      "steps": "在家书里翻存信，核对写信人的身份。"
+    },
+    {
+      "path": "01-起居与家人/08-陪孩子收叶子.json",
+      "source": "browser/living/孩子的请求.json",
+      "steps": "进皇嗣面板看孩子的功课与探望记录，点陪伴，请她来帮忙。"
+    },
+    {
+      "path": "01-起居与家人/09-约好装订.json",
+      "source": "browser/living/叶谱待装订.json",
+      "steps": "回住处过旬，去庭院的皇嗣居所，选孩子，帮忙把叶谱装订好。"
+    },
+    {
+      "path": "01-起居与家人/10-装订好了.json",
+      "source": "browser/living/叶谱完成.json",
+      "steps": "查孩子的经历和本次所得，重读后不能再领。"
+    },
+    {
+      "path": "01-起居与家人/11-携子游园.json",
+      "source": "saves/garden/parent.json",
+      "steps": "在御花园游览，读完母子同游的对话，再看孩子的记录。"
+    },
+    {
+      "path": "02-六宫往来/01-有人上门.json",
+      "source": "saves/visitors/来客-旬首.json",
+      "steps": "接见或婉拒。处理后刷新，来客不会再敲一次门。"
+    },
+    {
+      "path": "02-六宫往来/02-帝王来访.json",
+      "source": "saves/visitors/来客-帝至.json",
+      "steps": "看住处的来访提示，接见后与寻常拜访作比较。"
+    },
+    {
+      "path": "02-六宫往来/03-邂逅笺已约人.json",
+      "source": "saves/garden/park-0-ready.json",
+      "steps": "在御花园游览，看看约的人是否出现。"
+    },
+    {
+      "path": "02-六宫往来/04-写生时.json",
+      "source": "browser/satchel/写生遇裴常在.json",
+      "steps": "在画里选一处添笔，读她的反应。下面两份进度可对照后话。"
+    },
+    {
+      "path": "02-六宫往来/05-再见裴常在甲.json",
+      "source": "browser/satchel/再见-0.json",
+      "steps": "听她提起上回在画中添的东西。"
+    },
+    {
+      "path": "02-六宫往来/06-再见裴常在乙.json",
+      "source": "browser/satchel/再见-1.json",
+      "steps": "听她提起上回在画中添的东西。"
+    },
+    {
+      "path": "02-六宫往来/07-再去请安.json",
+      "source": "saves/greetings/visit-lu-0-later.json",
+      "steps": "在六宫拜访太后，看她怎样接上上回的话。"
+    },
+    {
+      "path": "02-六宫往来/08-杜采女赴约.json",
+      "source": "saves/dates/invitation-ink-atChoice.json",
+      "steps": "人在住处，先回应再看结果。刷新后应已赴约。"
+    },
+    {
+      "path": "02-六宫往来/09-等到回话.json",
+      "source": "browser/satchel/传声鹤-replied.json",
+      "steps": "查阅书信中的回话，核对物品已经交割。"
+    },
+    {
+      "path": "02-六宫往来/10-等不到回话.json",
+      "source": "browser/satchel/传声鹤-unanswered.json",
+      "steps": "在书信里看另一种结果。送到的信也可能无人作答。"
+    },
+    {
+      "path": "02-六宫往来/11-未核实的线索.json",
+      "source": "saves/contacts/contacts-clue.json",
+      "steps": "进宫谱的关系网，查皇后王氏和郭宝林。去六宫找当事人说项，传闻未必问得实。"
+    },
+    {
+      "path": "02-六宫往来/12-待查的盟约.json",
+      "source": "saves/contacts/contacts-alliance.json",
+      "steps": "先看皇贵妃与柳宝林在关系网里显示什么，拜访皇贵妃后在说项里查证。"
+    },
+    {
+      "path": "02-六宫往来/13-盟约得到印证.json",
+      "source": "saves/contacts/contacts-alliance-after.json",
+      "steps": "告辞后回住处，在关系网重看上一个存档里的两人，核对新添的往来记录。"
+    },
+    {
+      "path": "02-六宫往来/14-托人拉拢.json",
+      "source": "saves/bonds/口信-拉拢.json",
+      "steps": "点相见里的替人说项，选郑选侍及相应意图。留意答复和实际履约的时间。"
+    },
+    {
+      "path": "02-六宫往来/15-托人劝和.json",
+      "source": "saves/bonds/口信-劝和.json",
+      "steps": "点相见里的替人说项，选郑选侍及相应意图。留意答复和实际履约的时间。"
+    },
+    {
+      "path": "02-六宫往来/16-托人离间.json",
+      "source": "saves/bonds/口信-离间.json",
+      "steps": "点相见里的替人说项，选郑选侍及相应意图。留意答复和实际履约的时间。"
+    },
+    {
+      "path": "02-六宫往来/17-当面质问.json",
+      "source": "browser/living/收回还是坚持.json",
+      "steps": "回应当事人，比较收回原话与坚持己见的结果。"
+    },
+    {
+      "path": "03-派系与宫务/01-收到帖子.json",
+      "source": "saves/circles/circle-invite.json",
+      "steps": "进宫务答复帖子，接受后在宫谱的派系里看现有成员。"
+    },
+    {
+      "path": "03-派系与宫务/02-御前已有约.json",
+      "source": "saves/circles/circle-booked.json",
+      "steps": "查看宫谱里的派系。试着退出，先取消再确认，查看原先约定的变化。"
+    },
+    {
+      "path": "03-派系与宫务/03-自立一系.json",
+      "source": "saves/circles/circle-speak.json",
+      "steps": "相见时谈各宫往来，提出自立一系。回去过旬，看原先商量的事是否还有着落。"
+    },
+    {
+      "path": "03-派系与宫务/04-另择门庭.json",
+      "source": "saves/circles/circle-bring.json",
+      "steps": "在各宫往来中请她离开原来的派系，回去等两旬再看帖子。"
+    },
+    {
+      "path": "03-派系与宫务/05-等到答复.json",
+      "source": "saves/circles/circle-transfer.json",
+      "steps": "打开宫务答复帖子，核对改换门庭前后的成员。"
+    },
+    {
+      "path": "03-派系与宫务/06-御前内侍递话.json",
+      "source": "saves/intercept/chief-change.json",
+      "steps": "点床榻查看御前消息。选定安排后重读，再看当夜如何结算。"
+    },
+    {
+      "path": "03-派系与宫务/07-侧席和副手.json",
+      "source": "saves/banquet/banquet-rescue-before.json",
+      "steps": "查理事中的掌宴，再回住处，在宫务入席。看正席漏签时谁能帮忙。"
+    },
+    {
+      "path": "03-派系与宫务/08-撤了侧席.json",
+      "source": "saves/banquet/banquet-noSeat-before.json",
+      "steps": "查理事中的掌宴，再回住处，在宫务入席。看同一位副手还能不能安置来客。"
+    },
+    {
+      "path": "03-派系与宫务/09-交印以后.json",
+      "source": "saves/banquet/banquet-resign-before.json",
+      "steps": "查理事中的掌宴，再回住处，在宫务入席。交印后应当不能再派人，赴宴后查功绩。"
+    },
+    {
+      "path": "04-暗流与审案/01-冒领份例初闻.json",
+      "source": "saves/fixtures/early.json",
+      "steps": "领取份例，进内务府看暗流账，选裴氏这桩案子，调阅发放簿、核对库房存根。回去歇到六月下旬，再到六宫向周顺求证。"
+    },
+    {
+      "path": "04-暗流与审案/02-交证或旁观.json",
+      "source": "saves/fixtures/submit.json",
+      "steps": "在内务府的暗流账里送交书证，回住处过两旬。再读本档，直接回去过两旬，对照旧案。"
+    },
+    {
+      "path": "04-暗流与审案/03-错判以后.json",
+      "source": "saves/schemes/appeal-clue.json",
+      "steps": "点住处的布局，选赵选侍，备状告发。到内务府查簿和存根，遇到留条就下旬再来。"
+    },
+    {
+      "path": "04-暗流与审案/04-再呈旧案.json",
+      "source": "saves/schemes/appeal-file.json",
+      "steps": "在暗流账里打开自己的筹备，递交呈词，过两旬查退还记录。"
+    },
+    {
+      "path": "04-暗流与审案/05-传人问证.json",
+      "source": "saves/schemes/tribunal.json",
+      "steps": "内务府看私换当值案，传人问证。到宫门核交班簿，再回内务府依存根裁处。"
+    },
+    {
+      "path": "04-暗流与审案/06-压下呈词.json",
+      "source": "saves/schemes/seal.json",
+      "steps": "仍是当值一案。送交书证再压下呈词，过两旬后查手中宫权。"
+    },
+    {
+      "path": "04-暗流与审案/07-私下交涉.json",
+      "source": "saves/schemes/scheme-bargain.json",
+      "steps": "在暗流账中打开筹备，私下递话，回住处过两旬查结果。"
+    },
+    {
+      "path": "04-暗流与审案/08-伪造凭据.json",
+      "source": "saves/schemes/scheme-frame.json",
+      "steps": "在暗流账中打开筹备，递交呈词，回住处过两旬查结果。"
+    },
+    {
+      "path": "04-暗流与审案/09-具名告发.json",
+      "source": "saves/schemes/scheme-report.json",
+      "steps": "在暗流账中打开筹备，递交呈词，回住处过两旬查结果。"
+    },
+    {
+      "path": "04-暗流与审案/10-递帖说和.json",
+      "source": "saves/defence/mediate-paid-before.json",
+      "steps": "六宫的暗流账中递帖说和，回去过旬，查旧案里补缴的六两。"
+    },
+    {
+      "path": "04-暗流与审案/11-有人不答应.json",
+      "source": "saves/defence/mediate-objection-before.json",
+      "steps": "同样递帖说和。过一旬看两边答复，案子不会因一方同意而结清。"
+    },
+    {
+      "path": "04-暗流与审案/12-请人作证.json",
+      "source": "saves/defence/answer-help-before.json",
+      "steps": "直接过旬，查看罗常在一案的进展。再过旬核对有无反制。"
+    },
+    {
+      "path": "04-暗流与审案/13-求援被拒.json",
+      "source": "saves/defence/answer-refuse-before.json",
+      "steps": "过旬看吴贵人的案子。未传出的求援细节不应写进公开消息。"
+    },
+    {
+      "path": "04-暗流与审案/14-补缴求和.json",
+      "source": "saves/defence/answer-refund-before.json",
+      "steps": "过旬查看唐妃私换当值一案的答复和补缴。"
+    },
+    {
+      "path": "04-暗流与审案/15-藏锋匣随身.json",
+      "source": "saves/exchange/box-submitted.json",
+      "steps": "此时有匣中收条。过旬后查银两、行囊和处分。"
+    },
+    {
+      "path": "04-暗流与审案/16-收起藏锋匣.json",
+      "source": "saves/exchange/stowed-submitted.json",
+      "steps": "此时同一只匣子已经收起。过旬后查银两、行囊和处分。"
+    },
+    {
+      "path": "04-暗流与审案/17-免罪金牌.json",
+      "source": "saves/exchange/gold-submitted.json",
+      "steps": "此时核对小金牌。过旬后查银两、行囊和处分。"
+    },
+    {
+      "path": "04-暗流与审案/18-替身纸人.json",
+      "source": "saves/exchange/paper-submitted.json",
+      "steps": "此时核对替身纸人。过旬后查银两、行囊和处分。"
+    },
+    {
+      "path": "05-夜话与情缘/01-应召之前.json",
+      "source": "saves/night/invite.json",
+      "steps": "可以婉辞。核对当夜只有一次结算。"
+    },
+    {
+      "path": "05-夜话与情缘/02-献艺与赠礼.json",
+      "source": "browser/walk/夜话-hesitate.json",
+      "steps": "选再坐一会儿，先献艺再送素缎帕子，最后说想等一等。"
+    },
+    {
+      "path": "05-夜话与情缘/03-应允牵手.json",
+      "source": "browser/walk/牵手-accept.json",
+      "steps": "先应允牵手。一起安寝需另作一次决定。"
+    },
+    {
+      "path": "05-夜话与情缘/04-改变心意.json",
+      "source": "browser/walk/牵手-declineOffer.json",
+      "steps": "在对方答应后，自己选择今夜各自安寝。"
+    },
+    {
+      "path": "05-夜话与情缘/05-问他的意思.json",
+      "source": "browser/walk/夜话-separate.json",
+      "steps": "选再坐一会儿，问他是否愿意牵手，读完答复后看可选的行动。"
+    },
+    {
+      "path": "05-夜话与情缘/06-只说几句话.json",
+      "source": "browser/walk/夜话-imperial.json",
+      "steps": "对方不愿留宿，只有各自歇下。"
+    },
+    {
+      "path": "05-夜话与情缘/07-初见宁郡王.json",
+      "source": "browser/royal/初见-fr-yun.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "05-夜话与情缘/08-初见靖亲王.json",
+      "source": "browser/royal/初见-fr-jing.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "05-夜话与情缘/09-初见恪郡王.json",
+      "source": "browser/royal/初见-fr-ke.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "05-夜话与情缘/10-初见肃亲王.json",
+      "source": "browser/royal/初见-fr-su.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "05-夜话与情缘/11-初见羽林侍卫.json",
+      "source": "browser/royal/初见-fr-luo.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "05-夜话与情缘/12-初见禁军侍卫.json",
+      "source": "browser/royal/初见-fr-shen.json",
+      "steps": "听完来意再回应。以后可依当值去处寻找本人。"
+    },
+    {
+      "path": "06-才艺与手作/01-书.json",
+      "source": "browser/boards/待玩-书.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/02-棋.json",
+      "source": "browser/boards/待玩-棋.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/03-琴.json",
+      "source": "browser/boards/待玩-琴.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/04-画.json",
+      "source": "browser/boards/待玩-画.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/05-莳花.json",
+      "source": "browser/boards/待玩-莳花.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/06-医术.json",
+      "source": "browser/boards/待玩-医术.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/07-骑射.json",
+      "source": "browser/boards/待玩-骑射.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/08-舞.json",
+      "source": "browser/boards/待玩-舞.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/09-歌.json",
+      "source": "browser/boards/待玩-歌.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/10-香道.json",
+      "source": "browser/boards/待玩-香道.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/11-女红.json",
+      "source": "browser/boards/待玩-女红.json",
+      "steps": "打开题面试一轮，结算后核对才艺。"
+    },
+    {
+      "path": "06-才艺与手作/12-合香.json",
+      "source": "browser/boards/待玩-合香.json",
+      "steps": "看成品品相、材料和行囊数量。"
+    },
+    {
+      "path": "06-才艺与手作/13-绣作.json",
+      "source": "browser/boards/待玩-绣作.json",
+      "steps": "看成品品相、材料和行囊数量。"
+    },
+    {
+      "path": "06-才艺与手作/14-压丸.json",
+      "source": "browser/boards/待玩-压丸.json",
+      "steps": "看成品品相、材料和行囊数量。"
+    },
+    {
+      "path": "06-才艺与手作/15-下厨.json",
+      "source": "browser/boards/待玩-下厨.json",
+      "steps": "看成品品相、材料和行囊数量。"
+    },
+    {
+      "path": "07-落幕前/01-凤仪天下.json",
+      "source": "saves/routes/phoenix.json",
+      "steps": "在住处点绘卷，找到「凤仪天下」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/02-白首同心.json",
+      "source": "saves/routes/together.json",
+      "steps": "在住处点绘卷，找到「白首同心」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/03-隔墙知己.json",
+      "source": "saves/routes/friends.json",
+      "steps": "在住处点绘卷，找到「隔墙知己」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/04-宫中有集.json",
+      "source": "saves/routes/artist.json",
+      "steps": "在住处点绘卷，找到「宫中有集」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/05-深宫自守.json",
+      "source": "saves/routes/quiet.json",
+      "steps": "在住处点绘卷，找到「深宫自守」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/06-母凭子贵.json",
+      "source": "saves/routes/mother.json",
+      "steps": "在住处点绘卷，找到「母凭子贵」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/07-一印六宫.json",
+      "source": "saves/routes/steward.json",
+      "steps": "在住处点绘卷，找到「一印六宫」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/08-失势冷宫.json",
+      "source": "saves/routes/cold.json",
+      "steps": "在住处点绘卷，找到「失势冷宫」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/09-红颜早逝.json",
+      "source": "saves/routes/passed.json",
+      "steps": "已经连续两旬病危，本旬不诊治直接歇下。"
+    },
+    {
+      "path": "07-落幕前/10-岁晚长安.json",
+      "source": "saves/routes/age.json",
+      "steps": "在住处点绘卷，找到「岁晚长安」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/11-山水知音.json",
+      "source": "saves/routes/kindred.json",
+      "steps": "在住处点绘卷，找到「山水知音」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/12-各自珍重.json",
+      "source": "saves/routes/farewell.json",
+      "steps": "在住处点绘卷，找到「各自珍重」，选定后确认。"
+    },
+    {
+      "path": "07-落幕前/13-灯下有约.json",
+      "source": "saves/routes/vow.json",
+      "steps": "在住处点绘卷，找到「灯下有约」，选定后确认。"
+    },
+    {
+      "path": "08-终卷/01-凤仪天下.json",
+      "source": "browser/finals/终卷-凤仪天下.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/02-白首同心.json",
+      "source": "browser/finals/终卷-白首同心.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/03-隔墙知己.json",
+      "source": "browser/finals/终卷-隔墙知己.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/04-宫中有集.json",
+      "source": "browser/finals/终卷-宫中有集.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/05-深宫自守.json",
+      "source": "browser/finals/终卷-深宫自守.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/06-母凭子贵.json",
+      "source": "browser/finals/终卷-母凭子贵.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/07-一印六宫.json",
+      "source": "browser/finals/终卷-一印六宫.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/08-失势冷宫.json",
+      "source": "browser/finals/终卷-失势冷宫.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/09-红颜早逝.json",
+      "source": "browser/finals/终卷-红颜早逝.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/10-岁晚长安.json",
+      "source": "browser/finals/终卷-岁晚长安.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/11-山水知音.json",
+      "source": "browser/finals/终卷-山水知音.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/12-各自珍重.json",
+      "source": "browser/finals/终卷-各自珍重.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "08-终卷/13-灯下有约.json",
+      "source": "browser/finals/终卷-灯下有约.json",
+      "steps": "查看本局经历，保存结局卡。"
+    },
+    {
+      "path": "09-完整寿程/01-五十岁.json",
+      "source": "saves/yearbook/at-fifty.json",
+      "steps": "可以收卷，也可看过皇嗣、宫谱和旧案，再继续生活。"
+    },
+    {
+      "path": "09-完整寿程/02-七十岁.json",
+      "source": "saves/yearbook/at-seventy.json",
+      "steps": "看寿终时的绘卷和纪念卡，重开后核对同一落幕。"
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "label": "table",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 31315,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "mode": "rescue",
+      "result": "正席漏了一签，皇贵妃及时把客人引到侧席，受了嘉奖。",
+      "gained": 1
+    },
+    {
+      "mode": "noSeat",
+      "result": "有客人拿着席签却找不到座，尚仪局赶来补席。你和沈贤妃因失察受责，交还宴差。",
+      "gained": 0
+    },
+    {
+      "mode": "resign",
+      "result": "尚仪局掌席女史把席签同名册核过一遍，将两张放错的签子换了回来。客人都按时入席。",
+      "gained": 0
+    },
+    {
+      "mode": "keep",
+      "result": "尚仪局掌席女史把席签同名册核过一遍，将两张放错的签子换了回来。客人都按时入席。",
+      "gained": 1
+    }
+  ]
+}

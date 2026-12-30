@@ -1,7 +1,7 @@
 // 可选的第二浏览器验证。先生成整包，再从磁盘打开，不访问测试服务器。
 // 参数为回归结果目录，可通过第二个参数改用解压后的目录。
 import assert from 'node:assert/strict';
-import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
@@ -68,10 +68,24 @@ try{
       const updated=await page.evaluate(()=>Archive.exportText());
       await page.reload();await click('#btnContinue:enabled');
       assert.equal(await page.evaluate(()=>Archive.exportText()),updated);
+      let lifespan=null;
+      if(existsSync(savePath('yearbook/at-seventy'))){
+        // 用另一套 JS 引擎重演同一份七十岁普通档，不能用首尾摘要替代中间行动。
+        const key='yearbook/at-seventy';
+        await page.reload();page.setDefaultTimeout(120000);
+        const then=Date.now();
+        await load(key);
+        await page.waitForFunction(()=>document.querySelector('#lifeCardImage')?.naturalWidth>0);
+        lifespan=await page.evaluate(()=>({age:state.protagonist.age,people:state.roster.length,
+          ending:state.butterflyEnd.id,rev:state.rev,turn:state.turn,width:document.querySelector('#lifeCardImage').naturalWidth}));
+        assert.equal(lifespan.age,70);assert.equal(lifespan.people,60);assert.equal(lifespan.ending,'age');
+        assert.equal(lifespan.rev,JSON.parse(readFileSync(savePath(key),'utf8')).moves.length);
+        lifespan.ms=Date.now()-then;await shot('七十岁收卷');
+      }
       await inspect();assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
       if(label==='单文件')assert.deepEqual([...files],[url]);
       const row={label,version:await browser.version(),viewport:page.viewport(),status,protocol:'file:',fitting,
-        physicalResources:files.size,external,errors,ms:Date.now()-start};
+        physicalResources:files.size,lifespan,external,errors,ms:Date.now()-start};
       review.push(row);console.log(JSON.stringify(row));
     }catch(e){
       await page.screenshot({path:join(out,label+'-问题.png')});

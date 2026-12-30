@@ -1,0 +1,55 @@
+{
+  "label": "living",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 77332,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": {
+    "sewing": {
+      "garment": "栗色一兰裙",
+      "layers": {
+        "top": "haitang",
+        "skirt": "wardrobe-044",
+        "full": null,
+        "hair": "taoniang",
+        "makeup": "qinghe"
+      }
+    },
+    "plant": {
+      "id": "阿棠",
+      "harvest": "青菜",
+      "count": 2
+    },
+    "reading": [
+      3,
+      [
+        "cooking-basic"
+      ],
+      116
+    ],
+    "town": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "letter": [
+      "母亲",
+      "母亲"
+    ],
+    "leaf": {
+      "child": "陆昭宁",
+      "who": "高选侍"
+    },
+    "challenge": [
+      "withdraw",
+      "press"
+    ]
+  }
+}

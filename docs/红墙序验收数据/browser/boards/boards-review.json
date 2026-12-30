@@ -1,0 +1,135 @@
+{
+  "label": "boards",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 92537,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "key": "书",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 2485
+    },
+    {
+      "key": "棋",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 2077
+    },
+    {
+      "key": "琴",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 6803
+    },
+    {
+      "key": "画",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 4879
+    },
+    {
+      "key": "莳花",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 3340
+    },
+    {
+      "key": "医术",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 4416
+    },
+    {
+      "key": "骑射",
+      "id": 8,
+      "expectedSkill": 3,
+      "energy": -20,
+      "solved": 1,
+      "ms": 3334
+    },
+    {
+      "key": "舞",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 11762
+    },
+    {
+      "key": "歌",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 10748
+    },
+    {
+      "key": "香道",
+      "id": 6,
+      "expectedSkill": 42,
+      "energy": -15,
+      "solved": 1,
+      "ms": 2522
+    },
+    {
+      "key": "女红",
+      "id": 6,
+      "expectedSkill": 43,
+      "energy": -15,
+      "solved": 1,
+      "ms": 7924
+    },
+    {
+      "key": "合香",
+      "id": 14,
+      "energy": -20,
+      "product": "暮云疏香饼",
+      "solved": 1,
+      "ms": 2453
+    },
+    {
+      "key": "绣作",
+      "id": 14,
+      "energy": -20,
+      "product": "暮云疏绢荷包",
+      "solved": 1,
+      "ms": 6930
+    },
+    {
+      "key": "压丸",
+      "id": 14,
+      "energy": -20,
+      "product": "暮云疏丸",
+      "solved": 1,
+      "ms": 4582
+    },
+    {
+      "key": "下厨",
+      "id": 8,
+      "energy": -20,
+      "product": "姜蒸新豆苗",
+      "solved": 1,
+      "ms": 6416
+    }
+  ]
+}

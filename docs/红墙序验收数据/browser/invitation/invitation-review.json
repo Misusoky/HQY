@@ -1,0 +1,33 @@
+{
+  "label": "invitation",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 39995,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "place": "qushui",
+      "k": 1,
+      "key": "meet.loom.qushui",
+      "echo": "上回你说把燕子分开绣，这法子越想越好，连风都能帮上忙。"
+    },
+    {
+      "place": "home",
+      "k": 1,
+      "key": "meet.ink.home",
+      "echo": "上回那张名帖，若是只露出一个字，你还想让人看见哪一个？"
+    },
+    {
+      "place": "garden",
+      "k": 5,
+      "key": "meet.court2.day",
+      "echo": "今日可有谁又落在朕后头？朕还是一见你就走得快。"
+    }
+  ]
+}

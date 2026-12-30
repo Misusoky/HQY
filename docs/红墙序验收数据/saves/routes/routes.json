@@ -1,0 +1,188 @@
+[
+  {
+    "id": "phoenix",
+    "name": "凤仪天下",
+    "seed": 831,
+    "turn": 49,
+    "fast": true,
+    "steps": 539,
+    "rank": "正一品皇后",
+    "tenure": "4年1旬",
+    "honors": 5,
+    "ready": [
+      "phoenix",
+      "together",
+      "mother"
+    ]
+  },
+  {
+    "id": "together",
+    "name": "白首同心",
+    "seed": 831,
+    "turn": 25,
+    "fast": true,
+    "steps": 315,
+    "rank": "常在（正七品）",
+    "tenure": "2年1旬",
+    "honors": 1,
+    "ready": [
+      "together"
+    ]
+  },
+  {
+    "id": "friends",
+    "name": "隔墙知己",
+    "seed": 741,
+    "turn": 24,
+    "fast": false,
+    "steps": 135,
+    "rank": "更衣（从八品）",
+    "tenure": "1年",
+    "honors": 1,
+    "ready": [
+      "friends"
+    ]
+  },
+  {
+    "id": "artist",
+    "name": "宫中有集",
+    "seed": 714,
+    "turn": 36,
+    "fast": false,
+    "steps": 228,
+    "rank": "官女子（从九品）",
+    "tenure": "1年6个月",
+    "honors": 2,
+    "ready": [
+      "artist"
+    ]
+  },
+  {
+    "id": "quiet",
+    "name": "深宫自守",
+    "seed": 57,
+    "turn": 37,
+    "fast": true,
+    "steps": 126,
+    "rank": "答应（从七品）",
+    "tenure": "3年1旬",
+    "honors": 1,
+    "ready": [
+      "quiet"
+    ]
+  },
+  {
+    "id": "mother",
+    "name": "母凭子贵",
+    "seed": 613,
+    "turn": 164,
+    "fast": false,
+    "steps": 1121,
+    "rank": "正五品贵人",
+    "tenure": "6年10个月",
+    "honors": 3,
+    "ready": [
+      "mother",
+      "quiet"
+    ]
+  },
+  {
+    "id": "steward",
+    "name": "一印六宫",
+    "seed": 682,
+    "turn": 48,
+    "fast": false,
+    "steps": 311,
+    "rank": "官女子（从九品）",
+    "tenure": "2年",
+    "honors": 4,
+    "ready": [
+      "steward"
+    ]
+  },
+  {
+    "id": "cold",
+    "name": "失势冷宫",
+    "seed": 421,
+    "turn": 33,
+    "fast": false,
+    "steps": 434,
+    "rank": "正八品选侍",
+    "tenure": "1年4个月1旬",
+    "honors": 1,
+    "ready": [
+      "cold"
+    ]
+  },
+  {
+    "id": "passed",
+    "name": "红颜早逝",
+    "seed": 57,
+    "turn": 238,
+    "fast": true,
+    "steps": 787,
+    "rank": "答应（从七品）",
+    "tenure": "19年9个月1旬",
+    "honors": 2,
+    "ready": [
+      "quiet"
+    ]
+  },
+  {
+    "id": "age",
+    "name": "岁晚长安",
+    "seed": 57,
+    "turn": 383,
+    "fast": true,
+    "steps": 1480,
+    "rank": "答应（从七品）",
+    "tenure": "31年10个月1旬",
+    "honors": 3,
+    "ready": [
+      "age",
+      "quiet"
+    ]
+  },
+  {
+    "id": "kindred",
+    "name": "山水知音",
+    "seed": 405,
+    "turn": 3,
+    "fast": false,
+    "steps": 54,
+    "rank": "常在（正七品）",
+    "tenure": "1个月1旬",
+    "honors": 0,
+    "ready": [
+      "kindred"
+    ]
+  },
+  {
+    "id": "farewell",
+    "name": "各自珍重",
+    "seed": 401,
+    "turn": 16,
+    "fast": false,
+    "steps": 141,
+    "rank": "官女子（从九品）",
+    "tenure": "8个月",
+    "honors": 1,
+    "ready": [
+      "farewell"
+    ]
+  },
+  {
+    "id": "vow",
+    "name": "灯下有约",
+    "seed": 404,
+    "turn": 17,
+    "fast": false,
+    "steps": 146,
+    "rank": "答应（从七品）",
+    "tenure": "8个月1旬",
+    "honors": 2,
+    "ready": [
+      "vow"
+    ]
+  }
+]

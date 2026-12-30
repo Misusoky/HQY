@@ -1,0 +1,116 @@
+{
+  "label": "remedy",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 320,
+    "height": 568
+  },
+  "offline": true,
+  "ms": 47640,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "key": "paid",
+      "seed": 13,
+      "turn": 8,
+      "id": "a6",
+      "paid": 6,
+      "agreed": true
+    },
+    {
+      "key": "objection",
+      "seed": 44,
+      "turn": 6,
+      "id": "a3",
+      "agreed": false
+    },
+    {
+      "key": "help",
+      "id": "a45",
+      "seed": 3,
+      "turn": 51,
+      "by": "谢贵人",
+      "target": "罗常在",
+      "action": "托人",
+      "asked": "何常在",
+      "who": "何常在",
+      "cost": 3,
+      "result": "反制",
+      "topic": "冒领份例"
+    },
+    {
+      "key": "refuse",
+      "id": "a55",
+      "seed": 4,
+      "turn": 58,
+      "by": "宋修容",
+      "target": "吴贵人",
+      "action": "托人",
+      "asked": "韦嫔",
+      "result": "反制",
+      "topic": "冒领份例"
+    },
+    {
+      "key": "refund",
+      "id": "a33",
+      "seed": 5,
+      "turn": 31,
+      "by": "杜答应",
+      "target": "唐妃",
+      "action": "请和",
+      "refund": 4,
+      "result": "议和",
+      "topic": "私换当值"
+    },
+    {
+      "key": "self",
+      "id": "a24",
+      "seed": 3,
+      "turn": 21,
+      "by": "罗常在",
+      "target": "谢贵人",
+      "action": "调据",
+      "who": "谢贵人",
+      "cost": 3,
+      "result": "反制",
+      "topic": "私换当值"
+    },
+    {
+      "key": "contest",
+      "id": "a58",
+      "seed": 1,
+      "turn": 56,
+      "by": "裴答应",
+      "target": "杜选侍",
+      "action": "请和",
+      "result": "得手",
+      "topic": "私换当值"
+    },
+    {
+      "key": "office",
+      "id": "a102",
+      "seed": 1,
+      "turn": 87,
+      "by": "宋美人",
+      "target": "沈贵妃",
+      "action": "调据",
+      "who": "沈妃",
+      "cost": 0,
+      "result": "反制",
+      "topic": "冒领份例"
+    },
+    {
+      "key": "wait",
+      "id": "a4",
+      "seed": 1,
+      "turn": 6,
+      "by": "郑采女",
+      "target": "梁美人",
+      "action": "等候",
+      "result": "得手",
+      "topic": "私换当值"
+    }
+  ]
+}

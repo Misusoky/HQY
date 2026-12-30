@@ -1,0 +1,50 @@
+[
+  {
+    "label": "目录",
+    "version": "firefox/153.8.0",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "status": "目录版 · 使用解压后的本地资源",
+    "protocol": "file:",
+    "fitting": "已穿着",
+    "physicalResources": 106,
+    "lifespan": {
+      "age": 70,
+      "people": 60,
+      "ending": "age",
+      "rev": 5894,
+      "turn": 1244,
+      "width": 1080,
+      "ms": 9191
+    },
+    "external": [],
+    "errors": [],
+    "ms": 24200
+  },
+  {
+    "label": "单文件",
+    "version": "firefox/153.8.0",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "status": "单文件版 · 资源已内嵌",
+    "protocol": "file:",
+    "fitting": "已穿着",
+    "physicalResources": 1,
+    "lifespan": {
+      "age": 70,
+      "people": 60,
+      "ending": "age",
+      "rev": 5894,
+      "turn": 1244,
+      "width": 1080,
+      "ms": 6701
+    },
+    "external": [],
+    "errors": [],
+    "ms": 24631
+  }
+]

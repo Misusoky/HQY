@@ -1,0 +1,57 @@
+{
+  "label": "portraits",
+  "version": "156.0.8078.79",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "offline": true,
+  "ms": 13061,
+  "outside": [],
+  "errors": [],
+  "hostAfterClose": 0,
+  "data": [
+    {
+      "key": "fr-yun",
+      "src": "assets/avatars/72.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-yun.1"
+    },
+    {
+      "key": "fr-jing",
+      "src": "assets/avatars/71.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-jing.1"
+    },
+    {
+      "key": "fr-ke",
+      "src": "assets/avatars/74.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-ke.1"
+    },
+    {
+      "key": "fr-su",
+      "src": "assets/avatars/73.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-su.1"
+    },
+    {
+      "key": "fr-luo",
+      "src": "assets/avatars/69.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-luo.1"
+    },
+    {
+      "key": "fr-shen",
+      "src": "assets/avatars/70.jpg",
+      "width": 384,
+      "height": 384,
+      "story": "love.fr-shen.1"
+    }
+  ]
+}

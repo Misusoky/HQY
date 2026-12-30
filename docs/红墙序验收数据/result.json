@@ -1,0 +1,516 @@
+{
+  "time": "2026-12-30T17:49:30.520Z",
+  "node": "v24.22.3",
+  "mode": "full",
+  "ok": true,
+  "package": {
+    "files": 399,
+    "logic": 66,
+    "counts": {
+      "webp": 152,
+      "m4a": 6,
+      "mp3": 1,
+      "txt": 4,
+      "wav": 1,
+      "jpg": 104,
+      "ttf": 2,
+      "woff2": 2,
+      "png": 5,
+      "svg": 18,
+      "css": 8,
+      "html": 1,
+      "js": 94,
+      "webmanifest": 1
+    },
+    "version": "1.ba19ec94a11869ed"
+  },
+  "tests": [
+    {
+      "id": "guides-index",
+      "part": "rules",
+      "ms": 337,
+      "file": "tools/test-intrigue-tutorial.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "isolation",
+      "part": "rules",
+      "ms": 817,
+      "file": "tests/hqx/isolation.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "cases",
+      "part": "rules",
+      "ms": 578,
+      "file": "tests/hqx/cases.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "commerce",
+      "part": "rules",
+      "ms": 1205,
+      "file": "tests/hqx/commerce.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "archive",
+      "part": "rules",
+      "ms": 2632,
+      "file": "tests/hqx/archive.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "family",
+      "part": "rules",
+      "ms": 1842,
+      "file": "tests/hqx/family.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "intake",
+      "part": "rules",
+      "ms": 2121,
+      "file": "tests/hqx/intake.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "kin",
+      "part": "rules",
+      "ms": 3249,
+      "file": "tests/hqx/kin.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "events",
+      "part": "rules",
+      "ms": 9181,
+      "file": "tests/hqx/events.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "poetry",
+      "part": "rules",
+      "ms": 5402,
+      "file": "tests/hqx/poetry.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "romance",
+      "part": "rules",
+      "ms": 1554,
+      "file": "tests/hqx/romance.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "review",
+      "part": "rules",
+      "ms": 5176,
+      "file": "tests/hqx/review.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "study",
+      "part": "rules",
+      "ms": 924,
+      "file": "tests/hqx/study.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "social",
+      "part": "rules",
+      "ms": 2547,
+      "file": "tests/hqx/social.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "testimony",
+      "part": "rules",
+      "ms": 1198,
+      "file": "tests/hqx/testimony.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "titles",
+      "part": "rules",
+      "ms": 1419,
+      "file": "tests/hqx/titles.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "bonds",
+      "part": "rules",
+      "ms": 1256,
+      "file": "tests/hqx/bonds.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "challenges",
+      "part": "rules",
+      "ms": 2902,
+      "file": "tests/hqx/challenges.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "banquet",
+      "part": "rules",
+      "ms": 6703,
+      "file": "tests/hqx/banquet.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "contacts",
+      "part": "rules",
+      "ms": 2713,
+      "file": "tests/hqx/contacts.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "circles",
+      "part": "rules",
+      "ms": 6507,
+      "file": "tests/hqx/circles.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "exchange",
+      "part": "rules",
+      "ms": 2112,
+      "file": "tests/hqx/exchange.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "fitting",
+      "part": "rules",
+      "ms": 1518,
+      "file": "tests/hqx/fitting.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "dates",
+      "part": "rules",
+      "ms": 5531,
+      "file": "tests/hqx/dates.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "fixtures",
+      "part": "rules",
+      "ms": 1543,
+      "file": "tests/hqx/fixtures.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "defence",
+      "part": "rules",
+      "ms": 7277,
+      "file": "tests/hqx/defence.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "greetings",
+      "part": "rules",
+      "ms": 2660,
+      "file": "tests/hqx/greetings.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "intercept",
+      "part": "rules",
+      "ms": 4814,
+      "file": "tests/hqx/intercept.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "night",
+      "part": "rules",
+      "ms": 2834,
+      "file": "tests/hqx/night.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "garden",
+      "part": "rules",
+      "ms": 10093,
+      "file": "tests/hqx/garden.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "schemes",
+      "part": "rules",
+      "ms": 5107,
+      "file": "tests/hqx/schemes.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "visitors",
+      "part": "rules",
+      "ms": 5180,
+      "file": "tests/hqx/visitors.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "routes",
+      "part": "rules",
+      "ms": 19171,
+      "file": "tests/hqx/routes.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "rank",
+      "part": "simulation",
+      "ms": 16489,
+      "file": "tests/hqx/progression.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "economy",
+      "part": "simulation",
+      "ms": 9492,
+      "file": "tests/hqx/economy.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "life",
+      "part": "simulation",
+      "ms": 63698,
+      "file": "tests/hqx/progression.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "balance",
+      "part": "simulation",
+      "ms": 64086,
+      "file": "tests/hqx/balance.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "pack",
+      "part": "build",
+      "ms": 1554,
+      "file": "tools/hqx/pack.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "offline",
+      "part": "browser",
+      "ms": 54642,
+      "file": "tests/hqx/offline.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "portable",
+      "part": "browser",
+      "ms": 46509,
+      "file": "tests/hqx/offline.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "guides",
+      "part": "browser",
+      "ms": 40153,
+      "file": "tools/check-panel-guides.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "layout",
+      "part": "browser",
+      "ms": 25989,
+      "file": "tests/hqx/layout.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "royal",
+      "part": "browser",
+      "ms": 23205,
+      "file": "tests/hqx/royal.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "walk",
+      "part": "browser",
+      "ms": 93333,
+      "file": "tests/hqx/walk.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "boards",
+      "part": "browser",
+      "ms": 113209,
+      "file": "tests/hqx/boards.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "court",
+      "part": "browser",
+      "ms": 51196,
+      "file": "tests/hqx/court.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "remedy",
+      "part": "browser",
+      "ms": 57878,
+      "file": "tests/hqx/remedy.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "satchel",
+      "part": "browser",
+      "ms": 76547,
+      "file": "tests/hqx/satchel.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "network",
+      "part": "browser",
+      "ms": 35798,
+      "file": "tests/hqx/network.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "affiliation",
+      "part": "browser",
+      "ms": 42690,
+      "file": "tests/hqx/affiliation.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "table",
+      "part": "browser",
+      "ms": 38859,
+      "file": "tests/hqx/table.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "invitation",
+      "part": "browser",
+      "ms": 47038,
+      "file": "tests/hqx/invitation.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "living",
+      "part": "browser",
+      "ms": 86513,
+      "file": "tests/hqx/living.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    },
+    {
+      "id": "finals",
+      "part": "browser",
+      "ms": 44143,
+      "file": "tests/hqx/finals.mjs",
+      "code": 0,
+      "signal": null,
+      "ok": true
+    }
+  ],
+  "ms": 998746
+}
