@@ -53,12 +53,12 @@ async function batch(list,workers){
 const checks=[
   test('guides-index',[],'tools/test-intrigue-tutorial.mjs'),test('isolation'),
   ...'archive cases commerce events family intake kin poetry review romance social study testimony titles'.split(' ').map(id=>test(id)),
-  ...'banquet bonds challenges circles contacts dates fitting fixtures intercept night schemes visitors routes'.split(' ').map(sample)
+  ...'banquet bonds challenges circles contacts dates defence fitting fixtures intercept night schemes visitors routes'.split(' ').map(sample)
 ];
 const simulations=[sim('balance',['120','180','2050']),sim('life',['life'],'progression'),sim('rank',['rank'],'progression'),sim('economy')];
 const phones=[ui('offline'),ui('portable',[home('build')],'offline'),
   ui('guides',[],'tools/check-panel-guides.mjs'),ui('layout'),ui('royal'),ui('walk'),ui('boards'),
-  ui('court'),ui('network'),ui('affiliation',[home('saves','circles')]),ui('table'),ui('invitation'),ui('living'),
+  ui('court'),ui('remedy'),ui('network'),ui('affiliation',[home('saves','circles')]),ui('table'),ui('invitation'),ui('living'),
   ui('finals',[home('saves','routes')])];
 const count=Math.min(3,availableParallelism());
 await batch(checks,count);

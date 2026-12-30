@@ -7,6 +7,8 @@ const Flow=Object.freeze({
   consider:{rest:18,study:10,earn:6,show:6,join:5,reconcile:4,dispute:3,support:5,break:2,accuse:3,move:2},
   scale:{caution:3,mercy:3,ambition:3,envy:3,honor:2,cold:2,debt:8,office:4,weak:9},
   clerk:{agree:18,refuse:24,warn:12}, retirement:72,
+  reply:{copyCost:3,wait:43,copy:7,ask:13,settle:16,accept:25,refuse:29,help:24,decline:18,
+    costPressure:12,office:5,prudence:3,loyalty:4,mercy:4,envy:4,debt:10,allied:14},
   circle:12, extraSeats:3, loyalty:12, grateful:6, factionAid:5, factionTrust:3, elderHelp:3,
   neglect:3, rivalry:8, exposure:.6, privateDelay:2, failedPromise:4
 });
@@ -207,7 +209,7 @@ function simulatePalace(s){
     else if(n.favor>0&&dice()<.24)n.favor--;
   }
   // 旧事另有一次续办机会。低风险的和解、放弃同样参与抽选。
-  const resumed=new Set();
+  const resumed=new Set(ids.filter(id=>s.npcs[id].lastAction===s.turn));
   keepCounsel(s,ids,resumed);
   for(const x of s.disputes){
     if(x.used||s.turn!==x.turn+Flow.gap||!ids.includes(x.a)||!activeParty(x.b)||resumed.has(x.a))continue;

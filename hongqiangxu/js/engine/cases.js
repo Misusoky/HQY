@@ -133,7 +133,7 @@ function ruleCase(c){
   const s=state,a=actorName(c.by),b=actorName(c.target),row=OFFENCES[c.topic];
   const force=new Set(c.aides.filter(id=>inCourt(id)&&!npcLifeRestricted(s.npcs[id],s))).size+(c.warned?1:0)+(c.guarded?1:0);
   const publicCase=true;
-  let examined=c.submitted||c.judge==='verify'||c.opposed||force>=2;
+  let examined=c.submitted||c.judge==='verify'||c.opposed||c.answer?.lodged||force>=2;
   if(c.judge==='verify'&&c.view.proof.length>=2){
     awardMerit('核清'+row.title);s.heardTruth=true;
   }
@@ -178,10 +178,13 @@ function ruleCase(c){
   }
 }
 function advanceCase(c){
-  const s=state,n=s.npcs[c.by],m=personal(c.target),row=OFFENCES[c.topic];
+  const s=state,n=s.npcs[c.by],row=OFFENCES[c.topic];
   if(c.closed)return;
   if(!inCourt(c.by)||!activeParty(c.target))return closeCase(c,'归档','当事人已不在宫中，原案封存。');
-  if(c.next>s.turn)return;
+  if(c.next>s.turn){
+    if(c.filed===s.turn-1&&c.step===3&&!c.answer)answerCharge(c);
+    return;
+  }
   c.trail.push({turn:s.turn,step:c.step});
   c.next=s.turn+1;
   if(c.step===0){
@@ -235,12 +238,7 @@ function advanceCase(c){
     return;
   }
   if(c.step===2){
-    if(c.peace&&n.motive.mercy+n.motive.caution+Math.max(0,affinity(c.by))/15>=5){
-      if(c.target!=='player')link(c.by,c.target,'议和','撤下呈词，核返用度',true);
-      if(c.truth)m.silver=Math.max(0,m.silver-row.value);
-      joinCurrent(c,true);
-      return closeCase(c,'议和','双方同意重核原单，不再追诉。',{reveal:true});
-    }
+    if(settlePetition(c))return;
     if(c.guarded&&!c.truth&&n.motive.caution>=4)return closeCase(c,'撤告','得知副本已经封存，递状人收回了帖子。');
     return fileCase(c);
   }

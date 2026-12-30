@@ -3,7 +3,7 @@ import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
 export function familyTest(keep=false){
  for(const seed of [613,916,21,882]){
-  const g=driver(seed,{family:4},'Archive,heirMine,heirAgeOf,heirVisitor,heirFamilyRequest,heirContacts,heirLeafReady,heirLeafAvailable,affinity,heirFamilyActList,heirFamilyStatus,nightSummonAllowed,heirFamilyOf,hospitalCare,activePersonalMaids,nightIntentStatus');
+  const g=driver(seed,{family:4},'Archive,heirMine,heirAgeOf,heirVisitor,heirFamilyRequest,heirContacts,heirLeafReady,heirLeafAvailable,affinity,heirFamilyActList,heirFamilyStatus,nightSummonAllowed,heirFamilyOf,hospitalCare,meetingPlace,activePersonalMaids,nightIntentStatus');
   const {s,api,play,d,go,rank,next,income}=g;
   play();
   go('hospital');d('health','examine');play();d('health','archive');next();go('hospital');d('health','closeCase');go('home');
@@ -40,13 +40,23 @@ export function leafTest(){
   const g=familyTest(true),{s,api:t,play,d,next,income,go}=g,h=t.heirMine()[0],menu=()=>play(undefined,()=>true);
   const save=()=>t.Archive.encode(s,g.history),young=save();
   let who;
-  for(let i=0;i<80&&!t.heirLeafReady(h);i++){
+  for(let i=0;i<150&&!t.heirLeafReady(h);i++){
     income();
-    who=who&&t.heirContacts(h).includes(who)?who:t.heirContacts(h).sort((a,b)=>t.affinity(b)-t.affinity(a))[0];
-    go('liugong');d('visit',who);menu();d('interact','offer',s.inventory.find(x=>x.mat&&!x.crafted).uid);menu();d('leave');
+    if(t.hospitalCare().gain>=4&&s.protagonist.silver>=4){
+      go('hospital');d('health','examine');play();d('health','treat');go('home');
+    }
+    who=t.heirVisitor(h)||t.heirContacts(h).filter(id=>t.meetingPlace(id)).sort((a,b)=>t.affinity(b)-t.affinity(a))[0];
+    if(!who){next();continue}
+    if(t.affinity(who)<20){
+      const gift=s.inventory.find(x=>x.mat&&!x.crafted);
+      if(s.energy<40||!t.meetingPlace(who)){next();continue}
+      go(t.meetingPlace(who));d('visit',who);menu();
+      if(gift){d('interact','offer',gift.uid);menu()}
+      d('leave');
+    }
     go('nursery');
     if(t.affinity(who)>=20&&h.growth.visitor!==who)d('childVisitor',h.id,who);
-    if(t.heirVisitor(h)&&(!h.growth.visits||h.growth.visits[0].drawings<2)){
+    if(t.heirVisitor(h)&&!h.growth.visits?.some(v=>v.who===who&&v.drawings>=2)){
       d('childVisitor',h.id,'visit');play();assert.throws(()=>d('childVisitor',h.id,'visit'));
     }
     if(!t.heirFamilyStatus(h,'talk')){d('familyTime',h.id,'talk');play()}

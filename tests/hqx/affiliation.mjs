@@ -43,8 +43,10 @@ await offlinePhone('circle',async f=>{
   await load('again');await next();await next();await same('reply');await back('reply');
   await receive();await shot('重提后收到回信');await choose('应下这桩事');await same('open');await close();
   console.log('自立、受罚中止、重提与再答复');
-  await load('seek');await receive();await shot('主动投靠');await choose('应下这桩事');
-  assert(await page.evaluate(()=>state.npcs['韩答应'].faction==='椒房殿一系'));
+  await load('seek');await receive();await shot('主动投靠');
+  const petitioner=await page.evaluate(()=>state.circles.invitation.id);
+  await choose('应下这桩事');
+  assert(await page.evaluate(id=>state.npcs[id].faction===state.circles.name&&!!state.circles.name,petitioner));
   await close();
   await load('bring');await talk();await shot('改换门庭');await choose('请她离开');await read();await home();
   await next();await next();await same('transfer');await receive();await choose('应下这桩事');

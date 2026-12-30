@@ -79,18 +79,20 @@ export function peerIntro(keep=false,action='accept'){
   if(keep)r.audience=checked(g);
   return {g,id,r};
 }
-export function createCircle(keep=false){
-  const g=start(),{s,api:t,play,d,go,next,income}=g,C=t.CourtCircles;
-  const king=royal();
+export function createCircle(keep=false,interruption=true){
+  const seed=interruption?834:831;
+  const g=start(seed),{s,api:t,play,d,go,next,income}=g,C=t.CourtCircles;
+  const king=royal('phoenix',seed);
   for(const step of king.history)d(...step);
   assert(!C.own(s)&&s.protagonist.attributes.忌惮>50);
-  const id=t.consorts().find(id=>!C.group(s,id)&&t.affinity(id)>=0);
+  if(interruption)while(s.turn<59){income();next()}
+  const id=interruption?'孙美人':t.consorts().find(id=>!C.group(s,id)&&t.affinity(id)>=0);
   const r={};let last;
   for(let i=0;i<30&&!s.circles.pending;i++){
     income();
     if(meeting(g,id)){
       last=t.affinity(id);
-      if(last>=40&&s.npcs[id].trust>=8){
+      if(interruption||last>=40&&s.npcs[id].trust>=8){
         d('interact','circle','ask');waiting(g);assert(C.describe(s,id));
         if(keep)r.speak=checked(g);
         assert.equal(C.issue(s,id,'found'),'');
@@ -106,15 +108,24 @@ export function createCircle(keep=false){
   let no=s.circles.pending.no;
   next();assert(!C.own(s)&&!s.circles.invitation);
   reject(g,'circleReply','accept',no);
-  // 本局恰逢她受罚。原答复无效，等复出后要当面重提。
-  assert(!s.circles.pending&&!t.meetingPlace(id)&&s.npcs[id].lifeArc.penaltyUntil>s.turn);
-  if(keep)r.interrupted=checked(g);
-  for(let i=0;i<12&&C.issue(s,id,'found');i++)next();
-  assert(meeting(g,id));d('interact','circle','found');play();go('home');
-  assert(s.circles.pending.no>no);
-  no=s.circles.pending.no;
-  if(keep)r.again=checked(g);
-  next();assert(!C.own(s)&&!s.circles.invitation);next();
+  if(interruption){
+    // 孙美人卷入的案子已有裁决，原答复无效。等她恢复见客、彼此有了交情，再当面提议。
+    assert(!s.circles.pending&&!t.meetingPlace(id)&&s.npcs[id].lifeArc.penaltyUntil>s.turn);
+    if(keep)r.interrupted=checked(g);
+    for(let i=0;i<12&&!s.circles.pending;i++){
+      income();
+      if(meeting(g,id)){
+        if(!C.issue(s,id,'found')&&t.affinity(id)>=40&&s.npcs[id].trust>=8)d('interact','circle','found');
+        play();go('home');
+      }
+      if(!s.circles.pending)next();
+    }
+    assert(s.circles.pending.no>no);
+    no=s.circles.pending.no;
+    if(keep)r.again=checked(g);
+    next();assert(!C.own(s)&&!s.circles.invitation);
+  }
+  next();
   assert.equal(s.circles.invitation?.no,no,JSON.stringify([s.circles.log.slice(0,2),t.affinity(id),s.npcs[id].trust,s.turn]));
   if(keep)r.reply=checked(g);
   d('circleReply','accept',no);
@@ -125,8 +136,8 @@ export function createCircle(keep=false){
   return {g,id,r};
 }
 export function recruit(keep=false){
-  const {g,r}=createCircle(),{s,api:t,d,next,play,go}=g,C=t.CourtCircles,own=C.own(s);
-  const id='韩宝林',previous=C.group(s,id),old=C.head(s,previous);
+  const {g,r}=createCircle(false,false),{s,api:t,d,next,play,go}=g,C=t.CourtCircles,own=C.own(s);
+  const id='谢选侍',previous=C.group(s,id),old=C.head(s,previous);
   assert(previous!==own);
   for(let i=0;i<12;i++){
     assert(meeting(g,id));
