@@ -2,6 +2,9 @@ import {offlinePhone} from './device.mjs';
 import {saveText} from './fixtures.mjs';
 import {driver} from './driver.mjs';
 import assert from 'node:assert/strict';
+import {dir} from './phone.mjs';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 
 await offlinePhone('portraits',async f=>{
   const {page,save,read,shot,act}=f;
@@ -16,6 +19,7 @@ await offlinePhone('portraits',async f=>{
     }
     assert(at);g.go(at);
     await save(saveText(g));await act('open-遇见');await act('romance');
+    writeFileSync(join(dir,'初见-'+id+'.json'),await page.evaluate(()=>Archive.exportText()));
     await read(()=> 'stop');
     const info=await page.evaluate(async()=>{
       const image=document.querySelector('#castFrame img');

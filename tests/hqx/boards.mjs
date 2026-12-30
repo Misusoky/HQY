@@ -3,6 +3,9 @@ import {driver} from './driver.mjs';
 import {saveText} from './fixtures.mjs';
 import {offlinePhone} from './device.mjs';
 import assert from 'node:assert/strict';
+import {dir} from './phone.mjs';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 
 const extra='Archive,skillNumber,FORMS,craftMaterialsInBag,kitchenMaterialsInBag';
 const games=['书','棋','琴','画','莳花','医术','骑射','舞','歌','香道','女红','合香','绣作','压丸','下厨'];
@@ -198,6 +201,7 @@ await offlinePhone(process.env.HQX_LABEL||'boards',async f=>{
     console.log('开局',key);
     const start=performance.now(),m=await open(f,key,sc);
     const before=g.s.energy;
+    writeFileSync(join(dir,'待玩-'+key+'.json'),await page.evaluate(()=>Archive.exportText()));
     await shot('play-'+key);
     if(key==='画'){
       const pieces=()=>find('[data-studio-cell]').evaluateAll(tiles=>tiles.map(b=>b.style.backgroundPosition));

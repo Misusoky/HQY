@@ -13,6 +13,26 @@ await offlinePhone('network',async f=>{
     const known=await text();
     assert(!known.includes('盟友')&&!known.includes('私约'));
   };
+  // 人脉最多的人居中，案卷变化也会改变排序。按名字换人并翻页，不能假定其中一方总在首屏。
+  async function openPair(a,b){
+    const names=new Set();
+    for(;;){
+      const who=await find('[data-do=tie-center] span').innerText();
+      if(who===a)break;
+      assert(!names.has(who),'宫谱找不到'+a);
+      names.add(who);await act('tie-rotate',1);
+    }
+    const pages=new Set();
+    for(;;){
+      const edge=find('button[data-do=tie-edge]').filter({hasText:b}).first();
+      if(await edge.count()){await edge.tap();return}
+      const nav=find('[data-do=tie-more]');
+      assert(await nav.count(),'关系网找不到'+a+'与'+b);
+      const label=await nav.innerText();
+      assert(!pages.has(label),'关系网翻页后仍找不到'+b);
+      pages.add(label);await nav.tap();
+    }
+  }
   const within=()=>page.evaluate(()=>{
     const boxes=[...document.querySelectorAll('.thread-pin button')].map(el=>el.getBoundingClientRect());
     const box=document.querySelector('.thread-sheet').getBoundingClientRect();
@@ -27,10 +47,10 @@ await offlinePhone('network',async f=>{
     const start=await text();
     await act('tie-rotate',1);assert(await within());await act('tie-rotate',0);
     assert.equal(await text(),start);
-    await find('button[data-do=tie-edge]').filter({hasText:B}).first().tap();
+    await openPair(A,B);
     await hidden();await shot('来往-'+goal);
     assert.equal((await text()).includes('未核'),goal==='clue');
-    await act('tie-focus',1);assert((await text()).includes(B+'的往来'));
+    await find('[data-do=tie-focus]').filter({hasText:B}).tap();assert((await text()).includes(B+'的往来'));
     await page.setViewportSize({width:320,height:568});assert(await within());await shot('窄屏-'+goal);
     await page.setViewportSize({width:390,height:844});await close();
     assert.equal(await page.evaluate(()=>Archive.exportText()),raw);
@@ -44,7 +64,7 @@ await offlinePhone('network',async f=>{
     await read();await home();await graph();
     if(goal==='alliance'){
       assert((await text()).includes('盟友'));
-      await shot('私约');await find('button[data-do=tie-edge]').filter({hasText:B}).first().tap();
+      await shot('私约');await openPair(A,B);
       assert((await text()).includes('本人证实'));await shot('当事人证实');
       await back();assert((await text()).includes('盟友'));
     }else await hidden();

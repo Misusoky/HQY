@@ -4,6 +4,9 @@ import {caseSteps,saveText} from './fixtures.mjs';
 import {judge,afterAppeal,firstPlan,collect,carry} from './schemes.mjs';
 import {evening} from './night.mjs';
 import assert from 'node:assert/strict';
+import {dir} from './phone.mjs';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
 
 function equalText(actual,expected){
   const a=JSON.parse(actual),b=JSON.parse(expected);
@@ -114,12 +117,13 @@ export async function eveningPlay(f){
   const {page,read,save,hit,act,tap,choose,shot,find}=f;
   const stop=()=>read(q=>q.step==='menu'?'stop':0);
   const outcomes=[];
-  for(const [seed,option] of [[3,'declined'],[4,'hesitate'],[9,'accept'],[10,'separate'],[18,'imperial']]){
+  for(const [seed,option] of [[3,'declined'],[4,'hesitate'],[9,'accept'],[10,'declineOffer'],[16,'separate'],[18,'imperial']]){
     const g=evening(seed,(seed-3)%10);
     await save(saveText(g));const start=g.s.turn;
     if(option==='declined')await hit('婉辞，今夜不见');
     else{
       await hit('应召相见');await stop();await shot('10-evening-'+option);
+      writeFileSync(join(dir,'夜话-'+option+'.json'),await page.evaluate(()=>Archive.exportText()));
       if(option==='imperial'){
         assert.equal(await find('#readChoices button').count(),1);
         await act('nightDecision');
@@ -131,14 +135,19 @@ export async function eveningPlay(f){
           await act('open-夜话');await choose('说想等一等');await stop();
         }else{
           await choose('问他是否愿意牵手');await stop();
+          if(option==='accept'||option==='declineOffer'){
+            assert.equal(await find('#readChoices button').count(),3);
+            writeFileSync(join(dir,'牵手-'+option+'.json'),await page.evaluate(()=>Archive.exportText()));
+          }
+          if(option==='declineOffer')await hit('今夜各自安寝');
           if(option==='accept'){
             await hit('应允牵手');await stop();
             await hit('愿意一同安寝');
           }
         }
-        if(option!=='accept'){
+        if(!['accept','declineOffer'].includes(option)){
           assert.equal(await find('#readChoices button').count(),1);
-          await act('nightDecision');
+          await hit('各自歇下');
         }
       }
     }
