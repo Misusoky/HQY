@@ -32,7 +32,7 @@ test('宫谱隐藏已故和旧称，冷宫保留档案标注并排在其余人�
   assert.equal(run("state.chronicle[0].text"),'王贵妃身故。');
   assert.equal(run("state.npcs.王贵妃.dead"),true);
 });
-test('宫谱沿用行囊分栏，后宫不收本宫宫人、太医、侍卫和皇嗣',()=>{
+test('宫谱沿用行囊分栏，后宫分列妃嫔和其他宫人，排除本宫宫人及未入皇嗣册者',()=>{
   const run=fixture();
   run(`state.servantIds=['晴影'];
     state.npcs.晴影={name:'晴影',realName:'晴儿',rank:'宫女',known:true,servant:{role:'maid',job:'守门',loyalty:75}};
@@ -47,12 +47,18 @@ test('宫谱沿用行囊分栏，后宫不收本宫宫人、太医、侍卫和�
     state.world.emperor={name:'李衍'}; state.world.residence='含凉殿侧殿'; state.location='御花园';`);
   const people=run('UI.sheetRegistry()');
   assert.match(people,/class="sheet-split gongpu-split"[^]*class="sheet-snav bag-nav"[^]*>后宫<[^]*gongpu-home-name">含凉殿<[^]*gongpu-home-wing">侧殿<[^]*>派系<[^]*>家族<[^]*class="sheet-spane"/);
-  assert.doesNotMatch(people,/晴影|晴儿|已遣者|林太医|唐侍卫|宁安公主/);
-  assert.match(people,/皇帝与太后[^]*妃嫔[^]*别宫宫人[^]*高全/);
+  assert.doesNotMatch(people,/晴影|晴儿|已遣者|宁安公主/);
+  assert.match(people,/皇帝与太后[^]*妃嫔[^]*其他宫人[^]*高全/);
+  const staff=people.match(/<summary>其他宫人[^]*?<\/details>/)[0];
+  assert.doesNotMatch(people.replace(staff,''),/林太医|唐侍卫|高全/);
+  assert.doesNotMatch(staff,/闻人霜|吴绫|晴影|晴儿|已遣者|宁安公主/);
+  for(const name of ['林太医','唐侍卫','高全']){
+    assert.equal(staff.split("UI.goSheet('NPC详情','"+name+"')").length-1,1);
+  }
   assert.equal((people.match(/UI.goSheet\('NPC详情','皇帝'\)/g)||[]).length,1);
   const household=run("gongpuPane='宫人'; UI.sheetRegistry()");
   assert.match(household,/aria-pressed="true"[^>]*>[^]*gongpu-home-name">含凉殿<[^]*宫人详情[^]*晴影[^]*守门/);
-  assert.doesNotMatch(household,/高全|已遣者/);
+  assert.doesNotMatch(household,/高全|已遣者|林太医|唐侍卫|宁安公主/);
   assert.match(run("state.world.residence='延福宫正殿'; UI.sheetRegistry()"),/gongpu-home-name">延福宫<[^]*gongpu-home-wing">正殿</);
   assert.match(run("state.world.residence='披香殿配殿'; UI.sheetRegistry()"),/gongpu-home-name">披香殿<[^]*gongpu-home-wing">配殿</);
   assert.match(run("state.world.residence='含凉殿'; UI.sheetRegistry()"),/gongpu-home-name">含凉殿<\/span><\/button>/);

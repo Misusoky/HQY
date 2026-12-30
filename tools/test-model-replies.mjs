@@ -127,10 +127,9 @@ test('锦囊保留整场可见对白、已知筹码和私下打算，换计及�
 test('锦囊问证只用已核材料、当面说过的部分和公开线索，原信到手也不提前读信',async()=>{
   const {run,get}=strategyFixture();
   run(`delete sceneCtx.intrigue;
-    const row={id:'案',report:'待核传闻',suspect:'未明主使',found:['proof'],received:{letter:true},
-      partial:{letter:['亲口讲过的半句']},partialWitness:{letter:'皇后'},
-      steps:[{id:'proof',quote:'已核证词'},{id:'letter',who:'皇后',lead:'已知线索',quote:'未读信文',reserve:'未说的顾虑'},
-        {id:'answer',quote:'未问证言'}]};
+    const row={id:'rival-court-case',source:'public',level:3,report:'待核传闻',suspect:'未明主使',found:['order'],received:{letter:true},
+      partial:{letter:['亲口讲过的半句']},partialWitness:{letter:'皇后'},findings:{order:'已核证词'},
+      steps:[{id:'order',who:'另一位证人',quote:'未问证言'},{id:'letter',type:'act',who:'皇后',lead:'已知线索',quote:'未读信文',reserve:'未说的顾虑'}]};
     state.courtIntel=[row];sceneCtx.investigation={id:row.id,stepId:'letter'};
     Game.renderSceneOpts([])`);
   const menu=get('#chatOpts').innerHTML;
@@ -142,6 +141,11 @@ test('锦囊问证只用已核材料、当面说过的部分和公开线索，�
   assert.doesNotMatch(run('calls[0].msg'),/未明主使|未读信文|未问证言|未说的顾虑/);
   await run("state.npcs.皇后.dead=true;Game.makeMiaoyan()");
   run("delete state.npcs.皇后.dead");
+  for(const edit of ["row.level=1","row.suspect='皇后'","row.steps[0].who='皇后'","row.awarded=true"]){
+    run("globalThis.savedRow=JSON.stringify(row);"+edit);
+    assert.equal(run("strategyScene(state,sceneCtx)"),null,edit);
+    run("delete row.awarded;Object.assign(row,JSON.parse(savedRow))");
+  }
   run("row.found.push('letter');Game.renderSceneOpts([])");
   assert.doesNotMatch(get('#chatOpts').innerHTML,/chatStrategyTrigger/);
   await run('Game.makeMiaoyan()');
@@ -579,4 +583,87 @@ test('普通妙言展示已故人物的回忆、转述称谓及较长的有效�
     assert.equal(get('#chatInput').value,'玩家编辑过的草稿');
   }
   assert.equal(run('sceneCtx.lines.length'),1);
+});
+
+test('锦囊、润色和正文只读本案已核事实，主持人、告发方及经手证人分列，换卷不落旧稿',async()=>{
+  const {run,get}=strategyFixture();
+  run(`delete sceneCtx.intrigue;
+    state.npcs.章嫔={name:'章嫔',rank:'嫔',known:true};
+    const sc={id:'卷',who:'章嫔',clueAt:0,fireAt:0,supply:{ledger:true,witness:true,orderDue:0}};
+    state.schemes=[sc];
+    sceneCtx.supplyHearing={id:'卷',host:'皇后',action:'peace',goal:'把主持人当成告发者',proof:'假存根指向章嫔',standard:'不应交给锦囊'};
+    sceneCtx.lines=[{who:'npc',name:'皇后',text:'你想如何核这两册？'}];
+    Game.renderSceneOpts([])`);
+  await run("Game.makeMiaoyan('以退为进')");
+  const first=JSON.parse(run('calls[0].msg')),record=first.当前局面;
+  assert.doesNotMatch(JSON.stringify(first),/假存根|章嫔|不应交给锦囊|把主持人当成告发者/);
+  assert.equal(record.主持人,'皇后');
+  assert.match(record.告发方,/撤告/);
+  assert.match(record.证人,/经手人.*已签/);
+  assert.match(record.已核凭据,/副册.*经手人/);
+  assert.doesNotMatch(record.已核凭据,/传令存根/);
+  assert.match(record.所求,/私下对质/);
+  get('#chatInput').value='请主持核验两册。';
+  await run("Game.makeMiaoyan('润色')");
+  assert.deepEqual(JSON.parse(run('calls.at(-1).msg')).当前局面,record);
+  get('#chatInput').value='';
+  run(`let send;callModel=()=>new Promise(resolve=>send=resolve);`);
+  const slow=run("Game.makeMiaoyan('借刀杀人')");
+  run("sc.supply.order=true;send(reply)");
+  await slow;
+  assert.equal(get('#chatInput').value,'');
+  const exposed=run("sceneCtx.supplyHearing.action='expose';strategyScene(state,sceneCtx)");
+  assert.match(exposed.已核凭据,/传令存根.*章嫔/);
+  assert.doesNotMatch(exposed.证据范围,/授意者.*待核实/);
+  assert.equal(run("state.schemes.push({...sc});strategyScene(state,sceneCtx)"),null);
+});
+
+test('对证途中只有本案主持人能接话，转述保留原主，不能借入场或换听者冒认身份',()=>{
+  const {run}=strategyFixture();
+  run(`delete sceneCtx.intrigue;
+    state.npcs.章嫔={name:'章嫔',rank:'嫔'};
+    state.schemes=[{id:'案',who:'章嫔',clueAt:0,fireAt:0,supply:{ledger:true}}];
+    sceneCtx.supplyHearing={id:'案',host:'皇后',action:'clear'};
+    const hear=(part,extra={})=>guardScenePresence({scene:{state:'ongoing',who:'皇后',
+      parts:[{type:'say',who:'皇后',text:'请陈说。'},part],...extra}},sceneCtx);`);
+  assert.ok(run("hear({type:'say',who:'章嫔',text:'由我主持。'})"));
+  assert.ok(run("hear({type:'say',speaker:'章嫔',text:'由我主持。'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',name:'章嫔',text:'由我主持。'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{speaker:'章嫔'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{who:'皇后',focus:'章嫔'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{move:'别宫'})"));
+  assert.ok(run("hear({type:'act',who:'经手人',text:'指向传令存根。'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{who:'章嫔'})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{listeners:['章嫔']})"));
+  assert.ok(run("hear({role:'dialogue',who:'皇后',content:'请陈说。',listeners:['章嫔']})"));
+  assert.ok(run("hear({type:'say',who:'皇后',text:'请陈说。'},{name:'章嫔'})"));
+  assert.equal(run("hear({role:'dialogue',who:'皇后',content:'请陈说。',to:'player',listeners:['皇后']})"),'');
+  assert.equal(run("hear({role:'quote',who:'章嫔',content:'旁人提到的主张。'})"),'');
+  assert.equal(run("hear({type:'quote',who:'章嫔',text:'旁人提到的主张。'})"),'');
+  assert.equal(run("hear({type:'say',who:'皇后',text:'哪处押记有异？'})"),'');
+  assert.equal(run("state.schemes[0].supply.coSigner='皇后';strategyScene(state,sceneCtx)"),null);
+});
+
+test('近况草稿等回包时原记录订正，旧稿不覆盖手写内容或扣笔墨，改问仍可取新近况',async()=>{
+  const {run,get}=strategyFixture();
+  run(`delete sceneCtx.intrigue;
+    const now=xunSerial(state.time),n=state.npcs.皇后;
+    n.activityByXun={[now]:[{source:'亲见',text:'河渠尚未疏通。'}]};
+    Game.pickMiaoyanTopic('近况');
+    let done,paid=0;
+    callModel=async(msg,o)=>{calls.push(JSON.parse(msg));o.deferInk.acceptInk=()=>paid++;return new Promise(resolve=>done=resolve)};`);
+  get('#chatInput').value='我另有一事。';
+  const first=run("Game.makeMiaoyan('拟一句')");
+  assert.equal(run("calls[0].已知近况[0].内容"),'河渠尚未疏通。');
+  run("n.activityByXun[now][0].text='河渠已经疏通。';done(reply)");
+  await first;
+  assert.equal(get('#chatInput').value,'我另有一事。');
+  assert.equal(run('paid'),0);
+  assert.equal(run('miaoyanSelection(sceneCtx).topic'),'近况');
+  await run('Game.makeMiaoyan()');
+  assert.equal(run('calls.length'),1);
+  const next=run("Game.makeMiaoyan('拟一句')");
+  assert.equal(run("calls[1].已知近况[0].内容"),'河渠已经疏通。');
+  run("done(reply)");await next;
+  assert.equal(run('paid'),1);
 });

@@ -93,19 +93,54 @@ test('keeps seats but no request-count cap; old selectors use the same balance a
  f.advance(11*60_000);
  assert.equal((await (await f.send('status',{cookie:seats[0]})).json()).ink,1000);
 });
-test('atomic reserve won’t send a second expensive uncertain request or spend beyond the shared budget',async()=>{
+test('内测累计成本与个人余额分账，同一行动并发只准生成和纠错各一次',async()=>{
  const f=fixture(),cookie=await f.claim();
  const pass=f.db.prepare('select id from dev_ink_passes').get().id;
  const tx=Date.parse('2026-12-20T15:50:00Z');
  const seed=f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge,outcome) values(?,?,?,?,?,'ready:1000')");
  seed.run('expensive',pass,'hui',tx,5966000);
- const body={inkType:'songyan',messages:[{role:'user',content:'several words'}],max_tokens:1000};
- const runs=await Promise.all([1,2].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
- assert.deepEqual(runs.map(r=>r.status).sort(),[429,502]);assert.equal(f.calls.length,3);
- assert.ok(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome!='billed'").get().n<=6_000_000);
  seed.run('shared',pass,'hui',tx-86400000,5100000);
- assert.equal((await f.send('chat',{cookie,body})).status,429);
- assert.equal(f.calls.length,3);
+ const body={inkType:'songyan',messages:[{role:'user',content:'several words'}],max_tokens:1000,actionId:crypto.randomUUID()};
+ const runs=await Promise.all([1,2,3].map(()=>f.send('chat',{cookie,body,behavior:()=>new Response(null,{status:502})})));
+ assert.deepEqual(runs.map(r=>r.status).sort(),[429,502,502]);
+ assert.equal((await runs.find(r=>r.status===429).json()).code,'ink_attempt_limit');
+ assert.equal(f.calls.length,6);
+ const failed=f.db.prepare("SELECT outcome,charge FROM dev_ink_calls WHERE id LIKE 'try:%'").all();
+ assert.equal(failed.length,2);
+ for(const row of failed){
+   assert.notEqual(row.outcome,'held');
+   assert.notEqual(row.outcome,'billed');
+   assert.equal(row.charge,3000+3000+4200);
+ }
+ const status=await (await f.send('status',{cookie})).json();
+ assert.equal(status.remaining,1_000_000);
+ assert.equal(status.poolExhausted,false);
+ const accepted=await f.send('chat',{cookie,body:{...body,actionId:undefined}});
+ assert.equal(accepted.status,200);
+ assert.equal(f.calls.length,7);
+ assert.equal((await (await f.send('status',{cookie})).json()).remaining,999_000);
+});
+
+test('内测最后一份个人余额只能结算一次，重复签收幂等，耗尽后不再请求',async()=>{
+ const f=fixture(),cookie=await f.claim();
+ const pass=f.db.prepare('select id from dev_ink_passes').get().id;
+ f.db.prepare("insert into dev_ink_calls(id,pass_id,ink_type,created_at,charge,outcome) values('spent',?,'hui',?,999000,'billed')")
+   .run(pass,Date.parse('2026-12-20T15:50:00Z'));
+ const bills=await Promise.all([1,2].map(async()=>{
+   const actionId=crypto.randomUUID();
+   const result=await f.send('chat',{cookie,body:{...data,actionId,inkType:'songyan'}});
+   assert.equal(result.status,200);
+   const {inkReceipt,inkCharge}=await result.json();
+   assert.equal(inkCharge,1);
+   return {actionId,inkReceipt};
+ }));
+ const pay=body=>f.send('settle',{cookie,body});
+ const outcomes=await Promise.all(bills.map(pay));
+ assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,429]);
+ assert.equal((await pay(bills[outcomes.findIndex(r=>r.ok)])).status,200);
+ assert.equal(f.db.prepare("SELECT SUM(charge) n FROM dev_ink_calls WHERE outcome='billed'").get().n,1_000_000);
+ assert.equal((await f.send('chat',{cookie,body:data})).status,429);
+ assert.equal(f.calls.length,2);
 });
 test('frontend: single saved choice; dedicated profile overrides defaults; explicit own API stays untouched',async()=>{
  let redemptionPreview=false;const redeemDialog={open:false,showModal(){this.open=true},querySelector(){return null}};

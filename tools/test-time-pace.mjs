@@ -20,6 +20,14 @@ function fixture(){
   Math.random=()=>0;
   // 与 Game.finishXun 相同的月界推进器，不能把仍在生效的本月流速当作下月偏好。
   const step=()=>advanceCourtClock(state);
+  const enterNextMonth=fast=>{
+    Game.setTimePace(fast);
+    const month=state.time.month;
+    step();
+    if(state.time.month!==month||fastPace())throw Error('本月下旬须沿用通常流速');
+    step();
+    if(state.time.month!==1||state.time.year!==2||fastPace()!==fast)throw Error('跨年月界未切换流速');
+  };
   const pack=x=>JSON.stringify(x);`);
   return run;
 }
@@ -51,7 +59,10 @@ test('模型对话的绝对值只翻差额，守住出场校验、上限、一�
   const run=fixture();
   const invoke=`applyPatch({protagonist:{silver:48,attributes:{忌惮:12,体质:54}},relationships:{王贵妃:{value:43},赵嫔:{value:42}},
     'relationships.皇帝.value':44,emperor:{intimacy:32},fastPace:false},new Set(['王贵妃']))`;
-  run('Game.setTimePace(true);'+invoke);
+  const pending=fixture();
+  pending('Game.setTimePace(true);'+invoke);
+  assert.equal(pending("pack([state.protagonist.silver,state.protagonist.attributes.忌惮,state.protagonist.attributes.体质,relNumOf('王贵妃'),relNumOf('赵嫔'),relNumOf('皇帝'),state.emperor.intimacy,state.inventory[0].count,state.fastPace])"),'[48,12,54,43,40,44,32,1,true]');
+  run('enterNextMonth(true);'+invoke);
   assert.equal(run("pack([state.protagonist.silver,state.protagonist.attributes.忌惮,state.protagonist.attributes.体质,relNumOf('王贵妃'),relNumOf('赵嫔'),relNumOf('皇帝'),state.emperor.intimacy,state.inventory[0].count,state.fastPace])"),'[51,9,55,46,40,48,34,1,true]');
   const normal=fixture();normal(invoke);
   assert.equal(normal("pack([state.protagonist.silver,relNumOf('王贵妃'),relNumOf('赵嫔'),relNumOf('皇帝'),state.emperor.intimacy,state.inventory[0].count])"),'[48,43,40,44,32,1]');
@@ -59,7 +70,7 @@ test('模型对话的绝对值只翻差额，守住出场校验、上限、一�
 test('才艺进益加倍但一次修习只扣一次原本精力；慧心按实际跨门槛计算',()=>{
   for(const on of [false,true]){
     const run=fixture();
-    run(`state.wisdomPractice={琴:19};Game.setTimePace(${on});Game.localPractice('琴','solo');`);
+    run(`state.wisdomPractice={琴:19};enterNextMonth(${on});Game.localPractice('琴','solo');`);
     assert.equal(run('state.protagonist.skills.琴'),on?21:20);
     assert.equal(run('wisdomOf(state)'),61);
     assert.equal(run("state.energy"),run("90-focusEnergyCost('才艺修习')"));
@@ -122,7 +133,7 @@ test('跨旬先结气血变化再扣恢复，快进不把每点五精力翻倍',
 test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心与精力',()=>{
   for(const skill of ['琴','书'])for(const fast of [false,true])for(const solved of [true,false]){
     const run=fixture();
-    run(`state.protagonist.skills['${skill}']=19;state.wisdomPractice={'${skill}':19};Game.setTimePace(${fast});
+    run(`state.protagonist.skills['${skill}']=19;state.wisdomPractice={'${skill}':19};enterNextMonth(${fast});
       let displayed=[]; UI.actResult=(...a)=>{displayed=a[2]};
       Game.localPractice('${skill}','solo',null,{arts:'${skill}',solved:${solved}})`);
     const multiplier=fast?2:1;
@@ -136,7 +147,7 @@ test('琴书小局奖按流速换算，跳过不加奖，仍计算实际慧心�
 test('模型回写异常大幅好感时按单次交情上限结算，整表和点路径共用起始值',()=>{
   for(const fast of [false,true]){
     const run=fixture();
-    run(`state.fastPace=${fast}; applyPatch({relationships:{王贵妃:{value:78}},
+    run(`enterNextMonth(${fast});Game.setTimePace(${!fast});applyPatch({relationships:{王贵妃:{value:78}},
       'relationships.王贵妃.value':99},new Set(['王贵妃']))`);
     assert.equal(run("relNumOf('王贵妃')"),fast?60:50);
     run("applyPatch({'relationships.王贵妃.value':-100},new Set(['王贵妃']))");

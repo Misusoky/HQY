@@ -110,7 +110,8 @@ test('串门送小菜：缺建议时不把前端招呼当接话',()=>{
 test('日常开场可以没有输赢，普通接话与互动启用各自的结算指令',()=>{
   const {run,requestScene}=fixture();
   run(readFileSync('js/model.js','utf8'));
-  run(`UI.isEmperorId=()=>false;Game.chatBusy=()=>{};state.protagonist={name:'闻人令仪',rank:'妃'};
+  run(`sceneCtx={who:'管事',round:1,lines:[]};
+    UI.isEmperorId=()=>false;Game.chatBusy=()=>{};state.protagonist={name:'闻人令仪',rank:'妃'};
     callModel=(msg,opts)=>{calls.push(opts.messages[0].content);return new Promise(()=>{});};`);
   requestScene.call(run('Game'),'普通接话','接话',500,true,true);
   requestScene.call(run('Game'),'赠礼','赠礼',500,true,true,false,{item:{name:'食盒'}});
@@ -506,4 +507,48 @@ test('七夕席间献艺：带引号的宴名保持为完整旁白，不冒作�
   assert.equal(bubbles[0].text,expected);
   assert.match(bubbles[1].text,/席间献艺.*大放异彩/);
   assert.deepEqual(lines,[{who:'narr',text:expected}]);
+});
+
+test('没有具名管事的旧档，职名主持也要回避原告，可改呈御前，有效判词只结一次',()=>{
+  const {run}=fixture();
+  run(`let opening;
+    Game.openScene=(p,opts)=>{opening=p;sceneCtx={who:p.scene.who,supplyHearing:opts.supplyHearing,lines:[]}};
+    const sc=state.schemes[0];sc.who='内务府管事';
+    Game.openSupplyHearing(sc,'clear',SUPPLY_HEARING_ROUTES.clear);`);
+  assert.equal(run('sceneCtx.who'),'皇帝');
+  run("sc.who='王贵妃';Game.openSupplyHearing(sc,'clear',SUPPLY_HEARING_ROUTES.clear)");
+  assert.equal(run('sceneCtx.who'),'内务府管事');
+  assert.equal(run('strategyScene(state,sceneCtx)?.主持人'),'内务府管事');
+  run(`sceneCtx.lines=[{who:'me',text:'副册押记不同，请撤掉指控。'}];
+    const verdict={supplyVerdict:{caseId:'case1',action:'clear',stage:'done',success:true,effective:true,
+      reason:'两册押记不合',evidence:[{kind:'ledger',line:'L1',applied:true}]}};
+    Game.finishSupplyHearing(verdict);Game.finishSupplyHearing(verdict)`);
+  assert.equal(run('calls.filter(x=>x==="clear").length'),1);
+  assert.equal(run('state.palaceOffice'),undefined);
+});
+
+test('对证按真实取证进度分层，旧值、提前到件和无签证的存根都不能指认幕后人',()=>{
+  const {run}=fixture();
+  run(`const sc=state.schemes[0];sc.who='王贵妃';const c=sc.supply;
+    const can=action=>supplyHearingRoute(sc,action,5,5);
+    const info=()=>strategyScene(state,{who:'管事',supplyHearing:{id:sc.id,action:'clear',host:'管事'}})`);
+  assert.equal(run("c.ledger='否';can('clear')"),null);
+  assert.equal(run("c.ledger=true;c.witness='待签';can('peace')"),null);
+  assert.doesNotMatch(run('info().已核凭据'),/王贵妃|签字作证/);
+  assert.equal(run("c.witness=true;c.orderDue=6;can('expose')"),null);
+  assert.doesNotMatch(run('info().已核凭据'),/王贵妃/);
+  assert.equal(run("c.orderDue=5;c.order='未验';can('expose')"),null);
+  assert.ok(run("c.order=true;can('expose')"));
+  assert.match(run('info().已核凭据'),/王贵妃/);
+});
+
+test('职名有两个候选时不猜人。已经开场不能改成另一条路线，亦不能中途换主持人',()=>{
+  const {run}=fixture();
+  run(`Game.openScene=(p,o)=>sceneCtx={who:p.scene.who,supplyHearing:o.supplyHearing,lines:[]};
+    const sc=state.schemes[0];sc.who='王贵妃';
+    state.npcs.甲={name:'内务府管事'};state.npcs.乙={name:'内务府管事'};
+    Game.openSupplyHearing(sc,'clear',SUPPLY_HEARING_ROUTES.clear)`);
+  assert.equal(run('sceneCtx.who'),'皇帝');
+  assert.equal(run("sceneCtx.supplyHearing.action='peace';strategyScene(state,sceneCtx)"),null);
+  assert.equal(run("sceneCtx.supplyHearing.action='clear';sceneCtx.who=sceneCtx.supplyHearing.host='甲';strategyScene(state,sceneCtx)"),null);
 });

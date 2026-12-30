@@ -75,11 +75,25 @@ test('已接入内测的新衣各归全身、上装、下装；原存档解锁�
   for(const [id,part] of [['wardrobe-033','full'],['wardrobe-034','top'],['wardrobe-036','skirt'],['wardrobe-035','full'],['wardrobe-037','top'],['wardrobe-041','skirt'],['wardrobe-038','full'],['wardrobe-039','full'],['wardrobe-040','top'],['wardrobe-044','skirt'],['wardrobe-042','full'],['wardrobe-043','top'],['wardrobe-045','top'],['wardrobe-046','full'],['wardrobe-001','top'],['wardrobe-002','skirt'],['wardrobe-003','full'],['wardrobe-047','full'],['wardrobe-004','full'],['wardrobe-005','top'],['wardrobe-006','full'],['wardrobe-007','top'],['wardrobe-008','skirt'],['wardrobe-009','full'],['wardrobe-010','full'],['wardrobe-011','top'],['wardrobe-012','top'],['wardrobe-013','skirt'],['wardrobe-016','full'],['wardrobe-017','top'],['wardrobe-018','full'],['wardrobe-019','top'],['wardrobe-020','skirt'],['wardrobe-021','full'],['wardrobe-022','top'],['wardrobe-023','skirt'],['wardrobe-024','full'],['wardrobe-025','top'],['wardrobe-026','full'],['wardrobe-027','full'],['wardrobe-028','top'],['wardrobe-029','skirt'],['wardrobe-014','top'],['wardrobe-015','skirt'],['wardrobe-030','full'],['wardrobe-031','top'],['wardrobe-032','skirt']]){
     assert.equal(w.byId.get(id)?.part,part);
     const img=readFileSync('assets/appearance/'+id+'.webp');
+    assert.equal(img.toString('ascii',0,4),'RIFF');
+    assert.equal(img.readUInt32LE(4)+8,img.length,id);
     assert.equal(img.toString('ascii',8,12),'WEBP');
-    assert.equal(img.toString('ascii',12,16),'VP8X');
-    assert.ok(img[20]&16,id+' 应保留透明层');
-    assert.equal(img.readUIntLE(24,3)+1,1024);
-    assert.equal(img.readUIntLE(27,3)+1,1536);
+    const tag=img.toString('ascii',12,16);
+    if(tag==='VP8L'){
+      // 无损位流在签名后以 14/14/1/3 位存宽、高、透明标识及版本。
+      assert.equal(img[20],0x2f,id);
+      const bits=img.readUInt32LE(21);
+      assert.equal(bits>>>29,0,id);
+      assert.ok(bits&(1<<28),id+' 应保留透明层');
+      assert.equal((bits&0x3fff)+1,1024,id);
+      assert.equal(((bits>>>14)&0x3fff)+1,1536,id);
+    }else{
+      assert.equal(tag,'VP8X',id);
+      assert.equal(img.readUInt32LE(16),10,id);
+      assert.ok(img[20]&16,id+' 应保留透明层');
+      assert.equal(img.readUIntLE(24,3)+1,1024);
+      assert.equal(img.readUIntLE(27,3)+1,1536);
+    }
     assert.equal(w.owned({}).has(id),false);
   }
   assert.equal(w.owned({dressLayers:{full:'xingxue'}}).has('xingxue'),true);

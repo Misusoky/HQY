@@ -182,7 +182,8 @@ test('调查顾虑：只说一次，明确回应或拒绝会成为后续轮次�
   assert.equal(run('row.concerns.letter.stage'),'raised');
   await run("Game.requestCourtIntel('递信的人我不会追究。')");
   assert.equal(run('row.concerns.letter.stage'),'addressed');
-  assert.match(run('inputs.at(-1).顾虑.玩家原话'),/不.*追究/);
+  assert.match(run('inputs.at(-1).本轮主控言行'),/不.*追究/);
+  assert.equal(run("JSON.stringify(inputs.at(-1)).split('递信的人我不会追究。').length"),2);
   assert.equal(run('notes.flat().filter(x=>x?.text===worry).length'),1);
   run("callModel=async(msg)=>{inputs.push(JSON.parse(msg));return say('我今日住在西院。',inputs.length===4?{stage:'declined',explicit:true,answer:'我改主意了，不能答应隐去递信人的姓名。'}:undefined)};");
   await run("Game.requestCourtIntel('你现在住哪？')");

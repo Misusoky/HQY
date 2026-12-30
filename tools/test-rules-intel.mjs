@@ -161,6 +161,7 @@ test('真实会面入口接收交信动作，回到情报读信，再问另一�
   const {run,json}=questioning();
   assert.equal(run('sceneCtx.who===first&&Game.currentInquiry(sceneCtx).row===row'),true);
   const one=run("Game.sceneRound('可否借我看一眼原件？')");
+  assert.equal(run("JSON.stringify(jobs.at(-1).msg).split('可否借我看一眼原件？').length"),2);
   run('reply(turnReply([act(give)],{letter:deliver(1,give)}))');
   await one;
   assert.deepEqual(json('inspect()'),[true,[],false,0]);
@@ -184,6 +185,13 @@ test('没有结构化回执、只出示、答应交、改口收回与明确拒�
     'p.investigation.letter.effective=false',
     'p.investigation.letter.accepted=false',
     'p.investigation.letter.rumor=true',
+    'p.investigation.letter.verified=false',
+    'p.investigation.verified=false',
+    'p.investigation.letter.who=second',
+    'p.verified=false',
+    'p.scene.parts[0].listeners=[second]',
+    'p.scene.parts[0].speakers=[target]',
+    'p.scene.transition={kind:"threshold"}',
     'p.investigation.letter.to=second',
     'p.investigation.letter.from=target',
     'p.investigation.letter.item="花笺"',
@@ -191,6 +199,16 @@ test('没有结构化回执、只出示、答应交、改口收回与明确拒�
     'p.scene.parts[0].type="say"',
     'p.scene.parts[0].to=target',
     'p.scene.who=second',
+    'p.scene.speakers=[first,second]',
+    'p.scene.speaker=second',
+    'p.scene.verified=false',
+    'p.scene.parts[0].verified=false',
+    'p.scene.parts[0].speaker=target',
+    'p.scene.listeners=[target]',
+    'p.scene.to=target',
+    'p.scene.name=second',
+    'p.scene.entered=target',
+    'p.scene.departures=[{who:first,quote:give}]',
     'p.scene.where="含章殿"',
     'p.scene.parts[0].who=second',
     'p.investigation.caseId="另一案"',
@@ -211,6 +229,8 @@ test('没有结构化回执、只出示、答应交、改口收回与明确拒�
 test('听说、关键内容只在底本、截半句话、借前一轮动作、不明证人、口供来源错误不能记实',async()=>{
   for(const change of ['p.investigation.source="rumor"','p.investigation.rumor=true',
       'p.investigation.lines[0].text=words.slice(1)','p.investigation.lines[0].n=1',
+      'p.investigation.lines[0].verified=false','p.investigation.lines[0].who=first',
+      'p.investigation.verified=false','p.investigation.lines[0].rumor=true',
       'p.investigation.lines.push(evidence(2,words))','p.investigation.source="document"',
       'p.scene.parts[0].unverified=true','p.scene.parts[0].who=first','p.scene.parts[0].text="听说而已。"',
       'p.investigation.lines=[]','p.scene.parts[0].text=p.investigation.lines[0].text="（她在回想）是。"']){

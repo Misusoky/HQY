@@ -1729,18 +1729,21 @@ test('份例对证按路线和全场原行逐证核实，超过十五轮仍能�
   assert.ok(check({evidence:proof.slice(0,2)},'peace').success);
   for(const v of [{caseId:'B'},{action:'clear'},{stage:'promised'},{evidence:proof.slice(0,2)},{evidence:[]},
     {evidence:[...proof,{...proof[0],line:'L18'}]},{evidence:[...proof,{...proof[0],quote:'乙'}]},
-    {evidence:[...proof,{...proof[0],applied:false}]},{effective:false}])assert.equal(check(v),null);
+    {evidence:[...proof,{...proof[0],applied:false}]},{effective:false},{verified:false},
+    {evidence:[{...proof[0],rumor:true},...proof.slice(1)]},{evidence:[...proof.slice(0,2),{...proof[2],verified:false}]}])
+    assert.equal(check(v),null);
   assert.equal(check({stage:'failed',success:false,evidence:[]}).success,false);
   f.scene.lines=[player('（结束对证）')];
   assert.equal(f.run('supplyHearingPlayerLines(sceneCtx.lines).length'),1);
 });
 
 test('对证裁断在首包前更换案卷或原行即丢弃整份回复，原场可重试',async()=>{
-  for(const change of ['state.schemes[0].supply.order=false','sceneCtx.lines[0].text="异"']){
+  for(const change of ['state.schemes[0].supply.order=false','sceneCtx.lines[0].text="异"',
+    'state.schemes[0]={...state.schemes[0]}','state.schemes.push({...state.schemes[0]})','state.schemes[0].insider=sceneCtx.who']){
     const f=fixture();
     f.scene.lines=pair();
-    f.s.schemes=[{id:'S',supply:{order:true}}];
-    f.scene.supplyHearing={id:'S',action:'expose',goal:'目标',proof:'案卷',standard:'准据'};
+    f.s.schemes=[{id:'S',who:'王贵妃',clueAt:0,fireAt:0,supply:{ledger:true,witness:true,order:true}}];
+    f.scene.supplyHearing={id:'S',host:f.scene.who,action:'expose'};
     f.run("Game.chatBusy=Game.renderSceneOpts=()=>{};Game._sceneResolve=()=>{globalThis.overwritten=true};"+
       "Game.handleCallErr=e=>{globalThis.unexpected=e};callModel=async(msg,opts)=>{globalThis.input=JSON.parse(msg);"+
       change+";return JSON.stringify({narrative:'乙',supplyVerdict:{}})};Game.sceneEnd()");
@@ -2403,4 +2406,241 @@ test('公开试玩回归：常见蜜饯、梅子、素纱有实际物品，收�
   f.run('reload();state.turn++');
   await f.audit([say('这些腌梅子也请收下。'),player('谢了，我收下了。')],{itemTransfers:[{...incoming,item:'腌梅子'}]});
   assert.equal(f.s.inventory.find(x=>x.name==='腌梅子').count,1);
+});
+
+test('份例案开口、收场与锦囊使用同一册已核材料，候验存根不传姓名，口供不读私账',()=>{
+  const f=fixture('皇帝');
+  f.run(`state.schemes=[{id:'案',who:'王贵妃',fireAt:0,clueAt:0,supply:{ledger:true,witness:true,orderDue:0}}];
+    sceneCtx.supplyHearing={host:'皇帝',id:'案',action:'peace',goal:'旧目标',proof:'未核存根王贵妃',standard:'伪判词'};
+    sceneCtx.brief={kind:'supply',question:'旧目标',note:'未核存根王贵妃'};
+    sceneCtx.lines=[{who:'npc',name:'皇帝',text:'你要她如何撤告？'}];sceneCtx.round=1;sceneCtx.logged=true;
+    Game.requestScene=(msg,...args)=>requests.push({msg,args});
+    Game.sceneRound('请先核对两册押记。');
+    Game.sceneEnd()`);
+  const [turn,end]=list(f.run('requests'));
+  assert.doesNotMatch(turn.msg+end.msg,/未核存根|王贵妃|旧目标|伪判词/);
+  const record=list(f.run('strategyScene(state,sceneCtx)'));
+  assert.ok(turn.msg.includes(JSON.stringify(record)));
+  assert.equal(turn.msg.split('请先核对两册押记。').length,2);
+  const data=JSON.parse(end.msg);
+  assert.deepEqual(data.当前局面,record);
+  assert.equal(record.主持人,'皇帝');
+  assert.deepEqual(data.必需证据,['ledger','witness']);
+  assert.deepEqual(data.整场对证.map(x=>x.line||''),['','L1']);
+});
+
+test('份例原卷不进普通摘要，御前主持只取得本案已核证据，冒名回包纠正后才入场',async()=>{
+  const f=fixture('皇帝');
+  f.run(`state.schemes=[{id:'卷一',who:'王贵妃',insider:'案中内应',note:'案底绝密',fireAt:0,clueAt:0,supply:{ledger:true}}];
+    state.plots=[{id:'图一',schemeId:'卷一',stage:'进行中',title:'案中内应',note:'案底绝密'}];
+    sceneCtx.supplyHearing={id:'卷一',host:'皇帝',action:'clear'};
+    sceneCtx.logged=true;sceneCtx.round=1;
+    sceneCtx.meta={where:'养心殿'};sceneCtx.ledger=[];
+    state.npcs.皇帝.memories=['此人私下的旧事'];
+    Game.chatBusy=Game.renderSceneOpts=Game.scrollChatEnd=()=>{};
+    Game.handleCallErr=e=>{throw e};
+    callModel=async(msg,opts)=>{
+      requests.push(opts.messages);
+      const who=requests.length===1?'王贵妃':'皇帝';
+      return JSON.stringify({narrative:'',scene:{who,state:'ongoing',
+        parts:[{type:'say',who,text:who==='皇帝'?'副册我见到了，押记差在何处？':'我来经手审理。'}]},
+        statePatch:{palaceOffice:{name:'冒领'}}});
+    }`);
+  assert.doesNotMatch(f.run("JSON.stringify(compactState(state,'问话'))"),/案中内应|案底绝密/);
+  await f.run("Game.sceneRound('请先对验两册。')");
+  assert.equal(f.run('requests.length'),2);
+  const [system,input]=list(f.run('requests[0]'));
+  assert.doesNotMatch(system.content+input.content,/案中内应|案底绝密|王贵妃|此人私下的旧事/);
+  assert.match(system.content,/不能代告发方撤告/);
+  assert.equal(JSON.parse(input.content).当前局面.主持人,'皇帝');
+  assert.deepEqual(list(f.run("sceneCtx.lines.map(l=>l.text)")),['请先对验两册。','副册我见到了，押记差在何处？']);
+  assert.equal(f.s.palaceOffice,undefined);
+});
+
+test('人设、心愿、旧档见闻和新近传闻都不能证明双方见过；来源和实际知情范围随听者走',()=>{
+  const f=fixture();
+  f.run(`state.npcMeets={方嫔:0};
+    const npc=state.npcs.方嫔,now=xunSerial(state.time);
+    npc.profile={traits:['谨慎'],recent:['曾在江南赏梅',{text:'旁人曾托沈美人办的事',knownTo:['沈美人']},
+      {text:'尚未发生的冬猎',turn:state.turn+1},{text:'只听说过的旧案',src:'传闻'}]};
+    npc.hidden={当前目标:'想学画一枝梅'};
+    npc.activityByXun={[now]:[{source:'传闻',text:'府里新添了一匹白马。'},{source:'亲见',text:'已对你说过的话。'}],
+      [now+1]:[{source:'亲见',text:'未来的亲见。'}]};
+    const packet={hasEvent:true,scene:{state:'ongoing',who:'方嫔',parts:[{who:'方嫔',type:'say',text:'上回你我同游江南。'}],
+      openingClaim:{kind:'priorMeeting',who:'方嫔',quote:'上回你我同游江南。'}}};
+    const snapshot=JSON.stringify(state)`);
+  assert.match(f.run("Game.visitOpeningClaimIssue(packet,'方嫔',{})"),/初见/);
+  const system=f.run("buildSceneSystem('方嫔',false,'可曾来过？')");
+  const compact=f.run("JSON.stringify(compactState(state,'方嫔',null,'方嫔',[]))");
+  assert.doesNotMatch(system+compact,/旁人曾托沈美人办的事|尚未发生的冬猎|只听说过的旧案|未来的亲见/);
+  assert.match(system,/曾在江南赏梅/);
+  assert.match(system,/人设.*共同经历/);
+  assert.match(system,/已对你说过的话/);
+  assert.doesNotMatch(system,/府里新添了一匹白马/);
+  assert.equal(f.run("sceneReplyArchive(state,'方嫔').find(x=>x.text.includes('白马')).source"),'传闻');
+  assert.equal(f.run("playerKnowsNpcFact('方嫔','未来的亲见。')"),false);
+  assert.equal(f.run("playerKnowsNpcFact('方嫔','府里新添了一匹白马。')"),false);
+  assert.doesNotMatch(f.run("npcDisclosureBrief('方嫔')"),/未来的亲见/);
+  assert.equal(f.run('JSON.stringify(state)===snapshot'),true);
+  assert.equal(f.run("state.npcMeets.方嫔=1;Game.visitOpeningClaimIssue(packet,'方嫔',{})"),'');
+});
+
+test('本人近况实际披露后不再当备用开场反复投喂。保留当时完整引句和内容，摘要不能顶替引句',()=>{
+  const f=fixture();
+  f.run(`const n=state.npcs.方嫔,fact='昨天验过三箱绢花',quote='你问得正巧，昨天验过三箱绢花。';
+    n.lifeArc={observed:fact,observedTurn:state.turn,meeting:'准备另查绢花的交付人',due:state.turn+1,rev:8};
+    sceneCtx.ordinaryVisit=true;sceneCtx.lifeCandidate=npcLifeMeeting('方嫔');
+    sceneCtx.lines=[{who:'npc',name:'方嫔',text:quote}];
+    const claim={who:'方嫔',speaker:'方嫔',text:fact,quote,stage:'done',scope:'ordinary',firsthand:true};
+    Game.recordSceneActivity({npcActivity:claim},0,sceneCtx.lifeCandidate)`);
+  assert.equal(f.run('n.lastActivityTell.quote===quote&&n.lastLifeDisclosure.quote===quote'),true);
+  assert.equal(f.run('n.lastActivityTell.text===fact'),true);
+  assert.equal(f.run('npcLifeMeeting("方嫔")'),null);
+  const system=f.run("buildSceneSystem('方嫔',false,'你今儿还去吗？')");
+  assert.doesNotMatch(system,/【相遇·方嫔的近况】|准备另查绢花的交付人/);
+  assert.match(system,/昨天验过三箱绢花/);
+  assert.match(f.run("Game.visitOpeningClaimIssue({hasEvent:true,scene:{state:'ongoing',who:'方嫔',parts:[{type:'say',who:'方嫔',text:quote}]}},'方嫔',{})"),/旧话/);
+  assert.equal(f.run("Game.visitOpeningClaimIssue({hasEvent:true,scene:{state:'ongoing',who:'方嫔',parts:[{type:'say',who:'方嫔',text:quote+'今日又来了一箱。'}]}},'方嫔',{})"),'');
+});
+
+test('近况慢回包等待中换了人物进展，旧稿不出声、不核收、不占后来的回合',async()=>{
+  for(const edit of ['npc.lifeArc.rev++','npc.lifeArc.observed="改过的进展"','npc.lifeArc.due=state.turn']){
+    const f=fixture();
+    f.run(`const npc=state.npcs.方嫔;
+      npc.lifeArc={rev:2,observed:'她刚抄完这份画样。',observedTurn:state.turn,meeting:'复核清单。',due:state.turn+1};
+      sceneCtx.lifeCandidate=npcLifeMeeting('方嫔');sceneCtx.round=1;sceneCtx.ordinaryVisit=true;
+      Game.chatBusy=Game.renderSceneOpts=Game.scrollChatEnd=()=>{};Game.handleCallErr=e=>{throw e};
+      let release;
+      callModel=msg=>{requests.push(msg);return new Promise(resolve=>release=resolve)};
+      Game.sceneRound('画样的事如何了？');`);
+    f.run(edit+`;release(JSON.stringify({narrative:'',dialogueCheck:'none',scene:{who:'方嫔',state:'ongoing',parts:[
+      {who:'方嫔',type:'say',text:'画样抄好了。'}]}}))`);
+    await new Promise(done=>setImmediate(done));
+    assert.equal(f.run('sceneCtx.lines.length'),1,edit);
+    assert.equal(f.run('requests.length'),1);
+    assert.equal(f.run('phase'),'EVENT_CHOICE');
+    assert.equal(f.run('lastRequest'),null);
+    assert.match(f.run('notices.at(-1)'),/未结算/);
+  }
+});
+
+test('当前进展不借未来记录。亲历已在当事人近况时，接话请求只带一次，空闲心愿仅作背景',()=>{
+  const f=fixture();
+  f.run(`const n=state.npcs.方嫔,fact='昨日归还了藏书阁的画卷。',now=xunSerial(state.time);
+    n.profile={recent:[{text:'未经核实的旧消息。',source:'传闻'},{text:'已否认的旧消息。',proof:false}]};
+    n.lifeArc={rev:2,observed:'未来才发生的消息。',observedTurn:state.turn+1};
+    n.activityByXun={[now]:[{source:'亲见',text:fact}]};
+    sceneCtx.round=1;sceneCtx.logged=true;sceneCtx.ordinaryVisit=false;
+    Game.requestScene=msg=>requests.push(msg);
+    Game.sceneRound('今天有空喝茶吗？')`);
+  const compact=f.run("JSON.stringify(compactState(state,'方嫔',null,'方嫔',[]))");
+  const scene=f.run("buildSceneSystem('方嫔',false,'今天有空喝茶吗？')")+f.run("requests[0]");
+  assert.doesNotMatch(scene+compact,/未来才发生|未经核实的旧消息|已否认的旧消息/);
+  assert.equal(scene.split(f.run('fact')).length,2);
+  f.run("n.lifeArc.observed=fact;n.lifeArc.observedTurn=state.turn");
+  assert.equal((f.run("buildSceneSystem('方嫔',false,'今天有空喝茶吗？')")+f.run('requests[0]')).split(f.run('fact')).length,2);
+  f.run("delete n.lifeArc;n.arc='想为自己修一方小池塘。'");
+  const intent=f.run("buildSceneSystem('方嫔')");
+  assert.match(intent,/想为自己修一方小池塘/);
+  assert.match(intent,/心愿|打算|意向/);
+});
+
+test('当轮没有备用谈资，知情栏已改正的旧版本也不能采纳。旁人无关条目不影响接话',async()=>{
+  for(const target of ['方嫔','沈美人']){
+    const f=fixture();
+    f.run(`const now=xunSerial(state.time);
+      for(const id of ['方嫔','沈美人'])state.npcs[id].activityByXun={[now]:[{source:'亲见',text:id+'曾经递过一张柬帖。'}]};
+      sceneCtx.ordinaryVisit=true;sceneCtx.round=1;
+      Game.chatBusy=Game.renderSceneOpts=Game.scrollChatEnd=()=>{};Game.handleCallErr=e=>{throw e};
+      let release;callModel=msg=>new Promise(resolve=>release=resolve);
+      Game.sceneRound('那封柬帖是何人所写？')`);
+    f.run("state.npcs."+target+".activityByXun[now][0].text='柬帖尚未递出。';"+
+      "release(JSON.stringify({narrative:'',dialogueCheck:'none',scene:{who:'方嫔',state:'ongoing',parts:[{who:'方嫔',type:'say',text:'柬帖是我亲笔写的。'}]}}))");
+    await new Promise(done=>setImmediate(done));
+    assert.equal(f.run("sceneCtx.lines.some(x=>x.text==='柬帖是我亲笔写的。')"),target!=='方嫔');
+    assert.equal(f.run('phase'),'EVENT_CHOICE');
+  }
+});
+
+test('主持人须亲口回应。只给旁白、转引证人或夹带听者的段落不充作答话，连错两次不签收',async()=>{
+  for(const invalid of [
+    {narrative:'有人在纸上按了手印。'},
+    {scene:{who:'皇帝',parts:[{type:'quote',who:'经手人',text:'我当时不在。'}]}},
+    {scene:{who:'皇帝',parts:[{type:'say',who:'皇帝',listeners:['王贵妃'],text:'旁人也在听。'}]}},
+    {scene:{who:'皇帝',parts:[{type:'say',who:'皇帝',text:'请当面对验两册。'}]}},
+    {scene:{who:'皇帝',line:'这一笔请你过目。',to:'王贵妃'}},
+    {scene:{who:'皇帝',where:'御花园',line:'移到此处细说。'}},
+    {scene:{who:'皇帝',parts:[{role:'dialogue',who:'皇帝',listeners:['王贵妃'],content:'她也听见了。'}]}},
+    {scene:{who:'皇帝',parts:JSON.stringify([{t:'say',who:'皇帝',speakers:['王贵妃'],line:'旁人替你陈说。'}])}}
+  ]){
+    const f=fixture('皇帝');
+    f.run(`state.schemes=[{id:'卷',who:'王贵妃',fireAt:0,clueAt:0,supply:{ledger:true}}];
+      sceneCtx.supplyHearing={id:'卷',host:'皇帝',action:'clear'};
+      sceneCtx.logged=true;sceneCtx.round=0;sceneCtx.meta={where:'养心殿'};sceneCtx.ledger=[];
+      Game.chatBusy=Game.renderSceneOpts=Game.scrollChatEnd=()=>{};
+      Game.handleCallErr=e=>{throw e};
+      let paid=0,reply=`+JSON.stringify(invalid)+`;
+      storyInk=()=>({sent:0});settleTrialInk=()=>paid++;
+      callModel=async(msg,opts)=>{requests.push(opts.messages);return JSON.stringify({narrative:'',...reply})};`);
+    await f.run("Game.sceneRound('请当面对验两册。')");
+    assert.equal(f.run('requests.length'),2,JSON.stringify(invalid));
+    assert.equal(f.run('paid'),0);
+    assert.deepEqual(list(f.run("sceneCtx.lines.map(x=>x.who)")),['me']);
+    assert.equal(f.run('phase'),'EVENT_CHOICE');
+    f.run(`reply={scene:{who:'皇帝',listeners:['皇帝'],ledger:['不实的口供'],
+      parts:[{type:'quote',who:'经手人',text:'这册子由我保管。'},
+        {type:'say',who:'皇帝',text:'具体说说两处押记。'}]}}`);
+    await f.run("Game.sceneRound('我先说领用簿上的押记。')");
+    assert.equal(f.run('requests.length'),3);
+    assert.equal(f.run('paid'),1);
+    assert.equal(f.run('sceneCtx.lines.at(-1).text'),'具体说说两处押记。');
+    assert.equal(f.run('sceneCtx.ledger.length'),0);
+    assert.equal(f.run('supplyHearingView(state,sceneCtx).主持人'),'皇帝');
+  }
+});
+
+test('旧档生平和当旬近况的存疑、未核实与限定听者在三类提示里一致，已知真事仍可追问',()=>{
+  const f=fixture();
+  f.run(`const n=state.npcs.方嫔,now=xunSerial(state.time);
+    n.profile={biography:[
+      {text:'亲口告知她家中养了一对燕子。',src:'亲见',turn:state.turn},
+      {text:'听说她家有人在太医院当差。',source:'听说'},
+      {text:'他人的旧记错写成她去看灯。',verified:false},
+      {text:'明年才有的新差。',turn:state.turn+1}]};
+    n.activityByXun={[now]:[
+      {source:'亲见',text:'已经核实的亲见。'},
+      {source:'亲见',text:'未核实的行程。',verified:false},
+      {source:'亲见',text:'已存疑的行程。',doubt:true},
+      {source:'亲见',text:'只向旁人透露的事。',knownTo:['沈美人']}]};`);
+  const prompt=f.run("buildSceneSystem('方嫔')"),brief=f.run("npcDisclosureBrief('方嫔')");
+  const snapshot=f.run("JSON.stringify(compactState(state,'方嫔',null,'方嫔',[]))");
+  for(const request of [prompt,snapshot]){
+    assert.match(request,/亲口告知她家中养了一对燕子/);
+    assert.doesNotMatch(request,/在太医院当差|错写成她去看灯|明年才有的新差/);
+  }
+  for(const packet of [prompt,snapshot,brief]){
+    assert.match(packet,/已经核实的亲见/);
+    assert.doesNotMatch(packet,/未核实的行程|已存疑的行程|只向旁人透露的事/);
+  }
+  assert.equal(f.run("playerKnowsNpcFact('方嫔','未核实的行程。')"),false);
+  assert.equal(f.run("playerKnowsNpcFact('方嫔','已经核实的亲见。')"),true);
+});
+
+test('开场与本轮近况复核都不接明确存疑或标为未核实的自述，后续本人确认仍可入档',()=>{
+  const f=fixture();
+  f.run(`const text='昨儿亲手补了两床被面。',who='方嫔',n=state.npcs[who];
+    sceneCtx.lines=[{who:'npc',name:who,text}];
+    const claim={who,speaker:who,text,quote:text,stage:'done',scope:'ordinary',firsthand:true};
+    const news={kind:'activity',npc:who,target:who,line:'L1',value:text,quote:text,stage:'done',
+      scope:'ordinary',firsthand:true,disclosed:true,effective:true};
+    const record=flags=>Game.recordSceneActivity({npcActivity:{...claim,...flags}});
+    const witness=flags=>Game.witnessedNews(sceneCtx,[{type:'say',who,text}],{...news,...flags});`);
+  for(const extra of ['{verified:false}','{unverified:true}','{doubt:true}','{proof:false}']){
+    f.run('record('+extra+')');
+    assert.equal(f.run('!!n.lastActivityTell'),false,extra);
+    assert.equal(f.run('witness('+extra+')'),false,extra);
+  }
+  assert.ok(f.run('witness({})'));
+  assert.equal(f.run('n.lastActivityTell.quote'),f.run('text'));
+  assert.equal(f.run('witness({})'),false);
 });

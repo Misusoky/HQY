@@ -1,6 +1,6 @@
 // node tools/check-court-currents.mjs --journals。回包只在浏览器拦截器中使用。
 import assert from 'node:assert/strict';
-export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,v,w}){
+export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,residents,order,v,w}){
   const {a,b,names}=await page.evaluate(({v,w})=>{
     localStorage.setItem('hqy.guide.查看暗流账/同旬','1'); // 读过旧版交集说明的存档
     localStorage.setItem('hqy.guide.查看暗流账/缺稿','1');
@@ -13,35 +13,38 @@ export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,
   },{v,w});
   await api(true);
   const go=async(who,line,answer)=>{
-    replies.push(visit(who,'我刚得了家里的信，正有件事犯难。'),visit(who,answer),
-      {hasEvent:false,narrative:'她起身送客。',scene:{state:'resolve',parts:[]},changes:[],statePatch:{}});
-    await click('#hsOut');await click('#mapview button:has-text("六宫")');
-    await click('#placeActs button:has-text("往各宫拜访")');
+    await visit(who,line,answer,'counsel',w);
+    await residents(who);
     await click('#sheetBody [onclick*="'+who+'"]');
     await click('#incidentModal button:has-text("前往应对")');
-    await tour('言行',firstVisit?['这一场由你接话','写好再发','说完了怎么回去？','你说的话也算数']:['你说的话也算数']);
+    await tour('言行',firstVisit?['轮到你接话','发话与打听喜好','聊完点这里收场','你说的话也算数','说了几件事，怎么核对？']:['你说的话也算数','说了几件事，怎么核对？']);
     const before=await page.evaluate(()=>JSON.stringify(state)),size=requests.length;
     await $('#chatInput').fill(line);
-    assert.match(await $('#courtReplyPreview').innerText(),/劝和.*交情.*忌惮/);
+    assert.match(await $('#courtReplyPreview').innerText(),/劝说分量取决于交情与忌惮，听其本人回应/);
     await shot('当面劝解-送出前');
     assert.equal(before,await page.evaluate(()=>JSON.stringify(state)));
     await click('#chatDraft .go');
     await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&sceneCtx.round>=2);
-    assert.equal(requests.length,size+1);
-    assert.match(requests.at(-1),/【言行的分量】.*没听进去/);
+    assert.equal(requests.length,size+3);
+    assert.match(requests[size],/【本轮公开案情与劝说】/);
+    assert.match(requests[size+1],/只做事实复核/);
+    assert.match(requests[size+2],/counselActions/);
+    assert.deepEqual(await page.evaluate(()=>state.npcLife.counsels.map(r=>[r.kind,r.level,r.who,r.rival])),[['劝和',0,who,w]]);
     assert.match(await $('#chatBody').innerText(),/没听进去/);
     await shot('当面劝解-不听');
     await click('#chatEnd');await click('#chatEnd');await click('#chatview button:text-is("继续")');
     await notices();
+    assert.equal(requests.length,size+5);
+    assert.equal(await page.evaluate(()=>state.npcLife.counsels.length),1);
   };
   await go(v,'与'+a+'各退一步吧，两家都还有转圜的余地。','我兄长为等这门亲事，连旧约都退了。我不能叫他白等。');
   await click('#screen-main [data-tab="宫务"]');
   await tour('捎话',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想办的事找不到按钮？','写好了怎么交代？','不登门也能劝她']:['不登门也能劝她']);
   await $('#focusText').fill('给'+a+'递话，若有人再逼你妹妹出嫁，我给你撑腰。');
-  assert.match(await $('#focusCost').innerText(),/相助.*交情/);
-  replies.push({narrative:'话送到了。'+a+'听完，托来人带回一句「有你这句话，我就敢去退亲了」。',hasEvent:false,statePatch:{},changes:[]});
+  assert.match(await $('#focusCost').innerText(),/可劝和、相助或示警.*听其本人回应/);
+  await order('相助','话送到了。'+a+'听完，托来人带回一句「有你这句话，我就敢去退亲了」。',{},w);
   await click('button:text-is("安排下去")');
-  await page.waitForSelector('#actModal.on');
+  await page.locator('#actModal.on #actBody').filter({hasText:/\S/}).waitFor();
   await tour('听话',['她肯听你的吗？']);
   assert.match(await $('#actBody').innerText(),/有你撑腰/);
   await shot('背后撑腰-听进去了');
@@ -56,7 +59,7 @@ export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,
   await page.waitForFunction(()=>npcJournalJobs.size===1);
   assert.equal(await $('#restModal.on').count(),0,'应先预写，后显示确认框');
   await page.waitForSelector('#restModal.on');
-  await tour('歇下',['歇下会发生什么？','这时就开始续写了？']);
+  await tour('歇下',['确认进入下一旬','这时就开始续写了？']);
   assert.equal(requests.length,count+1);
   assert.match(requests.at(-1),/npcLife/);
   assert.match(requests.at(-1),/劝和/);
@@ -131,7 +134,7 @@ export async function checkCourtJournals({page,click,$,snapshot,tour,firstVisit,
   const coverage=await page.evaluate(()=>state.npcLife.journalStat);
   assert.equal(coverage.count,names.length);
   await page.evaluate(id=>UI.openSheet('NPC详情',null,id),v);
-  await tour('档案',firstVisit?['怎么找个话头？','这件事听谁说的？']:['这件事听谁说的？']);
+  await tour('档案',firstVisit?['对方擅长什么？','怎么找个话头？','这件事听谁说的？']:['这件事听谁说的？']);
   await click('[data-section="activity"]>summary');
   await $('[data-section="activity"]').evaluate(el=>el.scrollIntoView({block:'start'}));
   await checkSize();await shot('近来-收进回音');

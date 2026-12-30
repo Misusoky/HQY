@@ -20,8 +20,9 @@ function fixture(){
         丙:maid('小莲','闲差'),丁:maid('晚香','贴身',{status:'已遣出'}),戊:{...maid('凉月','贴身'),dead:true},
         己:maid('德安','贴身',{role:'eunuch'})},servantIds:['甲','乙','丙','丁','戊','己'],
       dressLayers:{top:'haitang',skirt:'brocade',hair:'guiyan',makeup:'chunxing'},
-      inventory:[{name:'家传玉佩',count:2,src:'家中所赠',note:'贴身之物，不典不卖',pawnable:false,traits:['温润']},
-        {name:'家传玉佩',count:1,src:'旧物',note:'另一件'},{name:'曲水银叶簪',count:1,kind:'首饰',note:'飞花令诗会彩头'}].map(itemFlags)};
+      inventory:[{name:'白玉兰簪',count:2,src:'家中所赠',note:'贴身之物，不典不卖',pawnable:false,traits:['温润']},
+        {name:'白玉兰簪',count:1,src:'旧物',note:'另一件'},{name:'曲水银叶簪',count:1,kind:'首饰',note:'飞花令诗会彩头'},
+        {name:'桃花胭脂',count:1,kind:'妆品',src:'市集'}].map(itemFlags)};
     let saves=0;
     const save=()=>{saves++;return true},fail=()=>false,original=JSON.stringify(state);
     const wear=(item=state.inventory[0],id='甲',persist=save)=>Dressing.wear(state,'hair','tinglan',item,id,persist);
@@ -34,15 +35,16 @@ function fixture(){
 test('新档自带可用饰品，和亲信物、材料、摆件、任务线索和已典出物品不能用',()=>{
   const run=fixture();
   assert.equal(run(`const opening=normalizeState(buildHeqinOpening());
-    opening.inventory.filter(dressingAllowed).map(it=>it.name).join()`),'家传玉佩,宫花一匣');
+    opening.inventory.filter(it=>dressingAllowed(it,undefined,opening)).map(it=>it.name).join()`),'宫花一匣');
+  assert.ok(run("opening.inventory.some(it=>it.name==='家传玉佩'&&!dressingAllowed(it))"));
   assert.ok(run('activePersonalMaids(opening).length>0'));
   assert.equal(run(`[
     {name:'赤金缠枝簪'},{name:'御赐珠花',pawnable:false},{name:'曲水银叶簪',kind:'首饰'},
-    {name:'翠羽蝶',kind:'饰品'},{name:'红梅步摇'},{name:'桂花簪',mat:true,matKind:'花',matTags:['花']},
-    {name:'桃枝绢花'},{name:'莲藕玉镯'},{name:'白玉耳坠一对'}
+    {name:'翠羽蝶',kind:'发饰'},{name:'红梅步摇'},{name:'桂花簪',mat:true,matKind:'花',matTags:['花']},
+    {name:'桃枝绢花'},{name:'桃花胭脂'},{name:'螺子黛'}
   ].every(it=>dressingAllowed(itemFlags({count:1,...it})))`),true);
   assert.equal(run(`[
-    {name:'玉簪花',mat:true},{name:'发钗',count:-1},{name:'珠花',count:0},{name:'金簪',count:0.5},
+    {name:'翠羽蝶',kind:'饰品'},{name:'莲藕玉镯'},{name:'白玉耳坠一对'},{name:'玉簪花',mat:true},{name:'发钗',count:-1},{name:'珠花',count:0},{name:'金簪',count:0.5},
     {name:'纸鸢',kind:'玩意儿'},{name:'玉雕摆件',kind:'摆件'},{name:'玉佩',plotId:'x'},
     {name:'玉佩',heqinRelic:true},{name:'金簪',note:'查案物证'},{name:'长命金锁',kind:'首饰',displayed:true},
     {name:'敛息佩',src:'商城购入',kind:'首饰'},{name:'银钗',durable:true},{name:'当票：玉佩'},
@@ -97,8 +99,8 @@ test('发型与妆容各用一件，同一部位须先取消；读档后分别�
   assert.equal(run('removePaint()'),false);
   assert.ok(run("paint()&&state.dressLayers.makeup==='zhuyu'&&state.dressLayers.hair==='tinglan'"));
   assert.equal(run("Dressing.wear(state,'makeup','dansha',state.inventory[0],'甲',save)"),false);
-  assert.equal(run("Dressing.active(state,'hair').item.name"),'家传玉佩');
-  assert.equal(run("Dressing.active(state,'makeup').item.name"),'曲水银叶簪');
+  assert.equal(run("Dressing.active(state,'hair').item.name"),'白玉兰簪');
+  assert.equal(run("Dressing.active(state,'makeup').item.name"),'桃花胭脂');
   assert.ok(run(`state=JSON.parse(JSON.stringify(state));takeOff()`));
   assert.equal(run('state.dressLayers.hair'),'guiyan');
   assert.equal(run('state.dressLayers.makeup'),'zhuyu');
@@ -109,13 +111,20 @@ test('发型与妆容各用一件，同一部位须先取消；读档后分别�
   assert.equal(run('saves'),4);
   assert.equal(run('acquiredThisTurn.length'),0);
 });
-test('同款两件可分给发妆，只有一件时不能重复占用；换妆不消耗第二件发饰',()=>{
+test('同款两件不能跨部位占用，只有一件时不能重复借用；换妆不消耗第二件发饰',()=>{
   const run=fixture();
-  assert.ok(run('const ref=state.inventory[0];wear(ref)&&!paint(ref)&&paint(state.inventory[0])'));
+  assert.ok(run('const ref=state.inventory[0];wear(ref)&&!paint(ref)&&!paint(state.inventory[0])'));
+  assert.ok(run("state.inventory[0].count===1&&state.inventory[0].src==='家中所赠'&&!wear()"));
+  assert.ok(run("paint()&&removePaint()&&state.inventory[0].count===1&&state.dressLayers.hair==='tinglan'"));
+  assert.ok(run('paint()&&removePaint()&&takeOff()&&JSON.stringify(state)===original'));
+  assert.ok(run('const one=state.inventory.at(-1);paint(one)&&!paint(one)&&!wear(one)&&removePaint()&&JSON.stringify(state)===original'));
+  // 旧版允许同一叠物品借给两个部位。直接读入当时已扣空的库存，不用新入口伪造借用。
+  run(`const [stack]=state.inventory.splice(0,1), entry=(part,before)=>({part,before,item:{...stack,count:1},index:0});
+    Object.assign(state.dressLayers,{hair:'tinglan',makeup:'zhuyu',ornaments:{
+      hair:entry('hair','guiyan'),makeup:entry('makeup','chunxing')}});`);
   assert.ok(run("state.inventory.every(it=>it.src!=='家中所赠')"));
   assert.ok(run("removePaint()&&state.inventory[0].count===1&&state.dressLayers.hair==='tinglan'"));
-  assert.ok(run('paint()&&removePaint()&&takeOff()&&JSON.stringify(state)===original'));
-  assert.ok(run('const one=state.inventory[2];paint(one)&&!wear(one)&&removePaint()&&JSON.stringify(state)===original'));
+  assert.ok(run('takeOff()&&!takeOff()&&!removePaint()&&JSON.stringify(state)===original'));
 });
 test('两件独立饰品任意顺序佩戴和归还，库存件数和位置不变',()=>{
   const run=fixture();
@@ -136,7 +145,7 @@ test('单件旧档只在原部位生效，另一部位可立即梳妆，旧记�
       delete state.dressLayers.ornaments;state=JSON.parse(JSON.stringify(state))`);
     assert.ok(run(`Dressing.active(state,'${part}')&&!Dressing.active(state,'${hair?'makeup':'hair'}')`));
     assert.ok(run(hair?'!wear()&&paint()':'!paint()&&wear()'));
-    assert.ok(run("!state.dressLayers.ornament&&state.inventory[0].count===1&&state.inventory.length===2"));
+    assert.ok(run("!state.dressLayers.ornament&&state.inventory[0].count===1&&state.inventory.length===3"));
     assert.ok(run(hair?'removePaint()&&takeOff()':'takeOff()&&removePaint()'));
     assert.ok(run('!takeOff()&&!removePaint()&&JSON.stringify(state)===original'));
   }
@@ -146,7 +155,7 @@ test('只有一件时从所有行囊用途移出，撤差后仍可取消。新�
   run(`Dressing.wear(state,'hair','zhuyu',state.inventory[2],'甲',save);state.servantIds=[];state.inventory.push({name:'曲水银叶簪',count:3,note:'后购'})`);
   assert.ok(run("state.inventory.every(x=>x.note!=='飞花令诗会彩头')"));
   assert.ok(run('takeOff()'));
-  assert.equal(run("state.inventory.slice(2).map(it=>it.note+it.count).join()"),'飞花令诗会彩头1,后购3');
+  assert.equal(run("state.inventory.slice(2).map(it=>(it.note||it.name)+it.count).join()"),'飞花令诗会彩头1,桃花胭脂1,后购3');
 });
 test('梳妆和归还落盘失败都不改当前搭配、行囊引用或件数',()=>{
   const run=fixture();
@@ -160,7 +169,7 @@ test('独立梳妆请求只带选中饰品、当值人名、单部位候选，�
   const run=fixture();
   run(`let req,reply;
     callModel=async(_,opts)=>{req=opts;return reply};
-    const match=raw=>{reply=raw;return requestDressing('流萤','妆容',state.inventory[0],Dressing.choices('makeup'),{})};`);
+    const match=raw=>{reply=raw;return requestDressing('流萤','妆容',state.inventory.at(-1),Dressing.choices('makeup','original',state.inventory.at(-1)),{})};`);
   assert.equal(await run(`match('{"id":"tinglan"}')`),'tinglan');
   assert.equal(await run(`match('{"id":"diemeng"}')`),'diemeng');
   assert.match(run('req.messages[1].content'),/蝶梦.*紫晶.*蝶翼眼线/);
@@ -168,8 +177,8 @@ test('独立梳妆请求只带选中饰品、当值人名、单部位候选，�
   assert.equal(run("req.modelLane"),'other');
   assert.equal(run("req.expect"),'dressing');
   const sent=run("JSON.stringify(familyBackstoryContext(req.messages,state,req.expect))");
-  assert.match(sent,/流萤.*妆容.*家传玉佩.*汀兰/);
-  assert.doesNotMatch(sent,/秋棠|沈宁|身世不进|另一件|飞花令|玉兰髻|pawnable/);
+  assert.match(sent,/流萤.*妆容.*桃花胭脂.*汀兰/);
+  assert.doesNotMatch(sent,/秋棠|沈宁|白玉兰簪|身世不进|另一件|飞花令|玉兰髻|pawnable/);
   for(const reply of ['[]','{"id":"original"}','{"id":"wanji"}','{"id":"__proto__"}','{"id":["tinglan","shuying"]}',
     '{"id":"yuepo","statePatch":{"inventory.add":[]}}','{"id":"yuepo"}{"id":"shuying"}','请试试汀兰']){
     await assert.rejects(run('match('+JSON.stringify(reply)+')'),e=>e.invalidJson===true);
@@ -179,7 +188,9 @@ test('独立梳妆请求只带选中饰品、当值人名、单部位候选，�
 
 test('内测旧档退还单双件饰品，保留发妆、来源和数量，重复迁移不增物',()=>{
   for(const steps of ['wear();state.dressLayers.ornament=state.dressLayers.ornaments.hair;delete state.dressLayers.ornaments',
-    'wear(state.inventory[1]);paint()','paint();wear(state.inventory[1])','wear();paint(state.inventory[0])']){
+    'wear(state.inventory[1]);paint()','paint();wear(state.inventory[1])',`wear();const held=state.dressLayers.ornaments.hair;
+      state.inventory.shift();state.dressLayers.ornaments.makeup={...held,part:'makeup',before:'chunxing'};
+      state.dressLayers.makeup='zhuyu'`]){
     const run=fixture();
     run(`const bag=JSON.stringify(state.inventory);${steps};
       const style=[state.dressLayers.hair,state.dressLayers.makeup].join();
@@ -228,13 +239,15 @@ function ornamentFixture(){
   `);
   return run;
 }
-test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同一组候选中分别挑选和退还',async()=>{
+test('东西市 20 件普通发饰、4 件妆品不预设款式。每种实购两件，逐件按部位挑选与退还',async()=>{
   const run=ornamentFixture();
   run("Game.confirmCityPurchase=async()=>true");
-  assert.equal(run('new Set(catalog.map(o=>o.name)).size'),20);
+  assert.equal(run('new Set(catalog.map(o=>o.name)).size'),24);
+  assert.equal(run("catalog.filter(o=>o.part==='hair').length"),20);
+  assert.equal(run("catalog.filter(o=>o.part==='makeup').length"),4);
   assert.ok(run("catalog.every(o=>!Object.hasOwn(o,'hair')&&!Object.hasOwn(o,'makeup'))"));
-  run("const showsPair=html=>html.includes('发型 · 妆容')||Dressing.choices('hair').some(c=>html.includes(c.name))");
-  for(let i=0;i<20;i++){
+  run("const showsPair=html=>html.includes('发型 · 妆容')||['hair','makeup'].some(part=>Dressing.choices(part).some(c=>html.includes(c.name)))");
+  for(let i=0;i<24;i++){
     const name=run(`catalog[${i}].name`);
     assert.ok(await run(`(async()=>{
       const o=catalog[${i}],{name,city,price}=o,p=state.protagonist,was=p.silver;
@@ -244,15 +257,16 @@ test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同�
       if(state.inventory.length||list.includes(name)||!stall.includes(name)||!stall.includes(o.desc)||showsPair(stall))return false;
       Game._place=city;await buy();await buy();await buy();
       const it=state.inventory[0];
-      if(it?.count!==2||it.kind!=='首饰'||!dressingAllowed(it)||it.mat||it.usable||!giftAllowed(it)||
+      if(it?.count!==2||it.kind!==(o.part==='hair'?'首饰':'妆品')||!dressingAllowed(it)||it.mat||it.usable||!giftAllowed(it)||
         itemDisplayCategory(it)!=='gift'||pawnPrice(it)>price||was-p.silver!==price*2||!UI.sheetItemDetail(0).includes(o.desc)||showsPair(UI.sheetItemDetail(0)))return false;
-      for(const key of ['hair','makeup']){
-        const choices=Dressing.choices(key,'original',state.inventory[0]);
-        if(choices.length!==20||JSON.stringify(choices)!==JSON.stringify(Dressing.choices(key)))return false;
-        const id=choices[(${i}+(key==='hair'?4:7))%choices.length].id;
-        if(Dressing.choices(key,id,it).length!==19||!Dressing.wear(state,key,id,state.inventory[0],'甲',save))return false;
-      }
-      if(state.inventory.length||!removePaint()||!takeOff()||state.inventory[0]?.count!==2)return false;
+      const key=o.part,other=key==='hair'?'makeup':'hair';
+      if(Dressing.choices(other,'original',it).length||Dressing.wear(state,other,'tinglan',it,'甲',save))return false;
+      const choices=Dressing.choices(key,'original',it);
+      if(choices.length!==20||JSON.stringify(choices)!==JSON.stringify(Dressing.choices(key)))return false;
+      const id=choices[(${i}+(key==='hair'?4:7))%choices.length].id;
+      if(Dressing.choices(key,id,it).length!==19||!Dressing.wear(state,key,id,it,'甲',save))return false;
+      if(state.inventory[0]?.count!==1||Dressing.wear(state,key,id,state.inventory[0],'甲',save))return false;
+      if(!Dressing.cancel(state,key,save)||state.inventory[0]?.count!==2||Dressing.cancel(state,key,save))return false;
       state.inventory=[];
       return true;
     })()`),name);
@@ -263,22 +277,26 @@ test('东西市 20 件普通首饰不预设发妆。每种实购两件，从同�
 });
 test('宫市按月轮换、跨年连续三个月覆盖全部。旧档已售旧货不变，新货售罄不可重刷',async()=>{
   const run=ornamentFixture();
-  assert.ok(run(`marketNormalize([{kind:'食物',name:'桃枝绢花'}],'1-1').length===27&&
-    marketNovelties([{kind:'食物',name:'桃枝绢花'}],'1-1').every(r=>r.name!=='桃枝绢花')`));
-  assert.equal(run("new Set(['1-12','2-1','2-2'].flatMap(ym=>marketOrnaments(ym).map(o=>o.name))).size"),20);
+  assert.equal(run("marketNormalize([{kind:'食物',name:'桃枝绢花'}],'1-1').length"),29);
+  assert.ok(run("marketNovelties([{kind:'食物',name:'桃枝绢花'}],'1-1').every(r=>r.name!=='桃枝绢花')"));
+  for(const [kind,perMonth,total] of [['首饰',7,20],['妆品',2,4]]){
+    const rows=run(`['1-12','2-1','2-2'].map(ym=>marketOrnaments(ym).filter(o=>o.kind==='${kind}').map(o=>o.name))`);
+    for(const list of rows)assert.equal(new Set(list).size,perMonth);
+    assert.equal(new Set(rows.flat()).size,total);
+  }
   run(`state.market={ym:'1-1',version:MARKET_VERSION,items:marketFallback('1-1').slice(0,20)};
     state.market.items[2].stock=0;const old=JSON.stringify(state.market.items);`);
   await run('Game.openMarket()');
-  assert.ok(run(`state.market.items.length===27&&JSON.stringify(state.market.items.slice(0,20))===old`));
-  assert.match(run('UI.sheetMarket()'),/梳妆首饰 · 7 样/);
+  assert.ok(run(`state.market.items.length===29&&JSON.stringify(state.market.items.slice(0,20))===old`));
+  assert.match(run('UI.sheetMarket()'),/发饰与妆品 · 9 样/);
   assert.match(run('UI.sheetMarketDetail(20)'),/乌木簪头嵌一朵蜜蜡杏花/);
   assert.doesNotMatch(run('UI.sheetMarket()+UI.sheetMarketDetail(20)'),/杏花簇髻|发型 · 妆容/);
   run('Game.buyMarketItem(20);Game.buyMarketItem(20);Game.buyMarketItem(20)');
   await run('Game.openMarket()');
-  assert.ok(run(`state.market.items.length===27&&state.market.items[20].stock===0&&state.inventory[0].count===2&&
+  assert.ok(run(`state.market.items.length===29&&state.market.items[20].stock===0&&state.inventory[0].count===2&&
     state.inventory[0].name==='杏花木簪'&&state.protagonist.silver===2984&&dressingAllowed(state.inventory[0])`));
-  assert.ok(run(`Fitting.dressingEnabled=false;marketFallback('1-1').length===20&&!UI.sheetMarket().includes('梳妆首饰')&&
-    !UI.sheetCityMarket('eastMarket').includes('首饰铺')&&!ornamentGiftGuide()&&!feastOrnament(state,'great')`));
+  assert.ok(run(`Fitting.dressingEnabled=false;marketFallback('1-1').length===20&&!UI.sheetMarket().includes('发饰与妆品')&&
+    !UI.sheetCityMarket('eastMarket').includes('妆奁铺')&&!ornamentGiftGuide()&&!feastOrnament(state,'great')`));
 });
 test('目录首饰都能由人物依约送达。口头许诺不入囊，重复签收只送一次',()=>{
   const run=ornamentFixture();
@@ -308,8 +326,8 @@ test('节宴得体以上赏一件可梳妆的御赐首饰，优先补缺，戴�
   const run=ornamentFixture();
   assert.ok(run(`!feastOrnament(state,'plain')&&!feastOrnament(state,'fail')`));
   assert.ok(run(`Math.random=()=>.9999;feastOrnament(state,'good').tier!=='珍罕'`));
-  run(`catalog.slice(0,-1).forEach(o=>addToInventory([{...Dressing.stock(o.name),count:1}]));
-    Dressing.wear(state,'makeup','yuepo',state.inventory[0],'甲',save);
+  run(`catalog.filter(o=>o.name!=='赤金双凤钗').forEach(o=>addToInventory([{...Dressing.stock(o.name),count:1}]));
+    if(!Dressing.wear(state,'hair','yuepo',state.inventory[0],'甲',save))throw Error('未戴上已有发饰');
     phase='EVENT_CHOICE';sceneCtx={banquet:true};state.energy=100;
     state.time={year:1,month:12,xun:'下旬'};state.protagonist.skills={琴:100};
     Game.sendSceneAct=Game.sayNarrative=Game.renderSceneOpts=chronicleAdd=()=>{};

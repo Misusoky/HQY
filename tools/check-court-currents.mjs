@@ -80,7 +80,12 @@ async function tour(name,expected,replay=false){
           card.top>=0&&card.bottom<=innerHeight+1&&!!target&&!target.closest('.panel-guide')};
     });
     assert.equal(info.title,title,name+JSON.stringify(info));
-    if(name==='名簿'&&title.startsWith('谁想做'))assert.match(info.copy,/宫务.*行事.*旧织户名簿.*留一份副本/);
+    if(name==='旬报复看'){
+      const example=await $('.court-account[data-court-example]').getAttribute('data-court-example');
+      assert.ok(example&&info.copy.includes('输入「'+example+'」'),info.copy);
+      assert.match(info.copy,title==='想救她？'?/本旬歇下前去办/:/不想插手，照常歇下即可/);
+    }
+    if(name==='名簿'&&title.startsWith('想插手'))assert.match(info.copy,/宫务.*行事.*旧织户名簿.*留一份副本/);
     if(name==='追问'||name==='行事')assert.doesNotMatch(info.copy,/点心/);
     if(name==='追问'&&title==='问的是这一桩吗？'){
       assert.match(info.copy,/保结/);assert.doesNotMatch(info.copy,/针眼|手脚/);
@@ -89,7 +94,7 @@ async function tour(name,expected,replay=false){
       assert.match(info.copy,/太医何时到/);
       assert.doesNotMatch(info.copy,/二更|三更/);
     }
-    if(name==='拜访')assert.equal(info.action,await page.evaluate(()=>"Game.visitNpc('"+courtCurrents().at(-1).witness+"')"));
+    if(name==='拜访'&&title==='打听内情该找谁？')assert.equal(info.action,await page.evaluate(()=>"Game.visitNpc('"+courtCurrents().at(-1).witness+"')"));
     assert.ok(info.clear&&info.clipped<=1,name+JSON.stringify(info));
     if(!replay)await shot('说明-'+name+'-'+title.replace(/[，？]/g,''));
     await $('.guide-advance').tap();await page.waitForTimeout(80);
@@ -125,8 +130,58 @@ const start=()=>{
   Game.enterMain(true);saveXunStart();
   return {v,w};
 };
-const visit=(who,text)=>({hasEvent:true,visitReception:'met',narrative:'',changes:[],statePatch:{},scene:{
-  state:'ongoing',who,where:'西暖阁',parts:[{type:'say',who,text}]}});
+// 依照本场实际名册和行号模拟独立复核。只在测试里给出语义判定，不从对白猜行动。
+const reviewed=answer=>async route=>{
+  const messages=route.request().postDataJSON().messages;
+  const data=JSON.parse(messages.at(-1).content);
+  const result=Object.fromEntries(data.fields.map(f=>[f,f==='residenceMove'?null:[]]));
+  Object.assign(result,answer?.(data));
+  return route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{choices:[{finish_reason:'stop',
+    message:{role:'assistant',content:JSON.stringify(result)}}]}});
+};
+async function visit(who,question,line,kind,rival){
+  const where=await page.evaluate(id=>npcVisitPlan(state,id).room,who);
+  assert.ok(where);
+  const turn=text=>({hasEvent:true,visitReception:'met',narrative:'',changes:[],statePatch:{},scene:{
+    state:'ongoing',who,where,parts:[{type:'say',who,text}]}});
+  const answer=turn(line);answer.dialogueCheck='action';
+  replies.push(turn('你坐近些，外面还有人。'),answer,reviewed(({roles,rows,fields})=>{
+    assert.ok(fields.includes('dialogueFacts'));
+    const actor=roles.find(x=>x.npc===who);
+    const fact={npc:who,basis:rows.find(r=>r.type==='player'&&r.text===question).line,
+      line:rows.find(r=>r.who===who&&r.text===line&&r.type==='say').line,kind,stage:'done',effective:true,source:'say'};
+    if(kind==='courtTip'){
+      const {caseId,tipKey,firsthand,content}=actor.tip;
+      assert.ok(line.includes(content),content);
+      Object.assign(fact,{caseId,tipKey,firsthand,disclosed:true});
+    }else if(kind==='court'){
+      const {caseId,revision,action,target}=actor.court.find(o=>o.action==='warn'&&o.target===who);
+      Object.assign(fact,{caseId,revision,action,target,executed:true});
+    }else{
+      assert.ok(actor.counsel.includes('劝和'));
+      Object.assign(fact,{rival,action:'劝和',stage:'refused'});
+    }
+    return {dialogueFacts:[fact]};
+  }));
+  if(kind==='counsel')replies.push(reviewed(({counselCandidates:[v]})=>{
+    assert.deepEqual([v.action,v.stage,v.npc,v.rival],['劝和','refused',who,rival]);
+    return {counselActions:[{...v,valid:true}]};
+  }));
+  replies.push({hasEvent:false,narrative:'她把窗掩上，送你到门边。',scene:{state:'resolve',parts:[]},changes:[],statePatch:{}},
+    reviewed(({fields,rows})=>{
+      assert.ok(fields.includes('dialogueFacts')&&rows.some(r=>r.who===who&&r.text===line));
+      return {};
+    }));
+}
+async function order(action,narrative,statePatch={},target){
+  const quote=await $('#focusText').inputValue();
+  const options=await page.evaluate(({quote,action,target})=>courtOrderBook(state,quote,false).entries
+    .filter(x=>x.opt.action===action&&(!target||x.opt.target===target)).map(x=>x.view),{quote,action,target});
+  assert.equal(options.length,1,JSON.stringify(options));
+  const [{ref,送达后:stage}]=options;
+  assert.equal(stage,'done');
+  replies.push({hasEvent:false,narrative,statePatch,changes:[],courtOrders:[{ref,quote,receipt:narrative,stage}]});
+}
 const api=on=>page.evaluate(yes=>saveSettings({...loadSettings(),apiKey:yes?'local':'',
   baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false}),on);
 const snapshot=async name=>{
@@ -170,61 +225,73 @@ async function advance(turn,keepNews=false,rest=false){
   assert.equal(await page.evaluate(()=>state.turn),turn);
   if(!keepNews&&!rest)await notices();
 }
-async function act(text,narrative,result,image){
+async function act(action,text,narrative,result,image){
   await api(true);
   await click('#screen-main [data-tab="宫务"]');
-  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想改变这桩事？','写好了怎么交代？','不登门也能劝她']:['想改变这桩事？','不登门也能劝她']);
+  await tour('行事',firstVisit?['宫里的事从哪儿办起？','先看看谁在等你','想帮谁？','写好了怎么交代？','不登门也能劝她']:['想帮谁？','不登门也能劝她']);
   await $('#focusText').fill(text);
   const count=requests.length;
-  replies.push({narrative,hasEvent:false,statePatch:{npcLife:{currents:[]},'protagonist.attributes.忌惮':1},changes:[]});
+  await order(action,narrative,{npcLife:{currents:[]},'protagonist.attributes.忌惮':1});
   await click('button:text-is("安排下去")');
-  await page.waitForSelector('#actModal.on');
+  await page.locator('#actModal.on #actBody').filter({hasText:/\S/}).waitFor();
   await tour('回音',['这一步办成了吗？']);
   assert.equal(requests.length-count,1);
-  assert.match(requests.at(-1),/本轮行动已判/);
+  assert.match(requests.at(-1),/已读案卷与传话.*courtOrders/);
+  assert.doesNotMatch(requests.at(-1),/本轮行动已判/);
+  assert.equal(await page.evaluate(key=>courtCurrents()[0].moves[key],action),true);
   assert.match(await $('#actBody').innerText(),result);
   assert.notEqual(await page.evaluate(()=>state.protagonist.attributes.忌惮),1);
   await shot(image);
   await api(false);await click('#actModal .rm-ops button');
   await notices(); // 行事可能招来日常访客，先在门房辞客再歇下。
 }
+async function residents(who,available=true){
+  const palace=await page.evaluate(id=>residenceParts(state,residenceOf(state,id))?.palace,who);
+  assert.ok(palace,who+' 应有确实住所');
+  await click('#hsOut');
+  await click('#mapview button:has-text("六宫")');
+  await click('#placeActs button[data-palace="'+palace+'"]');
+  assert.equal(await $('#sheetBody .palace-resident[onclick*="'+who+'"]').isEnabled(),available);
+}
 async function ask(who,question,line,intervene=false,preview){
   await api(true);
   const count=requests.length;
-  replies.push(visit(who,'你坐近些，外面还有人。'),visit(who,line),{
-    hasEvent:false,narrative:'她把窗掩上，送你到门边。',scene:{state:'resolve',parts:[]},changes:[],statePatch:{}});
-  await click('#hsOut');
-  await click('#mapview button:has-text("六宫")');
-  await click('#placeActs button:has-text("往各宫拜访")');
-  await tour('拜访',firstVisit?['点人名就会登门','打听内情该找谁？']:['打听内情该找谁？']);
+  await visit(who,question,line,intervene?'court':'courtTip');
+  await residents(who);
+  await tour('拜访',firstVisit?['点人名登门拜访','打听内情该找谁？']:['打听内情该找谁？']);
   await click('#sheetBody [onclick*="'+who+'"]');
   await click('#incidentModal button:has-text("前往应对")');
   const talk=plans?'问的是这一桩吗？':'接着上回的事问';
-  await tour('追问',firstVisit?[talk,'写好再发','说完了怎么回去？','你说的话也算数']:[talk,'你说的话也算数']);
+  await tour('追问',firstVisit?[talk,'写好再发','聊完点这里收场','你说的话也算数','说了几件事，怎么核对？']:[talk,'你说的话也算数','说了几件事，怎么核对？']);
   if(preview)await preview();
   await $('#chatInput').fill(question);
   await click('#chatDraft .go');
   await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&sceneCtx?.round>=2);
-  const text=await $('#chatBody').innerText();
+  const text=await $('#chatBody').innerText(),prompt=requests[count+1];
+  assert.equal(requests.length-count,3);
+  assert.match(requests[count+2],/只做事实复核/);
+  assert.ok(prompt.includes(question)&&text.includes(line));
   if(intervene){
-    assert.match(requests.at(-1),/【本轮行动已判】/);
-    assert.match(text,/当面的示警/);
+    assert.match(prompt,/【本轮公开案情与劝说】/);
+    assert.equal(await page.evaluate(()=>courtCurrents().at(-1).moves.warn),true);
+    assert.match(text,/递话示警/);
     await shot('当面提醒');
   }else{
-    assert.match(requests.at(-1),/【私下见闻】/);
-    assert.ok(requests.at(-1).includes(line.slice(0,-1)));
+    assert.match(prompt,/【私下见闻】/);
+    assert.ok(prompt.includes(line.slice(0,-1)));
     assert.match(text,/近来 · (传闻|已证实)/);
     await shot('私访-'+(count?'覆核':'传闻'));
   }
   await click('#chatEnd');await click('#chatEnd');
   await click('#chatview button:text-is("继续")');
   await notices();
-  assert.equal(requests.length-count,3);
+  assert.equal(requests.length-count,5,'开场、回应、逐轮复核、收场、收场复核各一次');
+  assert.match(requests.at(-1),/只做事实复核/);
   assert.equal(replies.length,0);
   await api(false);
 }
 try{
-  await page.goto(host);
+  await page.goto(host,{waitUntil:'domcontentloaded',timeout:30000});
   if(!plans)await page.addScriptTag({content:legacyOpenings});
   const {w,v}=await page.evaluate(start);
   await page.evaluate(fresh=>{for(const key of ['mapview','六宫','chatview','宫谱','宫务','设置','设置/笔墨','NPC详情','screen-main','宫务/行事','宫谱/后宫','设置/存档','状态','状态/属性','位份','核查宫务','布局','布局/眼线','布局/把柄'])
@@ -236,7 +303,7 @@ try{
     const info='#sheet button[aria-controls="devInkInfo"]';
     assert.equal(await $('#devInkInfo').isVisible(),false);
     await click(info);
-    assert.match(await $('#devInkInfo').innerText(),/每段成功生成按实际用量/);
+    assert.match(await $('#devInkInfo').innerText(),/每段成功采用的回复按用量扣 1～24 笔墨，命中缓存更少。妙言写入草稿即扣/);
     await click('#devInkClose');
     assert.equal(await $('#devInkInfo').isVisible(),false);
     inkAvailable=true;
@@ -252,13 +319,13 @@ try{
   assert.equal(await page.evaluate(()=>localStorage.getItem('hqy.guide.查看暗流账/逐旬')),null);
   await click('#sheet .sheet-close');
   if(journals){
-    await checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,v,w});
+    await checkCourtJournals({page,click,$,snapshot,tour,firstVisit,notices,api,requests,replies,shot,checkSize,visit,residents,order,v,w});
   }else if(plans){
-    await (dispatch?checkCourtDispatch:checkCourtPlans)({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize});
+    await (dispatch?checkCourtDispatch:checkCourtPlans)({page,click,$,snapshot,restore,tour,firstVisit,advance,notices,api,requests,replies,ask,shot,checkSize,order,residents});
   }else{
   await advance(1);
   await advance(2,true);
-  await tour('旬报',['两宫的事，管不管都行']);
+  await tour('旬报',['后宫有了新消息']);
   // 第一份验收档单独设置御前停召，避免临时有孕使两宫中止争印。常规测试仍走正常翻牌。
   await page.evaluate(()=>state.emperor.absence={reason:'为协理印一事召见廷臣，暂停翻牌',since:xunSerial(state.time)});
   const first=await snapshot('01-半幅请印书');
@@ -285,18 +352,19 @@ try{
   await click('#sheet .sheet-close');
   for(let t=7;t<=10;t++)await advance(t);
   await advance(11,true);
-  await tour('死讯',['人走了，事情还没完']);
+  await tour('死讯',['这位妃嫔已经离世']);
   assert.match(await $('#palaceNewsBody').innerText(),/薨逝/);
   const second=await snapshot('02-三更才开的门');
   await notices();
   assert.equal(requests.length,0);
   console.log('第 3–12 旬，公报、失势、身故和暗流账均在本地推进');
   await restore(second);
-  await tour('死讯',['人走了，事情还没完']);
+  await tour('死讯',['这位妃嫔已经离世']);
   await click('#palaceNewsClose');
   await advance(12,true,true);
   assert.equal(await $('.court-bulletin .court-subject').innerText(),'宫门钥牌');
-  assert.match(await $('.court-bulletin').innerText(),/高才人奉命誊录/);
+  const witness=await page.evaluate(id=>npcLifeName(id),w);
+  assert.ok((await $('.court-bulletin').innerText()).includes(witness+'奉命誊录回话。'));
   await shot('薨逝后-过问');
   await notices();
   const clue=()=>page.evaluate(id=>Object.values(state.npcs[id].activityByXun).flat().filter(row=>row.storyKey?.endsWith('/summons')),v);
@@ -316,17 +384,17 @@ try{
   await page.evaluate(()=>Game.loadSlot(SV.auto,true));
   await notices();
   await advance(13,true,true);
-  assert.match(await $('.court-bulletin').innerText(),/高才人把两本簿子/);
+  assert.ok((await $('.court-bulletin').innerText()).includes(witness+'把两本簿子并排呈上'));
   assert.doesNotMatch(await $('.court-bulletin').innerText(),/二更/);
   await shot('薨逝后-追问');
   await notices();
   assert.equal((await clue())[0].proof,false);
   await ask(w,'上回说到太医叩门，后来查到什么？','两簿都记着二更叩门，三更才放太医进去。');
-  assert.match(requests.at(-2),/上次本人已对主控说过/);
+  assert.match(requests.at(-4),/上次本人已对主控说过/);
   assert.equal((await clue()).length,1);
   assert.ok((await clue())[0].corrected);
   await click('#screen-main [data-tab="宫谱"]');
-  await tour('故人',['身后事记在哪里？']);
+  await tour('故人',['你能在哪里遇见他们？','身后事记在哪里？']);
   await click('#sheetBody summary:has-text("故人")');
   await click('#sheetBody [onclick*="'+v+'"]');
   await tour('近来',['这件事听谁说的？','上回那句话有下文了']);
@@ -364,7 +432,7 @@ try{
   await click('#palaceNewsClose');
   assert.equal(await page.evaluate(()=>state.turn),2);
   await advance(3);
-  await act('趁她更衣时取出请印书底稿，撕碎后烧了。','火盆里那半个花押红了一瞬，便黑了下去。',/无法对验/,'自由行动-毁证');
+  await act('destroy','趁她更衣时取出请印书底稿，撕碎后烧了。','你烧了请印书底稿，火盆里那半个花押红了一瞬，便黑了下去。',/毁去凭据/,'自由行动-毁证');
   await advance(4);await advance(5);await advance(6,true);
   assert.match(await $('#palaceNewsBody').innerText(),/无从坐实/);
   assert.equal(await page.evaluate(()=>!!state.npcs[courtCurrents()[0].actor].courtOfficeBar),false);
@@ -374,7 +442,7 @@ try{
   await restore(first);
   await click('#palaceNewsClose');
   const target=await page.evaluate(()=>npcLifeName(courtCurrents().at(-1).victim));
-  await act('给'+target+'递一句话，千万不要在请印书上落花押。','送信的人回来，把半截红绳搁在案头。',/警信/,'自由行动-示警');
+  await act('warn','给'+target+'递一句话，千万不要在请印书上落花押。','送信的人带回了她暂不落笔的口信。',/递话示警/,'自由行动-示警');
   await advance(3,true);
   assert.match(await $('#palaceNewsBody').innerText(),/撕了请印书/);
   await shot('自由行动-拒署');
@@ -394,10 +462,12 @@ try{
   for(const defense of [false,true]){
     await page.evaluate(defense=>{
       const who=courtCurrents()[0].actor;
-      if(defense)Game._pendingScheme={who,methodName:'借印构陷',target:'恩宠',severity:1};
-      Game.openScene({eventSource:who,scene:{state:'ongoing',who,line:'你说这半幅花押，究竟是谁留下的？'}},
+      const p={eventSource:who,scene:{state:'ongoing',who,line:'你说这半幅花押，究竟是谁留下的？'}};
+      if(defense)bookSceneAgenda(p,{refs:[]},{schemeFire:[{who,methodName:'借印构陷',target:'恩宠',severity:1}]},'剧情');
+      Game.openScene(p,
         {localOpening:true,intrigue:defense?null:{goal:'请她撤回呈文',npc:who}});
     },defense);
+    assert.equal(await page.evaluate(()=>sceneCtx.scheme?.methodName||sceneCtx.intrigue?.goal),defense?'借印构陷':'请她撤回呈文');
     await tour(defense?'发难':'布局',[defense?'怎么替自己辩白？':'这一局由你先开口']);
     await restore(first);
     await click('#palaceNewsClose');
@@ -456,7 +526,7 @@ try{
   }
   assert.deepEqual(errors,[]);
 } catch(e){
-  console.error(await page.evaluate(()=>({phase,turn:state?.turn,lines:sceneCtx?.lines?.slice(-3),dialog:document.body.innerText.slice(-260)})));
+  console.error(await page.evaluate(()=>typeof phase==='undefined'?{loaded:false}:({phase,turn:state?.turn,lines:sceneCtx?.lines?.slice(-3),dialog:document.body.innerText.slice(-260)})));
   console.error('请求',requests.length,'剩余回复',replies.length,'错误',errors);
   await shot('failure');throw e;
 } finally {await browser.close()}
