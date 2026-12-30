@@ -189,7 +189,7 @@ const StudioPractice=(()=>{
     const play=$id('artsPlay'),retry=$id('artsRetry'),skip=$id('artsSkip'),cancel=$id('artsCancel'),status=$id('artsStatus');
     const choices=$id('artsChoices'),learn=$id('artsLearn'),order=$id('artsOrder');
     const original=document.activeElement, abort=new AbortController();
-    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,step=0,cursor=0,goal=0,choiceMade=false;
+    let resolve,timer=0,winTimer=0,winning=false,settled=false,closed=false,missed=false,hand=false,playing=false,frame=0,round=0,cursor=0,goal=0,choiceMade=false;
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     hand=reduced;
     const sample=kind==='画'?nextScroll():kind==='舞'?draw(kind,dancePatterns):kind==='莳花'?draw(kind,flowerBeds):kind==='歌'?draw(kind,songs):kind==='医术'?draw(kind,siftLayouts):null;
@@ -534,7 +534,7 @@ const StudioPractice=(()=>{
     }
     function reset(){
       if(!active())return;
-      clear();step=round=frame=cursor=0;playing=false;missed=false;stopTune();choiceMade=false;if(shuffled){tiles=shuffled.slice();picked=-1;showSample=false;}
+      clear();round=frame=cursor=0;playing=false;missed=false;stopTune();choiceMade=false;if(shuffled){tiles=shuffled.slice();picked=-1;showSample=false;}
       status.textContent='从头再来。';render();board.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
     }
     choices.hidden=true;choices.replaceChildren();learn.hidden=true;order.hidden=true;order.replaceChildren();skip.disabled=false;cancel.disabled=false;

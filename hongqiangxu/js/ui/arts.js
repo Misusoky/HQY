@@ -44,9 +44,9 @@ function worksOf(k){
   return [...pieces,...items];
 }
 panes['才艺详情']=k=>{
-  const s=state,w=workName(k),list=worksOf(k),art=CR_SKILLNAME[k];
+  const w=workName(k),list=worksOf(k),art=CR_SKILLNAME[k];
   UI.label(art);
-  return cap('造诣',skillNumber(k)||'尚未入门')+
+  return cap('造诣',skillNumber(k)?SKILL_LEVEL(skillNumber(k))+' · '+skillNumber(k):'尚未入门')+
     (w?entryRow(w.title,w.kind,null,w.progress+' / '+w.need):'')+
     (list.length?cap('已成的功课')+list.map(x=>entryRow(x.name,x.description,null,x.quality+(x.mastery!=null?'\n熟习 '+x.mastery:''))).join(''):
       empty(k==='骑射'?'马球场上习骑射。':k==='烹饪'?'在庭院的小厨房里下厨，也可以借阅食谱。':'手边暂时没有成作。'));

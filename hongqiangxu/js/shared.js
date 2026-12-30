@@ -79,18 +79,6 @@ const BGM=(()=>{
     get track(){return track},
     get current(){return meta(track)}};
 })();
-function currentXunCheckpoint(s=state,start=typeof safePoint==='undefined'?null:safePoint){
-  if(!start?.state||!s||s.butterflyEnd||start.state.turn!==s.turn)return;
-  if(!sameSaveRun(s,start.state))return;
-  return start;
-}
-function sameSaveRun(a,b){ // 有局号用局号。无局号的旧档沿用主角、帝名与朝代。
-  const ap=a&&a.protagonist||{},bp=b&&b.protagonist||{},aw=a&&a.world||{},bw=b&&b.world||{};
-  if(!a||!b||ap.name!==bp.name)return false;
-  if(a.noticeRunId||b.noticeRunId)return !!a.noticeRunId&&a.noticeRunId===b.noticeRunId;
-  const ae=aw.emperor&&aw.emperor.name,be=bw.emperor&&bw.emperor.name;
-  return (!ae||!be||ae===be)&&(!aw.dynasty||!bw.dynasty||aw.dynasty===bw.dynasty);
-}
 const USABLE_RE=/药|丸|散|膏|丹|汤|茶|香|露|酒|糖|羹|粥|饼|酥|糕|点心|蜜饯|果脯|藕粉|月饼|元宵|粽|汤圆|馄饨|饺|包子|馒头|汤面|面条|酪|果|符|珠|笺|玉容|益气|静心|驻颜|子嗣|免罪|藏锋|传声/;
 function oldStockMark(it){
   const note=typeof it.note==='string'?it.note.trim():'',name=String(it.name||'');
@@ -244,7 +232,6 @@ function itemFlags(it){ // 补齐物品词条：可使用 / 可典当；认出�
   it.bag=itemBagOf(it);
   return it;
 }
-let acquiredThisTurn=[];
 function sameStock(a,b){
   if(a.name!==b.name||(a.note||'')!==(b.note||'')||a.plotId!==b.plotId||
     a.pawned||b.pawned||a.pieceId||b.pieceId||a.displayed||b.displayed||a.crafted||b.crafted||
@@ -345,7 +332,6 @@ const Keepsakes=(()=>{
     r.events.push({from,to,kind,turn:s.turn,date:date(s),proof});
     if(s.dressLayers?.hairPiece===r.id)delete s.dressLayers.hairPiece;
     r.owner=to;
-    if(typeof RomanceRisk!=='undefined'&&kind==='交付')RomanceRisk.keepsake(s,r,to,'custody');
     return true;
   }
   function line(s,it){
@@ -367,7 +353,6 @@ const Keepsakes=(()=>{
     if(!r||r.owner!=='player'||r.origin.npc!==proof.giver||!who||r.known.includes(who))return false;
     r.known.push(who);
     (r.reports??=[]).push({who,turn:s.turn,proof});
-    if(typeof RomanceRisk!=='undefined')RomanceRisk.keepsake(s,r,who,'origin');
     return true;
   }
   function returns(s,people){
@@ -376,9 +361,6 @@ const Keepsakes=(()=>{
   }
   return {eligible,receive,canMove,returnable,move,takeBack,line,returns,lookup,bindHair,learn};
 })();
-function emperorInScene(){
-  return !!(sceneCtx&&(sceneCtx.chamber||UI.isEmperorId(sceneCtx.who)||sceneCtx.cast?.some(who=>UI.isEmperorId(who))));
-}
 function advanceTime(t,fast=false){
   t={...t};
   const wholeMonth=fast&&t.xun!=='上旬';
@@ -406,41 +388,6 @@ function grantPromotionGifts(rank,localGrant){
   const list=items.map(it=>it.name).concat('白银'+silver+'两');
   chronicleAdd('晋位御赐 · '+courtLabel(rank)+'，赐'+list.join('、')+'。');
   if(localGrant)localGrant.gifts={ornament:held?null:gift.name,cloth:cloth.name,silver};
-}
-function snapshotStats(){
-  const p=(state&&state.protagonist)||{};
-  const rel={};
-  for(const k in (state.relationships||{})){
-    const v=state.relationships[k];
-    if(v&&typeof v==='object'&&typeof v.value==='number')rel[k]=v.value;
-  }
-  const inv={};
-  for(const it of (state.inventory||[]))if(it&&it.name)inv[it.name]=Number(it.count)||0;
-  return {
-    attributes:Object.assign({},p.attributes||{}),
-    skills:Object.assign({},p.skills||{}),
-    silver:Number(p.silver)||0,
-    points:Number(p.points)||0,
-    rank:String(courtLabel(p.rank)||''),
-    energy:Math.round(Number(state.energy)||0),
-    relationships:rel,
-    inventory:inv
-  };
-}
-function ensureXunBook(){
-  if(!state)return null;
-  if(!state.xunBook||state.xunBook.turn!==state.turn||!state.xunBook.snap){
-    state.xunBook={turn:state.turn,actions:[],snap:snapshotStats()};
-  }
-  return state.xunBook;
-}
-function logXunAction(focus,butterflyAction=''){
-  const b=ensureXunBook();if(!b)return;
-  const f=String(focus||'').trim();if(!f)return;
-  const last=b.actions[b.actions.length-1];
-  if(last&&last.focus===f)last.count=(Number(last.count)||1)+1;
-  else b.actions.push({focus:f,count:1});
-  if(butterflyAction&&typeof ButterflyChronicle!=='undefined'&&ButterflyChronicle.complete(state,butterflyAction))persistCurrent();
 }
 const HEQIN_FAMILY_PRESET=[
   '身份：雁国公主，未曾出嫁。',

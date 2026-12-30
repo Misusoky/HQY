@@ -61,8 +61,6 @@ const Romance=(()=>{
     mutual:'互明心意',secret:'约定相恋',touch:'你们自愿亲近',refuse:'婉拒',withdraw:'收回心意',part:'暂别',end:'作别',ease:'重归平和'};
   const places={garden:'御花园',qushui:'曲水亭',polo:'马球场',gate:'宫门',feast:'宫宴散席处',
     temple:'寺观',teahouse:'茶楼',eastMarket:'东市',westMarket:'西市',letter:'私信',invite:'邀帖'};
-  const profileKeys=['origin','traits','stance','goal','ties'];
-  const validText=(v,max)=>typeof v==='string'&&!!v.trim()&&v.length<=max;
   const natural=v=>Number.isSafeInteger(v)&&v>=0;
   const time=s=>s.turn??0;
   // 王爷与侍卫的 age 是开局年龄。主角沿用全局明确成年规则，不给新档编造岁数。
@@ -102,7 +100,6 @@ const Romance=(()=>{
   }
   const postKey=(s,p)=>JSON.stringify([p.id,p.name,p.age,p.role,p.rank,p.residence,p.status,
     s.protagonist.name,s.protagonist.age,s.protagonist.adult,s.protagonist.rank,s.world?.residence||'',s.protagonist.residence||'']);
-  const binding=(s,p)=>JSON.stringify([postKey(s,p),p.rev,p.stage,p.boundary?.turn]);
   const met=(s,id)=>!!person(s,id)?.first;
   const directory=s=>ids.filter(id=>met(s,id));
   const placeOf=kind=>kind==='garden'?'garden':kind==='tea'?'qushui':'';

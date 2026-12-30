@@ -20,7 +20,14 @@ commands.rest=()=>{
       '*御前内侍到了门口，传你今夜往养心殿相见。');
   }else finishXun(report);
 };
-commands.intercept=()=>requireGame(chamberIntelAttempt(),'眼下不便递话。');
+commands.intercept=()=>{
+  requireGame(chamberIntelAttempt(),'眼下不便递话。');
+  note('已托御前内侍递话，等今晚的消息。');
+};
+commands.passNote=()=>{
+  requireGame(chamberIntelDecline(),'这桩事已有定夺。');
+  note('你嘱咐内侍照旧办，不必另递帖子。');
+};
 function recordNightTalk(q,player,lines,fx){
   const n=chamberCurrent();
   requireGame(chamberAvailable(n)&&n.phase==='together');
@@ -76,6 +83,9 @@ function finishXun(report={}){
   s.scene=null;s.dawn=[];
   delete s.bedchamber.active;
   brief(last.kind==='npc'?'昨夜帝召了'+actorName(last.who)+'。':last.note+'。',last.kind==='npc'?last.who:'','起居簿');
+  const oldIntel=chamberIntelCurrent(s),result=report.intercept||oldIntel?.settled?.intercept;
+  if(result&&oldIntel)brief(result.success?'内侍替你递了帖子，帝改口传了你。':
+    result.interrupted?'御前另有安排，内侍没能替你递话。':'帖子递到了，帝没有改主意。',oldIntel.chief,'御前私信');
   if(report.birth)brief('你诞下'+report.birth.gender+report.birth.name+'，孩子'+report.birth.health+'。');
   if(report.loss)brief(report.loss.text);
   s.lastTurn=prev;

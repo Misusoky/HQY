@@ -30,7 +30,6 @@ const CourtyardPlanting=(()=>{
     taro:{name:'芋头',item:'芋头',kind:'食',turns:2,shop:'westMarket',price:4}
   });
   const varieties=Object.entries(crops);
-  const groups={花卉:'花',香药:'香药',果蔬:'食'};
   function useOf(c){
     if(c.kind==='花'&&kitchenMetaOf(c.item))return '赠礼或入菜';
     return {花:'赠礼',香:'合香',药:'制药',食:'下厨'}[c.kind];
@@ -43,7 +42,6 @@ const CourtyardPlanting=(()=>{
   const turn=s=>Number.isSafeInteger(s?.turn)&&s.turn>=0?s.turn:0;
   const valid=i=>Number.isInteger(i)&&i>=0&&i<beds.length;
   const count=(g,id)=>Object.hasOwn(g.seeds,id)&&Number.isSafeInteger(g.seeds[id])?Math.max(0,g.seeds[id]):0;
-  let selected=-1,requestOpen=false,purchase=null;
   function garden(s,now=turn(s)){
     const old=s.courtyardPlanting||{};
     const plots=beds.map((_,i)=>{
@@ -73,7 +71,6 @@ const CourtyardPlanting=(()=>{
     g.request={id,arrival:now+1};g.lastRequest=now;
     return done(s,g,'已托人传话，下旬送来'+c.name+'种子。');
   }
-  const shopRows=key=>varieties.filter(([,c])=>c.shop&&c.shop===key);
   function marketLeft(g,id,ym){
     const sold=g.market?.ym===ym?Number(g.market.sold?.[id]??0):0;
     return Number.isSafeInteger(sold)&&sold>=0?Math.max(0,2-sold):0;

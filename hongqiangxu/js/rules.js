@@ -997,9 +997,6 @@ function normalizeNpcRank(rank){
   if(t&&isConsortRankTitle(t)&&!/^(?:正|从)[一二三四五六七八九]品/.test(raw))return ((RANK_GRADE[t]||'')+' '+t).trim();
   return raw;
 }
-function validCaseTopic(topic){
-  return typeof topic==='string'&&Object.hasOwn(COURT_CONFLICT_TOPICS,topic)?topic:'其他';
-}
 function memoryConflictRef(id,turn,cause,reply){
   return 'exchange:'+turn+':'+hashStr(JSON.stringify([id,cause,reply]));
 }
@@ -1908,12 +1905,6 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 按旬记载�
     }
     trimEmperorMemories(e);
   }
-  else if(field==='absence'){e.absence=(v&&typeof v==='object')?{reason:String(v.reason||v.note||'').slice(0,60),since:xunSerial(state.time)}:null;if(e.absence&&!e.absence.reason)e.absence=null}
-  else if(field==='privateMood'&&typeof v==='string'&&emperorInScene()){
-    const mood=v.trim().slice(0,90);
-    if(mood)e.privateMood=mood;else delete e.privateMood;
-  }
-  else if(field==='hisState'&&typeof v==='string'){e.hisState=v.slice(0,90)}
   return majors;
 }
 const CHAMBER_RANKS=/皇后|皇贵妃|贵妃|贤妃|良妃|淑妃|德妃|妃|贵嫔|嫔|昭仪|昭容|昭媛|修仪|修容|修媛|充仪|充容|充媛|贵人|美人|才人|宝林|常在|答应|选侍|更衣|采女|官女子/;
@@ -3021,7 +3012,7 @@ const SKILL_POOL=[...ART_SKILLS,'骑射','烹饪'];
 function testedSkillKey(name){
   return typeof name==='string'?SKILL_POOL.find(k=>name===k||name===CR_SKILLNAME[k])||'':'';
 }
-const HORSE_WATCH_COST=10, HORSE_TRAIN_COST=20;
+const HORSE_TRAIN_COST=20;
 const SKILL_INTEL_BOND=BOND_GATE.skills;
 const SKILL_TEACH_BOND=BOND_GATE.skills;
 const SKILL_TEACH_MIN=50;
@@ -3342,7 +3333,6 @@ function bondValue(s,who){ // 可作交情的数值：仇恨不算；帝的宠�
   return Number.isFinite(v)?v:null;
 }
 const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const escAttr=s=>esc(s).replace(/"/g,'&quot;');
 const PERSONA_ALL='机敏 谨慎 隐忍 爽直 温厚 孤傲 执拗 柔婉 果决 多疑 淡泊 好胜 细腻 大气 怯懦 风趣 坚忍 清傲 圆滑 骄矜'.split(' ');
 const PERSONA_ALIAS={
   '机灵':'机敏','伶俐':'机敏','聪慧':'机敏','聪敏':'机敏','灵敏':'机敏','颖悟':'机敏',
@@ -3836,7 +3826,13 @@ function syncPregRate(at){
   at['孕率']=Math.max(0,Math.round((Number(at['体质'])||0)/2));
   return at;
 }
-function toCN(n){n=Number(n)||0;if(n<10)return'一二三四五六七八九'[n-1]||String(n);if(n<20)return'十'+(n%10?'一二三四五六七八九'[n%10-1]:'');return Math.floor(n/10)+'十'+(n%10?'一二三四五六七八九'[n%10-1]:'')}
+function toCN(n){
+  n=Number(n)||0;
+  if(!Number.isSafeInteger(n)||n<0||n>=100)return String(n);
+  const digits='零一二三四五六七八九';
+  if(n<10)return digits[n];
+  return (n>=20?digits[Math.floor(n/10)]:'')+'十'+(n%10?digits[n%10]:'');
+}
 function xunNoOf(turn){return (Number(turn)||0)+1}
 function fmtTime(t){t=t||state.time;return `${t.era}${toCN(t.year)}年·${MONTHS[t.month]||t.month+'月'}${displayedXun(t)}`}
 function npcMemoryAdd(who,text,conflict=null){ // NPC 事件记忆账：此人与主控之间具体的、可翻的旧账（恩怨、许诺、当众得失）
@@ -4118,7 +4114,6 @@ const SHOP_CATALOG=Object.fromEntries([
   ['耳报铃',75,'为你预警一次针对你的暗流。入手即启用，用后消失。','guard'],
   ['免罪金牌（小）',65,'挡一次无据误告或未经查实的处分。不能抵消蓄意造假。','guard']
 ].map(([name,cost,fx,mode='instant'])=>[name,{kind:mode==='guard'?'durable':'consumable',cost,fx,desc:fx,mode}]));
-const SHOP_INSTANT=new Set(Object.keys(SHOP_CATALOG).filter(k=>SHOP_CATALOG[k].mode==='instant'));
 const SHOP_GUARD_SET=new Set(Object.keys(SHOP_CATALOG).filter(k=>SHOP_CATALOG[k].mode==='guard'));
 const SHOP_SYSTEM=new Set(Object.keys(SHOP_CATALOG));
 function shopModeOf(name){return SHOP_CATALOG[name]?.mode}
@@ -4426,12 +4421,6 @@ function craftSkillValue(category){ // 杂件取已习手作才艺的最高值
   for(const k of craftSkillsFor(category)){const key=skillKeyIn(sk,k);if(key)v=Math.max(v,Number(sk[key])||0)}
   return v;
 }
-function craftCapQuality(q,category){ // 前端硬封顶：技艺未习最多寻常，20—49最多精巧，50—79最多珍品，80以上才可能绝品
-  const v=craftSkillValue(category);
-  const cap=v>=80?4:v>=50?3:v>=20?2:1;
-  const idx=Math.max(0,CRAFT_QUALITY.indexOf(q));
-  return CRAFT_QUALITY[Math.min(idx,cap)];
-}
 function craftMaterialValue(mats){ // 料钱：按材料品级与份数折算
   return (mats||[]).reduce((a,m)=>{
     const tier=Math.max(1,Math.min(4,Math.round(Number(m&&m.tier)||1)));
@@ -4485,18 +4474,11 @@ function craftCommit(data,parsed,s){ // 通过校验后才扣料、扣精力、�
   if(parsed.hiddenFormula)item.hiddenFormula=parsed.hiddenFormula;
   else if(parsed.craftFx){item.craftFx=parsed.craftFx;item.scentTone=parsed.scentTone;}
   const storedItem=craftPushItemTo(s,item); // 用捕获的存档入库：避免请求期间切换存档后写错档
-  if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
-    acquiredThisTurn.push({name:item.name,usable:item.usable,pawnable:item.pawnable});
-    if(typeof flushAcquired==='function')flushAcquired(); // 手作成品当场提示，不等下次结算
-  }
   const c=s.craft=s.craft&&typeof s.craft==='object'?s.craft:{v:1,history:[]};
   if(!Array.isArray(c.history))c.history=[];
   c.history.push({turn:s.turn,time:fmtTime(),name:item.name,quality:item.quality,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration});
   if(c.history.length>30)c.history=c.history.slice(-30);
   c.lastItem={turn:s.turn,name:item.name,quality:item.quality,traits:item.traits,inspiration:item.inspiration}; // 供下一轮回合提醒主持人：成品可能对应任务，相赠时须落账兑现
-  if(typeof logXunAction==='function')logXunAction('手作·'+item.name,s!==state||parsed.hiddenFormula?'':parsed.category==='绣'?'needle':parsed.category==='香'?'incense':'');
-  if(typeof syncActionState==='function')syncActionState();
-  
   return storedItem;
 }
 const CRAFT_FX={
@@ -4709,19 +4691,12 @@ function cookCommit(data,parsed,s){
     skillGain
   };
   const storedItem=craftPushItemTo(s,item);
-  if(typeof acquiredThisTurn!=='undefined'&&Array.isArray(acquiredThisTurn)){
-    acquiredThisTurn.push({name:item.name,usable:true,pawnable:true});
-    if(typeof flushAcquired==='function')flushAcquired();
-  }
   const k=s.kitchen=s.kitchen&&typeof s.kitchen==='object'?s.kitchen:{v:1,history:[]};
   if(!Array.isArray(k.history))k.history=[];
   if(data.cook)k.delegatedTurn=s.turn;
   k.history.push({turn:s.turn,time:fmtTime(),maker:item.maker,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,materials:item.materials,energy:item.energy,inspiration:item.inspiration,skillGain});
   if(k.history.length>30)k.history=k.history.slice(-30);
   k.lastDish={turn:s.turn,name:item.name,quality:item.quality,dark:!!parsed.dark,traits:item.traits,inspiration:item.inspiration,skillGain};
-  if(typeof logXunAction==='function')logXunAction((data.cook?'宫女代做':'下厨')+'·'+item.name,s===state&&!data.cook&&!item.dark?'cook':'');
-  if(typeof syncActionState==='function')syncActionState();
-  
   storedItem.wisdomGain=wisdomGain;
   return storedItem;
 }
@@ -5170,7 +5145,6 @@ function courtNpcKey(s,who){
   if(emp)return Object.keys(s.relationships||{}).find(id=>isEmperorInSave(s,id))||'皇帝';
   return '';
 }
-function canonicalSceneWho(who){return courtNpcKey(typeof state!=='undefined'&&state,who)}
 const STUDIO_QUOTA=2;
 const STUDIO_ENERGIES=[10,20,30];
 const STUDIO_TITLE_MAX=40;
@@ -5272,7 +5246,6 @@ function studioMake(s,opt){ // 只生成作品与文案；扣银扣精力在 Gam
   return {item,type,form,paper,energy,title,skill,quality,
     flavor:studioFlavor(type,quality,paper),score:Math.round(score)};
 }
-function studioSelection(){return {type:'字',form:'kai',paper:'li',energy:20,title:''}}
 function dressingOrnaments(){
   return Dressing.ornaments;
 }
@@ -5306,7 +5279,6 @@ const MARKET_FALLBACK=[
   {name:'竹雕小猫',kind:'玩意儿',tier:'寻常',desc:'小猫团成一球，尾巴卷在足边。'}
 ];
 function marketKey(s=state){const t=s.time||{};return (Number(t.year)||1)+'-'+(Number(t.month)||1)}
-function marketSeason(m){m=Number(m)||1;return m>=3&&m<=5?'春':(m>=6&&m<=8?'夏':(m>=9&&m<=11?'秋':'冬'))}
 function marketHash(str){let h=0;const s=String(str);for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
 function marketShuffle(rows,seed){
   const out=rows.slice(),rng=mulberry32(marketHash(seed)||1);
@@ -5429,68 +5401,6 @@ const OUTINGS={
   teahouse:{label:'茶楼听书',cost:TEAHOUSE_ENERGY,desc:'每月一次，五两茶钱，听书长慧心'},
   temple:{label:'寺观上香',cost:10,desc:'上香、求签、听梵音'},
   family:{label:'回府探亲',cost:20,desc:'回娘家坐半日，看看家里近况'}
-};
-const PLACES={
-  yangxin:{name:'养心殿',keys:['养心殿','御案','御书房'],bg:'assets/scenes/yangxin.jpg',acts:[
-    {label:'求见',go:'visitNpc',arg:'皇帝',cost:20},
-    {label:'请赐封号',go:'askEpithet',cost:focusEnergyCost('社交拜访')},
-    {label:'求出宫腰牌',go:'askPalacePass',cost:focusEnergyCost('社交拜访'),show:()=>palacePetition().eligible}
-  ]},
-  liugong:{name:'六宫',keys:['六宫','宫道','宫墙','长街','夹道'],bg:'assets/scenes/liugong.jpg',acts:[]},
-  library:{name:'藏书阁',keys:['藏书阁','书阁'],bg:'assets/scenes/library.jpg',acts:[
-    {label:'寻书借阅',go:'openPlaceSheet',arg:'藏书阁'}
-  ]},
-  studio:{name:'墨妙斋',keys:['墨妙斋'],bg:'assets/scenes/studio.jpg',acts:[
-    {label:'写字作画',go:'openPlaceSheet',arg:'墨妙斋'}
-  ]},
-  hospital:{name:'太医院',keys:['太医院','太医署','药房'],bg:'assets/scenes/hospital.jpg',acts:[
-    {label:'问医求药',go:'openPlaceSheet',arg:'太医院'}
-  ]},
-  palaceOffice:{name:'内务府',keys:['内务府','库房','发放簿'],bg:'assets/scenes/palace-office.jpg',acts:[
-    {label:'查本月份例',go:'openPlaceSheet',arg:'份例簿'},
-    {label:'查办份例案',go:'openPlaceSheet',arg:'内务府案卷'},
-    {label:'核查宫务',go:'openPlaceSheet',arg:'核查宫务'},
-    {label:'司衣坊',go:'openTailor',show:()=>typeof Wardrobe!=='undefined'}
-  ]},
-  garden:{name:'御花园',keys:['御花园','花园','御苑','梅林','菊山'],bg:'assets/scenes/garden.jpg',acts:[
-    {label:'闲逛',go:'gardenWalk',cost:10}
-  ]},
-  qushui:{name:'曲水亭',keys:['曲水亭','飞花令诗会'],bg:'assets/scenes/qushui.webp',acts:[
-    {label:'赴飞花令诗会',go:'openPoetryMeet',show:()=>typeof PoetryMeet!=='undefined'&&PoetryMeet.canEnter(state)},
-    {label:'闲逛',go:'poetryStroll',cost:10}
-  ]},
-  polo:{name:'马球场',keys:['马球场','球场','马场'],bg:'assets/scenes/polo.jpg',acts:[
-    {label:'场边观赛',go:'horseWatch',cost:10},
-    {label:'下场学骑射',go:'horseTrain',cost:20}
-  ]},
-  eastMarket:{name:'东市',keys:['东市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'eastMarket',cost:OUTINGS.eastMarket.cost}
-  ]},
-  westMarket:{name:'西市',keys:['西市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'逛铺子',go:'openCityMarket'}, {label:'听市井闲话',go:'outing',arg:'westMarket',cost:OUTINGS.westMarket.cost}
-  ]},
-  teahouse:{name:'茶楼',keys:['茶楼','茶馆','茶肆'],bg:'assets/scenes/teahouse.jpg',back:'city',acts:[
-    {label:'听书',go:'outing',arg:'teahouse',cost:OUTINGS.teahouse.cost}
-  ]},
-  temple:{name:'寺观',keys:['寺观','寺庙','道观','佛寺','山门','香火'],bg:'assets/scenes/temple.jpg',back:'city',acts:[
-    {label:'上香',go:'outing',arg:'temple',cost:OUTINGS.temple.cost}
-  ]},
-  family:{name:'回府',keys:['回府','娘家','府中','家宅','祖宅'],bg:'assets/scenes/family.jpg',back:'city',acts:[
-    {label:'回府探亲',go:'outing',arg:'family',cost:OUTINGS.family.cost}
-  ]},
-  blackMarket:{name:'黑市',keys:['黑市'],bg:'assets/scenes/market.jpg',back:'city',acts:[
-    {label:'看货',go:'openPlaceSheet',arg:'黑市'}
-  ]},
-  courtyard:{name:'庭院',keys:['庭院','院中','天井'],bg:'assets/scenes/courtyard.jpg',back:'home',acts:[
-    {label:'子女',go:'enterPlace',arg:'nursery'},
-    {label:'小厨房',go:'enterPlace',arg:'kitchen'},
-    {label:'差事',go:'openDutyCouncil'},
-    {label:'种植',go:'openCourtyardPlanting'}
-  ]},
-  nursery:{name:'子女的房间',keys:['子女的房间','儿女房','皇嗣房'],bg:'assets/scenes/nursery.jpg',back:'courtyard',acts:[]},
-  kitchen:{name:'小厨房',keys:['小厨房','厨房','灶间'],bg:'assets/scenes/kitchen.jpg',back:'courtyard',acts:[
-    {label:'下厨',go:'openKitchen'}
-  ]}
 };
 function auditAuthority(s=state){
   const office=s.palaceOffice;

@@ -60,6 +60,7 @@ panes['相见']=()=>{
       chief&&!auditAuthority()&&!courtDetained(s)&&onVisit('请领核查之权','askOffice','office','',3),
       id==='皇帝'&&!hasPalacePass(s)&&cmd('求赐出宫腰牌','interact',['pass'],mlFavor(s)<=50?'宠爱须过五十':'',{disabled:!palacePetition(s).eligible}),
       n.servant&&openPane('赏银与委托','托付',[id]),
+      id===s.chief&&openPane('赏银','御前赏银'),
       inCourt(id)&&openPane('谈彼此的立场','表态',[id]),
       inCourt(id)&&openPane('请她相助','请援',[id]),
       inCourt(id)&&openPane('替人说项','说项',[id]),
@@ -79,10 +80,15 @@ panes['赠礼']=()=>{
     })):empty('行囊里没有可赠的物件。'))+
     (held.length&&!recover?cap('请对方交还信物')+group(held.map(it=>converse(it.name,'recover',it.pieceId))):'');
 };
-panes['托付']=id=>{
-  const s=state,n=s.npcs[id],taken=n.servant.lastRewardTurn===s.turn||affinity(id)>=100;
+function silverChoices(id){
+  const s=state,n=s.npcs[id],taken=(n.servant||n).lastRewardTurn===s.turn||affinity(id)>=100;
   return cap('赏银','现有 '+s.protagonist.silver+' 两')+
-    group([5,20,50].map(coin=>cmd('赏'+toCN(coin)+'两','interact',['silver',coin],'',{disabled:taken||s.protagonist.silver<coin})))+
+    group([...TIP_SILVER.keys()].map(coin=>cmd('赏'+toCN(coin)+'两','interact',['silver',coin],'',{disabled:taken||s.protagonist.silver<coin})));
+}
+panes['御前赏银']=()=>speechHead(state.chief,personBond(state.chief))+silverChoices(state.chief);
+panes['托付']=id=>{
+  const s=state;
+  return silverChoices(id)+
     cap('打听近况')+(s.jobs.some(j=>j.helper===id&&j.status==='pending')||hereToday('job/'+id)?
       para('等这趟差事有了回音再问。'):para('下旬带回新消息才付二两。','note')+
       group(courtList().map(key=>cmd(actorName(key),'interact',['job',key],effort(SOCIAL.duty)))));

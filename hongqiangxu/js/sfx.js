@@ -26,7 +26,7 @@ const Sfx=(function(){
     if(loading)return loading;
     const c=ensureCtx();if(!c)return Promise.resolve(null);
     loading=Promise.resolve(Uint8Array.from(atob(SRC),v=>v.charCodeAt(0)).buffer)
-      .then(ab=>new Promise((res,rej)=>c.decodeAudioData(ab,res,rej)))
+      .then(ab=>new Promise((res,rej)=>{c.decodeAudioData(ab,res,rej)}))
       .then(b=>{buf=b;return b})
       .catch(()=>null)
       .finally(()=>{loading=null});

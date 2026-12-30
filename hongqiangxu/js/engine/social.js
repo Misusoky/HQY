@@ -23,7 +23,7 @@ function greeting(id){
   if(n.part)return PersonalVoices[n.part][tier];
   if(id==='皇帝')return IMPERIAL_GREETINGS[state.emperorType][tier===2?1:0];
   if(id==='太后')return tier===2?'你坐近些。她们听我说过许多回的事，你兴许还没听过。':'送来的点心我吃不了这许多，你来得正好。';
-  if(id===state.chief)return tier===2?'若是等御前的消息，奴才替您多留心就是了。':'{你}有什么话要带进殿里？奴才先记下，挑陛下得空了再说。';
+  if(id===state.chief)return CHIEF_TALK[n.name][affinity(id)>=CHAMBER_INTEL.chiefBond?'close':'meet'];
   if(n.servant){
     const cfg=SERVANT_TALK[n.servant.skill]||SERVANT_TALK.当值;
     return cfg[tier===2?1:0];
@@ -111,13 +111,24 @@ function recoverObject(q,piece){
   requireGame(Keepsakes.takeBack(s,it,id,'归还',proof));
   changeRelation(id,-2,-2);npcMemoryAdd(id,proof);chronicleAdd(proof,[id]);sayBack(q,'*'+proof);
 }
+const TIP_SILVER=new Map([[5,2],[20,5],[50,8]]);
+// 规矩严的人不轻易收大额赏钱。推辞也记作问过一次，不扣钱，不能重复试探。
+const CHIEF_TIP={
+  高德全:[0,0,8],李福安:[3,7,15],王保:[0,0,0],刘全:[0,3,10],陈忠:[5,13,22]
+};
 function payServant(q,cost){
-  const id=q.actor,n=state.npcs[id],sv=n.servant,amt=new Map([[5,2],[20,5],[50,8]]).get(cost);
-  requireGame(sv&&amt&&sv.lastRewardTurn!==state.turn&&affinity(id)<100);
+  const s=state,id=q.actor,n=s.npcs[id],chief=id===s.chief,sv=chief?n:n.servant,amt=TIP_SILVER.get(cost);
+  requireGame(sv&&amt&&sv.lastRewardTurn!==s.turn&&affinity(id)<100);
+  requireGame(s.protagonist.silver>=cost,'银两不够。');
+  sv.lastRewardTurn=s.turn;
+  if(chief&&affinity(id)<CHIEF_TIP[n.name][[...TIP_SILVER.keys()].indexOf(cost)]){
+    npcMemoryAdd(id,'你要赏'+cost+'两银子，'+n.name+'推辞了。');
+    return sayBack(q,CHIEF_TALK[n.name].no+'|*你把银子收了回来。');
+  }
   spend(0,cost);n.silver=(n.silver||0)+cost;
-  changeRelation(id,amt,1);sv.lastRewardTurn=sv.lastTouch=state.turn;
+  changeRelation(id,amt,1);sv.lastTouch=s.turn;
   npcMemoryAdd(id,'你当面赏了'+cost+'两银子。');
-  sayBack(q,sv.role==='eunuch'?'奴才领赏。':'奴婢谢{你}赏。');
+  sayBack(q,chief?CHIEF_TALK[n.name].take:sv.role==='eunuch'?'奴才领赏。':'奴婢谢{你}赏。');
 }
 function jobRequest(q,target){
   const s=state,n=s.npcs[q.actor];
@@ -200,7 +211,7 @@ function settleSocial(s){
     brief(actorName(id)+'有回信，已收在书匣。',id,'来信');
   }
   for(const job of s.jobs.filter(j=>j.status==='pending'&&j.due<=s.turn)){
-    const {helper:a,target:b}=job,n=s.npcs[b],who=actorName(b);
+    const {helper:a,target:b}=job,who=actorName(b);
     if(!meetingPlace(a)||!inCourt(b)||s.protagonist.silver<2||affinity(a)<0||dice()<.12){
       job.status='cancelled';brief(actorName(a)+'未能办成托付的差事，未支银。');continue;
     }

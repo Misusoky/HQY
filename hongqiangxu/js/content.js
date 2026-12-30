@@ -123,7 +123,3 @@ const SERVANT_LIB = [
    want:'把知道的事带进土里',fear:'怕临老被人灭口',secret:'她手里有一张旧药方，方子上有一味不该出现在后宫的药',
    voice:'慢条斯理，答非所问时就是不想答'}
 ];
-const COURT_CONFLICT_TOPICS=Object.freeze({
-  份银:'allotment',书信:'rumor',宫物:'frame',御前召见:'steal',两宫来往:'divide',药食:'medicine',
-  席次:'seat',曲乐:'music',当值:'duty',礼序:'precedence',候见:'dismissal',其他:null
-});

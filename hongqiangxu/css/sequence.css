@@ -143,12 +143,14 @@ button.is-pressed:not(.hs,.tab,.tstat,.gb-time){opacity:.82}
 @media(max-width:350px){#globalbar .gb-stats .rank b{font-size:11px}#sheet .sheet-head{gap:6px}.ink-act{padding-inline:6px}.ink-facts{column-gap:8px}}
 @media(min-width:580px){#screen-creation,#screen-start,#screen-main,.placeview,#reading{box-shadow:0 0 56px #170d08a3}}
 
-.slot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.slot{padding:9px 11px 0;border:1px solid #bea48775;border-radius:5px;box-shadow:none}
+.slot>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 4px}
 .slot h3{font:normal 18px/1.4 var(--brush);color:var(--emphasis)}
-.slot>div:first-child{min-width:0;overflow-wrap:anywhere}
-.slot small{display:block;font-size:var(--note);color:var(--ink-soft)}
-.slot>div+div{display:flex;flex:none;align-items:center}
-.slot-act{padding:5px;min-height:44px;color:#832f24;font-size:15px}
+.slot small{font-size:var(--note);color:var(--ink-soft)}
+.slot p{margin:2px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.slot nav{display:flex;align-items:center;border-top:1px solid #9e795645;margin:7px 0 0}
+.slot>:last-child:not(nav){padding-bottom:10px}
+.slot-act{padding:5px;min-height:44px;color:#832f24;font-size:15px;flex:1}
 .slot-act+.slot-act{background:linear-gradient(transparent,#9e79565c,transparent) left center/1px 24px no-repeat}
 @media(max-width:355px){.slot-act{font-size:14px;padding:4px}}
 

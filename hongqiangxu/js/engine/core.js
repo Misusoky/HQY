@@ -52,7 +52,6 @@ function chronicleAdd(text,knownTo=[],id=''){
   return true;
 }
 function note(text){if(text)state.receipts.push(text)}
-function addPending(text){if(typeof text==='string')chronicleAdd(text)}
 function unlockNpc(id,level='初识'){
   const n=state.npcs[id];if(!n)return;
   n.known=true;
@@ -132,10 +131,10 @@ function beginRun(seed,profile){
   const persona=entry(EMP_PRESETS,emperor);
   requireGame(MAIN_LINE_IDS.includes(aim));
   const look=entry(START_FACES,face);
-  requireGame(Array.isArray(attributes)&&attributes.length===3&&attributes.every(x=>Number.isInteger(x)&&x>=60&&x<=70)&&
-    attributes.reduce((a,b)=>a+b,0)<=190,'三项各从六十起，共可另加十点。');
-  requireGame(skills&&Object.keys(skills).length<=2&&Object.entries(skills).every(([k,v])=>ART_SKILLS.includes(k)&&
-    Number.isInteger(v)&&v>0&&v%5===0)&&Object.values(skills).reduce((a,b)=>a+b,0)<=40,'才艺至多两门，共四十点。');
+  requireGame(Array.isArray(attributes)&&attributes.length===3&&attributes.every(x=>Number.isInteger(x)&&x>=CR_ATTR_BASE&&x<=CR_ATTR_BASE+CR_ATTR_POINTS)&&
+    attributes.reduce((a,b)=>a+b,0)<=CR_ATTR_BASE*3+CR_ATTR_POINTS,'三项各从六十起，共可另加十点。');
+  requireGame(skills&&Object.keys(skills).length<=CR_SKILL_MAX&&Object.entries(skills).every(([k,v])=>ART_SKILLS.includes(k)&&
+    Number.isInteger(v)&&v>0&&v%CR_SKILL_STEP===0)&&Object.values(skills).reduce((a,b)=>a+b,0)<=CR_SKILL_POINTS,'才艺至多两门，共四十点。');
   state={random:seed};
   const [体质,才华,外貌]=attributes;
   const base=buildOpeningWorld({name,age:18,adult:true,family:fam.k+'：'+fam.d,origin:fam.d,rank:fam.rank,
@@ -293,7 +292,7 @@ function dispatch(command,args,expected=state?.rev){
   requireGame(!!state.mini===(command==='settleMini'||command==='dropMini'),'请先结束这次练习。');
   requireGame(!!state.scene===sceneCommands.has(command),'请先看完眼前的事。');
   const before=state.energy;
-  state.receipts=[];acquiredThisTurn=[];
+  state.receipts=[];
   commands[command](...args);
   syncPregRate(state.protagonist.attributes);
   numberGoods();

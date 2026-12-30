@@ -7,7 +7,7 @@ const Opening=(()=>{
   const one=xs=>xs[seed()%xs.length];
   const sum=xs=>Object.values(xs).reduce((a,b)=>a+b,0);
   function open(){
-    i=0;p={name:one(names),family:0,face:0,aim:'tong',emperor:seed()%10,attributes:[65,63,62],skills:{琴:20,书:20}};
+    i=0;p={name:one(names),family:0,face:0,aim:'tong',emperor:seed()%EMP_PRESETS.length,attributes:[65,63,62],skills:{琴:20,书:20}};
     $('#screen-start').classList.remove('active');
     $('#screen-creation').classList.add('active');
     render();
@@ -15,14 +15,14 @@ const Opening=(()=>{
   function change(k,value){p[k]=value;render(true)}
   function reroll(){
     if(!i){p.name=one(names.filter(n=>n!==p.name));p.face=seed()%START_FACES.length}
-    if(i===1)p.family=(p.family+1+seed()%5)%6;
+    if(i===1)p.family=(p.family+1+seed()%(CR_FAMILIES.length-1))%CR_FAMILIES.length;
     if(i===2){
-      p.attributes=[60,60,60];for(let n=0;n<10;n++)p.attributes[seed()%3]++;
-      const first=one(ART_SKILLS),amount=5+5*(seed()%7);
-      p.skills={[first]:amount,[one(ART_SKILLS.filter(k=>k!==first))]:40-amount};
+      p.attributes=attrs.map(()=>CR_ATTR_BASE);for(let n=0;n<CR_ATTR_POINTS;n++)p.attributes[seed()%attrs.length]++;
+      const first=one(ART_SKILLS),amount=CR_SKILL_STEP*(1+seed()%(CR_SKILL_POINTS/CR_SKILL_STEP-1));
+      p.skills={[first]:amount,[one(ART_SKILLS.filter(k=>k!==first))]:CR_SKILL_POINTS-amount};
     }
     if(i===3)p.aim=one(MAIN_LINE_IDS.filter(k=>k!==p.aim));
-    if(i===4)p.emperor=(p.emperor+1+seed()%9)%10;
+    if(i===4)p.emperor=(p.emperor+1+seed()%(EMP_PRESETS.length-1))%EMP_PRESETS.length;
     render();
   }
   function named(){
@@ -60,13 +60,13 @@ const Opening=(()=>{
         action('−',minus,{cls:'counter-act',aria:label+'减',disabled:!less})+'<b>'+score+'</b>'+
         action('＋',plus,{cls:'counter-act',aria:label+'加',disabled:!more})+'</div>';
     }
-    const rest=190-sum(p.attributes),left=40-sum(p.skills);
+    const rest=CR_ATTR_BASE*attrs.length+CR_ATTR_POINTS-sum(p.attributes),left=CR_SKILL_POINTS-sum(p.skills);
     return cap('天资','余 '+rest+' 点')+'<div class="counters">'+attrs.map((k,x)=>
-      control(k,p.attributes[x],()=>{p.attributes[x]--;render(true)},()=>{p.attributes[x]++;render(true)},p.attributes[x]>60,rest)).join('')+'</div>'+
+      control(k,p.attributes[x],()=>{p.attributes[x]--;render(true)},()=>{p.attributes[x]++;render(true)},p.attributes[x]>CR_ATTR_BASE,rest)).join('')+'</div>'+
       cap('才艺 · 至多两门','余 '+left+' 点')+'<div class="counters talents">'+ART_SKILLS.map(k=>
-        control(CR_SKILLNAME[k],p.skills[k]||0,()=>{p.skills[k]-=5;if(!p.skills[k])delete p.skills[k];render(true)},
-          ()=>{p.skills[k]=(p.skills[k]||0)+5;render(true)},p.skills[k],left&&(p.skills[k]||Object.keys(p.skills).length<2))).join('')+'</div>'+
-      action('重新分配',()=>{p.attributes=[60,60,60];p.skills={};render(true)},{cls:'ink-link'});
+        control(CR_SKILLNAME[k],p.skills[k]||0,()=>{p.skills[k]-=CR_SKILL_STEP;if(!p.skills[k])delete p.skills[k];render(true)},
+          ()=>{p.skills[k]=(p.skills[k]||0)+CR_SKILL_STEP;render(true)},p.skills[k],left&&(p.skills[k]||Object.keys(p.skills).length<CR_SKILL_MAX))).join('')+'</div>'+
+      action('重新分配',()=>{p.attributes=attrs.map(()=>CR_ATTR_BASE);p.skills={};render(true)},{cls:'ink-link'});
   }
   function aims(){
     return '<div class="ink-tiles aims">'+MAIN_LINE_IDS.map(k=>{

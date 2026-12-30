@@ -223,10 +223,6 @@ function heirLeafAvailable(h){
   if(l.role==='visitor')return heirVisitor(h)===l.who&&h.growth.realName===l.realName;
   return l.role==='alone'||(l.role==='parent'&&state.protagonist.name===l.companion&&!heirPersonalVisitBlock(h));
 }
-function vitalityCap(p){
-  const base=Number(p?.constitutionBase);
-  return base>0&&Number.isFinite(base)?Math.min(100,Math.round(base)):100;
-}
 const HOSPITAL_PULSE_FEE=5;
 function consortPulseChoices(s=state){
   return palaceConsortIds(s).filter(id=>{
@@ -348,7 +344,7 @@ commands.tutor=(child,kind)=>{
 };
 commands.familyTime=(child,kind)=>{
   atPlace('nursery');
-  const h=myChild(child),s=state;
+  const h=myChild(child);
   const a=HEIR_FAMILY_ACTS[kind],why=heirFamilyStatus(h,kind);
   requireGame(!why,why);spend(a.cost);
   if(kind==='talk'){

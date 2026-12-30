@@ -66,8 +66,11 @@ panes['设置']=(tab='存档')=>{
       actions.push(action('读档',()=>loadArchive(i),{cls:'slot-act',tag:'load-'+i}));
       actions.push(action('导出',()=>exportArchive(i),{cls:'slot-act',tag:'export-'+i}));
     }
-    slots.push('<section class="slot"><div><h3>'+label+'</h3>'+(s&&!s.damaged?'<span>'+esc(s.name)+' · '+esc(s.rank)+'</span>':'')+
-      '<small>'+(!s?'空':s.damaged?'存档损坏，未读取':esc(s.time)+(s.end?' · 已落幕':''))+'</small></div><div>'+actions.join('')+'</div></section>');
+    const valid=s&&!s.damaged;
+    const time=valid?s.time+(s.end?' · 已落幕':''):s?'存档损坏，未读取':'空';
+    slots.push('<section class="slot"><div><h3>'+label+'</h3><small>'+esc(time)+'</small></div>'+
+      (valid?'<p>'+esc(s.name)+' · '+esc(s.rank)+'</p>':'')+
+      (actions.length?'<nav aria-label="'+label+'">'+actions.join('')+'</nav>':'')+'</section>');
   }
   return common+(Archive.temporary?para('本页只能临时保存。关闭前请导出到文件。','note'):'')+
     group(state&&action('导出当前一局',()=>exportArchive(),{tag:'export'}),action('导入存档',()=>$('#loadFile').click(),{tag:'import'}))+

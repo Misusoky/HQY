@@ -51,15 +51,28 @@ panes['传膳']=()=>{
     cmd(d.name,'meal',[i],d.cost+' 两 · 精力 '+Math.min(100-state.energy,paceDelta(mealGainOf(d,i))),
     {disabled:!mealLeft()||state.energy>=100||state.protagonist.silver<d.cost})));
 };
+function nightMessage(s){
+  const p=chamberIntelCurrent(s),chief=chamberChief(s);
+  if(!chief)return '';
+  if(!p)return s.chamberIntel?.told?cap('御前消息',actorName(chief))+
+    para('可往内务府拜访。好感 '+affinity(chief)+' / '+CHAMBER_INTEL.chiefBond,'note'):'';
+  const message=p.kind==='npc'?'帝原定今夜召'+actorName(p.target)+'。':p.kind==='me'?'帝原定今夜召你。':'帝今夜暂不召人。';
+  const intro=cap('御前消息',actorName(chief))+para(message);
+  if(p.status==='attempted')return intro+para('帖子已托人捎去，等今晚的消息。','note');
+  if(p.status==='passed')return intro+para('你已回话，这一旬照旧。','note');
+  if(p.kind!=='npc')return intro;
+  const fee=CHAMBER_INTEL.cost;
+  return intro+group(chamberIntelCanAct(s)&&cmd('托人改递自己的帖子','intercept',[],effort(fee),{disabled:s.energy<fee}),
+    cmd('照旧，不必递话','passNote'));
+}
 function nightPlan(){
   const s=state,n=nightIntentStatus(),intent=n.mode||'wait',fee=NIGHT_PETITION_COST;
   const access=s.protagonist.silver>=fee.silver;
   const pick=(mode,label,hint,off)=>cmd(label,'intent',[mode],hint,{disabled:!!off||intent===mode,pressed:intent===mode});
-  const intel=chamberIntelCurrent(s),intercept=chamberIntelCanAct(s);
   return cap('今夜打算',n.incense?'已点承恩香':n.submitted?(n.paid?'已打点':'已递帖'):'')+
     stack(pick('strive','争宠',n.submitted?'已递帖':effort(fee.energy,access?fee.silver:0),n.strive),pick('wait','候着','',n.issue),pick('avoid','避宠','',n.issue))+
     ((n.issue||n.strive)?para(n.issue||n.strive,'note'):'')+
-    (intercept?para('御前递话，今晚原定召'+actorName(intel.target)+'。')+cmd('托人改递自己的帖子','intercept'): '');
+    nightMessage(s);
 }
 panes['歇下']=()=>{
   const s=state,reminders=[];
