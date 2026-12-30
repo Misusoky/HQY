@@ -1703,7 +1703,7 @@ function npcLifeSetRank(id,title,verb){
   npcLifeIssue(id,'位份',oldName+'奉旨'+verb+'为'+courtLabel(n.rank,id)+(newName!==n.realName?'，宫中今后称'+newName:'')+'。');
 }
 function npcLifeRestricted(n,s=state){
-  return (n.lifeArc?.penaltyUntil||0)>(s.turn||0);
+  return !!n.poorHealth||(n.lifeArc?.penaltyUntil||0)>(s.turn||0);
 }
 function npcPregnancyInCourt(s,id,n){
   // 禁足期间不见客，不会暂停孕期。退场后的记录只保留在人物档内。

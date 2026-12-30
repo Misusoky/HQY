@@ -6,7 +6,7 @@ const Flow=Object.freeze({
   appeal:2, dealDelay:2, targetCooldown:8, grantFavor:4, presentationCost:4,
   consider:{rest:18,study:10,earn:6,show:6,join:5,reconcile:4,dispute:3,support:5,break:2,accuse:3,move:2},
   scale:{caution:3,mercy:3,ambition:3,envy:3,honor:2,cold:2,debt:8,office:4,weak:9},
-  clerk:{agree:18,refuse:24,warn:12}, retirement:96, career:18
+  clerk:{agree:18,refuse:24,warn:12}, retirement:72, career:18
 });
 const OFFENCES={
   cloth:{title:'冒领份例',resource:'绢料',book:'发放簿',counter:'库房存根',place:'palaceOffice',witness:'库吏',
@@ -170,9 +170,10 @@ function npcStep(plan){
   }
 }
 function simulatePalace(s){
-  const ids=consorts(s);
+  const ids=consorts(s).filter(id=>!s.npcs[id].poorHealth);
   for(const id of ids){
     const n=s.npcs[id];
+    n.authority=residenceIsQueen(n.rank)?3:addressIsHighRank(n.rank)?1:0;
     n.children=s.heirs.filter(h=>h.mother===id).map(h=>h.id);
     if(s.time.xun==='上旬'||s.time.fastMonth)n.silver=within(n.silver+Math.round(monthlySalaryFor(n.rank)*Flow.monthlyIncome)-Flow.upkeep,0,145);
     n.prevFavor=n.favor;

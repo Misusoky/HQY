@@ -28,6 +28,7 @@ function recordNightTalk(q,player,lines,fx){
   if(emperor){
     n.lines.push({who:'me',talk:true,text:player},{who:'npc',text:emperor,evidence:[{type:'say',text:emperor}]});
     n.exchange={player,emperor,kind:fx.bond||'same'};
+    if(fx.bond==='repair')n.exchange.issue=unresolvedNight(state)?.text;
   }
   // 邀约有时不会出现。拒绝后不再重复试探。
   const willing=fx.bond!=='dispute'&&mlFavor(state)>=0&&dice()<(fx.bond==='understanding'?.92:.68);
@@ -45,6 +46,21 @@ commands.nightDecision=verb=>{
     present(d,'night','皇帝',{at:n.visit?'home':'yangxin'});return;
   }
   requireGame(verb==='declined'?q.mode==='summon':q.mode==='night');
+  if(owns(TOUCH_WORDS,verb)){
+    requireGame(touchChoices().includes(verb));
+    const willing=dice()<Math.min(.96,.64+mlIntimacy(state)/200+(verb==='hand'?.18:0));
+    chamberReact(n,{player:'request',emperor:willing?'accept':'decline',action:verb});
+    sayBack(q,TOUCH_WORDS[verb][willing?0:1]);return;
+  }
+  if(verb==='accept'){
+    const action=chamberOffer(n)?.action;
+    requireGame(owns(TOUCH_WORDS,action)&&chamberAcceptTouch(n,action,n.step));
+    sayBack(q,TOUCH_WORDS[action][2]+'|'+NIGHT_INVITE[state.emperorType]);
+    chamberReact(n,{player:'none',emperor:'invite',action:'share'});return;
+  }
+  if(verb==='withdraw'||verb==='hesitate'){
+    requireGame(chamberPause(n,verb));sayBack(q,'好，咱们就到这里。你若困了，便先回房歇着。');return;
+  }
   if(verb==='separate'&&chamberOffer(n))chamberPause(n,'decline');
   requireGame(chamberRest(n,verb,n.step),'请再确认彼此的心意。');
   n.phase='morning';
@@ -114,3 +130,9 @@ function afterReport(){
   if(d&&(d.urgent||dice()<.36))present(d,'event',s.maid);
 }
 
+
+function touchChoices(){
+  const n=chamberCurrent();
+  if(!n||chamberOffer(n)?.action!=='share'||n.events.length)return [];
+  return chamberChoices(n).filter(k=>owns(TOUCH_WORDS,k));
+}

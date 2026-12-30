@@ -264,7 +264,7 @@ commands.move=palace=>{
   requireGame(!!state.palaceOffice||mlFavor(state)>=30||addressIsHighRank(state.protagonist.rank),'还需掌宫务、位至嫔或宠爱三十。');
   once('move',6);
   const text=residenceApply(state,'player',palace);
-  requireGame(text);note(text);
+  requireGame(text);state.moves=(state.moves||0)+1;note(text);
 };
 function invariant(){
   const s=state,p=s.protagonist;

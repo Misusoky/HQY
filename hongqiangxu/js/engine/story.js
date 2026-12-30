@@ -50,13 +50,19 @@ function selectTale(place,actor,requested){
   }
   // 旧事续篇优先，但不以数组次序轮播。
   const fresh=pool.filter(d=>!state.events[d.id]);
-  return weighted(fresh.length?fresh:pool,d=>d.weight*(d.after?4:1));
+  const missed=pool.filter(d=>d.id!==sLastEpisode(place,actor));
+  return weighted(fresh.length?fresh:missed.length?missed:pool,d=>d.weight*(d.after?4:1));
+}
+function sLastEpisode(place,actor){
+  return state.lastEpisode?.[place+'/'+actor];
 }
 function word(text,actor='',s=state){
   if(typeof text==='function')text=text(s,actor);
   const p=s.protagonist,n=s.npcs[actor];
   const substitutions={
-    你:consortHonorific(p.rank),自称:addressIsHighRank(p.rank)?'臣妾':'嫔妾',
+    你:consortHonorific(p.rank),母称:heirMotherAddress(),对称:consortHonorific(n?.rank),
+    您:n&&courtStanding(n.rank)<courtStanding(p.rank)?'您':'你',
+    我:n&&courtStanding(n.rank)<courtStanding(p.rank)?(addressIsHighRank(n.rank)?'臣妾':'嫔妾'):(addressIsHighRank(n?.rank)?'本宫':'我'),自称:addressIsHighRank(p.rank)?'臣妾':'嫔妾',
     我称:n&&courtStanding(n.rank)>courtStanding(p.rank)?(addressIsHighRank(p.rank)?'臣妾':'嫔妾'):addressIsHighRank(p.rank)?'本宫':'我',
     姓名:p.name,住处:s.world.residence,位份:courtLabel(p.rank,'',s),对方:actorName(actor,s),本名:n?.realName||actorName(actor,s),
     侍女:s.maid,主位:actorName(s.world.mainConsort,s),朝代:s.world.dynasty,帝名:s.world.emperor.name,
@@ -118,8 +124,9 @@ function basicEffect(fx,id,d){
     growSkill(k,fx.gain||2);
   }
   if(fx.token){
-    addToInventory([{name:fx.token,token:id,kind:'佩饰',count:1,src:actorName(id),note:d.title,usable:false,pawnable:false}],
-      {receipt:{npc:id,category:'佩饰',proof:d.id,reason:d.title}});
+    const origin=fx.origin||(d.place==='parents'?'家中':id);
+    addToInventory([{name:fx.token,token:origin,kind:'佩饰',count:1,src:actorName(origin),note:d.title,usable:false,pawnable:false}],
+      {receipt:{npc:origin,category:'佩饰',proof:d.id,reason:d.title}});
     note('收到'+fx.token+'。');
   }
   if(fx.act){
@@ -133,9 +140,14 @@ commands.choose=i=>{
   const [text,reply,fx={}]=entry(d.choices,i);
   const action=word(text,q.actor),lines=linesOf(reply,q.actor);
   const before=s.events[d.id];
+  (s.lastEpisode??={})[d.place+'/'+q.actor]=d.id;
   s.events[d.id]={turn:s.turn,actor:q.actor,choice:i,count:(before?.count||0)+1};
   q.choice=i;q.step='reply';q.cursor=0;q.lines=lines;q.deltas=[];
   basicEffect(fx,q.actor,d);
+  if(d.finish&&inCourt(q.actor)){
+    const n=s.npcs[q.actor];n.storyFinished=d.id;n.goal=fx.goal||'照料本宫的日常';
+    n.repute=within(n.repute+(fx.repute||0));n.hidden.当前目标=n.goal;
+  }
   const summary=d.title+' · '+action;
   if(d.chain||!d.cool||d.place==='night')chronicleAdd(summary,[q.actor]);
   if(s.npcs[q.actor])npcMemoryAdd(q.actor,summary);

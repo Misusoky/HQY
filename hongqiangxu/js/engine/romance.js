@@ -96,7 +96,7 @@ function recordPrivateChoice(q,action,lines,fx){
   const s=state,p=partner(q.actor),id=p.id,step=fx.step||'talk';
   const before=p.stage;
   const when={
-    friend:['known','friend'],confidant:['friend','confidant'],mutual:['confidant'],secret:['mutual'],
+    friend:['known','friend'],confidant:['friend','confidant','mutual'],mutual:['confidant'],secret:['mutual'],
     part:['secret','mutual'],vow:['secret'],end:['known','friend','confidant','mutual','secret']
   };
   if(when[step])requireGame(when[step].includes(before));

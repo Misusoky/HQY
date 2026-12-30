@@ -220,6 +220,11 @@ function exitCourt(id,reason){
   requireGame(n&&inCourt(id)&&['已故','离宫','废后'].includes(reason));
   const name=actorName(id);
   n.status=reason;n.authority=0;
+  delete n.allied;
+  if(n.spy)n.spy.active=false;
+  if(s.caller===id)delete s.caller;
+  for(const v of Object.values(s.clerks))if(v.favor===id)v.favor='';
+  for(const h of s.heirs)if(h.raisedBy===id)h.raisedBy='尚宫局';
   if(reason==='已故'){n.dead=true;n.lifeArc.dead=true}
   delete n.lifeArc.pregnancy;
   syncPalaceRoster(s,id);tidyCourt(s);
