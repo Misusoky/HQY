@@ -1,6 +1,6 @@
 import {driver} from './driver.mjs';
 import {strict as assert} from 'node:assert';
-const extra='Romance,privateStory,privateAppointment,nextPrivateDate,dutyHere,hospitalCare';
+const extra='Archive,Romance,privateStory,privateAppointment,nextPrivateDate,dutyHere,hospitalCare';
 export function loveTest(index,route='vow',keep=false,fast=false){
  const g=driver(401+index,{family:index,emperor:index},extra);
  const {s,d,go,next,income,play,api}=g;
