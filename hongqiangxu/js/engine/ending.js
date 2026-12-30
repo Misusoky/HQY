@@ -16,7 +16,7 @@ const Achievements=(()=>{
     if(!s?.honors||!owns(BADGES,key)||owns(s.honors,key))return;
     s.honors[key]={turn:s.turn,time:fmtTime(s.time)};
     s.protagonist.points+=5;
-    if(s===state)note('解开成就「'+BADGES[key][0]+'」，得五积分。');
+    if(s===state)note('解开成就「'+BADGES[key][0]+'」。');
   }
   function record(s,event,value){
     if(event==='birth')grant(s,'firstChild');

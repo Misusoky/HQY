@@ -332,7 +332,7 @@ commands.upbring=(child,kind)=>{
   const gain=paceDelta(heirGain(h,kind));
   h[act.cap]=within(before+gain+(kind==='bond'&&dice()<.5?1:0));
   heirLesson(h,kind);
-  note(h.name+' · '+act.cap+' +'+(h[act.cap]-before)+'。');
+
 };
 commands.tutor=(child,kind)=>{
   atPlace('nursery');
@@ -403,8 +403,12 @@ commands.leaves=(child,act)=>{
     requireGame(heirLeafAvailable(h));
     const leaf=h.growth.leaf;leaf.done=true;
     const add=heirLeafGain(leaf),before=h.学识;h.学识=within(before+add);
-    const text=h.name+'的叶谱做完了。学识 +'+(h.学识-before)+'。';
-    heirRecord(h,text);note(text);return;
+    const detail={visitor:actorName(leaf.who)+'陪'+h.name+'描完了最后一片叶子的细纹。',
+      teacher:h.teacher?.name+'教'+h.name+'把树名写在叶子旁边。',parent:'你陪'+h.name+'贴好了最后两页。',
+      alone:h.name+'自己把压好的叶子一片片贴在纸上。'}[leaf.role];
+    leaf.finished=detail+'你把这本叶谱装订好了。';
+    heirRecord(h,leaf.finished+(h.学识>before?'学识 +'+(h.学识-before)+'。':''));
+    note(leaf.finished);return;
   }
   requireGame(heirLeafReady(h)&&['yes','no'].includes(act));
   note(decideHeirLeaf(h,act==='yes'));

@@ -87,7 +87,7 @@ function privateCare(h){
   }));
   if(heirLeafReady(h))out+=cap('叶谱')+para(h.name+'想把这几回描的树叶装订成册，问你能不能再请'+actorName(g.visitor)+'来陪着做。')+
     group(cmd('请她来','leaves',[h.id,'yes']),cmd('这回不请了','leaves',[h.id,'no']));
-  else if(leaf)out+=cap('叶谱',leaf.done?'已装订':'未完')+para(leaf.summary)+para(leaf.reply)+
+  else if(leaf)out+=cap('叶谱',leaf.done?'已装订':'未完')+para(leaf.summary)+(leaf.done?para(leaf.finished):para(leaf.reply))+
     (!leaf.done?(heirLeafAvailable(h)?cmd('帮孩子把叶谱装订好','leaves',[h.id,'finish']):
     leaf.turn===state.turn?para('约好下旬再看。','note'):cmd('亲自陪孩子贴落叶','leaves',[h.id,'takeOver'],effort(10))):'');
   return out;
