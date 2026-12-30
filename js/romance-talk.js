@@ -76,32 +76,48 @@ const RomanceTalk=(()=>{
       '<button class="btn btn-line" onclick="UI.goSheet(\'待办详情\',\''+v.id+'\')">查看约帖</button>':
       btn('递帖私约','invite',invite))+'</div>'+note(mail)+(!v&&invite?note(invite):'');
   }
+  function timeline(id,full=false){
+    if(!R.met(state,id))return '';
+    const p=R.person(state,id),byTurn=new Map();
+    const add=(turn,text,source='亲见')=>{
+      if(!Number.isFinite(turn)||!text)return;
+      const entries=byTurn.get(turn)||[];entries.push({source,sources:[source],text});byTurn.set(turn,entries);
+    };
+    add(p.first.turn,'你在'+R.places[p.first.place]+'与他相识。'+(p.first.greeting?'他当时说「'+p.first.greeting+'」。':''));
+    for(const m of p.memories){
+      if(m.place==='letter')continue; // 未拆的回信不进入人物见闻
+      add(m.turn,'在'+R.places[m.place]+'，你说「'+m.words+'」。'+(m.act?m.act+'。':'')+'他答「'+m.say+'」。'+
+        (m.name?(({give:'你交出了',accept:'你收下了',return:'你收回了'})[m.gift]||'物件')+'「'+m.name+'」。':''));
+    }
+    const last=!R.unread(state,id)&&p.lastAppointment;
+    if(last)add(last.turn,({missed:'你未能赴约。',cancelled:'你们的约定已取消。',declined:'你婉辞了邀约。',booked:'你应下了邀约。',attended:'你们如约见面了。'})[last.status],'约帖');
+    const turns=[...byTurn.keys()].sort((a,b)=>b-a);
+    const rows=(full?turns:turns.filter(t=>t>=state.turn-11)).map(turn=>({time:date(turn),entries:byTurn.get(turn)}));
+    return UI.npcTimelineRowsHtml(rows)+(rows.length?'':note('近日暂无已知往来。'))+OutsideTalk.archive(id);
+  }
   function detail(id){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回人物谱</button>';
     if(!R.met(state,id))return back;
     const p=R.person(state,id),unread=R.unread(state,id);
-    const row=(k,v)=>'<div class="rowline"><span class="rk">'+k+'</span><span class="rv">'+esc(v)+'</span></div>';
-    const fold=(k,title,body,open=false)=>'<details class="sec npc-section" data-section="'+k+'" '+(open?'open':'')+
-      '><summary class="sec-cap">'+title+'<span class="fold" aria-hidden="true"></span></summary>'+body+'</details>';
+    const row=(k,v)=>'<div class="rowline"><span class="rk">'+esc(k)+'</span><span class="rv">'+esc(v)+'</span></div>';
+    const fold=(k,title,body)=>UI.npcProfileSection(id,k,title,body);
     const profile={traits:'性情',origin:'身世',stance:'立场',goal:'牵挂',ties:'交游'};
     const known=Object.keys(profile).map(k=>{
       const heard=p.memories.findLast(m=>m.reveal===k&&(m.place!=='letter'||state.familyHouse.mail.some(x=>x.id===m.key&&x.read)));
-      return row(profile[k],heard?(heard.place==='letter'?'你读到他写道「':'你听他说「')+heard.say+'」':'你尚未听他提起');
+      return row(profile[k],heard?(heard.place==='letter'?'你读到他写道「':'你听他说「')+heard.say+'」':'尚不清楚');
     }).join('');
     const first='你在'+date(p.first.turn)+'的'+R.places[p.first.place]+'与他相识。';
-    const notices=p.memories.filter(m=>m.place!=='letter').reverse().map(m=>UI.destinyFold(esc(date(m.turn)+' · '+R.places[m.place]+' · '+R.steps[m.step]),
-      note('你说或做了「'+m.words+'」')+note(m.act)+note('他答「'+m.say+'」')+
-      (m.name?note(({give:'你交出了',accept:'你收下了',return:'你收回了'})[m.gift]+'「'+m.name+'」。'):''))).join('');
     const last=!unread&&p.lastAppointment;
-    const recent=last?note(date(last.turn)+' · '+({missed:'你未能赴约。',cancelled:'你们的约定已取消。',declined:'你婉辞了邀约。',booked:'你应下了邀约。',attended:'你们如约见面了。'})[last.status]):'';
+    const lastNote=last?note(date(last.turn)+' · '+({missed:'你未能赴约。',cancelled:'你们的约定已取消。',declined:'你婉辞了邀约。',booked:'你应下了邀约。',attended:'你们如约见面了。'})[last.status]):'';
     const boundary=p.boundary&&!unread?note((p.boundary.by==='both'?'你们都':p.boundary.by==='you'?'你':'他')+'已表明界限。你可以暂缓来往，日后谈清再作打算。'):'';
-    return back+'<div class="npcbody" data-guide-page="宗室宿卫">'+
-      '<div class="nd-head npc-portrait"><div class="portrait-sprig" aria-hidden="true"></div>'+avatarHtml(id,'nd-av')+
-      '<div class="portrait-caption"><div class="nd-rk">'+esc(p.rank)+' · '+R.age(state,p)+' 岁</div><div class="nd-nm">'+esc(p.name)+
-      '</div><div class="portrait-bond p-mid">'+tag(id)+'</div></div></div>'+
-      controls(id)+fold('overview','概况',note(first)+row('当时职责',p.first.duty)+known,true)+
-      fold('activity','近来',recent+notices+(p.first.greeting?note('你初见他时，他说「'+p.first.greeting+'」'):'')+OutsideTalk.archive(id))+
-      fold('bond','对你',row('关系',tag(id))+row('相见',p.visits+' 次')+boundary+note(unread?'你可以先拆阅他的回信。':p.mailAllowed?'你可托贴身侍女私递。':'你们尚未约好通书。'))+'</div>';
+    const bond={tag:tag(id),cls:['friend','confidant','mutual','secret'].includes(p.stage)?'p-good':p.boundary?'p-bad':'p-mid',num:null,label:'关系'};
+    const overview='<div class="npc-metrics with-bond"><div class="rowline"><span class="rk">关系</span><span class="rv npc-detail-bond">'+UI.relBadge(id,bond)+'</span></div></div>'+
+      row('年龄',R.age(state,p)+' 岁')+known+row('当时职责',p.first.duty)+note(first);
+    const link='<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="'+escAttr(id)+'" onclick="UI.renderSheet(\'完整记录\',this.dataset.npc)">查看完整记录</button></div>';
+    return back+'<div class="npcbody" data-guide-page="宗室宿卫">'+UI.npcProfilePortrait(id,p.rank,p.name,bond)+
+      fold('overview','概况',overview)+controls(id)+fold('tastes','喜好',UI.npcTastesHtml(id))+
+      fold('activity','他近来',link+timeline(id))+fold('mind','他对你',row('关系',tag(id))+row('相见',p.visits+' 次')+
+        lastNote+boundary+note(unread?'你可以先拆阅他的回信。':p.mailAllowed?'你可托贴身侍女私递。':'你们尚未约好通书。'))+'</div>';
   }
   function invitations(){
     const rows=people().map(id=>{
@@ -314,19 +330,16 @@ const RomanceTalk=(()=>{
     const x=sceneCtx.romance,p=x.session?.p;
     const req=sceneCtx.miaoyan,canRetry=miaoyanCurrent(req,miaoyanFrame(sceneCtx),false);
     const retryLabel=miaoyanRetryLabel(canRetry&&req);
-    const option=(kind,text)=>'<button type="button" class="chat-tool" onclick="RomanceTalk.stage(\''+kind+'\')">'+text+'</button>';
+    const option=(kind,text)=>'<button type="button" class="chat-tool" onclick="Game.interAct(\''+kind+'\')">'+text+'</button>';
     const menu=p?'<button type="button" id="chatInterTrigger" class="chat-tool gift" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>'+
       '<div class="miao-panel inter-panel" id="chatInter" role="group" aria-label="互动方式" hidden>'+
       option('gift','物品')+(p.boundary?option('ease','缓和'):option('probe','试探心意')+
         (!R.visitReason(state,p.id)&&!x.session.visit?option('visit','私下相约'):'')+
         (p.stage==='secret'?option('touch','亲近'):'')+option('stop','退一步'))+'</div>':'';
-    const controls='<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">'+(x.done?'':miaoyanMenuHtml(sceneCtx))+menu+
-      '<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)">结束对话</button></div>';
+    const controls=Game.dialogueToolbar((x.done?'':miaoyanMenuHtml(sceneCtx))+menu);
     $('#chatOpts').innerHTML=(x.error?'<div class="chat-warn" role="status">'+esc(x.error)+'</div>':'')+controls+
-      (x.done?'':'<div class="chat-act" id="chatDraft" data-guide-page="'+(p?'私下往来':'说明原委')+'"><div class="chat-compose">'+
-        '<textarea id="chatInput" rows="2" maxlength="500" placeholder="写下你想说的话，或用括号写动作" oninput="RomanceTalk.captureDraft(this.value)" onkeydown="if(event.key===\'Enter\'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea>'+
-        '<button id="chatMiaoRetry" type="button" class="miao-retry" title="'+esc(retryLabel)+'" aria-label="'+esc(retryLabel)+'" '+(canRetry?'':'hidden')+' '+(req?.busy?'disabled':'')+' onclick="Game.makeMiaoyan()">↻</button></div>'+
-        '<button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>');
+      (x.done?'':Game.dialogueComposer({attrs:' data-guide-page="'+(p?'私下往来':'说明原委')+'"',canRetry,retryLabel,
+        busy:!!req?.busy,maxLength:500,privateDraft:true}));
     if(!x.done){$('#chatInput').value=x.words||'';Game.renderActChip()}
   }
 
@@ -444,6 +457,6 @@ const RomanceTalk=(()=>{
       if(live()){phase=prior;reviewing=null;if(resume)next()}
     }
   }
-  return {reset,persist,registry,detail,controls,mailRow,mailReply,openPost,meeting,escortHint,invitations,appointment,cancel,
+  return {reset,persist,registry,detail,timeline,controls,mailRow,mailReply,openPost,meeting,escortHint,invitations,appointment,cancel,
     compose,restoreForm,send,start,stage,captureDraft,gift,render,say,finish,respond,ledger,restNotice,beforeRest};
 })();

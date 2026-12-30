@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-524';
+const VERSION = 'hqy-525';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -38,15 +38,15 @@ const ASSETS = [
   './js/trial.js?v=520',
   './js/model.js?v=521',
   './js/sfx.js?v=216',
-  './js/ui.js?v=519',
+  './js/ui.js?v=525',
   './js/outside-talk.js?v=523',
   './js/forbidden-romance.js?v=521',
   './js/romance-risk.js?v=514',
-  './js/romance-model.js?v=523',
-  './js/romance-talk.js?v=523',
+  './js/romance-model.js?v=525',
+  './js/romance-talk.js?v=525',
   './js/dev-numbers.js?v=519',
   './css/dev-numbers.css?v=172',
-  './js/room-pan.js?v=517',
+  './js/room-pan.js?v=525',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
@@ -64,8 +64,8 @@ const ASSETS = [
   './js/studio-practice.js?v=513',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=519',
-  './js/game.js?v=523',
-  './js/panel-guides.js?v=520',
+  './js/game.js?v=525',
+  './js/panel-guides.js?v=525',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=514',
   './css/courtyard-planting.css?v=284',

@@ -99,9 +99,11 @@ const RomanceModel=(()=>{
       '逐项核对最后一次有效表态。只谈约定或展示时，不能报成交割。offer 是待答的提议；decline 和 retract 分清谁改口。accept 对应 pendingGift，give 对应选中物，return 只归还原收的 returning。三种实际交割都要双方自愿和本轮 act 中已发生的交接，细核物件、方向与最终持有人。只同意收物不能替代相恋、亲近或通书的同意。披露人物设定不等于发生了新事件。',
       ...(c.face&&c.item?[
         '本轮是玩家选中一件物品后的当面赠还专项，不办理另约、通书或关系阶段。proposal.you/he 只描述该物件交接的双方意愿：玩家可以愿意送这件礼物，同时明确不愿另约或发展私情。对别的请求说不，不等于拒绝此物。此时按完整 words 的最后有效赠物意愿，结合 NPC 本人收下或谢绝的原话和实际 act 核 gift；step=talk、visit=none、mail=none 均是此专项的正确分工。前述关系、私约、通书与知情要求在此只限制不得擅编，不要求本专项办理它们。不能要求把别的拒绝转换成本次赠物拒绝，不以选物本身作为赠物授权。',
+      ]:[]),
+      ...(c.face?[
         '如果结构化提议不能确认，但 proposal.say 与 act 的完整原文都确实是自然的无交割交谈，未说或演出任何已经收下、交还、占有、相约、关系改变、新披露、记忆或旁人知情，也没有虚构事实或代玩家作主，可以仅核准原文作为普通谈话，回 verdict=talk（不执行任何行动）。例如只答复要看一看、明确不收或暂不接，并未声称实交。只要原话或动作中有未经核准的行动、矛盾或虚构，则必须 rejected；不得改写台词或以 talk 掩盖实际交割。'
       ]:[]),
-      '仅返回一个 JSON 对象，严格复制 format 的 id、who，verdict 在 confirmed（整项提议符合实际）或 rejected（有问题）'+(c.face&&c.item?'或 talk（原话原动作经核确是无交割普通谈话）':'')+'中选一。不要回显动作字段、添加键、改稿或续写。'
+      '仅返回一个 JSON 对象，严格复制 format 的 id、who，verdict 在 confirmed（整项提议符合实际）或 rejected（有问题）'+(c.face?'或 talk（原话原动作经核确是无交割普通谈话）':'')+'中选一。不要回显动作字段、添加键、改稿或续写。'
     ].join('\n'),{context,proposal:r,format:{id:r.id,who:r.who,verdict:''}});
   }
   function reaction(c){
@@ -180,9 +182,26 @@ const RomanceModel=(()=>{
     }
     return finishTurn(c,r,signal,receipts,true);
   }
+  // 独立核收拒绝某项行动时，仍允许本人回应原话。重新拟纯对白，不将不合格的行动删字段后冒充已执行。
+  async function ordinaryReply(c,signal,receipts,from){
+    if(!c.face||c.item||signal.aborted||!R.current(c))return false;
+    const previous=receipts.splice(from).find(x=>x.inkAction)?.inkAction;
+    const {format:unused,...context}=data(c);
+    const format={id:c.key,who:c.id,say:''};
+    const prompt=envelope(voice+'\n本轮只写本人一句自然的接话。无须确认任何关系阶段、邀约、赠还、通书、披露或亲近；心意不明可以顺着话聊、坦诚疑问、婉拒或暂缓，不能说成已经发生的行动或相互承诺。不得编造事实，不替玩家回应。只返回 format 的三个键，say 仅本人原话，100字以内。',{context,format});
+    let v;
+    try{v=await request(prompt,'story',signal,receipts,true,previous,false,300)}
+    catch(e){if(!e?.invalidJson||signal.aborted)throw e;return false}
+    if(signal.aborted||!R.current(c)||!v||v.id!==format.id||v.who!==format.who||
+      Object.keys(v).length!==3||Object.keys(v).some(k=>!Object.hasOwn(format,k))||
+      typeof v.say!=='string'||!v.say.trim()||v.say.length>100)return false;
+    const r={...v,act:'',step:'talk',you:'unclear',he:'unclear',basis:'',reply:'',
+      visit:'none',gift:'none',mail:'none',reveal:'',witness:''};
+    return R.validate(c,r)&&!R.material(r)?{r,recoveredTalk:true}:false;
+  }
   async function turn(c,signal,receipts){
     if(c.channel==='invite'||c.item)return actionTurn(c,signal,receipts);
-    const lane=c.face?'story':'other',base=messages(c);
+    const lane=c.face?'story':'other',base=messages(c),from=receipts.length;
     let r,malformed=false,priorAttempt;
     try{r=await request(base,lane,signal,receipts)}catch(e){if(!e?.invalidJson||signal.aborted)throw e;malformed=true;priorAttempt=e.inkAction;}
     if(signal.aborted||!R.current(c))return false;
@@ -207,10 +226,11 @@ const RomanceModel=(()=>{
       const prior=priorAttempt||receipts.pop()?.inkAction;
       const correction='上一回格式或行动字段未通过。重新返回完整 JSON，所有键照 format。step 只能从 context.allowed 原样选择；step 不是礼物、邀约、通书类型。如只是馈赠或收礼、谢绝物件，未确立新的情意，step=talk；gift 必须从 context.gifts 原样选择。visit、mail 只按各自选项。分清提议和交割。只提赠用 offer；交给玩家用 accept，归还玩家原件用 return。这两种实交须 you=yes、he=yes，act 写实际交接。只答应以后再交不能填实交。按本轮最后有效表态区分玩家婉拒和本人改口。关乎关系的明确拒绝才用 refuse 与 boundaryBy。不能用当前已处的关系或 gift 值冒充 step。保留正常对话：basis 逐字复制 context.words 的连续原话，reply 逐字复制 say 或 act 的连续原话。不存在已发生的行动或披露，保留默认状态。不得猜测、编造并推进。';
       const context=data(c);
-      r=await request([base[0],{role:'system',content:correction},{role:'user',content:JSON.stringify({context,previous:r??null,valid:{step:context.allowed,gift:context.gifts,visit:context.visits,mail:context.mailOptions}})}],lane,signal,receipts,false,prior,true);
-      if(!R.validate(c,r)){console.warn('[私下往来] 重试校验未过');return false;}
+      try{r=await request([base[0],{role:'system',content:correction},{role:'user',content:JSON.stringify({context,previous:r??null,valid:{step:context.allowed,gift:context.gifts,visit:context.visits,mail:context.mailOptions}})}],lane,signal,receipts,false,prior,true);}catch(e){if(!e?.invalidJson||signal.aborted)throw e;return ordinaryReply(c,signal,receipts,from)}
+      if(!R.validate(c,r)){console.warn('[私下往来] 重试校验未过');return ordinaryReply(c,signal,receipts,from);}
     }
-    return finishTurn(c,r,signal,receipts);
+    const result=await finishTurn(c,r,signal,receipts);
+    return result?.retryTalk?ordinaryReply(c,signal,receipts,from):result;
   }
   async function finishTurn(c,r,signal,receipts,requireAudit=false){
     if(signal.aborted||!R.current(c))return false;
@@ -221,16 +241,19 @@ const RomanceModel=(()=>{
         Object.keys(verdict).every(k=>['id','who','verdict'].includes(k))){
         if(!R.current(c))return false;
         audit=R.receipt(c,r);
-      }else if(requireAudit&&c.face&&c.item&&verdict?.verdict==='talk'&&verdict.id===r.id&&verdict.who===r.who&&
+      }else if(c.face&&verdict?.verdict==='talk'&&verdict.id===r.id&&verdict.who===r.who&&
         Object.keys(verdict).every(k=>['id','who','verdict'].includes(k))){
         // 核收只确认展示原文，不把未通过的行动改记为已完成。
         if(signal.aborted||!R.current(c))return false;
         const talk={...r,step:'talk',gift:'none',visit:'none',mail:'none',reveal:'',witness:'',
           you:'unclear',he:'unclear',basis:'',reply:''};
         if(!R.validate(c,talk)||R.material(talk))return false;
-        return {r:talk,safeTalk:true};
+        return {r:talk,safeTalk:!!c.item,recoveredTalk:!c.item};
       }else{
         console.warn('[私下往来] 独立核对未通过 '+JSON.stringify({verdict:verdict?.verdict==='rejected'?'rejected':verdict?.verdict==='confirmed'?'confirmed':'invalid',id:verdict?.id===r.id,who:verdict?.who===r.who}));
+        // 错号或残缺复核不能触发下一次请求；只有对应本轮的明确拒绝才有资格另拟普通接话。
+        if(c.face&&!c.item&&verdict?.verdict==='rejected'&&verdict.id===r.id&&verdict.who===r.who&&
+          Object.keys(verdict).every(k=>['id','who','verdict'].includes(k)))return {retryTalk:true};
         return false;
       }
     }

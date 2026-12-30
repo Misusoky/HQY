@@ -170,7 +170,7 @@ const UI={
     if(ae&&/^(INPUT|TEXTAREA)$/.test(ae.tagName))ae.blur(); // 收起手机键盘，避免键盘把视口顶偏后只看到空白
     window.scrollTo(0,0);
     this.updateHomebar();this.layoutHotspots();applyDecor();
-    if(typeof RoomPan!=='undefined'&&state)RoomPan.sync(state.decor?.current);
+    if(typeof RoomPan!=='undefined'&&state){RoomPan.sync(state.decor?.current);RoomPan.resetView()}
   },
   pushCard(html){
     const stream=$('#stream');
@@ -3603,6 +3603,19 @@ const UI={
         ${canTeach?`<button type="button" class="minibtn" data-who="${who}" data-skill="${escAttr(k)}" onclick="Game.askTeach(this.dataset.who,this.dataset.skill)">求师 · ${cost} 精力</button>`:''}</div>`;
     }).join('');
   },
+  npcProfileSection(id,key,title,body,defaultKey='overview'){
+    const foldKey=id+'|'+key;
+    const open=this.npcDetailOpen.get(foldKey)??(key===defaultKey);
+    return `<details class="sec npc-section" data-section="${key}" data-fold-key="${escAttr(foldKey)}" ${open?'open':''}
+      ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
+      <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
+  },
+  npcProfilePortrait(id,rank,name,bond=null){
+    return `<div class="nd-head npc-portrait">
+      <div class="portrait-sprig" aria-hidden="true"></div>${avatarHtml(id,'nd-av')}
+      <div class="portrait-caption"><div class="nd-rk">${esc(rank)}</div><div class="nd-nm">${esc(name)}</div>
+      ${bond?`<div class="portrait-bond ${bond.cls}">${esc(bond.tag)}</div>`:''}</div></div>`;
+  },
   sheetNpcDetail(id){
     if(typeof RomanceTalk!=='undefined'&&Romance.isId(id))return RomanceTalk.detail(id);
     const n=state.npcs?.[id];
@@ -3612,26 +3625,15 @@ const UI={
     const emperor=this.isEmperorId(id);
     const ta=emperor||npcSexOf(state,id)==='m'?'他':'她';
     const rank=emperor?'皇帝':n?.topGrant?.office==='中宫'?this.npcCard(id).role:courtLabel(n?.rank,id);
-    const section=(key,title,body)=>{
-      const foldKey=id+'|'+key;
-      const open=this.npcDetailOpen.get(foldKey)??(exit==='已故'?key==='activity':key==='overview');
-      return `<details class="sec npc-section" data-section="${key}" data-fold-key="${escAttr(foldKey)}" ${open?'open':''}
-        ontoggle="UI.npcDetailOpen.set(this.dataset.foldKey,this.open)">
-        <summary class="sec-cap">${title}<span class="fold" aria-hidden="true"></span></summary>${body}</details>`;
-    };
+    const section=(key,title,body)=>this.npcProfileSection(id,key,title,body,exit==='已故'?'activity':'overview');
     const link=`<div class="npc-timeline-tools"><button type="button" class="minibtn" data-npc="${escAttr(id)}" onclick="UI.renderSheet('完整记录',this.dataset.npc)">查看完整记录</button></div>`;
     const traits=n?.known?normalizePersona(n.profile?.traits||[]):[];
     const bond=this.relInfo(id),staff=palaceStaffInfo(state,id);
     const showBond=bond.num!=null&&!exit;
     const cost=focusEnergyCost('社交拜访');
     const visit=staff&&!exit?`<div class="setbtns"><button class="btn btn-line" data-id="${escAttr(id)}" onclick="Game.visitPalaceStaff(this.dataset.id)" ${phase!=='FOCUS_SELECT'||courtDetained()||npcVisitedThisXun(id)||Number(state.energy)<cost?'disabled':''}>${npcVisitedThisXun(id)?'本旬已拜访':'拜访 · 精力 '+cost}</button></div>`:'';
-    const identity=`<div class="nd-head npc-portrait">
-        <div class="portrait-sprig" aria-hidden="true"></div>${avatarHtml(id,'nd-av')}
-        <div class="portrait-caption">
-          <div class="nd-rk">${esc([rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '))}</div>
-          <div class="nd-nm">${esc(n?.realName||n?.name||id)}</div>
-          ${showBond?`<div class="portrait-bond ${bond.cls}">${esc(bond.tag)}</div>`:''}
-        </div></div>`;
+    const identity=this.npcProfilePortrait(id,[rank,familySisterBrief(id)?.role,n?.faction,n?.lifeArc?.office].filter(Boolean).join(' · '),
+      n?.realName||n?.name||id,showBond?bond:null);
     const overview=`${exit?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(exit)}</span></div>`: ''}
         <div class="npc-metrics${showBond?' with-bond':''}">
         <div class="rowline"><span class="rk">${showBond?bond.label:'关系'}</span><span class="rv npc-detail-bond">${this.relBadge(id,bond)}</span></div>
@@ -3650,7 +3652,11 @@ const UI={
     </div>`;
   },
   npcTimelineHtml(id,full=false){
-    const rows=npcActivityTimeline(id,full).map(row=>{
+    if(typeof RomanceTalk!=='undefined'&&Romance.isId(id))return RomanceTalk.timeline(id,full);
+    return this.npcTimelineRowsHtml(npcActivityTimeline(id,full));
+  },
+  npcTimelineRowsHtml(records){
+    const rows=records.map(row=>{
       const entries=row.entries;
       const body=entries.map(entry=>{
         const tags=(entry.sources||[entry.source]).map(source=>`<span class="tag${source==='传闻'?' t-rumor':''}">${esc(source)}</span>`).join(' ');

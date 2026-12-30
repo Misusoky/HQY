@@ -3781,7 +3781,7 @@ const Game={
   },
   hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
-  mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.syncGlobalBar()})},
+  mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.goHome();UI.syncGlobalBar()})},
   _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
     const ids=courtItemTargets(state,'择人'),npcs=state.npcs||{};
     const forced=state.gardenMeetWhom;
@@ -7297,6 +7297,15 @@ const Game={
     this.bubble('sys','',line);
     recordCardNote(payload,line);
   },
+  // 所有普通气泡场景共用工具栏与输入区；各场景只提供自身可用的互动项及草稿保存方式。
+  dialogueToolbar(menu,endLabel='结束对话'){
+    return `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">${menu}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault();if(event.key==='Escape'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${esc(endLabel)}</button></div>`;
+  },
+  dialogueComposer({attrs='',placeholder='写下你想说的话，或用括号写动作',canRetry=false,retryLabel='',busy=false,maxLength=0,miaoyan=true,privateDraft=false}={}){
+    const oninput=privateDraft?'RomanceTalk.captureDraft(this.value)':'Game.previewCourtReply(this.value)';
+    const retry=miaoyan?`<button id="chatMiaoRetry" type="button" class="miao-retry" title="${escAttr(retryLabel)}" aria-label="${escAttr(retryLabel)}" ${canRetry?'':'hidden'} ${busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button>`:'';
+    return `<div class="chat-act" id="chatDraft"${attrs}><div class="chat-compose"><textarea id="chatInput" rows="2"${maxLength?' maxlength="'+maxLength+'"':''} oninput="${oninput}" placeholder="${escAttr(placeholder)}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea>${retry}</div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div>`+(miaoyan?'<div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>':'');
+  },
   renderSceneOpts(options){
     phase='EVENT_CHOICE';
     if(sceneCtx?.romance)return RomanceTalk.render();
@@ -7364,8 +7373,9 @@ const Game={
         <div class="chat-tools">${choice('accept','确认'+CHAMBER_ACTS[offer.action])}${choice('hesitate',CHAMBER_BUTTONS.wait)}${choice('decline',CHAMBER_BUTTONS.decline)}</div></div>`:'';
     const stop=night&&!offer&&night.events.at(-1)?.result==='mutual'?choice('withdraw',CHAMBER_BUTTONS.stop):'';
     box.innerHTML=decision+warn+intelPrompt+forgedPrompt+(night?'':UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
-      `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">${miaoyanMenuHtml(sceneCtx)}${interBtn}${interaction}${tips}${stop}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key===\'Enter\'||event.key===\' \'))event.preventDefault();if(event.key===\'Escape\'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${endLabel}</button></div>`+
-      `<div class="chat-act" id="chatDraft"${night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}><div class="chat-compose"><textarea id="chatInput" rows="2" oninput="Game.previewCourtReply(this.value)" placeholder="${intrigueFirst?'你想怎么开口？':'写下你想说的话，或用括号写动作'}" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();Game.sceneCustom()}"></textarea><button id="chatMiaoRetry" type="button" class="miao-retry" title="${retryLabel}" aria-label="${retryLabel}" ${canRetry?'':'hidden'} ${req?.busy?'disabled':''} onclick="Game.makeMiaoyan()">↻</button></div><button type="button" class="go btn btn-paper" onclick="Game.sceneCustom()">发送</button></div><div class="miao-status" id="chatMiaoStatus" role="status" hidden></div>`+courtDraft;
+      this.dialogueToolbar(miaoyanMenuHtml(sceneCtx)+interBtn+interaction+tips+stop,endLabel)+
+      this.dialogueComposer({attrs:night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':'',
+        placeholder:intrigueFirst?'你想怎么开口？':'写下你想说的话，或用括号写动作',canRetry,retryLabel,busy:!!req?.busy})+courtDraft;
     const input=$('#chatInput');
     if(input&&draft!=null)input.value=draft;
     if(previous&&input!==previous.input)req?.controller?.abort();

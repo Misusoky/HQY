@@ -1535,3 +1535,41 @@ test('发送失败后修改草稿，旧未确认气泡可替换而不入实录',
   assert.equal(run('rows[1].status.removed'),true);
   assert.equal(run('holder.pendingPlayerBubble'),undefined);
 });
+
+test('普通调侃被误判成互许或审核拒绝后仍自然接话，不擅自确立关系、结算礼物或通书',async()=>{
+  for(const mode of ['invalid','rejected','talk']){
+    const {run}=game();
+    run(`const se=open(),id=se.id,words='王爷这话，是说我们有缘吗？';
+      const c=R.context(state,id,words,'face',se),before=se.p.stage,bag=JSON.stringify(state.inventory),seq=state.romance.seq;
+      const responses=[];let calls=0;
+      storyInk=()=>({id:++calls});
+      callModel=async(_,opts)=>{
+        const d=JSON.parse(opts.messages.at(-1).content);responses.push(d);
+        if(d.proposal)return JSON.stringify({...d.format,verdict:${JSON.stringify(mode)}==='talk'?'talk':'rejected'});
+        if(Object.keys(d.format||{}).length===3)return JSON.stringify({...d.format,say:'你倒很会说笑。'});
+        if(d.previous)return JSON.stringify({who:id,id:c.key,step:'互许'});
+        return JSON.stringify({...d.format,step:${JSON.stringify(mode)}==='invalid'?'mutual':'friend',you:'yes',he:'yes',basis:words,
+          say:'你倒很会说笑。',reply:'你倒很会说笑。'});
+      };
+      const rec=[];`);
+    assert.ok(await run('M.turn(c,new AbortController().signal,rec).then(v=>v&&v.r.step==="talk"&&v.r.say==="你倒很会说笑。"&&R.commit(c,v.r,v.audit))'),mode);
+    assert.equal(run('se.p.stage'),run('before'));
+    assert.equal(run('JSON.stringify(state.inventory)'),run('bag'));
+    assert.equal(run('state.romance.seq'),run('seq')+1);
+    assert.equal(run('se.p.memories.at(-1).review'),undefined);
+    assert.equal(run('se.p.memories.at(-1).gift'),'none');
+    assert.equal(run('se.p.memories.at(-1).visit'),'none');
+    assert.equal(run('se.p.memories.at(-1).mail'),'none');
+    assert.equal(run('rec.length'),mode==='talk'?2:1);
+  }
+});
+test('宗亲档案用与皇帝一致的四栏、折叠键与逐旬记录，保留私约接口和知情边界',()=>{
+  const {run}=game();
+  assert.ok(run('const se=open(),id=se.id;conversation(se,"talk",{say:"天色倒好，今儿不妨多走一会。",reply:"天色倒好，今儿不妨多走一会。"},"这里真清静。");'));
+  const html=run('UI.sheetNpcDetail(id)');
+  for(const section of ['overview','tastes','activity','mind'])assert.match(html,new RegExp('data-section="'+section+'"'));
+  assert.match(html,/npc-detail-bond/);assert.match(html,/npc-timeline/);assert.match(html,/查看完整记录/);assert.match(html,/他近来/);assert.match(html,/他对你/);
+  assert.match(html,/data-private="letter"/);assert.match(run('UI.sheetNpcFullActivity(id)'),/今儿不妨多走一会/);
+  run('UI.npcDetailOpen.set(id+"|activity",true)');
+  assert.match(run('UI.sheetNpcDetail(id)'),/data-section="activity"[^>]*open/);
+});
