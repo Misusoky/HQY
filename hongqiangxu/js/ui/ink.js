@@ -67,7 +67,7 @@ function portrait(id,s=state){
   if(id==='me'||id==='player')return assetURL('assets/appearance/portraits/'+(s.dressLayers?.makeup||'original')+'.webp');
   if(Romance.isId(id)){
     const v=Romance.cast[id].portrait;
-    return assetURL(AV(AVATAR_META[v]?.pending?2:v));
+    return assetURL(AV(v));
   }
   return assetURL(s.npcs[id]?.avatar||s.avatarMap?.[id]||'');
 }
@@ -182,6 +182,16 @@ const UI={
       if(left&&right&&Math.abs(left.py-right.py)<left.halfH+right.halfH+4)
         right.px=Math.max(right.px,left.px+left.halfW+right.halfW+6);
     };
+    // 先在居中的门厅里摆下才艺签。长景窄屏的右缘原来会从字中间裁开。
+    const edge=($('#homeRoomCanvas').clientWidth-cw)/2;
+    if(sign.hsSkills&&edge>0){
+      const {hsSkills:skill,hsCraft:craft,hsMeal:meal}=sign;
+      skill.px=Math.min(skill.px,edge+cw-skill.halfW-10);
+      if(craft&&craft.px<edge+craft.halfW&&craft.px>edge-craft.halfW&&cw<ch)
+        craft.px=edge+craft.halfW+8;
+      if(meal&&Math.abs(skill.px-meal.px)<skill.halfW+meal.halfW+5)
+        skill.py=Math.min(skill.py,meal.py-meal.halfH-skill.halfH-6);
+    }
     beside(sign.hsScroll,sign.hsRest);
     for(const [upper,lower] of [[sign.hsOut,sign.hsCourtyard]]){
       if(upper&&lower)lower.py=Math.max(lower.py,upper.py+upper.halfH+lower.halfH+4);
@@ -276,8 +286,12 @@ const UI={
     $('#reading').hidden=!q;$('#endScreen').hidden=!end;
     if(end){this.end();return}
     if(q){this.read(q);return}
-    if(at==='home')this.home();
+    if(at==='home'){
+      this.home();
+      if(this._previousPlace!=='home')RoomPan.resetView();
+    }
     else if(!['map','city'].includes(at))this.place(at);
+    this._previousPlace=at;
     if(state.mini)this.startBoard();
     this.layoutHotspots();
   },

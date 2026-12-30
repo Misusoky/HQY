@@ -198,3 +198,16 @@ button.is-pressed:not(.hs,.tab,.tstat,.gb-time){opacity:.82}
 .seed-meter i.alive{background:#637e70}
 
 body:has(#reading:not([hidden])) #toast,body:has(#sheet.on) #toast{top:calc(var(--sat) + 8px);bottom:auto}
+.home-distance #findAllowance{font-size:15px;color:#ffe4b4;letter-spacing:.04em;padding-inline:12px 9px;position:relative}
+#findAllowance::after{content:"";position:absolute;right:0;top:12px;bottom:12px;width:1px;background:#e9c59970}
+@media(max-height:540px){
+  /* 横握或软键盘收回的短屏也要给各张签留出独立的触摸位置。 */
+  #homePan[data-room-ready] .home-room-canvas{flex-basis:max(100%,1024px)}
+  #homePan[data-room-ready] .home-panorama-art{background-position:center 65%;background-size:cover}
+}
+@media(max-height:410px){
+  #hotspots #hsOut>span{writing-mode:horizontal-tb;width:69px;min-height:34px;height:34px;font-size:17px;border-radius:10px 3px}
+  #hotspots .hs>i{display:none}
+  #hsCaller{top:calc(var(--gbar-h) + 66px);right:8px}
+  .home-banner{left:6px}
+}

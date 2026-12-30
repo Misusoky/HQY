@@ -5,6 +5,7 @@ function feastPending(s=state){
 function openRoomDoor(){
   const p=$('#homePan'),limit=p.scrollWidth-p.clientWidth;
   $('.home-distance').hidden=limit<10;
+  $('#findAllowance').hidden=$('#hsAllowance').hidden||p.scrollLeft<134;
   $('[data-local="left"]').disabled=p.scrollLeft<4;
   $('[data-local="right"]').disabled=p.scrollLeft>limit-4;
   $('#roomStep').textContent=p.scrollLeft<limit*.30?'去宫门':p.scrollLeft<limit*.8?'去床榻':'回书案';
@@ -33,9 +34,9 @@ Object.assign(clicks,{
   allowance:()=>UI.run('allowance'),map:()=>to('map'),courtyard:()=>to('courtyard'),meal:()=>UI.openSheet('传膳'),
   caller:()=>UI.openSheet('来客'),rest:()=>UI.openSheet('歇下'),craft:()=>UI.openSheet('备料','craft'),study:()=>UI.openSheet('才艺修习'),
   market:()=>UI.openSheet('采买'),exchange:()=>UI.openSheet('积分兑换'),endings:()=>UI.openSheet('绘卷'),dress:()=>Fitting.open(),
-  left:()=>shiftView(-1),right:()=>shiftView(1),jump:()=>{
+  purse:()=>RoomPan.revealHotspot('#hsAllowance'),left:()=>shiftView(-1),right:()=>shiftView(1),jump:()=>{
     const progress=room.scrollLeft/Math.max(1,room.scrollWidth-room.clientWidth);
-    if(progress>=.8)RoomPan.resetView();else RoomPan.revealHotspot(progress<.30?'#hsOut':'#hsRest');
+    RoomPan.revealHotspot(progress>=.8?'#hsIntrigue':progress<.30?'#hsOut':'#hsRest');
   }
 });
 panes['来客']=()=>{

@@ -3541,10 +3541,10 @@ const AVATAR_META={
   68:{cat:'physician',sex:'m',age:[42,62],persona:['细腻','温厚','风趣'],avoid:['孤傲'],note:'青袍乌纱，短须含笑，眼尾细纹'},
   69:{cat:'guard',exclusive:'fr-luo',sex:'m',age:[21,29],persona:['爽直','温厚'],avoid:[],note:'银纹束发冠，眉眼清朗，右侧眼下小痣，银灰护肩'},
   70:{cat:'guard',exclusive:'fr-shen',sex:'m',age:[23,34],persona:['谨慎','坚忍'],avoid:[],note:'红绳黑帽，神情严肃，金兽护肩，深蓝甲胄'},
-  71:{cat:'royalMan',exclusive:'fr-jing',pending:true,sex:'m',age:[24,34],persona:['机敏','风趣'],avoid:[],note:'金冠斜玉簪，眼下小痣，含笑，绛色团花袍'},
-  72:{cat:'royalMan',exclusive:'fr-yun',pending:true,sex:'m',age:[20,30],persona:['温厚','细腻'],avoid:[],note:'白花金冠，双垂珠，浅青白花袍，神情温和'},
-  73:{cat:'royalMan',exclusive:'fr-su',pending:true,sex:'m',age:[25,36],persona:['坚忍','果决'],avoid:[],note:'金边黑冠嵌青玉，浓眉，深蓝金纹袍，正面龙首'},
-  74:{cat:'royalMan',exclusive:'fr-ke',pending:true,sex:'m',age:[24,34],persona:['谨慎','执拗'],avoid:[],note:'如意纹高冠嵌青玉，端正沉静，深色金纹袍，侧面龙首'}
+  71:{cat:'royalMan',exclusive:'fr-jing',sex:'m',age:[24,34],persona:['机敏','风趣'],avoid:[],note:'金冠斜玉簪，眼下小痣，含笑，绛色团花袍'},
+  72:{cat:'royalMan',exclusive:'fr-yun',sex:'m',age:[20,30],persona:['温厚','细腻'],avoid:[],note:'白花金冠，双垂珠，浅青白花袍，神情温和'},
+  73:{cat:'royalMan',exclusive:'fr-su',sex:'m',age:[25,36],persona:['坚忍','果决'],avoid:[],note:'金边黑冠嵌青玉，浓眉，深蓝金纹袍，正面龙首'},
+  74:{cat:'royalMan',exclusive:'fr-ke',sex:'m',age:[24,34],persona:['谨慎','执拗'],avoid:[],note:'如意纹高冠嵌青玉，端正沉静，深色金纹袍，侧面龙首'}
 };
 const AVATAR_SEX={emperor:'m',royalMan:'m',prince:'m',eunuch:'m',guard:'m',physician:'m',queen:'f',consortHi:'f',consortMid:'f',consort:'f',dowager:'f',matron:'f',maid:'f',princess:'f'};
 const AVATAR_POOLS=Object.create(null);

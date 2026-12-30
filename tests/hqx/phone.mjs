@@ -78,12 +78,18 @@ export async function withPhone(test,set,url=base+"index.html"){
 }
 export async function fromBeginning(f){
   const {page,shot,tap,act,start,read,next,go,home,find}=f;
-  await shot('01-cover');await start();await shot('02-arrival');await read();await shot('03-residence');
+  async function centered(){
+    await page.waitForFunction(()=>{
+      const p=document.querySelector('#homePan[data-room-ready]');
+      return p&&p.scrollWidth>p.clientWidth&&Math.abs(2*p.scrollLeft+p.clientWidth-p.scrollWidth)<=2;
+    });
+  }
+  await shot('01-cover');await start();await shot('02-arrival');await read();await centered();await shot('03-residence');
   await tap('#hsAllowance');
   await go('六宫');await act('open-六宫');await shot('04-list');
   await act('see-npc');await act('visit');await shot('05-visit');
   await read(q=>q.step==='menu'?'stop':0);
-  await act('open-相见');await shot('06-talk');await act('interact');await read();await home();
+  await act('open-相见');await shot('06-talk');await act('interact');await read();await home();await centered();
   const id='fr-shen';
   for(let i=0;i<15;i++){
     const place=await page.evaluate(id=>['gate','polo','garden'].find(k=>dutyHere(state,id,k)),id);
