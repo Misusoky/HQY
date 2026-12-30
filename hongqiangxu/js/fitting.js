@@ -58,8 +58,10 @@ const Fitting=(()=>{
     const modal=find('.restmodal');
     modal.getBoundingClientRect();
     modal.classList.add('on');
+    PanelGuides.fitting(part);
   }
   function close(){
+    PanelGuides.off('fit');
     stopDressing();accessory=maid=null;
     owner=null;shown=null;stageRequest++;sources.clear();
     cancelAnimationFrame(flight);flight=0;
@@ -295,6 +297,7 @@ const Fitting=(()=>{
     }else swatches.forEach(paint);
     render();
     if(!canAsk)reveal();
+    if(panel.open)PanelGuides.fitting(part);
   }
   function reveal(){
     if(panel.open)find('#fitItems [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});

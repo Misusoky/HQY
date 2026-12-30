@@ -122,6 +122,7 @@ const UI={
     $('.hqx-back').hidden=this.history.length<2;
     panel.dataset.pane=key;
     panel.classList.add('on');$('#scrim').classList.add('on');
+    PanelGuides.sheet(page);
     body.scrollTop=scroll||0;
     body.tabIndex=-1;
     if(!keep)body.focus({preventScroll:true});
@@ -132,6 +133,7 @@ const UI={
   },
   closeSheet(){
     this.history=[];
+    PanelGuides.off('sheet');
     $('#sheet').classList.remove('on');$('#scrim').classList.remove('on');
     actionScopes.delete($('#sheetBody'));
     this.returnFocus?.focus?.({preventScroll:true});this.returnFocus=null;

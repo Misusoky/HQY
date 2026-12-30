@@ -20,7 +20,8 @@ export function caseSteps(){
     if(g.s.scene||g.s.at!=='home')continue;
     const c=g.s.cases.find(row=>row.id===found.id);
     if(!c?.view||c.view.by||c.closed)continue;
-    early??=saveText(g);
+    if(early)continue;
+    early=saveText(g);
     ask={id:c.id,actor:g.api.actorName(c.by),victim:g.api.actorName(c.target),turn:g.s.turn};
   }
   const proof=saveText(g);
@@ -35,4 +36,3 @@ if(import.meta.url==='file://'+process.argv[1]){
   console.log(ask,found.id,found.at,found.by,found.target);
   if(dir)for(const [key,data] of Object.entries(files))if(data)writeFileSync(join(dir,key+'.json'),data);
 }
-

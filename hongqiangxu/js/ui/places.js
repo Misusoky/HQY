@@ -96,6 +96,7 @@ UI.place=at=>{
   const pane=$('#placeActs');
   draw(pane,()=>locationActions(at));
   pane.classList.toggle('double',pane.childElementCount>7);
+  PanelGuides.place(at);
   if(pane.dataset.was!==at)pane.parentElement.scrollTop=0;
   pane.dataset.was=at;
 };

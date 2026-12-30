@@ -48,6 +48,10 @@ panes['设置']=(tab='存档')=>{
   const toggle=(key,label)=>entryRow(label,'',()=>setChoice({[key]:!options[key]}),options[key]?'开　●':'关　○','',{pressed:options[key]});
   if(tab==='阅读')return common+cap('对白速度')+group(...[['slow','慢读'],['normal','平常'],['instant','整句显示']].map(([speed,label])=>
     action(label,()=>setChoice({speed}),{pressed:speed===options.speed})))+toggle('large','放大正文')+toggle('reduce','减弱动效')+
+    toggle('guides','首次操作提示')+
+    entryRow('重新看提示','只清除已读标记，随时可以从问号回看',()=>{
+      PanelGuides.clear();if(!options.guides)setChoice({guides:true});toast('下次打开时会重新提示。');
+    })+
     entryRow('成就与绘卷','本机各局共藏',()=>UI.openSheet('藏卷'))+
     entryRow('玩法索引','宫历、拜访、查案与离线存档',()=>UI.openSheet('索引'))+
     '<p id="packageState" class="ink-copy note">'+esc(packageStatus)+'</p>';

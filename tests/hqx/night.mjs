@@ -13,7 +13,7 @@ function stops(g,cmd,...args){
   assert.throws(()=>api.perform(cmd,args,api.s.rev));
   assert.equal(prev,JSON.stringify(api.s));
 }
-function evening(seed,persona=0){
+export function evening(seed,persona=0){
   const g=driver(seed,{emperor:persona},extras);
   g.play();
   const {s,d,play}=g;

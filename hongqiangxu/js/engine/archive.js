@@ -30,9 +30,14 @@ const Archive=(()=>{
   function settings(value){
     const v=value??parseItem('settings');
     const result={sfx:v.sfx!==false,music:v.music===true,track:BGM_TRACKS.some(t=>t.id===v.track)?v.track:1,
-      speed:['slow','normal','instant'].includes(v.speed)?v.speed:'normal',large:!!v.large,reduce:!!v.reduce};
+      guides:v.guides!==false,speed:['slow','normal','instant'].includes(v.speed)?v.speed:'normal',large:!!v.large,reduce:!!v.reduce};
     if(value)write('settings',JSON.stringify(result));
     return result;
+  }
+  function guideMarks(value){
+    if(value)write('guides',JSON.stringify({steps:value}));
+    const rows=parseItem('guides').steps;
+    return Array.isArray(rows)?rows.filter(x=>typeof x==='string'&&x.length<=100).slice(-500):[];
   }
   function catalog(){
     const rows=parseItem('gallery');
@@ -158,7 +163,7 @@ const Archive=(()=>{
   function home(){
     state=null;log=[];currentText='';expectedAuto='';phase='START';runEpoch++;
   }
-  return {start,resume,play,home,slot,save,load,exportText,rebuilt,parse,encode,settings,catalog,slots,format,prefix,maxSize,get temporary(){return fallback}};
+  return {start,resume,play,home,slot,save,load,exportText,rebuilt,parse,encode,settings,catalog,guideMarks,slots,format,prefix,maxSize,get temporary(){return fallback}};
 })();
 function loadSettings(){return Archive.settings()}
 function saveSettings(s){return Archive.settings(s)}

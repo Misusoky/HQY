@@ -211,3 +211,43 @@ body:has(#reading:not([hidden])) #toast,body:has(#sheet.on) #toast{top:calc(var(
   #hsCaller{top:calc(var(--gbar-h) + 66px);right:8px}
   .home-banner{left:6px}
 }
+
+/* 引导签只占一小段留白。中间正文自行滚动，题头、取证时机和收起键一直在。 */
+#sheet .sheet-head{gap:8px}
+#sheet .sheet-title{margin-right:auto}
+.guide-review{
+  display:grid;flex:none;place-items:center;width:38px;height:38px;position:relative;
+  color:var(--cinnabar-deep);font:19px/1 var(--serif)
+}
+.guide-review::before{content:"";position:absolute;inset:6px;border:1px solid #a86947;border-radius:50%}
+.guide-stub{
+  position:relative;flex:none;box-sizing:border-box;max-height:min(23dvh,142px);overflow:auto;overscroll-behavior:contain;
+  background:linear-gradient(100deg,#f7eddaed,#f3e7d6ea),var(--grain);
+  padding:3px var(--gutter) 9px;border-bottom:1px solid #b48b646e;color:#5e422f;
+  box-shadow:0 2px 6px #48270e0b;animation:hqx-rise .23s ease both
+}
+.guide-stub>div{display:flex;align-items:center;gap:7px}
+.guide-stub button{font:var(--note)/1.2 var(--serif);min-height:34px;padding-inline:4px;color:#6f3726}
+.guide-stub .guide-where{color:#913d2b;font-weight:700;font-size:calc(var(--note) + 1px);margin-right:auto;text-align:left;padding:0}
+.guide-where::before{content:'◇';margin-right:5px;font-size:12px}
+.guide-stub p{margin:0;font:var(--note)/1.55 var(--serif);text-align:left;color:#553d2f}
+.guide-stub .guide-dismiss{color:#765139;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#b58962}
+.guided-control{outline:1.5px solid #ae603b;outline-offset:1px;scroll-margin:10px}
+#placeReview,#fitReview{background:#fff7e8e6;border-radius:50%;box-shadow:0 2px 8px #22100730}
+#placeReview{align-self:flex-end;margin:8px 0}
+#placeTips{border-radius:5px;width:min(440px,100%);margin:0 0 10px 0}
+#placeReview:has(+ #placeTips:not([hidden])){display:none}
+.place-acts{flex:none}
+.fit-preview{grid-area:2 / 1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;gap:6px}
+.fit-preview .fit-stage{flex:1}
+#fitting .rm-card .guide-review{position:absolute;right:6px;top:6px;z-index:6}
+#fitReview:has(+ #fitTips:not([hidden])){display:none}
+#fitTips{border-radius:4px}
+#fitTips button{min-height:32px}
+@media(max-height:609px){#fitTips{padding-inline:7px;max-height:99px}#fitTips button{font-size:13px}}
+@media(max-height:570px){
+  .guide-stub{max-height:90px;padding-top:0;padding-bottom:4px}
+  .guide-stub button{min-height:29px}
+  .guide-stub p{line-height:1.38}
+}
+@media(prefers-reduced-motion:reduce){.guide-stub{animation:none}}

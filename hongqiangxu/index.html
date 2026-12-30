@@ -100,8 +100,10 @@
   <div class="sheet-head">
     <button type="button" class="sheet-close hqx-back" data-local="back" hidden>‹ 返回</button>
     <div class="sheet-title" id="sheetTitle">查询面板</div>
+    <button type="button" id="sheetReview" class="guide-review" aria-label="查看本页提示" hidden>?</button>
     <button class="sheet-close" data-local="close">收起</button>
   </div>
+  <aside id="sheetTips" class="guide-stub" aria-label="操作提示" hidden></aside>
   <div class="sheet-body" id="sheetBody"></div>
 </div>
 <div class="toast" id="toast" role="status"></div>
@@ -137,6 +139,8 @@
 <div class="placeview" id="placeview">
   <div class="place-bg" id="placeBg"></div>
   <div class="place-panel">
+    <button type="button" id="placeReview" class="guide-review" aria-label="查看此处提示" hidden>?</button>
+    <aside id="placeTips" class="guide-stub" aria-label="此处提示" hidden></aside>
     <div class="place-acts" id="placeActs"></div>
   </div>
 </div>
@@ -144,8 +148,12 @@
   <div class="restmodal menu-gauze" >
     <div class="rm-card">
       <header><button data-local="undress">返回</button><h2 id="fitTitle">外观</h2><span id="fitState" aria-live="polite"></span></header>
-      <div class="fit-stage" role="img">
-        <canvas aria-hidden="true" hidden></canvas>
+      <div class="fit-preview">
+        <button type="button" id="fitReview" class="guide-review" aria-label="查看梳妆提示" hidden>?</button>
+        <aside id="fitTips" class="guide-stub" aria-label="梳妆提示" hidden></aside>
+        <div class="fit-stage" role="img">
+          <canvas aria-hidden="true" hidden></canvas>
+        </div>
       </div>
       <section class="fit-rack">
         <nav><button data-local="tab" data-key="top">上装</button><button data-local="tab" data-key="skirt">下装</button><button data-local="tab" data-key="full">全身</button><button data-fit-head="hair" data-local="tab" data-key="hair" disabled>发型</button><button data-fit-head="makeup" data-local="tab" data-key="makeup" disabled>妆容</button></nav>
@@ -379,6 +387,7 @@
 <script src="js/ui/workshop.js"></script>
 <script src="js/ui/family.js"></script>
 <script src="js/ui/scroll.js"></script>
+<script src="js/panel-guides.js"></script>
 <script src="js/ui/game.js"></script>
 </body>
 </html>
