@@ -97,7 +97,11 @@ const RomanceModel=(()=>{
       '判断提议中的行动是否与当轮完整语境吻合：you 是玩家，he 是 NPC；yes 表示愿意发展当轮的正向行动，而不是同意尊重拒绝。明确的拒绝、收回、结束或暂停可以由一方提出，另一方尊重界限无需另作同意。对于拒绝类，核对提出拒绝的是哪一方；若提议为 you=no、he=unclear，玩家明确不愿而 NPC 尊重即为正确。拒绝不意味着声称既往已有情爱。试探、假设、转述、地位压力和过往同意均不等于本轮同意。',
       '逐项核对身份、当值、场合、既有行为和许可：双方确实自愿才可发展关系、亲近、馈赠收受或应允邀约；通书需双方明确约定，关闭已开启的通书需明确撤回。披露必须有本人当轮具体原话，目击限确实在场且实际看清交接或听清表意。核对 basis/reply 原文。若提议中有错误身份、虚构共同经历、越权、未经确认行动、漏记真正的拒绝或改口，否决。',
       '逐项核对最后一次有效表态。只谈约定或展示时，不能报成交割。offer 是待答的提议；decline 和 retract 分清谁改口。accept 对应 pendingGift，give 对应选中物，return 只归还原收的 returning。三种实际交割都要双方自愿和本轮 act 中已发生的交接，细核物件、方向与最终持有人。只同意收物不能替代相恋、亲近或通书的同意。披露人物设定不等于发生了新事件。',
-      '仅返回一个 JSON 对象，严格复制 format 的 id、who，verdict 在 confirmed（整项提议符合实际）或 rejected（有问题）中选一。不要回显动作字段、添加键、改稿或续写。'
+      ...(c.face&&c.item?[
+        '本轮是玩家选中一件物品后的当面赠还专项，不办理另约、通书或关系阶段。proposal.you/he 只描述该物件交接的双方意愿：玩家可以愿意送这件礼物，同时明确不愿另约或发展私情。对别的请求说不，不等于拒绝此物。此时按完整 words 的最后有效赠物意愿，结合 NPC 本人收下或谢绝的原话和实际 act 核 gift；step=talk、visit=none、mail=none 均是此专项的正确分工。前述关系、私约、通书与知情要求在此只限制不得擅编，不要求本专项办理它们。不能要求把别的拒绝转换成本次赠物拒绝，不以选物本身作为赠物授权。',
+        '如果结构化提议不能确认，但 proposal.say 与 act 的完整原文都确实是自然的无交割交谈，未说或演出任何已经收下、交还、占有、相约、关系改变、新披露、记忆或旁人知情，也没有虚构事实或代玩家作主，可以仅核准原文作为普通谈话，回 verdict=talk（不执行任何行动）。例如只答复要看一看、明确不收或暂不接，并未声称实交。只要原话或动作中有未经核准的行动、矛盾或虚构，则必须 rejected；不得改写台词或以 talk 掩盖实际交割。'
+      ]:[]),
+      '仅返回一个 JSON 对象，严格复制 format 的 id、who，verdict 在 confirmed（整项提议符合实际）或 rejected（有问题）'+(c.face&&c.item?'或 talk（原话原动作经核确是无交割普通谈话）':'')+'中选一。不要回显动作字段、添加键、改稿或续写。'
     ].join('\n'),{context,proposal:r,format:{id:r.id,who:r.who,verdict:''}});
   }
   function reaction(c){
@@ -155,7 +159,7 @@ const RomanceModel=(()=>{
     if(typeof basis!=='string'||!basis.trim()||!c.words.includes(basis)||basis.length>120)return null;
     const agreed=['agree','give'].includes(v.decision),declined=['decline','refuse'].includes(v.decision);
     const r={id:c.key,who:c.id,say:v.say,act,step:'talk',you:agreed||declined?'yes':'unclear',he:agreed?'yes':declined?'no':'unclear',
-      basis,reply:v.say,visit:invite?v.decision:'none',gift:invite?'none':v.decision,mail:'none',reveal:'',witness};
+      basis,reply:!invite&&v.decision==='give'?act:v.say,visit:invite?v.decision:'none',gift:invite?'none':v.decision,mail:'none',reveal:'',witness};
     return R.validate(c,r)?r:null;
   }
   async function actionTurn(c,signal,receipts){
@@ -217,6 +221,14 @@ const RomanceModel=(()=>{
         Object.keys(verdict).every(k=>['id','who','verdict'].includes(k))){
         if(!R.current(c))return false;
         audit=R.receipt(c,r);
+      }else if(requireAudit&&c.face&&c.item&&verdict?.verdict==='talk'&&verdict.id===r.id&&verdict.who===r.who&&
+        Object.keys(verdict).every(k=>['id','who','verdict'].includes(k))){
+        // 核收只确认展示原文，不把未通过的行动改记为已完成。
+        if(signal.aborted||!R.current(c))return false;
+        const talk={...r,step:'talk',gift:'none',visit:'none',mail:'none',reveal:'',witness:'',
+          you:'unclear',he:'unclear',basis:'',reply:''};
+        if(!R.validate(c,talk)||R.material(talk))return false;
+        return {r:talk,safeTalk:true};
       }else{
         console.warn('[私下往来] 独立核对未通过 '+JSON.stringify({verdict:verdict?.verdict==='rejected'?'rejected':verdict?.verdict==='confirmed'?'confirmed':'invalid',id:verdict?.id===r.id,who:verdict?.who===r.who}));
         return false;

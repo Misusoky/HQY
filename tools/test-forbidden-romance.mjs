@@ -1010,6 +1010,76 @@ test('真实赠物动作与关系阶段分别分类；坏格式可低温纠错�
   assert.equal(run('se.p.stage'),'known');
 });
 
+test('选物赠礼独立核收按赠物意愿，不把玩家拒绝另约写成拒赠；真实交割一次，普通拒收和过目不扣物',async()=>{
+  const {run}=game();
+  run(`const se=open(),id=se.id;conversation(se,'friend');state.inventory.push({name:'绣梅荷包',count:3,crafted:true,kind:'礼物'});
+    const it=state.inventory.at(-1),x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase='EVENT_CHOICE';
+    Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase='EVENT_CHOICE'};const bubbles=[];Game.bubble=(who,name,text)=>bubbles.push({who,text});UI.updateStatusbar=()=>{};
+    let calls=[],settled=0,proposed={},verdict='confirmed';storyInk=()=>({});settleTrialInk=()=>{settled++};
+    callModel=async(_,opts)=>{const d=JSON.parse(opts.messages.at(-1).content);calls.push({d,system:opts.messages[0].content});
+      if(d.proposal)return JSON.stringify({...d.format,verdict});
+      return JSON.stringify({...d.format,...proposed,basis:d.words.slice(0,120)});
+    };
+    const sent=()=>T.say(words,it);
+  `);
+  const view='王爷请看，这只绣梅荷包是我近来做的。只是让您看看针脚，并非相赠，我还要把它收回去。至于私下往来，今日也不必另约。';
+  const gift='先前是只让王爷看看，现在我改了主意。这一只荷包就当是寻常礼物，愿意赠给您，我把它递给王爷，请您亲手收下。可我不想借此另约私会。';
+  run('globalThis.words='+JSON.stringify(view)+';proposed={decision:"show",say:"针脚细致，既是给我看，我便不收。",act:"他看了看。"}');
+  await run('sent()');
+  assert.equal(run('it.count'),3);
+  assert.equal(run('se.p.stage'),'friend');
+  run('globalThis.words='+JSON.stringify(gift)+';proposed={decision:"refuse",say:"多谢美意，恕我不收。",act:"他没有接过。"}');
+  await run('sent()');
+  assert.equal(run('it.count'),3);
+  assert.equal(run('se.p.boundary'),undefined);
+  run('proposed={decision:"give",say:"多谢，心意领了，不必另约。",act:"他从你手里接过这只荷包。"}');
+  await run('sent()');
+  assert.equal(run('it.count'),2);
+  assert.equal(run('se.p.stage'),'friend');
+  assert.equal(run('se.p.boundary'),undefined);
+  assert.equal(run('se.p.memories.at(-1).gift'),'give');
+  assert.equal(run('se.p.memories.at(-1).reply'),'他从你手里接过这只荷包。');
+  assert.equal(run('state.socialVisits?.length||0'),0);
+  assert.equal(run('calls.length'),6);
+  assert.equal(run('settled'),6);
+  assert.match(run('calls.at(-1).system'),/愿意送这件礼物，同时明确不愿另约/);
+  assert.match(run('calls.at(-1).system'),/不得改写台词或以 talk 掩盖实际交割/);
+});
+test('选物复核只可降为经独立确认的无交割原文；明确否决、错人及实交错误不得上屏或改账',async()=>{
+  for(const kind of ['safe','rejected','wrong-id','extra']){
+    const {run}=game();
+    run(`const se=open(),id=se.id;state.inventory.push({name:'绣梅荷包',count:3,crafted:true,kind:'礼物'});const it=state.inventory.at(-1);
+      const x={owner:state,turn:state.turn,epoch:runEpoch,session:se};sceneCtx={romance:x,who:id,lines:[]};phase='EVENT_CHOICE';
+      Game.chatBusy=()=>{};Game.scrollChatEnd=()=>{};Game.renderSceneOpts=()=>{phase='EVENT_CHOICE'};const bubbles=[];Game.bubble=(who,name,text)=>bubbles.push({who,text});UI.updateStatusbar=()=>{};
+      const mode=${JSON.stringify(kind)};let calls=0,settled=0;storyInk=()=>({});settleTrialInk=()=>{settled++};
+      const words='我改了主意，这只荷包今日就赠给王爷。我把它递给您，若您愿意，请收下。';
+      callModel=async(_,opts)=>{const d=JSON.parse(opts.messages.at(-1).content);calls++;
+        if(d.proposal)return JSON.stringify({...d.format,verdict:mode==='rejected'?'rejected':'talk',...(mode==='wrong-id'?{id:'错号'}:mode==='extra'?{other:'不合约定'}:{})});
+        return JSON.stringify({...d.format,decision:'give',basis:words,say:mode==='safe'?'多谢美意，今日不便收。':'我已收下。',act:mode==='safe'?'他没有伸手。':'他从你手中接过荷包。'});
+      };
+    `);
+    await run('T.say(words,it)');
+    assert.equal(run('it.count'),3,kind);
+    assert.equal(run('se.p.stage'),'known',kind);
+    assert.equal(run('state.keepsakeBook?.records.length||0'),0,kind);
+    assert.equal(run('state.romance.traces.length'),0,kind);
+    assert.equal(run('calls'),2,kind);
+    if(kind==='safe'){
+      assert.equal(run('se.p.memories.length'),1);
+      assert.equal(run('se.p.memories[0].gift'),'none');
+      assert.equal(run('se.p.memories[0].act'),'他没有伸手。');
+      assert.equal(run('se.p.memories[0].say'),'多谢美意，今日不便收。');
+      assert.equal(run('x.words'),'');
+      assert.equal(run('settled'),2);
+      assert.match(run('bubbles.at(-1).text'),/物件仍在行囊/);
+    }else{
+      assert.equal(run('se.p.memories.length'),0,kind);
+      assert.equal(run('sceneCtx.lines.length'),0,kind);
+      assert.equal(run('settled'),0,kind);
+      assert.equal(run('x.words'),run('words'),kind);
+    }
+  }
+});
 test('递信宫女本人亲历与玩家身份明确，封中原文不进入知情核对',()=>{
   const {run}=game();
   run('const id=linked();next();const m=privateMail(id,"未公开的信文");const t=K.next(state);const c=K.context(state,t);');

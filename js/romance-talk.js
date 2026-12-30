@@ -361,7 +361,7 @@ const RomanceTalk=(()=>{
       ctx.lines.push({who:'me',text:sent},{who:'npc',name:ctx.who,text:r.say,act:r.act});
       Game.bubble('me','',sent,Game.playerSegs(sent));
       Game.bubble('npc',ctx.who,'',[...(r.act?[{act:r.act}]:[]),{text:r.say}],[]);
-      const text=x.session?feedback(c,r):'你已说明原委，可在「布局 · 暗流账」回看。';
+      const text=x.session?(reply.safeTalk?'这次只记下对话，物件仍在行囊。':feedback(c,r)):'你已说明原委，可在「布局 · 暗流账」回看。';
       if(text)Game.bubble('sys','',text);
       if(!x.session)x.done=true;
       UI.updateStatusbar();
