@@ -15,8 +15,8 @@ UI.home=()=>{
   $('.homebg').style.backgroundImage='url("'+placeImage('home')+'")';
   $('#hsAllowance').hidden=!allowanceDue();
   $('#hsOut').disabled=!!courtDetained(s);
-  $('#hsCaller').hidden=!(s.caller&&!s.openingWoo?.done&&inCourt(s.caller)&&xunSerial(s.time)<=s.openingWoo.until);
-  $('#hsScroll').classList.toggle('has-news',LifeEndings.available(s).length>0);
+  $('#hsCaller').hidden=!pendingVisitor(s);
+  $('#hsScroll').toggleAttribute('data-scroll-unread',LifeEndings.available(s).some(id=>!UI.seenEndings?.has(id)));
   const dot=$('.festival-tab-dot');
   dot.hidden=!(feastPending(s)||hasBusiness(s)||kinNotice(s)||childNotices(s).length||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
   dot.style.display=dot.hidden?'none':'block';
@@ -31,13 +31,19 @@ function shiftView(n){
 }
 Object.assign(clicks,{
   allowance:()=>UI.run('allowance'),map:()=>to('map'),courtyard:()=>to('courtyard'),meal:()=>UI.openSheet('传膳'),
-  caller:()=>UI.run('caller'),rest:()=>UI.openSheet('歇下'),craft:()=>UI.openSheet('备料','craft'),study:()=>UI.openSheet('才艺修习'),
+  caller:()=>UI.openSheet('来客'),rest:()=>UI.openSheet('歇下'),craft:()=>UI.openSheet('备料','craft'),study:()=>UI.openSheet('才艺修习'),
   market:()=>UI.openSheet('采买'),exchange:()=>UI.openSheet('积分兑换'),endings:()=>UI.openSheet('绘卷'),dress:()=>Fitting.open(),
   left:()=>shiftView(-1),right:()=>shiftView(1),jump:()=>{
     const progress=room.scrollLeft/Math.max(1,room.scrollWidth-room.clientWidth);
     if(progress>=.8)RoomPan.resetView();else RoomPan.revealHotspot(progress<.30?'#hsOut':'#hsRest');
   }
 });
+panes['来客']=()=>{
+  const guest=pendingVisitor();
+  if(!guest)return empty('门外没有人在等。');
+  return speechHead(guest.id,guest.reason)+para('本旬可在住处相见。若不便待客，也可以回绝。','note')+
+    group(cmd('请进来','caller',['admit'],'',{cls:'ink-act accent'}),cmd('回话，今日不便','caller',['decline'],'',{close:true}));
+};
 panes['传膳']=()=>{
   const menu=mealMenu();
   return cap(menu.theme,'本旬余 '+mealLeft()+' 餐')+stack(menu.dishes.map((d,i)=>
@@ -56,6 +62,7 @@ function nightPlan(){
 }
 panes['歇下']=()=>{
   const s=state,reminders=[];
+  if(pendingVisitor(s))reminders.push(actorName(pendingVisitor(s).id)+'的来帖尚未答复，入夜便会撤回。');
   if(xunVitalityEnergyPenalty(s)>=40&&s.hospital.treated!==s.turn)reminders.push(restAdvice(s));
   for(const {text} of childNotices(s))reminders.push(text);
   if(allowanceDue())reminders.push('本月还未领份例');

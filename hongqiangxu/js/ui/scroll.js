@@ -11,7 +11,7 @@ const endClues={
   friends:'入宫满一年，有一起赴过约、走完一段往事的盟友，好感五十，信任十八。',
   steward:'入宫满两年，核齐六期簿册，亲手核清案卷或揭开伪证，且仍然执印。',
   artist:'入宫满一年半，学成四件功课，有两门才艺达到六十。',
-  age:'年过五旬，回顾这一生。'
+  age:'年满五十，回顾这一生。'
 };
 function chooseEnding(id){
   const r=LifeEndings.routes[id];
@@ -20,6 +20,8 @@ function chooseEnding(id){
 panes['绘卷']=(tab='今生')=>{
   const s=state,menu=sections('绘卷',['今生','归宿','成就','旧卷'],tab),all=LifeEndings.routes;
   const ready=LifeEndings.available(s),page=Archive.catalog();
+  UI.seenEndings=new Set(ready);
+  $('#hsScroll').removeAttribute('data-scroll-unread');
   if(tab==='归宿')return menu+
     para('达成后，可回住处自行决定何时落幕。若失了帝心，须先设法挽回。','note')+
     LifeEndings.voluntary.map(id=>entryRow(all[id].label,endClues[id],ready.includes(id)&&s.at==='home'&&!s.scene?()=>chooseEnding(id):null,

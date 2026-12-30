@@ -37,6 +37,7 @@ function beginVisit(id,requested='',visit='visit'){
     atPlace(meetingPlace(id,s));
     once('meet/'+id);spend(meetingCost(id));
   }
+  if(s.caller===id){s.openingWoo.done=true;delete s.caller;note('来帖的人已经与你见了面。')}
   unlockNpc(id);
   const record=s.visits[id]??={count:0};
   record.count++;record.last=s.turn;
@@ -298,7 +299,7 @@ commands.interact=(action,key,other)=>{
 };
 function callerAndAlly(s){
   if(s.openingWoo&&!s.openingWoo.done&&!s.caller&&xunSerial(s.time)<=s.openingWoo.until){
-    const ids=consorts().filter(id=>Math.abs(rankScoreOf(s.npcs[id].rank)-rankScoreOf(s.protagonist.rank))<4);
+    const ids=consorts().filter(id=>entitledVisitor(s,id)&&Math.abs(rankScoreOf(s.npcs[id].rank)-rankScoreOf(s.protagonist.rank))<4);
     if(ids.length){
       const id=s.caller=wlPick(ids);
       brief(actorName(id)+'递了帖子，想登门说句话。',id,'来客');
@@ -322,10 +323,3 @@ function callerAndAlly(s){
   }
 }
 hooks.turn.unshift(callerAndAlly);
-commands.caller=()=>{
-  const s=state,id=s.caller;
-  atPlace('home');
-  requireGame(id&&inCourt(id)&&!s.openingWoo.done&&xunSerial(s.time)<=s.openingWoo.until);
-  unlockNpc(id);s.openingWoo.done=true;delete s.caller;
-  present(Stories.get('caller'),'visit',id);scentAtHome(id);
-};

@@ -15,17 +15,18 @@ const within=(n,lo=0,hi=100)=>Math.max(lo,Math.min(hi,n));
 const owns=(o,k)=>o!=null&&typeof k==='string'&&Object.hasOwn(o,k);
 function bounded(n,limit){requireGame(Number.isSafeInteger(n)&&n>=0&&n<limit);return n}
 function entry(list,i){return list[bounded(i,list.length)]}
-function dice(){
-  let t=state.random=(state.random+0x6D2B79F5)>>>0;
+function dice(){return drawNumber(state)}
+function drawNumber(cursor){
+  let t=cursor.random=(cursor.random+0x6D2B79F5)>>>0;
   t=Math.imul(t^(t>>>15),t|1);
   t^=t+Math.imul(t^(t>>>7),t|61);
   return ((t^(t>>>14))>>>0)/4294967296;
 }
-function weighted(rows,weight=r=>r.weight){
+function weighted(rows,weight=r=>r.weight,random=dice){
   const a=rows.map(r=>Math.max(0,weight(r)));
   const sum=a.reduce((v,w)=>v+w,0);
   if(!sum)return null;
-  let threshold=dice()*sum;
+  let threshold=random()*sum;
   return rows.find((r,i)=>(threshold-=a[i])<0)||rows.at(-1);
 }
 function atPlace(...places){
@@ -291,11 +292,12 @@ function dispatch(command,args,expected=state?.rev){
   requireGame(Array.isArray(args)&&args.length<=7);
   requireGame(!!state.mini===(command==='settleMini'||command==='dropMini'),'请先结束这次练习。');
   requireGame(!!state.scene===sceneCommands.has(command),'请先看完眼前的事。');
+  const before=state.energy;
   state.receipts=[];acquiredThisTurn=[];
   commands[command](...args);
   syncPregRate(state.protagonist.attributes);
   numberGoods();
-  for(const fn of hooks.action)fn(state,command);
+  for(const fn of hooks.action)fn(state,command,before);
   state.rev++;
   invariant();
 }

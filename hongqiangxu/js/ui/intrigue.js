@@ -223,7 +223,7 @@ function homeNews(){
   const s=state,r=rankLadder(s),fest=festivalOf(s.time);
   return socialCalendar()+childNotices(s).map(({child:h,text})=>
     entryRow(h.name,text,()=>UI.openSheet('教养',h.id),'›',faceMark(h.name))).join('')+
-    (s.caller&&!s.openingWoo?.done&&inCourt(s.caller)&&xunSerial(s.time)<=s.openingWoo?.until?cmd('见'+actorName(s.caller),'caller'):'')+
+    (pendingVisitor(s)?openPane('来客 · '+actorName(pendingVisitor(s).id),'来客'):'')+
     (r.canPush?cap('本旬可晋位')+openPane('递交请封的折子','位份'):'')+
     (feastPending()?cap(fest.name,fest.scale)+cmd('入席','feast'):'')+
     (s.allowance?.shortfall?.status==='pending'?allowanceLine():'')+

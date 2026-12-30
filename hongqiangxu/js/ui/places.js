@@ -22,7 +22,7 @@ function choiceAt(place,key,args=[],label=key,hint=''){
   return placeButton(label,()=>UI.openSheet(key,...args),hint,'open-'+key);
 }
 function hasBusiness(s){
-  return currentViews(s).some(v=>!v.finish)||s.plans.some(p=>p.status==='draft'||p.status==='pending')||
+  return !!pendingVisitor(s)||currentViews(s).some(v=>!v.finish)||s.plans.some(p=>p.status==='draft'||p.status==='pending')||
     s.romance.traces.some(r=>r.status==='question')||s.intel.some(i=>!i.spent);
 }
 function exploration(at){

@@ -35,6 +35,7 @@ function eligible(def,s,actor){
   if(def.persona!=null&&s.emperorType!==def.persona||def.family!=null&&s.familyId!==def.family)return false;
   if(def.bond!=null&&affinity(actor,s)<def.bond||def.below!=null&&affinity(actor,s)>=def.below||
     def.trust!=null&&(n?.trust||0)<def.trust||def.heart!=null&&mlIntimacy(s)<def.heart)return false;
+  if(def.temper&&!(n?.motive?.[def.temper[0]]>=def.temper[1]))return false;
   if(def.minRank&&rankScoreOf(p.rank)<rankScoreOf(def.minRank))return false;
   if(def.flag&&!s.flags[def.flag]||def.unless&&s.flags[def.unless])return false;
   return !def.when||def.when(s,actor);

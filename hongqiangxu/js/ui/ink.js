@@ -262,7 +262,7 @@ const UI={
     }catch(e){messageError(e);return false}finally{this.busy=false}
   },
   settleStart(){
-    this.readingLog=[];this.closeSheet();closer();RoomPan.resetView();this.showGame();
+    this.readingLog=[];this.seenEndings=new Set();this.closeSheet();closer();RoomPan.resetView();this.showGame();
   },
   showGame(){
     this.updateHomebar();

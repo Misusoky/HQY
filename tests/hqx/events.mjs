@@ -5,7 +5,7 @@ import {example,sandbox} from './harness.mjs';
 const extra='Stories,Profiles,Yearbooks,annualConsortIntake,ART_SKILLS,SKILL_POOL,shownOptions,word,linesOf,present,eligible,Romance,CR_FAMILIES,OPENING_TRAITS,effects,FESTIVALS,byPlace';
 const labels={
   'city.temple':'寺观','city.eastMarket':'东市','city.westMarket':'西市','city.teahouse':'茶楼',
-  private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
+  door:'住处接帖',private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
   garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'墨妙斋',courtyard:'庭院',kitchen:'小厨房',home:'住处',
   palaceOffice:'内务府',liugong:'六宫',hospital:'太医院',eastMarket:'东市',westMarket:'西市',temple:'寺庙',teahouse:'茶楼',blackMarket:'黑市',family:'家中'
 };
@@ -27,6 +27,7 @@ function provenance(a,d){
     d.from&&'第'+d.from+'旬起',d.until!=null&&'至第'+d.until+'旬',d.months&&d.months.join('、')+'月',
     d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
     d.bond!=null&&'好感≥'+d.bond,d.trust!=null&&'信任≥'+d.trust,d.below!=null&&'好感＜'+d.below,d.heart!=null&&'知心≥'+d.heart,
+    d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
     d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),d.date&&'须有约',d.urgent&&'优先',
     real[d.id]||(d.id.startsWith('tip.')?'本案待核，未取证或标记':d.id.startsWith('old.')?'已经相识':'')];
   if(d.when)assert(r.at(-1),'缺剧情条件说明 '+d.id);
@@ -61,6 +62,10 @@ function fixture(a,d,mask=0){
     id=a.Yearbooks.has(key)?a.annualConsortIntake(s,a.Yearbooks.get(key)):a.consorts().find(k=>s.npcs[k].part===key);
   }
   if(s.npcs[id]){
+    if(d.temper){
+      id=a.consorts().find(k=>s.npcs[k].motive[d.temper[0]]>=d.temper[1]&&s.npcs[k].part!=='queen');
+      assert(id);
+    }
     s.npcs[id].trust=50;
     s.relationships[id].value=d.below!=null?d.below-2:60;
   }
@@ -112,6 +117,10 @@ function rows(a){
           }
           if(d.persona!=null){
             s.emperorType=(d.persona+1)%10;assert(!a.eligible(d,s,id));s.emperorType=d.persona;
+          }
+          if(d.temper){
+            const [key,threshold]=d.temper,t=s.npcs[id].motive,kept=t[key];
+            t[key]=threshold-1;assert(!a.eligible(d,s,id));t[key]=kept;
           }
           if(d.family!=null){
             s.familyId=(d.family+1)%6;assert(!a.eligible(d,s,id));s.familyId=d.family;
