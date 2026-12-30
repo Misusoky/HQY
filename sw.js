@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-523';
+const VERSION = 'hqy-524';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -29,7 +29,7 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=517',
-  './js/rules.js?v=521',
+  './js/rules.js?v=524',
   './js/family-origins.js?v=487',
   './js/outside-palace.js?v=515',
   './js/wardrobe.js?v=519',
@@ -99,7 +99,7 @@ const ASSETS = [
   './assets/scenes/heqin-first-meeting.webp',
   './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
-  ...Array.from({length:70},(_,i)=>i+1).filter(id=>id!==28&&id!==40).map(id=>'./assets/avatars/'+id+'.jpg')
+  ...Array.from({length:74},(_,i)=>i+1).filter(id=>id!==28&&id!==40).map(id=>'./assets/avatars/'+id+'.jpg')
 ];
 
 self.addEventListener('install', e => { e.waitUntil(self.skipWaiting()); });

@@ -966,6 +966,7 @@ test('六张专属像按个人键登记，缺图用本人姓氏，常规发像�
   for(const [actor,id] of Object.entries(expected)){
     run('globalThis.who="'+actor+'";globalThis.meta=AVATAR_META['+id+'];state.avatarMap??={};state.avatarMap[who]=AV(1)');
     assert.equal(run('meta.exclusive'),actor);
+    assert.equal(Boolean(run('meta.pending')),false,'六张正式专属头像均应可用');
     assert.equal(run('meta.sex'),'m');
     assert.equal(run('meta.cat'),id<71?'guard':'royalMan');
     assert.ok(run('meta.age[0]>=18&&meta.age[0]<=R.cast[who].age&&meta.age[1]>=R.cast[who].age'));
