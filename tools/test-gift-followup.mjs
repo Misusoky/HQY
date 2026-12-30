@@ -43,6 +43,7 @@ function fixture(){
       checks.push(data);
       const check=globalThis.itemDecision;
       if(data.order)return JSON.stringify({...data.order,quote:data.narrative,...check});
+      if(data.taskOrders)return JSON.stringify({taskClosures:check?.taskClosures||[]});
       if(check?.review)return JSON.stringify({dialogueFacts:[],taskUpdates:[],dialogueGifts:[],itemTransfers:[],...check.review});
       const selection=data.selections?.at(-1),it=data.items?.find(x=>x.id===selection?.id);
       const proof=check?.status==='withdrawn'?data.rows.findLast(r=>r.type==='player'):data.rows.at(-1);
@@ -248,7 +249,7 @@ test('收场可引用早段已说的话新建、更新、办结，不接受收�
     {op:'update',id:'T1',stage:'working',next:'去库里继续找团扇',actor:'npc',line:'L3'},
     {op:'accept',topic:'重配钥匙',scope:'ordinary',nonSilver:true,basis:'L1',line:'L4',wait:1},
     {op:'accept',topic:'换马车',scope:'ordinary',nonSilver:true,basis:'L1',line:'L5',wait:1}
-  ]}});
+  ],},taskClosures:[{id:'T2',stage:'done',line:'L2'},{id:'T1',stage:'working',line:'L3'}]});
   assert.equal(run("state.pending.some(x=>x.id==='done1')"),false);
   assert.equal(run("state.pending.find(x=>x.id==='update1').work.next"),'去库里继续找团扇');
   assert.equal(run("state.pending.some(x=>x.t==='重配钥匙')"),true);

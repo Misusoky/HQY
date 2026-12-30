@@ -10435,8 +10435,10 @@ function dialogueGiftStock(text,keepsake=false){
     return {name,mat:true,matKind:'绣',matTier:2,matTags:['布帛'],usable:false};
   if(name==='木片')return {name,mat:false,kind:'剧情',usable:false};
   if(name==='碎绢')return {name,mat:true,matKind:'绣',matTier:1,matTags:['布帛'],usable:false};
-  // 普通可采买之物；不凭对话复制作品、剧情钥匙、数值道具或稀有材料。
+  // 普通可采买、领用或馈赠之物；不凭对话复制作品、剧情钥匙、数值道具或稀有材料。
   if(CRAFT_RESTOCK_POOL.includes(name))return {name,mat:true,usable:false};
+  const material=CRAFT_MATERIALS[name];
+  if(material?.kind==='绣'&&material.tier===1)return {name,mat:true,matKind:material.kind,matTier:material.tier,matTags:material.tags.slice(),usable:false};
   const market=MARKET_FALLBACK.find(g=>g.name===name);
   const city=Object.values(CITY_MARKET_GOODS).flatMap(shop=>shop.stalls.flatMap(stall=>stall.goods)).find(g=>g[0]===name);
   if(city?.[3]==='mat'){
@@ -10448,6 +10450,8 @@ function dialogueGiftStock(text,keepsake=false){
     return {name,kind,usable:kind==='食物'||market?.usable===true,quality:market?.tier||(city[3]==='fine'?'精巧':'寻常'),
       ...(kind==='食物'?{tasteTags:normalizeFoodTasteTags(FOOD_TASTE_PRESET[name])}:{})};
   }
+  if(Object.hasOwn(FOOD_TASTE_PRESET,name))
+    return {name,kind:'食物',usable:true,quality:'寻常',tasteTags:FOOD_TASTE_PRESET[name].slice()};
   // 目录外小物须由复核明确分类，程序只检验名称格式、受保护的登记名与可用属性。
   if(keepsake===true&&/^[\u3400-\u9fff]{2,18}$/.test(name)&&!Object.hasOwn(SHOP_CATALOG,name)&&!Object.hasOwn(CRAFT_MATERIALS,name)&&
     !Object.values(RANK_GIFTS).some(g=>g.name===name)&&!['出宫腰牌','易容膏',HEQIN_SECRET_ITEM].includes(name)&&
@@ -10759,7 +10763,8 @@ function settleDialogueCourt(s,ctx,f,rows){
     return commitCourtCounsel(d,[{who:'npc',name:who,text:rows[i].text}],null,{witnessed:true,needReply:true});
   };
   if(f.kind==='counsel'){
-    if(!dialogueCounselReady(s,who)||!COURT_COUNSEL_KINDS.includes(f.action)||f.action==='请援'&&!rival)return '';
+    if(!dialogueCounselReady(s,who)||!COURT_COUNSEL_KINDS.includes(f.action)||
+       ['劝和','激将','请援'].includes(f.action)&&!rival)return '';
     if(c&&(c.kind!=='free'||c.closed!=null||c.inquest||!heard(f.action==='请援'?rival:who)||rival&&!heard(rival)))return '';
     return receipt(counsel(f.action));
   }
@@ -10862,7 +10867,7 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
     .map(x=>({item:x.name,count:x.count}));
   return roles;
 }
-const DIALOGUE_FACT_SCHEMA='dialogueFacts 数组逐件填写 npc:本人在册键、target:实际对象或主控 player、kind:silver/rank/office/matter/introduction/visit/faction/item/taste/display/life/charter/caseAid/court/courtTip/counsel/bond/handoff/secret/rapport/activity/rumor/teach、stage:proposed提议/promised承诺/working办理中/done已完成或生效/refused拒绝/withdrawn撤回/failed失败/returned实际退回。涉及同一原授权的多项按原顺序分别加 part，跨轮保持不变。按各类约定填写可用的阶段和证据。';
+const DIALOGUE_FACT_SCHEMA='dialogueFacts 数组逐件填写 npc:本人在册键、target:实际对象或主控 player、kind:silver/rank/office/matter/introduction/visit/faction/item/taste/display/life/charter/caseAid/court/courtTip/counsel/stance/bond/handoff/secret/rapport/activity/rumor/teach、stage:proposed提议/promised承诺/working办理中/done已完成或生效/refused拒绝/withdrawn撤回/failed失败/returned实际退回。涉及同一原授权的多项按原顺序分别加 part，跨轮保持不变。按各类约定填写可用的阶段和证据。';
 // 只在已有行号的实录复核中给出专门行动的证据格式。角色范围也取自这同一场实录。
 const DIALOGUE_DECISION_RULES='逐件连读发起、授权、条件、应答、履行与改口，以最后有效决定为准。同一目标跨轮沿用原单和先前明确的金额、物件及去向，不要求接手人复述。问价、提议、假设、玩笑、转述、条件未成、单方要求与已结旧事均不算承领或交付。区分否认旧事和另一次独立给付。接手后追问、迟疑或道谢不等于退还。';
 function dialogueRoleRules(roles){
@@ -10894,7 +10899,7 @@ function dialogueFactPrompt(s,ctx,review=false){
   return '\n【对白事实】'+(review?'核对已演全场，不补演。':'只报本轮新进展。')+DIALOGUE_DECISION_RULES+
     DIALOGUE_FACT_SCHEMA+'已生效加 effective:true。'+(review?'line 引本人行，basis 引玩家授权行。':'用 source:say/act/player、quote:本人完整原句或动作，basisQuote 引玩家实际授权。')+
     (!review&&(servingHere(who,s)||palaceStaffInfo(s,who))?'宫人受合礼赏赐本属常情，通常欣然领受、谢赏。按实际身份、差事、性情和处境判断，禁令、仇怨或违规请托可能使人拒绝。收礼与应承差事分开演。':'')+
-    '实物交接填 itemTransfers，sender 交出人、recipient 接手人、item 原物名、count 件数、gift 是否赠礼。status 用 offered 提议、handed 递出待答、accepted 收妥、refused 拒收、withdrawn 撤回。展示、借看不转手，不代对方表态。'+
+    '实物交接填 itemTransfers，sender 交出人、recipient 接手人、item 原物名、count 件数、gift 是否赠礼。status 用 offered 提议、handed 递出待答、accepted 收妥、refused 拒收、withdrawn 撤回。展示、借看不转手，不代对方表态。NPC 无独立实物账时只能赠一件寻常物；食物或常用绣料可从下列登记原名选，有实存则按实存原名与数量。未确定入账不能说已经收好。寻常吃食：'+Object.keys(FOOD_TASTE_PRESET).join('、')+'；常用绣料：'+Object.entries(CRAFT_MATERIALS).filter(([,m])=>m.kind==='绣'&&m.tier===1).map(([name])=>name).join('、')+'。'+
     '银钱不作实物、礼约或普通待办。玩家用 player，现银'+dialogueSilverBalance(s,'player')+'两为私账。主控出银逐笔填 payments，amount 按最终实际数以两计至多两位小数，target 为受益人，gift 区分赏赠与办事。status 用 paid 本人实收、held 经手人已持款代递（另填 carrier 和复命 wait 旬数）、pending 尚未交、refused 拒收或 withdrawn 撤回。仅另行实付加 fresh:true。受款后另作打算不算代递。来款或原银实退用 dialogueFacts.silver，填 payer、target、amount、handed:true。在途进展引原 deliveryId。'+
     '尚无交割的决定用 matter。差事用 taskUpdates，迁令用 residenceMove。缺钱、缺物、越权照实说明，不替专门流程宣告结果，不以 statePatch、changes 或记忆重复结算。'+
     (roles?.rank?'帝亲定且有资格，正式下旨才报 rank 的 done、decreed:true 与位号，不能凭许诺晋降。御前引荐只限 introductions，须帝明确应允。':'')+
@@ -10911,7 +10916,7 @@ function recentDialogueReceipts(rows,turn){
   if(!Array.isArray(rows))return [];
   const valid=rows.filter(r=>r&&typeof r.npc==='string'&&typeof r.text==='string'&&Number.isInteger(r.turn)&&r.turn<=turn);
   // 一般近况可以滚动，仍可按原交割退回的凭据必须保留到核销。
-  return valid.filter((r,i)=>r.turn===turn||i>=valid.length-60||r.kind==='bond'&&turn-r.turn<3||dialogueReturnable(r));
+  return valid.filter((r,i)=>r.turn===turn||i>=valid.length-60||r.kind==='bond'&&turn-r.turn<3||r.kind==='stance'&&turn-r.turn<=12||dialogueReturnable(r));
 }
 function dialogueReturnable(r){
   if(r.stage!=='done'||r.payer!=='player'||!r.transferId||r.returned)return false;
@@ -11696,6 +11701,18 @@ function settleDialogueRoles(s,p,ctx,rows){
     }else if(f.kind==='bond'){
       const text=settleBondTalk(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
+    }else if(f.kind==='stance'){
+      const i=dialogueIndex(f.line),j=dialogueIndex(f.basis),k=dialogueIndex(f.offerLine);
+      if(f.action!=='decline'||f.stage!=='refused'||k<0||k>=j||j>=i||
+         !dialogueWitnessFor(rows[k])||canonicalSceneWho(rows[k].who)!==f.npc||
+         !dialoguePlayerLine(rows,f.basis,f.npc)||!dialogueWitnessFor(rows[i])||canonicalSceneWho(rows[i].who)!==f.npc||
+         (ctx.stanceDecisions||[]).some(d=>d.npc===f.npc&&d.basis===j))continue;
+      (ctx.stanceDecisions??=[]).push({npc:f.npc,basis:j});
+      const subject=rows[k].text.slice(0,180),decision=rows[j].text.slice(0,180);
+      const actorName=PalaceBonds.identity(s,f.npc);
+      if((s.dialogueReceipts||[]).some(r=>r.kind==='stance'&&r.npc===f.npc&&r.actorName===actorName&&r.turn===s.turn&&r.subject===subject&&r.decision===decision))continue;
+      events.push({op:'receipt',text:dialogueReceipt(s,{kind:'stance',npc:f.npc,actorName,stage:'refused',subject,decision},
+        '已向'+npcLifeName(f.npc,s)+'表明不参与这次争端。')});
     }else if(['court','courtTip','counsel'].includes(f.kind)){
       const text=settleDialogueCourt(s,ctx,f,rows);
       if(text)events.push({op:'receipt',text});
@@ -11986,7 +12003,8 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
     if(v.op==='add'&&v.id!=null&&v.id!==''){dialogueTrace('task-unexpected-id',{existing:refs.has(v.id)});continue;}
     if(existing&&dialogueTaskManaged(existing)&&!existing.dialogueGift){dialogueTrace('task-managed');continue;}
     const npc=existing?.dialogueTask?.npc||existing?.dialogueGift?.npc||existing?.allyVisit||
-      canonicalSceneWho(existing?.work?.who)||canonicalSceneWho(v.npc);
+      canonicalSceneWho(existing?.work?.who)||canonicalSceneWho(v.npc)||
+      (v.orderVerified===true&&rows[dialogueIndex(v.line)]?.type==='player'?canonicalSceneWho(rows[dialogueIndex(v.line)]?.listener):'');
     const proposed=clean(v.topic,48),step=clean(v.next,90);
     const invitation=existing?.dialogueTask?.kind===FACTION_INVITATION_REPLY||
       v.op==='add'&&v.kind===FACTION_INVITATION_REPLY;
@@ -12017,7 +12035,9 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       v.result==='failed'&&v.source==='player'&&v.effective===true;
     const playerCloses=cancel||decline;
     const postpone=v.op==='update'&&v.stage==='rescheduled';
-    if((cancel&&!cancelGive||postpone)&&(!duty||postpone&&duty.actor!=='npc'||duty.effect||dialogueTaskManaged(existing)||!dialogueActorAvailable(s,npc))){dialogueTrace('task-restricted');continue;}
+    const legacyCancel=cancel&&v.orderVerified===true&&!!existing&&loosePending(existing,s)&&!pendingDeliveryOf(existing)&&!!ctx&&
+      (ctx.errands?.includes(existing)||ctx.taskRefKeys?.includes(pendingKey(existing)));
+    if((cancel&&!cancelGive||postpone)&&(!duty&&!legacyCancel||postpone&&duty?.actor!=='npc'||duty?.effect||dialogueTaskManaged(existing)||!dialogueActorAvailable(s,npc))){dialogueTrace('task-restricted');continue;}
     const evidence=rows[dialogueIndex(v.line)];
     if(existing&&ctx&&dialogueIndex(v.line)<=(ctx.taskLastLine?.[pendingKey(existing)]??-1)){dialogueTrace('task-stale');continue;}
     const proof=evidence&&dialogueTaskProof(v,[evidence],1,decline);
@@ -12041,7 +12061,7 @@ function settleDialogueTasks(s,p,entries,rows,ctx=null,{storyOnly=false,fullRevi
       }
     }
     if(v.op!=='add'&&proof.who&&npc&&proof.who!==npc){dialogueTrace('task-reporter');continue;}
-    if(existing&&!duty&&!existing.dialogueGift&&(!proof.who||!dialogueActorAvailable(s,npc))){
+    if(existing&&!duty&&!existing.dialogueGift&&!legacyCancel&&(v.orderVerified!==true||!proof.who||!dialogueActorAvailable(s,npc))){
       dialogueTrace('task-owner');continue;
     }
     if(invitation&&v.op!=='done'&&proof.type!=='player'){dialogueTrace('task-invitation');continue;}
@@ -14001,9 +14021,12 @@ function npcLifeMeeting(id,recall=null){
 }
 function npcDisclosureBrief(id,recall=null){
   const ledger=state.npcs?.[id]?.activityByXun;
+  const refusals=(state.dialogueReceipts||[]).filter(r=>r.kind==='stance'&&r.npc===id&&r.actorName===PalaceBonds.identity(state,id)&&state.turn-r.turn<=12).slice(-3);
   const known=Object.entries(ledger||{}).sort(([a],[b])=>Number(b)-Number(a)).slice(0,3)
     .flatMap(([,rows])=>Array.isArray(rows)?rows.filter(x=>x?.source==='亲见'&&!x.storyKey&&(!recall||recall.keep(x))).map(x=>x.text):[]).slice(0,3);
   return (known.length?`\n【已听过的近况】${known.join('；')}。除非玩家追问，不要再当作新消息重讲。`:'')+
+    (refusals.length?'\n【玩家已当面作答】'+JSON.stringify(refusals.map(r=>({旬:r.turn,所问:r.subject,答复:r.decision})))+
+      '。本人已听到拒绝，不重启同一站队询问；有真正新事由才可另行相见，不能自行替玩家改口、调停或许诺。':'')+
     '\n只在本人亲口说出具体见闻时按近况入册规则写 scene.npcActivity。';
 }
 function npcLifeObservation(n){
@@ -16572,7 +16595,7 @@ function consortVisitReason(id){ // 来访由头：交情不到相熟的人，�
   if(tier.key==='close'||tier.key==='ally')return {kind:'friend',text:'交情到了，来看看你',weight:1};
   if(tier.key==='familiar')return {kind:'familiar',text:'相熟了，顺路来坐坐',weight:0.85};
   if(consult)return {kind:'business',text:'她有事要与你商量',weight:0.9};
-  if(tier.key==='new')return {kind:'errand',text:tier.meets===0?'初次来认认门，向你问好':'提了些时令东西来认认门',weight:0.55}; // 初识只送东西、闲话，不托事
+  if(tier.key==='new')return {kind:'errand',text:tier.meets===0?'初次来认认门，向你问好':'先前见过，这次来问候近况',weight:0.55}; // 初识只送东西、闲话，不托事
   return null;
 }
 function visitorBrief(v){
@@ -16583,7 +16606,7 @@ function visitorBrief(v){
       (party?'只谈她自己所在的'+party.name+'和她能做的事。':'她不能代未加入的派系许诺。')+
       '能婉拒、追问或另议。来意不算结盟，不替你答应或站队。';
   }
-  if(v.reasonKind==='errand')return courtesy+'只来认门问候。若提了时令物，须看你收不收，不先托事或打听底细。';
+  if(v.reasonKind==='errand')return courtesy+(relTier(v.id).meets===0?'只来认门问候。':'从前见过，不再认门，按此刻情景问候。')+'如确要送时令物，选能交付的一件，须等你答复，不先托事或打听底细。';
   if(['friend','familiar'].includes(v.reasonKind))
     return courtesy+'想与你坐坐本身就是来意。可以安静闲聊，不硬添请托、试探或近况汇报。';
   return courtesy+'就这件事开口，依自己所知与立场说到合适的分寸，停在你能回应之处。';
@@ -20055,6 +20078,7 @@ const CRAFT_MATERIALS={
   '翠羽绦':{kind:'绣',tier:2,tags:[]},
   '霁蓝绒线':{kind:'绣',tier:1,tags:[]},
   '细绫':{kind:'绣',tier:1,tags:[]},
+  '素纱':{kind:'绣',tier:1,tags:['布帛']},
   '软罗':{kind:'绣',tier:2,tags:[]},
   '绢纱':{kind:'绣',tier:1,tags:[]},
   '藕色缎':{kind:'绣',tier:1,tags:[]},
@@ -21867,7 +21891,8 @@ const FOOD_TASTE_ALIASES={
 const FOOD_TASTE_PRESET={
   桂花糕:['甜口'],松子酥:['酥脆'],莲子羹:['清淡'],山药糕:['清淡'],蜂蜜饮:['甜口'],杏仁酪:['清淡'],
   梅子汤:['酸甜'],栗子糕:['甜口'],芝麻糊:['甜口'],豆沙酥:['酥脆','甜口'],桂圆羹:['甜口'],茶汤:['茶香'],
-  豆豉蒸豆腐:['咸鲜'],玫瑰酥:['酥脆','甜口'],桂花糖藕:['甜口'],枣泥糕:['甜口'],莲叶饭团:['咸鲜','清淡']
+  豆豉蒸豆腐:['咸鲜'],玫瑰酥:['酥脆','甜口'],桂花糖藕:['甜口'],枣泥糕:['甜口'],莲叶饭团:['咸鲜','清淡'],
+  蜜饯:['酸甜'],梅子:['酸甜'],腌梅子:['酸甜'],果脯:['甜口'],糖渍果子:['甜口'],蜜枣:['甜口'],炒栗子:['甜口']
 };
 const OLD_NPC_STYLE={清雅简素:'素净',疏朗留白:'疏朗',浓丽繁密:'华贵',端正对称:'端正',朴拙古意:'古朴',轻巧灵动:'灵动',温润柔和:'温润',明快利落:'明快'};
 const NPC_TASTE_LABEL={food:'口味',color:'颜色',style:'风格'};

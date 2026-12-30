@@ -5965,7 +5965,7 @@ const Game={
     const journal=beginNpcJournal();
     const title=$('#restTitle');if(title)title.textContent='歇下一旬';
     const body=$('#restBody');
-    const appointments=typeof SocialVisits!=='undefined'?SocialVisits.pending(state).filter(r=>r.status==='booked'):[];
+    const appointments=typeof SocialVisits!=='undefined'?SocialVisits.pending(state).filter(r=>r.status==='booked'&&r.openingFailed!==true):[];
     const reminder=appointments.length?'<div class="sheet-note">尚有约未赴：'+appointments.map(r=>esc(dispName(r.who))).join('、')+'。歇下会失约。</div>':'';
     const privateNotice=typeof RomanceTalk!=='undefined'?RomanceTalk.restNotice():'';
     if(body)body.innerHTML=UI.responseHtml(true)+reminder+privateNotice+xunSummaryHtml()+(journal?
@@ -6108,6 +6108,7 @@ const Game={
     const settle=p=>settleAtXun(()=>{
       p=guardExitedStory(p,state);
       if(p._exitBlocked&&(opts?.arrival||!opts?._xunPop)&&!adj.fest){
+        if(opts?.socialAppointment)SocialVisits.markOpeningFailure(opts.socialAppointment);
         phase='FOCUS_SELECT';UI.hideBusy();
         UI.errCard('这次相遇涉及已离场的人，未消耗物件或精力，可重试。');
         return false;
@@ -6193,6 +6194,7 @@ const Game={
       }
       if(opts?.socialAppointment){
         if(p._exitBlocked||p.scene?.state!=='ongoing'||this._gardenMeetMissed(p,opts.whoHint)||!SocialVisits.commit(opts.socialAppointment)){
+          SocialVisits.markOpeningFailure(opts.socialAppointment);
           UI.hideBusy();this.handleCallErr(new Error('尚未铺排好相见的场景，请重试'));return false;
         }
         if(p.statePatch)for(const k of Object.keys(p.statePatch))if(k==='inventory'||k.startsWith('inventory.'))delete p.statePatch[k];
@@ -6401,6 +6403,7 @@ const Game={
         if(inkAction&&!p._exitBlocked&&!p.pendingOutcome?.unresolved)void settleTrialInk(inkAction,raw);
       }).catch(e=>{
         if(e.name==='AbortError'||!live()||lastRequest!==request)return;
+        if(opts?.socialAppointment)SocialVisits.markOpeningFailure(opts.socialAppointment);
         UI.hideBusy();this.handleCallErr(e);
       }).finally(()=>{request.busy=false});
     }};
@@ -6506,7 +6509,7 @@ const Game={
     el.classList.toggle('chamber-night',night?.phase==='together');
     const heading=$('#chatTitle');
     if(heading)heading.textContent=String(where||'').trim()||'剧情对话';
-    let file=night?.visit?DECOR_ROOMS.find(r=>r.id===state.decor?.current)?.file||DECOR_ROOMS[0].file:this.placeBgOf(where);
+    let file=night?.visit?(RoomPan.imageFor(state.decor?.current)||RoomPan.imageFor('suju')):this.placeBgOf(where);
     if(!file&&this._place!=='liugong')file=PLACES[this._place]?.bg; // 人在某处场景页：沿用该处（六宫是宫道，不算场地）
     if(!file){ // 没写去处：与妃嫔相见按她的宫室，与皇嗣相见按子女房
       const who=sceneCtx&&sceneCtx.who;

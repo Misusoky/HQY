@@ -1577,23 +1577,15 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
 .home-pan::-webkit-scrollbar{display:none}
 .home-pan:focus-visible{outline:2px solid #ad9065;outline-offset:-2px}
 .home-room-canvas{position:relative;flex:0 0 100%;height:100%}
-.home-pan[data-room-ready] .home-room-canvas{flex-basis:max(180%,calc(var(--home-picture-ratio,1) * 100dvh))}
+.home-pan[data-room-ready] .home-room-canvas{flex-basis:max(100%,calc(var(--home-picture-ratio,1.777778) * 100dvh))}
 .home-pan[data-room-ready] .homebg{visibility:hidden}
 .home-panorama-art{
   position:absolute;inset:0;visibility:hidden;
-  background:transparent left bottom/cover no-repeat;
+  background:transparent left bottom/auto 100% no-repeat;
 }
 .home-pan[data-room-ready] .home-panorama-art{visibility:visible}
-.home-room-plant{position:absolute;height:auto;pointer-events:none;filter:brightness(.93) saturate(.89)}
-.home-room-plant[hidden]{display:none}
-.home-panorama-art[data-plant-ground-shadow]::before{
-  content:"";position:absolute;pointer-events:none;
-  left:var(--plant-ground-x);top:var(--plant-ground-y);width:var(--plant-ground-width);height:var(--plant-ground-width);
-  transform:translate(-50%,-50%) scaleY(.23);
-  background:radial-gradient(ellipse,#36261887 5%,#46342645 46%,transparent 72%);
-}
 /* 牌签留在画幅左上角，不拦手势。横景的物件位置仍由 RoomPan 投影。 */
-.home-panorama-art,.home-pan .homebg,.place-bg{filter:saturate(.80)}
+.home-pan .homebg,.place-bg{filter:saturate(.80)}
 .home-panorama-art::after{
   content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,#36262289,#2c1d1a55 10%,transparent 24% 76%,#30222269);
@@ -1763,7 +1755,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .decorgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:2px 0 12px}
 .decorcard{position:relative;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);padding:6px 6px 8px;text-align:left;overflow:hidden}
 .decorcard:hover{border-color:var(--gold)}
-.decorcard .dc-thumb{display:block;width:100%;aspect-ratio:3/4;border-radius:2px;background:center 35%/cover no-repeat var(--paper-deep)}
+.decorcard .dc-thumb{display:block;width:100%;aspect-ratio:16/9;border-radius:2px;background:center/contain no-repeat var(--paper-deep)}
 .decorcard .dc-name{display:block;margin-top:7px;font-size:15px;letter-spacing:.12em}
 .decorcard .dc-state{display:block;margin-top:1px;font-size:11px;color:var(--ink-soft);font-family:var(--sans);letter-spacing:.04em}
 .decorcard .dc-beta{display:block;margin-top:1px;font-size:10px;color:var(--emphasis);font-family:var(--sans);letter-spacing:.14em}
@@ -2631,7 +2623,6 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 }
 /* 横放时保留可点的绢签，收起会压住下一行的垂饰。长景与物件仍按同一尺寸投影。 */
 @media(max-height:540px){
-  .home-pan[data-room-ready] .home-room-canvas{flex-basis:max(156%,calc(var(--home-picture-ratio,1) * 100dvh))}
   .home-banner,.hs>i{display:none}
   #hotspots>.hs{min-height:40px}
   #hotspots #hsOut>span{height:56px;font-size:18px}

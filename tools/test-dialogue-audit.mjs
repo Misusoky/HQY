@@ -239,11 +239,13 @@ test('多件委托在同一答复逐项立单，原编号改期、拒绝、重�
   assert.equal(f.s.pending[1].dialogueTask.target,'皇帝');
   const reschedule={op:'reschedule',id:'T2',basis:'L3',confirmLine:'L4',wait:4};
   const withdraw={op:'done',id:'T1',line:'L3',stage:'withdrawn'};
-  await f.audit(pair(),{taskUpdates:[reschedule,withdraw,{...duty,fresh:true,topic:'换说法'}]});
+  await f.audit(pair(),{taskUpdates:[reschedule,withdraw,{...duty,fresh:true,topic:'换说法'}]},
+    {more:[{taskClosures:[{id:'T2',stage:'rescheduled',line:'L4'},{id:'T1',stage:'withdrawn',line:'L3'}]}]});
   assert.equal(f.s.pending.length,2);
   assert.deepEqual(list(f.s.pending.map(x=>x.work.due)),[8,7]);
   assert.equal(f.s.dialogueTaskClosed[0].stage,'withdrawn');
-  await f.audit([say('丁')],{taskUpdates:[{id:'T3',op:'done',stage:'refused',line:'L5'}]});
+  await f.audit([say('丁')],{taskUpdates:[{id:'T3',op:'done',stage:'refused',line:'L5'}]},
+    {more:[{taskClosures:[{id:'T3',stage:'refused',line:'L5'}]}]});
   assert.equal(f.s.pending.length,1);
   assert.equal(f.s.pending[0].dialogueTask.origin.part,2);
   assert.equal(f.s.dialogueTaskClosed[1].stage,'refused');
@@ -632,10 +634,12 @@ test('劝说沿用原开放条件和分量，改口撤下前次尚未生效的�
   await f.audit(pair(),{dialogueFacts:[appeal]});
   assert.equal(f.s.npcLife.counsels,undefined);
   f.run("location.hostname='dev.hongqiangyin-preview.pages.dev'");
-  await f.audit(pair(),{dialogueFacts:[{...appeal,basis:'L3',line:'L4'}]});
+  await f.audit(pair(),{dialogueFacts:[{...appeal,basis:'L3',line:'L4'}]},
+    {more:[{counselActions:[{ref:'C1',kind:'counsel',action:'劝和',stage:'done',basis:'L3',line:'L4',valid:true}]}]});
   assert.equal(f.s.npcLife.counsels.length,1);
   assert.equal(f.s.npcs.方嫔.lifeArc.ties.沈美人,8);
-  await f.audit(pair(),{dialogueFacts:[{...appeal,action:'激将',basis:'L5',line:'L6'}]});
+  await f.audit(pair(),{dialogueFacts:[{...appeal,action:'激将',basis:'L5',line:'L6'}]},
+    {more:[{counselActions:[{ref:'C1',kind:'counsel',action:'激将',stage:'done',basis:'L5',line:'L6',valid:true}]}]});
   assert.equal(f.s.npcLife.counsels[0].superseded,true);
   assert.equal(f.s.npcs.方嫔.lifeArc.ties.沈美人,-8);
   assert.equal(f.s.npcs.沈美人.memories,undefined);
@@ -2325,4 +2329,46 @@ test('普通拜访真实提示词携带中文、直答、当前时地与双方�
   assert.match(prompt,/"time":/);
   assert.match(prompt,/"callMe":/);
   assert.match(prompt,/"protagonistRank":/);
+});
+
+test('公开试玩回归：旧医嘱撤销不能更新请安原单，旧单按实录之后独立核对',async()=>{
+  const f=fixture('抱琴');
+  f.s.pending=[{t:'向主位请安',touch:1,work:{due:3,note:'已经入殿回话',next:'缺物回正殿'}},
+    {t:'孕中调养：红参炖鸡汤',touch:1,createdTurn:1,note:'每日一盅',next:'吩咐宫女备汤'}];
+  f.run('sceneCtx.taskRefKeys=state.pending.map(pendingKey)');
+  const first=f.run('dialogueTaskEntries(state,sceneCtx).find(x=>x.row===state.pending[0]).ref');
+  const second=f.run('dialogueTaskEntries(state,sceneCtx).find(x=>x.row===state.pending[1]).ref');
+  const bad={op:'update',id:first,stage:'working',line:'L2',actor:'player',scope:'ordinary',next:'向正殿说明撤汤'};
+  const good={op:'done',id:second,stage:'withdrawn',line:'L1',effective:true,npc:'抱琴'};
+  await f.audit([player('红参鸡汤不必再炖，将这份医嘱撤下来。','抱琴'),say('奴婢明白，不再备汤。','抱琴')],
+    {taskUpdates:[bad,good]},{more:[{taskClosures:[{id:first,stage:'unchanged'},{id:second,stage:'withdrawn',line:'L1'}]}]});
+  assert.deepEqual(list(f.s.pending.map(r=>r.t)),['向主位请安']);
+  assert.equal(f.s.pending[0].work.note,'已经入殿回话');
+  assert.equal(f.s.dialogueTaskClosed.at(-1).stage,'withdrawn');
+});
+test('公开试玩回归：拒绝参入不等于调停；记录本人决定供以后相见，不变更关系或另立答复单',async()=>{
+  const f=fixture();
+  f.run("location.hostname='dev.hongqiangyin-preview.pages.dev'");
+  const falseCounsel={kind:'counsel',action:'劝和',rival:'沈美人',stage:'done',effective:true,basis:'L2',line:'L3'};
+  const boundary={kind:'stance',action:'decline',stage:'refused',effective:true,offerLine:'L1',basis:'L2',line:'L3'};
+  await f.audit([say('你到底站在哪一边？'),player('我刚生产，只想照料孩子，无意选边。此事到此为止，不要再问。'),say('既如此，我便不再多言。')],
+    {dialogueFacts:[falseCounsel,boundary]},
+    {more:[{counselActions:[{ref:'C1',kind:'counsel',action:'劝和',stage:'done',basis:'L2',line:'L3',valid:false},
+      {...boundary,ref:'C2',valid:true}]}]});
+  assert.equal(f.s.npcLife.counsels,undefined);
+  assert.equal(f.s.pending.length,0);
+  assert.equal(f.s.dialogueReceipts.filter(r=>r.kind==='stance').length,1);
+  f.run('reload();state.turn++');
+  assert.match(f.run("npcDisclosureBrief('方嫔')"),/无意选边/);
+});
+test('公开试玩回归：常见蜜饯、梅子、素纱有实际物品，收下不丢件或重复给付',async()=>{
+  const f=fixture();
+  await f.audit([say('这盒蜜饯和这份素纱是送给你的。'),player('我收下了，多谢。')],
+    {itemTransfers:['蜜饯','素纱'].map((item,i)=>({...incoming,item,part:i+1}))});
+  assert.deepEqual(list(f.s.inventory.map(x=>[x.name,x.count])),[['蜜饯',1],['素纱',1]]);
+  await f.audit([],{itemTransfers:['蜜饯','素纱'].map((item,i)=>({...incoming,item,part:i+1}))},{end:true});
+  assert.equal(f.s.inventory.length,2);
+  f.run('reload();state.turn++');
+  await f.audit([say('这些腌梅子也请收下。'),player('谢了，我收下了。')],{itemTransfers:[{...incoming,item:'腌梅子'}]});
+  assert.equal(f.s.inventory.find(x=>x.name==='腌梅子').count,1);
 });

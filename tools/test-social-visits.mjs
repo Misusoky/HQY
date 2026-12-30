@@ -222,3 +222,22 @@ test('同名物件不吃到物证、陈设或信物，召见与原帖不能混�
   assert.equal(r("state.inventory.slice(0,4).map(x=>x.count).join()"),'2,2,2,1');
   assert.equal(r("SocialVisits.commit(account)"),false);
 });
+
+test('公开试玩回归：真正的赴约生成失败保留重试，读档后不计爽约，成功只兑现一次',()=>{
+  const run=fixture();run("Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);SocialVisits.attend(book().id)");
+  assert.equal(run("SocialVisits.markOpeningFailure(calls[0][3].socialAppointment)"),true);
+  assert.equal(run('book().status'),'booked');
+  assert.match(run('SocialVisits.details(book())'),/不计失约/);
+  run('state=JSON.parse(JSON.stringify(state));SocialVisits.normalize(state)');
+  assert.equal(run('book().openingFailed'),true);
+  run('SocialVisits.expire(state)');
+  assert.equal(run('state.socialVisits[0].status'),'cancelled');
+  assert.equal(run("relNumOf('冯常在')"),65);
+  assert.equal(run('state.inventory[0].count'),2);
+  const retry=fixture();retry("Game.inviteNpc('冯常在','home');SocialVisits.toggleFood(book().id,0);SocialVisits.attend(book().id);SocialVisits.markOpeningFailure(calls[0][3].socialAppointment);SocialVisits.attend(book().id)");
+  assert.equal(retry('SocialVisits.commit(calls[1][3].socialAppointment)'),true);
+  assert.equal(retry('state.socialVisits[0].openingFailed'),undefined);
+  assert.equal(retry('state.socialVisits[0].status'),'attended');
+  assert.equal(retry('state.inventory[0].count'),1);
+  assert.equal(retry('SocialVisits.commit(calls[1][3].socialAppointment)'),false);
+});

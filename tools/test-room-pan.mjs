@@ -28,45 +28,59 @@ test('移动保留中间停留位置，键盘平移只在边界截断',()=>{
   assert.equal(offset(0,180,0),0);
 });
 
-test('歇下一旬锚到长景右半，滑到尽头仍可点床榻',()=>{
+test('歇下一旬锚到长景右端的床榻，滑到尽头仍留有完整点击范围',()=>{
   const project=run('RoomPan.projectBed');
-  for(const k of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
-    for(const [canvas,w,h] of [[844,390,844],[576,320,568],[1000,320,1000]]){
-      const {x,y}=project(k,canvas,w,h);
-      assert.ok(x>w&&x-(canvas-w)>=56&&x<canvas-55);
-      assert.ok(y>h*.55&&y<h*.76);
-    }
+  const rooms=['suju','qingling','zixiao','xuanlu','zhuwei','bisha'];
+  for(const room of rooms)for(const [view,h] of [[390,844],[320,568],[420,390],[500,960]]){
+    const w=h*16/9,{x,y}=project(room,w,view,h);
+    assert.ok(x>w-view+55&&x<=w-56);
+    assert.ok(y>h*.60&&y<h*.68);
   }
 });
 
-test('布局、琴案、食盒和床榻各有长景内的位置，右侧无箭头按钮',()=>{
+test('六款共用真实画面坐标，左书桌与梳妆，中央出门与食盒，右琴案花枝与床榻',()=>{
   const project=run('RoomPan.projectProp');
+  const w=1504,h=846,view=390;
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
-    const spots=['hsIntrigue','hsSkills','hsMeal','hsRest'].map(id=>project(room,id,900,390,844,1.11));
-    assert.ok(spots[0].x<390);
-    assert.ok(spots[1].x>spots[0].x&&spots[3].x>spots[1].x);
-    // 新长景的琴案和食盒同处右手边，食盒在琴案前方，床榻在更右侧。
-    assert.ok(spots[2].x>=900*.47&&spots[2].x<=900*.57);
-    assert.ok(spots[2].x>spots[0].x&&spots[2].x<spots[3].x);
-    assert.ok(spots[2].y>spots[1].y+100);
-    if(room==='xuanlu')assert.ok(!source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')"))); // 换房时按需下载
+    const p=id=>project(room,id,w,view,h);
+    const rect=(id,x0,y0,x1,y1)=>{
+      const q=p(id);assert.ok(q.x/w>=x0&&q.x/w<=x1&&q.y/h>=y0&&q.y/h<=y1,room+' '+id);
+    };
+    rect('hsDressing',.06,.40,.22,.63);
+    rect('hsIntrigue',.05,.73,.36,.91);
+    rect('hsCraft',.05,.73,.36,.91);
+    rect('hsAllowance',.03,.57,.22,.75);
+    rect('hsOut',.37,.26,.47,.59);
+    rect('hsCourtyard',.37,.56,.47,.68);
+    rect('hsMeal',.46,.68,.55,.96);
+    rect('hsSkills',.53,.61,.73,.76);
+    rect('hsScroll',.74,.64,.83,.75);
+    rect('hsRest',.84,.45,.98,.83);
+    assert.ok(p('hsCraft').x>p('hsIntrigue').x);
+    assert.ok(p('hsMeal').y>p('hsSkills').y+75);
+    if(room==='xuanlu')assert.ok(!source("sw.js").toString().includes(run("RoomPan.imageFor('xuanlu')")));
   }
   const html=source('index.html').toString();
   assert.ok(!/homePan(Prev|Next)/.test(html));
 });
 
-test('蝶影在屏风上方，按钮没有字牌',()=>{
+test('朱蝶停在新图花枝，按钮无字牌且不再叠放盆栽',()=>{
   const project=run('RoomPan.projectProp');
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
-    const p=project(room,'hsButterfly',900,390,844,1.11);
-    assert.ok(p.x>580&&p.x<750&&p.y>120&&p.y<230);
-    assert.ok(p.y+75<project(room,'hsDressing',900,390,844,1.11).y);
+    for(const h of [568,844,960]){
+      const w=h*16/9,p=project(room,'hsButterfly',w,390,h);
+      assert.ok(p.x/w>.80&&p.x/w<.83&&p.y/h>.53&&p.y/h<.57);
+      assert.ok(p.y<project(room,'hsScroll',w,390,h).y);
+    }
   }
-  const html=source('index.html').toString().match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
-  assert.match(html,/aria-label="迷糊蝶"/);
-  assert.match(html,/onclick="ButterflyGuide.open\(\)"/);
-  assert.match(html,/<svg/);
-  assert.doesNotMatch(html,/<span/);
+  const html=source('index.html').toString();
+  const spot=html.match(/<button[^>]*id="hsButterfly"[^>]*>[\s\S]*?<\/button>/)?.[0]||'';
+  assert.match(spot,/aria-label="迷糊蝶"/);
+  assert.match(spot,/onclick="ButterflyGuide.open\(\)"/);
+  assert.match(spot,/<svg/);
+  assert.doesNotMatch(spot,/<span/);
+  assert.doesNotMatch(html,/homeRoomPlant/);
+  assert.doesNotMatch(source('css/game.css').toString(),/home-room-plant|data-plant-ground-shadow/);
 });
 
 test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档与已解锁不再迎接',()=>{
@@ -91,57 +105,26 @@ test('旧档未解锁时只绕飞一次：储存回执，换档独立，新档�
   assert.equal(eligible({...backup,noticeRunId:'another-old'}),true);
 });
 
-test('紫绡的盆栽和绘卷贴合，多种屏幕尺寸下不漂移',()=>{
-  const plant=run('RoomPan.projectPlant');
+test('六幅画保持16:9，纵横屏按高度等比展开，装潢缩略图显示完整画面',()=>{
+  const css=source('css/game.css').toString(),sw=source('sw.js').toString();
+  assert.match(css,/flex-basis:max\(100%,calc\(var\(--home-picture-ratio,1\.777778\) \* 100dvh\)\)/);
+  assert.match(css,/background:transparent left bottom\/auto 100% no-repeat/);
+  assert.match(css,/\.dc-thumb\{[^}]*aspect-ratio:16\/9[^}]*\/contain/);
+  assert.match(sw,/meal-table\.webp\?v=517/);
   const project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[844,390,844],[640,320,568],[1260,700,800]]){
-    const p=plant('zixiao',canvas,h,1.11);
-    const spot=project('zixiao','hsScroll',canvas,w,h,1.11);
-    assert.equal(spot.x,p.x+p.width*.44);
-    assert.ok(p.y<spot.y&&spot.y<p.floor&&p.x<spot.x&&spot.x<p.x+p.width);
-  }
-  assert.equal(plant('未知',700,780,1.11),null);
-  assert.match(source('sw.js').toString(),/-perch\.webp\?v=162/);
-});
-test('紫绡布局签往左桌靠，但窄屏仍保留签条边距',()=>{
-  const project=run('RoomPan.projectProp');
-  for(const [canvas,w,h] of [[940,390,844],[630,320,568]]){
-    const spot=project('zixiao','hsIntrigue',canvas,w,h,1.11);
-    assert.ok(spot.x>=34&&spot.x<canvas*.073);
-    assert.ok(spot.y<project('zixiao','hsCraft',canvas,w,h,1.11).y);
-  }
-});
-
-test('六间房盆栽配色文件各异，绘卷落盆栽，梳妆仍在屏风',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  const art=run('RoomPan.plantArtFor');
-  const rooms=['suju','qingling','zixiao','xuanlu','zhuwei','bisha'];
-  assert.equal(new Set(rooms.map(art)).size,6);
-  for(const room of rooms){
-    const path=art(room).split('?')[0]; assert.ok(source(path).length>1000,room);
-    for(const [w,v,h] of [[900,390,844],[639,320,568],[1200,700,800]]){
-      const p=plant(room,w,h,1.11),s=project(room,'hsScroll',w,v,h,1.11),d=project(room,'hsDressing',w,v,h,1.11);
-      assert.ok(p.width>0&&p.x>0&&p.x+p.width<w);
-      assert.equal(s.x,p.x+p.width*.44);
-      assert.ok(p.y<s.y&&s.y<p.floor);
-      assert.ok(d.y<s.y-55&&d.x<s.x);
-      assert.ok((d.y-h)/(w/1.11)+1>.43&&(d.y-h)/(w/1.11)+1<.46);
+  for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
+    for(const [view,h] of [[320,568],[390,844],[500,960],[420,390]]){
+      const w=h*16/9;
+      const s=project(room,'hsScroll',w,view,h),d=project(room,'hsDressing',w,view,h);
+      assert.ok(s.x/w>.75&&s.x/w<.82&&d.x/w>.11&&d.x/w<.16);
+      assert.ok(s.y/h>.68&&s.y/h<.73&&d.y/h>.48&&d.y/h<.52);
+      assert.equal(project(room,'unknown',w,view,h),null);
     }
   }
   const html=source('index.html').toString();
   assert.match(html,/id="hsScroll"[^>]*onclick="LifeEndingUI.open\(\)"/);
   assert.match(html,/id="hsDressing"[^>]*onclick="Fitting.open\(\)"[^>]*><i><\/i><span>梳妆/);
 });
-test('紫绡花盆退到墙角，不压琴案，绘卷同盆栽锚定',()=>{
-  const plant=run('RoomPan.projectPlant'),project=run('RoomPan.projectProp');
-  const w=1322,h=1190,p=plant('zixiao',w,h,w/h);
-  assert.ok(p.x+p.width*.44>w*.67);
-  assert.ok(p.floor>h*.71&&p.floor<h*.74);
-  assert.ok(Math.abs(p.y+p.width*2*.975-p.floor)<1e-6);
-  const scroll=project('zixiao','hsScroll',w,390,h,w/h);
-  assert.equal(scroll.x,p.x+p.width*.44);
-});
-
 test('只有内测所有房间都可免费试用，不改已购清单',()=>{
   for(const hostname of ['dev.hongqiangyin-preview.pages.dev','hongqiangyin-preview.pages.dev','misusoky.github.io']){
     ctx.location={hostname};

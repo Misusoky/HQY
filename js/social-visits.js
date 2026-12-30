@@ -55,7 +55,9 @@ const SocialVisits=(()=>{
         [...new Set(r.food.filter(x=>typeof x==='string'))].slice(0,4):[];
       // 旧档同帖多条时终态优先，不能因较早的待答复副本重赴一次。
       const old=byId.get(r.id);
+      if(r.openingFailed!==true||r.status!=='booked')delete r.openingFailed;
       if(!old||precedence(r)>precedence(old))byId.set(r.id,r);
+      else if(old.status==='booked'&&r.status==='booked'&&r.openingFailed===true&&r.person===old.person)old.openingFailed=true;
     }
     s.socialVisits=[...byId.values()];
     if(s.socialVisits.some(r=>r.from==='player'&&r.turn===turn(s)))s.inviteTurn=turn(s);
@@ -226,10 +228,18 @@ const SocialVisits=(()=>{
     const foods=suitable?`<div class="sec"><div class="sec-cap">备食 · ${selection.length}/4</div>${foodRows(state).map((f,i)=>`<button class="itemrow" aria-pressed="${selection.some(x=>x.key===f.key)}" onclick="SocialVisits.toggleFood('${r.id}',${i})"><span>${esc(f.item.name)} ×${f.count}</span><span class="cnt">${selection.some(x=>x.key===f.key)?'已备':'择取'}</span></button>`).join('')||'<div class="sheet-note">行囊暂无可备的吃食。</div>'}</div>`:'';
     const look=typeof Wardrobe!=='undefined'?Wardrobe.worn(state).map(x=>x?.name).filter(Boolean).join('、'):'';
     return back+text+`<div class="sec"><div class="sec-cap">赴约衣着</div><div class="sheet-note">${esc(look)}</div><button class="btn btn-line" onclick="UI.closeSheet();Fitting.open()">梳妆</button></div>`+foods+
+      (r.openingFailed===true?'<div class="sheet-note">先前没能生成会面，可以重新赴约；本旬结束仍未能相见，不计失约。</div>':'')+
       `<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.attend('${r.id}')">赴约</button></div>`;
   }
   function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">详情 ›</span></button>`).join('')}
   const tickets=new WeakMap();
+  // 遇到请求故障并不等于爽约。只给这次已实际发出赴约请求的原帖留记，成功后仍按原约正常兑现。
+  function markOpeningFailure(account){
+    const due=appointment(account),ticket=tickets.get(account);
+    if(!due||!ticket||ticket.owner!==state||due.r!==ticket.row)return false;
+    if(due.r.openingFailed!==true){due.r.openingFailed=true;persistCurrent()}
+    return true;
+  }
   function attend(key){
     const r=get(state,key);
     if(phase!=='FOCUS_SELECT'||!r||r.status!=='booked'||r.turn!==turn(state)||sceneCtx)return;
@@ -275,7 +285,7 @@ const SocialVisits=(()=>{
     for(const f of food)consumeInventoryRef(f.item);
     r.served=food.map(f=>f.item.name);
     tickets.delete(account);
-    r.status='attended';
+    r.status='attended';delete r.openingFailed;
     if(typeof Achievements!=='undefined')Achievements.record(state,'visit',r);
     r.food=[];
     chronicleAdd('与'+name(r.who)+'赴'+kinds[r.kind].label+'之约。',[r.who]);
@@ -290,7 +300,10 @@ const SocialVisits=(()=>{
         if(r.status==='missed')missed.push(name(r.who));
         continue;
       }
-      if(r.status==='offered'||!validVisit(s,r)){r.status='cancelled';r.food=[];continue}
+      if(r.status==='offered'||!validVisit(s,r)||r.openingFailed===true){
+        if(r.status==='booked'&&r.openingFailed===true)chronicleAdd('与'+name(r.who)+'的'+kinds[r.kind].label+'之约未能铺排会面，此约作罢，不计失约。',[r.who]);
+        r.status='cancelled';r.food=[];continue
+      }
       r.status='missed';r.food=[];
       if(typeof Achievements!=='undefined')Achievements.record(s,'visit',r);
       const who=UI.isEmperorId(r.who)?emperorKey():r.who;
@@ -310,5 +323,5 @@ const SocialVisits=(()=>{
     return r?{id:r.who,kind:'consort',reasonKind:'social-rebuke',reason:'你'+(turn(s)-r.turn===1?'上旬':'先前')+'失了她的'+kinds[r.kind].label+'之约，她特意来问其缘故',socialRebuke:r.id}:null;
   }
   function markRebuke(v){const r=get(state,v?.socialRebuke);if(r){r.rebukeShown=true;persistCurrent()}}
-  return {kinds,id,normalize,privatePost,ready,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,commit,expire,rebuke,markRebuke};
+  return {kinds,id,normalize,privatePost,ready,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,markOpeningFailure,commit,expire,rebuke,markRebuke};
 })();
