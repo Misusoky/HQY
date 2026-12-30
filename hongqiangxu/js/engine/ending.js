@@ -71,4 +71,3 @@ function finishLife(id){
   chronicleAdd('落幕 · '+s.butterflyEnd.name);
 }
 commands.ending=id=>{atPlace('home');finishLife(id)};
-

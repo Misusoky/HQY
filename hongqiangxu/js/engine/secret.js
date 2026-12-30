@@ -93,7 +93,7 @@ function mistQuestion(q,uid,topic){
   requireGame(q.mist.length<3&&!q.mist.includes(topic));
   q.mist.push(topic);
   if(topic==='taste'){
-    const t=npcTasteOf(s,id),k=Object.keys(t.values).find(k=>!t.discovered.includes(k));
+    const t=npcTasteOf(s,id),k=firstVisibleTaste(s,id,t);
     if(k){
       const r=revealMatchedNpcTaste(s,id,{id:k,value:t.values[k]});
       return sayBack(q,'*'+TASTE_TALK[k].replace('某人',actorName(id)).replace('某物',r.value));

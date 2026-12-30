@@ -168,6 +168,7 @@ commands.page=()=>{
 commands.leave=()=>{
   const q=state.scene;
   requireGame(q.step==='menu'&&['visit','feast'].includes(q.mode));
+  if(q.mode==='feast'&&Wardrobe.settleFeastLook(state,xunSerial(state.time)))note('散席时，有人称赞你衣着得宜。');
   state.scene=null;
 };
 commands.explore=()=>{

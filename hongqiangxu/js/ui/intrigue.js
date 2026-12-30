@@ -251,7 +251,7 @@ function decorateRoom(){
   return group(...DECOR_ROOMS.map(r=>{
     const owned=s.decor.unlocked.includes(r.id),now=s.decor.current===r.id;
     const caption=now?'正在用':owned?'换上':r.cost+' 两';
-    return action('<img src="'+htmlAttr(r.thumb)+'" alt=""><span>'+esc(r.name)+'</span>',()=>{
+    return action('<img src="'+htmlAttr(assetURL(r.thumb))+'" alt=""><span>'+esc(r.name)+'</span>',()=>{
       const go=()=>UI.run('decor',[r.id],{close:true});
       if(owned)go();else confirmBox('布置 · '+r.name,'付 '+r.cost+' 两银，日后可随时换用。',go,'布置');
     },{cls:'ink-act room-sample',raw:true,pressed:now,disabled:now,hint:caption,tag:'decor'});

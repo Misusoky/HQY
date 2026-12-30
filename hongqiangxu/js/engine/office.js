@@ -86,7 +86,7 @@ commands.feast=()=>{
   const s=state,f=festivalOf(s.time),k=xunSerial(s.time);
   atPlace('home');
   requireGame(f&&s.lastFestSerial!==k&&!courtDetained(s),'本旬没有尚未出席的节宴。');
-  s.lastFestSerial=k;
+  s.lastFestSerial=k;Wardrobe.rememberFeastLook(s,f,k);
   const a=s.protagonist.attributes;
   a.忌惮=within(a.忌惮+paceDelta(1));
   const actor=occupyingQueen(s)||'皇帝';
@@ -102,6 +102,7 @@ commands.feast=()=>{
   const d=selectTale('feast',actor);
   if(d)present(d,'feast',actor,{at:'feast'});
   else setScene('feast',f.name,actor,'*各宫依次入席，尚仪局来问，你可愿在席间献艺？',{at:'feast'});
+  commentAttire(s,actor,true);
 };
 function performArt(q,k,pieceId){
   const s=state,id=q.actor,p=s.protagonist,fest=q.mode==='feast'?festivalOf(s.time):null;
@@ -143,4 +144,3 @@ hooks.turn.push(s=>{
     delete s.feastOrder;
   }
 });
-

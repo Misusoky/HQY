@@ -1,6 +1,10 @@
 'use strict';
 // 所有改变本局的命令经 perform 验证。浏览、音效和动画不推进随机序列。
 let state=null, phase='START', runEpoch=0;
+// 存档始终只存相对路径。独立单页只在显示或播放时取出内嵌原件。
+function assetURL(path){
+  return !path||typeof embeddedFile!=='function'?path:embeddedFile(path.split('?')[0]);
+}
 const commands=Object.create(null);
 const hooks={init:[],turn:[],action:[]};
 const requireGame=(ok,message='情形已有变化，请重新查看。')=>{
@@ -149,7 +153,6 @@ function beginRun(seed,profile){
     }
   }
   state.inventory=state.inventory.map(x=>itemFlags(x));
-  state.secrets=[]; // 旧式随机流言不作事实。可以查到的把柄只从本局的行为产生。
   state.recentConfirmedFacts=[];
   rankProgOf(state);ensureDecor(state);ensureFactions(state);libState(state);Romance.init(state);
   chronicleAdd('你以'+fam.k+'出身入宫，初封'+courtLabel(fam.rank)+'，住在'+state.world.residence+'。');

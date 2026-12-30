@@ -878,11 +878,6 @@ function fearTick(){ // 每旬一次的威势消长：位份地板托底，久�
   }
   return before!==nv?`忌惮 ${nv>before?'+':''}${Math.round(nv-before)}`:'';
 }
-function courtConsumable(it,name){
-  return !!it&&it.name===name&&Number.isSafeInteger(Number(it.count))&&Number(it.count)>0&&
-    !it.displayed&&!it.pawned&&!it.durable&&!it.plotId&&!it.pieceId&&!it.keepsake&&!it.heqinRelic&&
-    !it.rankGift&&!it.equipped&&!it.hiddenFormula&&!it.crafted&&!it.cook&&!it.mat&&(name==='读心笺'||it.usable!==false);
-}
 function guardReady(it,name){
   if(!it||it.name!==name||it.equipped===false||it.pawned||it.displayed||it.plotId||it.pieceId||it.keepsake||
     it.heqinRelic||it.rankGift||it.hiddenFormula||it.crafted||it.cook||it.mat)return false;
@@ -1366,7 +1361,7 @@ function recalcFactionAttitude(f){ // 态度看领袖亲疏，也看这一系最
   if(f.attitude==='压制')f.attitude='观望'; // 安静过六旬、也没别的由头，才回落
   return f.attitude;
 }
-function factionClearStep(f){ // 该步已结（兑现/作废/到期落地）：清掉当前一步，别让模型照着旧棋继续演
+function factionClearStep(f){ // 该步已结（兑现/作废/到期落地）：清掉已结算的步骤
   if(!f)return;
   f.step='';f.stepPlotId='';f.stepNow=null;f.stepLine='';f.stepGoal='';f.stepNext='';
 }
@@ -1779,7 +1774,7 @@ function sameEmperorMemory(a,b){
   if(a.xun!==b.xun)return false;
   const left=timelineTextKey(a.text),right=timelineTextKey(b.text);
   if(left===right)return a.type===b.type||a.type==='共历'||b.type==='共历';
-  // 同场里措辞相似的两件事仍须分别保留。模型须以同一原文指认同一事。
+  // 同场里措辞相似的两件事仍须分别保留。用同一原文指认同一事。
   return false;
 }
 function addEmperorMemory(entries,m,updateOpen=false){
@@ -1806,7 +1801,7 @@ function noteImperialContact(s){
   // 到期来访让给其他事以后，若已借别的场合相见，就不再补一次。
   if(s.plotMeta)s.plotMeta.visitPending=false;
 }
-function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记旬（模型不知道旬号），自动入共同经历并销缺席
+function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 按旬记载，自动入共同经历并销缺席
   const e=state.emperor=state.emperor||{intimacy:0,lastContact:xunSerial(state.time),absence:null,hisState:'',memories:[]};
   const majors=[];
   if(field==='intimacy'&&Number.isFinite(v)){
@@ -2665,7 +2660,7 @@ function chamberBond(n,bond){
     applyEmperorPatch('memories',{...old,open:false});
   }
   n.bond=bond.kind;
-  // 不接收模型另编的共同经历。只摘双方确实说过的原话，不把长句截成另一个意思。
+  // 只摘双方确实说过的原话，不把长句截成另一个意思。
   const text='你说「'+bond.player+'」，帝答「'+bond.emperor+'」。';
   const type=bond.kind==='repair'?'和解':bond.kind==='dispute'?'分歧':'共历';
   applyEmperorPatch('memories',{text:text.length<=90?text:'夜话时帝说「'+bond.emperor+'」。',type,open:type==='分歧'});
@@ -3774,32 +3769,6 @@ function npcMemoryAdd(who,text,conflict=null){ // NPC 事件记忆账：此人�
   n.memories.push(entry);
   if(n.memories.length>10)n.memories=n.memories.slice(-10);
 }
-const SECRET_POOL=[
-  {kind:'把柄',fit:['机敏','圆滑','好胜'],text:'入宫前家里曾托人改动过{w}的生辰帖，为合一句吉谶——改帖的牙人如今还在京里'},
-  {kind:'把柄',fit:['谨慎','多疑','隐忍'],text:'{w}宫里三年前没了一个小太监，对外说病故，卷宗上写的却是"暴亡"，当夜正是{w}当值'},
-  {kind:'把柄',caseTopic:'书信',fit:['机敏','大气','果决'],text:'{w}曾替母家递过一封信出宫，走的是宫里小太监的路子；那太监后来被发落去了浣衣局，至今不敢翻案'},
-  {kind:'把柄',caseTopic:'药食',fit:['柔婉','清傲','孤傲'],text:'{w}那份"风寒"病档其实是避宠装病——太医院的脉案与她宫里煎的药，药性对不上'},
-  {kind:'把柄',fit:['温厚','柔婉','细腻'],text:'{w}与一位太医往来过密，早过了问诊该有的分寸，有人撞见过那太医从角门进出'},
-  {kind:'把柄',fit:['执拗','坚忍','多疑'],text:'{w}暗地查过先皇后病故的旧档，抄了半本带走——宫里忌讳私录中宫病档'},
-  {kind:'把柄',fit:['圆滑','风趣','大气'],text:'{w}收过宫外递进来的东西，回礼走的是赏戏班子的账——戏班的班主是她家旧人'},
-  {kind:'把柄',fit:['骄矜','孤傲','好胜'],text:'{w}殿上挂的那副"御赐"的字其实是她自仿的——真迹被她拿去换了东西'},
-  {kind:'把柄',caseTopic:'书信',fit:['多疑','谨慎','细腻'],text:'{w}身边最得用的嬷嬷手里攥着她早年一封不该留的信——主仆情分，其实是互相拴着'},
-  {kind:'隐私',fit:['柔婉','细腻','温厚'],text:'{w}入宫前心里有过一个人，是母家的表兄；如今逢年过节，两家还借着礼数互通音讯'},
-  {kind:'隐私',fit:['怯懦','柔婉','细腻'],text:'{w}怕雷，雷雨天必遣散左右独自躲着；这事她宫里人得了封口钱，从不外传'},
-  {kind:'隐私',fit:['孤傲','清傲','骄矜'],text:'{w}生母出身寒微，是外室抬进来的；她最忌人提出身，谁多说半句都要记恨'},
-  {kind:'隐私',fit:['淡泊','坚忍','谨慎'],text:'{w}夜里偷偷抄经为亡母祈福——宫里忌讳私设灵位，那卷经藏在佛堂签筒的夹层里'},
-  {kind:'隐私',fit:['爽直','风趣','好胜'],text:'{w}酒品极差偏又贪杯，去年节宴失态那次，是被身边嬷嬷掐着人中拖回去的'},
-  {kind:'隐私',fit:['谨慎','机敏','多疑'],text:'{w}睡前必亲自查看门窗，柜里还备着一包石灰——刚入宫时被人吓过一回，落下了病根'},
-  {kind:'隐私',fit:['细腻','柔婉','机敏'],text:'{w}养猫只是幌子，猫笼夹层是她藏私信的地方——送信的是御膳房采买的小太监'},
-  {kind:'隐私',fit:['风趣','爽直','好胜'],text:'{w}暗地学得一手驯鸟的绝活，御花园那只爱停在帝肩上的鹦哥，见了她比见了谁都亲'},
-  {kind:'旧事',fit:['大气','果决','孤傲'],text:'先皇后在时{w}是贴身伺候的旧人，先皇后驾崩那夜她当值——太医院没记下来的事，她知道一些'},
-  {kind:'旧事',fit:['圆滑','多疑','机敏'],text:'{w}刚入宫时投过另一派的门，后来那边败了，她顺势跳了出来；老宫人都记得，只是没人点破'},
-  {kind:'旧事',fit:['淡泊','温厚','柔婉'],text:'{w}与一位已出家的太妃是旧识，每月借着送供品的名义通信，信走的是太后宫里的路子'},
-  {kind:'旧事',fit:['好胜','骄矜','执拗'],text:'{w}当年选秀本不是头名，是前头那位病了才补上去的——这事她自己最忌讳人提'},
-  {kind:'旧事',fit:['隐忍','坚忍','谨慎'],text:'{w}入宫头一年在尚宫局当过差，各宫账目的门道她摸得门清——这也是她如今手眼通明的来处'},
-  {kind:'旧事',fit:['果决','爽直','坚忍'],text:'{w}的兄长在前朝站错过队，如今外放赎罪；她每月省下的份例银，一半都填了那个窟窿'},
-  {kind:'旧事',fit:['温厚','淡泊','柔婉'],text:'{w}入宫前在闺中替人抄书养家，一手馆阁体是那时候练的——她从不提，一提就岔开话'}
-];
 const EMPEROR_ID_RE=/^(皇帝|皇上|陛下|圣上|圣人|天子|万岁|今上|官家|大家|帝)$/;
 function isEmperorInSave(s,who){
   const name=String(who||'').trim();
@@ -3807,36 +3776,6 @@ function isEmperorInSave(s,who){
   const n=s?.npcs?.[name];
   if(n?.rank&&(isConsortNpc(name,n)||CHAMBER_BLOCK.test(n.rank)||n.servant))return false;
   return EMPEROR_ID_RE.test(name)||EMPEROR_ID_RE.test(n?.rank)||s?.world?.emperor?.name===name||s?.relationships?.[name]?.type==='宠爱';
-}
-const SECRET_POOL_EMPEROR=[ // 帝专用：潜邸旧事、心病与忌讳——妃嫔池的「入宫/份例/请脉」口吻不配帝王身份
-  {kind:'旧事',text:'{w}登基前在东宫蛰伏了七年，最信不过的就是身边人递的好话——潜邸的旧仆如今只剩一个还在御前'},
-  {kind:'旧事',text:'{w}继位那年冬天病过一场，太医院的脉案锁在御前，连太后都只许看摘要'},
-  {kind:'隐私',text:'{w}每月朔望独自在奉先殿坐半日，不许人跟——不是先皇后忌辰，没人知道那是什么日子'},
-  {kind:'隐私',text:'{w}枕下压着一枚磨旧的铜钱，是潜邸时一位旧人留下的；那旧人的名字，如今宫里没人敢提'}
-];
-function secretAddS(s,who,text,kind,topic){ // 新立一条秘密（s 可为任意存档对象；全局态走 secretAdd）
-  if(!s||typeof who!=='string'||!who.trim()||typeof text!=='string'||!text.trim())return null;
-  s.secrets=Array.isArray(s.secrets)?s.secrets:[];
-  // 旧档可能只留有明细或计数落后，不能复用已有凭据号。
-  if(!Number.isSafeInteger(s.secretSeq)||s.secretSeq<0||s.secretSeq>=Number.MAX_SAFE_INTEGER-s.secrets.length-1)s.secretSeq=0;
-  do{s.secretSeq++}while(s.secrets.some(x=>x?.id==='sec'+s.secretSeq));
-  const sec={id:'sec'+s.secretSeq,who:s.npcs?.[who]?who:who.trim().slice(0,80),text:text.trim().slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time)};
-  if(sec.kind==='把柄')sec.caseTopic=validCaseTopic(topic);
-  s.secrets.push(sec);
-  return sec;
-}
-function secretAssignS(s,who,traits,force){ // 给一个人物从牌库挑 1—2 条合性情的秘密（幂等：一人只发一次，force 跳检）；帝走专用池
-  if(!s)return;
-  s.secrets=Array.isArray(s.secrets)?s.secrets:[];
-  if(!force&&s.secrets.some(x=>x.who===who))return;
-  const tr=Array.isArray(traits)?traits:[];
-  const isEmp=isEmperorInSave(s,who);
-  const src=isEmp?SECRET_POOL_EMPEROR:SECRET_POOL;
-  const fit=src.filter(x=>!tr.length||!x.fit||x.fit.some(f=>tr.includes(f)));
-  const pool=(fit.length>=2?fit:src).slice();
-  const n=1+(dice()<0.35?1:0),picks=[];
-  while(picks.length<n&&pool.length)picks.push(pool.splice(Math.floor(dice()*pool.length),1)[0]);
-  for(const p of picks)secretAddS(s,who,p.text.split('{w}').join(who),p.kind,p.caseTopic);
 }
 const WORLD_LIB = {
   dynasties: [
@@ -3885,7 +3824,7 @@ const WORLD_LIB = {
   ],
   surnames: ['裴','柳','韦','郑','杜','薛','沈','崔','谢','王','李','赵','周','吴','徐','孙','胡','朱','高','林','何','郭','马','罗','梁','宋','韩','唐','冯','董'],
   givenNames: ['明蘅','令仪','婉宁','昭华','静姝','柔嘉','清如','砚秋','佩兰','纫秋','惠然','采薇','文茵','琼华','疏影','惊鸿','望舒','兰因','素问','知夏','南絮','初晴','栖迟','静婉','含章','稚鱼','雪君','妙仪','徽音','攸宁','陶然','灵均','云韶','书瑶','芃芃','舜华','清晏','若微','元君','令姜',
-    '蓁蓁','燕婉','静嘉','思媚','懿柔','淑慎','惠心','婉如','清扬','子衿','婉清','清猗','舒窈','月出','零露','琼琚','美清','懿厥','柔桑','菀柳','采苓','采绿','采芑','苕华','绿竹','淇奥','燕燕','凯风','伯兮','君子','巧笑','美盼','硕人','绿衣','终风','谷风','溱洧','子佩','秉蕳','采蘩','采蘋','白华','绵蛮','苕之','静女','彤管','炜彤','洵美','琼莹','琇莹','充耳','尚琼','以雅','以南','思柔','仲山甫','穆清','秉文','纯嘏','聿怀','令闻','令望','淑声','嘉卉','嘉言','嘉玉','琼瑶','瑶华','璇玑','璎珞','琳琅','瑟瑟','泠泠','芊芊','菁菁','楚楚','依依','霏霏','雰雰','霭霭','曦和','望之','倚兰','纫兰','杜若','辛夷','江蓠','荃蕙','芳芷','沅芷','澧兰','秋蘅','落蕊','繁枝','初桃','幼薇','苏木','青黛','白蔹','红绡','紫陌','碧梧','翠翘','金茎','玉衡','瑶光','云锦','雨师','雪见','半夏','空青','忘忧','长离','飞廉','素商','白藏','玄英','青阳','朱明','北辰','南箕','东璧','扶光','纤阿','灵曜','曜灵'],
+    '蓁蓁','燕婉','静嘉','思媚','懿柔','淑慎','惠心','婉如','清扬','子衿','婉清','清猗','舒窈','月出','零露','琼琚','美清','懿厥','柔桑','菀柳','采苓','采绿','采芑','苕华','绿竹','淇奥','燕燕','凯风','伯兮','君子','巧笑','美盼','硕人','绿衣','终风','谷风','溱洧','子佩','秉兰','采蘩','采蘋','白华','绵蛮','苕之','静女','彤管','炜彤','洵美','琼莹','琇莹','充耳','尚琼','以雅','以南','思柔','仲山甫','穆清','秉文','纯嘏','聿怀','令闻','令望','淑声','嘉卉','嘉言','嘉玉','琼瑶','瑶华','璇玑','璎珞','琳琅','瑟瑟','泠泠','芊芊','菁菁','楚楚','依依','霏霏','雰雰','霭霭','曦和','望之','倚兰','纫兰','杜若','辛夷','江蓠','荃蕙','芳芷','沅芷','澧兰','秋蘅','落蕊','繁枝','初桃','幼薇','苏木','青黛','白蔹','红绡','紫陌','碧梧','翠翘','金茎','玉衡','瑶光','云锦','雨师','雪见','半夏','空青','忘忧','长离','飞廉','素商','白藏','玄英','青阳','朱明','北辰','南箕','东璧','扶光','纤阿','灵曜','曜灵'],
   consortTraits: PERSONA_ALL, // 性情词表只有一处源头（见 PERSONA_ALL）
   highFamilies: ['太原王氏旁支','河东裴氏','清河崔氏','范阳卢氏','荥阳郑氏','兰陵萧氏旁支','将门霍氏','江南顾氏','外戚宋氏','旧族谢氏'],
   lowFamilies: ['父任县令，官微人熟','商贾之家，嫁妆丰厚','罪臣之后，谨小慎微','寒门秀女，靠才学入选','边将之女，性子爽利','织户出身，手艺极好','书香门第，家道中落','宫中旧人举荐','小吏之女，最会看人脸色','医家出身，略通药理'],
@@ -4275,7 +4214,7 @@ function materialTagsFor(name,kind){ // 绣类手作料分绣线和小块布帛
   if(kind==='食')return ['食'];
   return [];
 }
-function normalizeMaterialItem(it){ // 模型给的六类新写法与旧档的绣／香／药／花统一到内部五类，并补齐标签
+function normalizeMaterialItem(it){ // 材料名与绣／香／药／花统一到内部五类，并补齐标签
   if(!it||!it.mat)return it;
   const cat=CRAFT_MATERIALS[it.name]||{};
   let kind=normalizeMatKind(it.matKind)||normalizeMatKind(cat.kind)||'杂';
@@ -4426,7 +4365,7 @@ function craftConsumeMaterials(s,mats){
   if(!refs.length)throw new Error('没有可用材料');
   for(const it of refs)if(--it.count===0)s.inventory.splice(s.inventory.indexOf(it),1);
 }
-function craftCommit(data,parsed,s){ // 校验通过且 API 返回成功后，才真正扣料、扣精力、入库
+function craftCommit(data,parsed,s){ // 通过校验后才扣料、扣精力、入库
   s=s||state;
   for(const m of data.materials){
     if(craftInventoryCount(m.name,s)<m.count)throw new Error('材料「'+m.name+'」不足');
@@ -4997,18 +4936,6 @@ function buildOpeningWorld(proto,table=null){
     inventory, items:{}, pending:ownPalace?[]:[{t:`向主位${openingName(main.name)}请安，认一认宫里的人`,touch:1}], // touch=第1旬：新档首条琐事不当发酵处理
     plots:[], plotLedgerV1:true, pawnFix1:true, mainLine:null,dowagerObituary:null,
     chronicle:[{time:fmtTime(time),knownTo:[],text:`${backstory?'入宫':'选秀入宫'}，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}；迷糊蝶引路，入梦相问。`}],
-    plotMeta:{lastEventTurn:-99,lastBigTurn:-99,rollTurn:-1,graceTurn:3},
-    npcGoalCards:{
-      ...(ownPalace?{}:{[main.name]:`稳住主位与宫务；留意新来的同宫妃嫔。下一步：等主控来请安`}),
-      '皇帝':`前朝求稳，后宫不喜生事；下一步：看今岁${backstory?'入宫':'选秀'}的新人里有没有可留意者`,
-      ...(factions[0]?{[factions[0].leader]:`${factions[0].goal}；${factions[0].stance}。下一步：先看新人的行事`}:{})
-    },
-    recentConfirmedFacts:[
-      `${d.name}${era}${eraYear}年三月上旬入宫，初封${courtLabel(proto.rank,'',{courtTable:table})}，居${location}${ownPalace?'': '，主位'+openingName(main.name)}`,
-      `当今帝${emperor.name}${emperor.traits?'，'+emperor.traits:''}`,
-      '迷糊蝶入梦引路'
-    ],
-    nextStep:'从住处安排第一旬生活重心'
   };
 
   for(const it of inventory)if(it.rankGift)Keepsakes.receive(state,it,{npc:'皇帝',reason:'初封',proof:it.rankGift});
@@ -5023,12 +4950,14 @@ function buildOpeningWorld(proto,table=null){
    const dealt=dealAvatars(assign,usedAvatars(state));
    for(const id in npcs)npcs[id].avatar=dealt[id];}
 
-  /* 开局隐秘：每个在册人物自带一两条秘密，是日后查证线与读心笺的交付物 */
   if(table){state.courtTable=JSON.parse(JSON.stringify(table));validateCourtSave(state)}
-  state.secrets=[];state.secretSeq=0;
-  for(const id in npcs)if(npcs[id]&&npcs[id].rank)secretAssignS(state,id,npcTraits(npcs[id]));
-
-  /* 开局正文 */
+  // 为每人选一两项容易观察到的喜好。顺序随开局固定，只能经当面观察或办成的差事得知。
+  for(const n of Object.values(npcs)){
+    if(!n?.rank)continue;
+    const keys=Object.keys(NPC_TASTE_POOLS),count=dice()<.35?2:1;
+    n.firstImpressions=[];
+    for(let i=0;i<count;i++)n.firstImpressions.push(keys.splice(Math.floor(dice()*keys.length),1)[0]);
+  }
   const closing=wlPick([
     '铜环轻响，宫门在身后合上。',
     '春日的光越过宫墙，照在檐角。',
@@ -5040,27 +4969,8 @@ function buildOpeningWorld(proto,table=null){
     '一只茶盏搁在案头，茶还是热的。',
     '箱笼一一落地，廊下的脚步声渐渐远了。'
   ]);
-  const familyLabel=(protagonist.family||'').split('：')[0]||'寒门';
-  const heirLine=heirs.length
-    ? heirs.slice(0,2).map(h=>`${h.gender}${h.name}${h.age}岁，养在${openingName(h.mother)}名下`).join('；')
-    : (hasQueen?(table?courtLabel('皇后',consorts[0].name,state):'皇后')+'膝下犹空':'宫中膝下犹空');
-  const factionLine=factions.length?factions.map(f=>f.name).join('、')+'各有各的往来':'六宫表面和气';
-  const arrival=backstory?'你受封'+courtLabel(protagonist.rank,'',state):
-    `你名叫${protagonist.name}，出身${familyLabel}，经选秀入宫，初封${courtLabel(protagonist.rank,'',state)}`;
-  const welcome=`${headMaid.name}领着${protagonist.maids.join('、')}来迎，行礼时口称「${consortHonorific(protagonist.rank)}」。${maidFlavor}`;
-  const storyPages=[
-    {title:'宫门之外',text:`${d.name}立国${d.years}，当今帝${emperor.name}在位第${eraYear}年，年号${era}。${d.flavor}。帝今年${emperor.age}岁${emperor.traits?'，'+emperor.traits:''}。\n\n${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}。${factionLine}；${heirLine}。`},
-    {title:'初入红墙',text:`${era}${eraYear}年三月初，${arrival}，居${location}${ownPalace?'':'，主位'+openingName(main.name)}。${homePalace.flavor}。${closing}${backstory?'\n\n'+backstory:''}\n\n${welcome}`},
-    {title:'入梦',text:'廊下落着最后一线天光。一只朱蝶绕过你的袖口，停在门边。宫人从旁经过，眼皮也没抬。\n\n夜里，你又瞧见了它。朱蝶在帐角合拢翅膀，轻声道：「唤我迷糊蝶便好。入了宫，你有什么心愿？」'}
-  ];
-  const text=storyPages.map(page=>page.text).join('\n\n');
-  const news=[
-    `${dowager?dowager.title+'尚在，'+dowager.stance:'太后已崩逝'}`,
-    `${factions.map(f=>f.name).join('、')}在宫中各有往来`,
-    heirs.length?`${heirs[0].gender}${heirs[0].name}${heirs[0].age}岁`:'宫中暂无皇嗣'
-  ].join('；')+'。';
-
-  return {state,text,storyPages,news,todo:state.pending.map(pendText).filter(Boolean)};
+  state.arrival={closing,maidFlavor};
+  return {state};
 }
 const HEQIN_EPITHET='宁';
 const HEQIN_TITLE=HEQIN_EPITHET+'妃';

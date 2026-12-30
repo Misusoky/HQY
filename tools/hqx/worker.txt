@@ -1,0 +1,61 @@
+'use strict';
+// 由 node tools/hqx/pack.mjs --worker 生成。只接管本作目录内、清单中列出的同源 GET。
+const VERSION=__VERSION__;
+const directory=new URL('./',self.location);
+const group='hqx.static.'+encodeURIComponent(directory.pathname)+'.';
+const nameHQX=group+VERSION;
+const contents=__FILES__;
+const full=new Set(contents.map(path=>new URL(path,directory).href));
+const entry=new URL('index.html',directory).href;
+function validScope(){
+  return directory.pathname.endsWith('/hongqiangxu/')&&self.registration.scope===directory.href;
+}
+async function install(){
+  if(!validScope())throw Error('请使用独立的 hongqiangxu 目录');
+  const cache=await caches.open(nameHQX);
+  const files=Array.from(full);
+  // 手机端分批写入，所有批次成功前继续使用旧版。
+  try{
+    for(let i=0;i<files.length;i+=12){
+      await cache.addAll(files.slice(i,i+12).map(path=>new Request(path,{cache:'reload',credentials:'omit',redirect:'error'})));
+    }
+  }catch(e){await caches.delete(nameHQX);throw e}
+}
+self.addEventListener('install',e=>e.waitUntil(install()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+  if(!validScope())return;
+  for(const key of await caches.keys())if(key.startsWith(group)&&key!==nameHQX)await caches.delete(key);
+  await self.clients.claim();
+})()));
+__SPAN__
+async function serveMember(req,file){
+  const cache=await caches.open(nameHQX);
+  const hit=await cache.match(file);
+  if(!hit)return fetch(req);
+  const header=req.headers.get('Range');
+  if(!header)return hit;
+  // Safari 等播放器会分段读本地曲目，离线也必须回答正确的字节区间。
+  const buf=await hit.arrayBuffer();
+  const size=buf.byteLength,part=span(header,size);
+  if(!part)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});
+  const {start,end}=part;
+  return new Response(buf.slice(start,end+1),{status:206,headers:{
+    'Content-Type':hit.headers.get('Content-Type')||'application/octet-stream','Accept-Ranges':'bytes',
+    'Content-Range':'bytes '+start+'-'+end+'/'+size,'Content-Length':String(end-start+1)
+  }});
+}
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET'||!validScope())return;
+  const url=new URL(e.request.url);
+  if(url.origin!==directory.origin||!url.pathname.startsWith(directory.pathname))return;
+  url.hash='';url.search='';
+  const file=url.href===directory.href?entry:url.href;
+  if(full.has(file))e.respondWith(serveMember(e.request,file));
+});
+self.addEventListener('message',e=>{
+  if(e.data?.type!=='precache'||!validScope())return;
+  e.waitUntil((async()=>{
+    const count=(await (await caches.open(nameHQX)).keys()).length;
+    e.ports[0]?.postMessage({version:VERSION,count,needed:full.size,complete:count===full.size});
+  })());
+});

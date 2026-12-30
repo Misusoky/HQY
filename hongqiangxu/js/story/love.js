@@ -200,4 +200,3 @@ const OLD_VISITS={
 for(const [id,[line,yes,no,a,b]] of Object.entries(OLD_VISITS)){
   tale('old.'+id,'得闲一叙','privateRest',id,line,[[a,yes,{confide:1}],[b,no,{confide:1}]],{cool:2,group:'情感',when:(s,id)=>Romance.met(s,id)});
 }
-

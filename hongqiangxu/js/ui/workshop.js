@@ -61,7 +61,7 @@ panes['物件']=uid=>{
     }
     if(canDisplay(it))buttons.push(cmd(it.displayed?'收回行囊':'陈设在屋里','display',[uid]));
     if(b==='fabric'&&!it.displayed)buttons.push(openPane('送去制衣','裁衣',[uid]));
-    if(b==='adornment'&&!it.displayed)buttons.push(action('去梳妆台',()=>{UI.closeSheet();Fitting.open()}));
+    if(b==='adornment'&&dressingAllowed(it))buttons.push(action('带去梳妆台',()=>{UI.closeSheet();Fitting.open(it)}));
   }
   if(!s.scene&&['home','blackMarket'].includes(s.at)&&pawnable(it)){
     buttons.push(pawnButton(it,1));if(it.count>1)buttons.push(pawnButton(it,it.count));

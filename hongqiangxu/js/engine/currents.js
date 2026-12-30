@@ -211,4 +211,3 @@ function simulatePalace(s){
   }
   s.disputes=s.disputes.filter(d=>s.turn-d.turn<20);
 }
-

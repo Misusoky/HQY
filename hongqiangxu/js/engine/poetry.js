@@ -56,4 +56,3 @@ const PoetryMeet=(()=>{
   };
   return {current,date,held};
 })();
-

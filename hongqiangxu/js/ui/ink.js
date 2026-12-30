@@ -64,12 +64,12 @@ function effort(energy,silver=0,points=0){
   return [energy?'精力 '+energy:'',silver?silver+' 两':'',points?'积分 '+points:''].filter(Boolean).join(' · ');
 }
 function portrait(id,s=state){
-  if(id==='me'||id==='player')return 'assets/appearance/portraits/'+(s.dressLayers?.makeup||'original')+'.webp';
+  if(id==='me'||id==='player')return assetURL('assets/appearance/portraits/'+(s.dressLayers?.makeup||'original')+'.webp');
   if(Romance.isId(id)){
     const v=Romance.cast[id].portrait;
-    return AV(AVATAR_META[v]?.pending?2:v);
+    return assetURL(AV(AVATAR_META[v]?.pending?2:v));
   }
-  return s.npcs[id]?.avatar||s.avatarMap?.[id]||'';
+  return assetURL(s.npcs[id]?.avatar||s.avatarMap?.[id]||'');
 }
 function faceMark(id,cls=''){
   if(id==='me'||id==='player')return '<hqy-avatar class="ink-face '+cls+'"></hqy-avatar>';

@@ -6,7 +6,7 @@ const {chromium}=createRequire(import.meta.url)('playwright');
 export const dir=process.env.HQX_RESULTS||'/tmp/hongqiangxu-phone';
 export const base=process.env.HQX_BASE||'http://127.0.0.1:8623/';
 export const opts={viewport:{width:390,height:844},deviceScaleFactor:1,hasTouch:true,isMobile:true,locale:'zh-CN',reducedMotion:'reduce'};
-export async function phone(set={}){
+export async function phone(set={},origin=base){
   mkdirSync(dir,{recursive:true});
   const browser=await chromium.launch({executablePath:process.env.HQX_CHROME||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined)});
   const context=await browser.newContext({...opts,...set});
@@ -16,7 +16,7 @@ export async function phone(set={}){
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,230))});
   context.on('request',r=>{
     if(!r.url().startsWith('http'))return;
-    requests.push(r.url());if(!r.url().startsWith(base))outside.push(r.url());
+    requests.push(r.url());if(!r.url().startsWith(origin))outside.push(r.url());
   });
   const shot=async(name,ms=260)=>{
     if(ms)await page.waitForTimeout(ms);
@@ -61,10 +61,10 @@ export async function phone(set={}){
   const done=()=>{assert.deepEqual(outside,[]);assert.deepEqual(errors,[])};
   return {browser,context,page,shot,tap,find,hit,choose,act,start,read,next,home,go,exportFile,done,errors,outside,requests};
 }
-export async function withPhone(test,set){
-  const f=await phone(set);
+export async function withPhone(test,set,url=base+"index.html"){
+  const f=await phone(set,new URL(".",url).href);
   try{
-    await f.page.goto(base+'index.html');
+    await f.page.goto(url);
     await test(f);f.done();
     console.log(f.browser.version(),f.requests.length+' local requests, zero external requests, zero console errors.');
   }catch(e){
@@ -111,4 +111,3 @@ export async function fromBeginning(f){
   writeFileSync(join(dir,'result.json'),JSON.stringify(summary,null,2));
 }
 if(import.meta.url==='file://'+process.argv[1])await withPhone(fromBeginning);
-

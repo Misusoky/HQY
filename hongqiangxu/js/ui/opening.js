@@ -46,7 +46,7 @@ const Opening=(()=>{
       '<div class="ink-faces">'+START_FACES.map((k,x)=>action('<img alt="" src="'+portraitPath(x)+'"><span>'+faceName(x)+'</span>',()=>change('face',x),{cls:'ink-face-choice',pressed:p.face===x,raw:true})).join('')+'</div>';
   }
   const faceName=x=>!x?'初妆':Dressing.heads.makeup[START_FACES[x]];
-  const portraitPath=x=>'assets/appearance/portraits/'+START_FACES[x]+'.webp';
+  const portraitPath=x=>assetURL('assets/appearance/portraits/'+START_FACES[x]+'.webp');
   function tile(title,desc,more,selected,fn,cls=''){
     return action('<b>'+esc(title)+'</b><span>'+esc(desc)+'</span><small>'+esc(more)+'</small><i></i>',fn,
       {raw:true,cls:'ink-tile '+cls,pressed:selected});

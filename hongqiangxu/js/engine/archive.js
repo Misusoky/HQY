@@ -162,4 +162,3 @@ const Archive=(()=>{
 })();
 function loadSettings(){return Archive.settings()}
 function saveSettings(s){return Archive.settings(s)}
-

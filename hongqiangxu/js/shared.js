@@ -22,7 +22,7 @@ const BGM=(()=>{
     }
     if(audio.dataset.track!==String(m.id)){
       try{audio.pause()}catch(e){}
-      audio.src=m.src;
+      audio.src=assetURL(m.src);
       audio.dataset.track=String(m.id);
       try{audio.load()}catch(e){}
     }
@@ -129,7 +129,7 @@ function guessUsable(name,note){ // 只有能实际消耗/生效的东西才可"
 function guessPawnable(name,note){ // 御赐/御前之物、有情感羁绊或违禁之物不可典卖
   return !/御赐|御前|太后|先皇后|自书|自抄|密信|七夕诗|地藏经|药|谱|抄本|避毒|藏锋|旧函|手串|当票|私藏|风险|不当|帕|纸|笺|帖/.test(String(name||'')+String(note||''));
 }
-function applyShopCatalog(it){ // 商城词条落地：usable=false 写死者（读心笺）走人物谱消耗；长期之物标记 durable（不耗件数、不可典卖、入手即启用）
+function applyShopCatalog(it){ // 商城词条落地：长期之物标记 durable（不耗件数、不可典卖、入手即启用）
   if(!it)return it;
   const cat=SHOP_CATALOG[it.name];
   if(!cat)return it;
@@ -355,7 +355,7 @@ const Keepsakes=(()=>{
     if(o.npc==='player')return o.date+'，你曾亲手赠出这件'+it.name+'。';
     return o.date+'，'+o.name+(it.src==='御赐'?'赐下了这件'+it.name:'将这件'+it.name+'赠给了你')+(o.reason?'（'+o.reason+'）':'')+'。';
   }
-  // 内测自由梳妆只存引用，物品仍在行囊。回退点也须实际持有才能绑定。
+  // 梳妆只存引用，物品仍在行囊。交付时立即解除绑定。
   function bindHair(s,id){
     delete s.dressLayers.hairPiece;
     if(!id||!s.dressLayers.hair||s.dressLayers.hair==='original'||Dressing.exclusive.has(s.dressLayers.hair))return;
@@ -370,41 +370,11 @@ const Keepsakes=(()=>{
     if(typeof RomanceRisk!=='undefined')RomanceRisk.keepsake(s,r,who,'origin');
     return true;
   }
-  function context(s,people){
-    if(!s.keepsakeBook||typeof Dressing==='undefined')return;
-    const worn=Object.keys(Dressing.heads).map(part=>Dressing.active(s,part)?.item);
-    for(const it of s.inventory||[]){
-      if(!it.pieceId||!(it.count>0))continue;
-      const gift=rankGiftOf(it),layers=s.dressLayers;
-      const selected=it.pieceId===layers?.hairPiece&&dressingAllowed(it,'hair',s)&&
-        layers.hair!=='original'&&Object.hasOwn(Dressing.heads.hair,layers.hair);
-      const exclusive=gift&&gift.hair===layers?.hair&&!Dressing.active(s,'hair');
-      if(selected||exclusive||it.durable&&it.equipped===true)worn.push(it);
-    }
-    const visible=[];
-    for(const it of new Set(worn)){
-      const r=lookup(s,it);
-      if(!r?.origin||!Array.isArray(r.known)||!canMove(s,it))continue;
-      const known=[];
-      for(const who of new Set(people.filter(Boolean))){
-        const id=canonicalSceneWho(who)||who;
-        // 私赠信物不把旁听者的旧见闻带入群戏，也不让换人后的同名人物继承来历。
-        if(typeof RomanceRisk!=='undefined'&&Romance.isId(r.origin.npc)&&
-          (people.some(p=>p&&(canonicalSceneWho(p)||p)!==id)||!RomanceRisk.knowsOrigin(s,r,id)))continue;
-        if(r.known.includes(id)||isEmperorInSave(s,id)&&isEmperorInSave(s,r.origin.npc)){
-          const {name,date,reason}=r.origin;
-          known.push({人物:id,赠者:name,收下时:r.reports?.some(x=>x.who===id)?undefined:date,缘由:id===r.origin.npc?reason:undefined});
-        }
-      }
-      visible.push({物件:it.name,知情:known});
-    }
-    if(visible.length)return {穿戴:visible,分寸:'只见此刻穿戴。知情名单只有明确列出的人知道来历。名单没有该人物时，他此前从未被证实知道此件来历；若被问起，应坦言不知或仅就外观回应，不能假装眼熟、暗示旧日见过或构造旧人旧事。不得推知行囊、交易、赠者。是否认出、提及及情绪与关系变化由人设、交情和语境决定，可略过，沿用本场结算。'};
-  }
   function returns(s,people){
     return s.keepsakeBook?.records.filter(r=>people.includes(r.owner)&&r.events.at(-1)?.kind==='交付')
       .map(r=>({id:r.id,item:r.item.name,holder:r.owner}));
   }
-  return {eligible,receive,canMove,returnable,move,takeBack,line,context,returns,lookup,bindHair,learn};
+  return {eligible,receive,canMove,returnable,move,takeBack,line,returns,lookup,bindHair,learn};
 })();
 function emperorInScene(){
   return !!(sceneCtx&&(sceneCtx.chamber||UI.isEmperorId(sceneCtx.who)||sceneCtx.cast?.some(who=>UI.isEmperorId(who))));

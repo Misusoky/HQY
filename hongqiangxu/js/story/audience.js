@@ -53,4 +53,3 @@ tale('audience.pond','池边的孩子','visit','皇帝',
  [['让人先在岸边教孩子辨认水标','朕也去看看。水涨过一回，岸边那道线就该重画。',{favor:2,heart:3}],
   ['请他与孩子一起去，走一段给孩子看','好。下回带你一同去。若朕只顾说话忘了看路，你可得提醒。',{heart:3,flag:'walkWithChild'}]],
  {group:'亲情',when:s=>{const h=heirMine(s)[0];return h&&h.age>=3&&h.age<9}});
-

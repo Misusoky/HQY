@@ -7,8 +7,8 @@ const Locations={
   eastMarket:['东市','market'],westMarket:['西市','market'],blackMarket:['黑市','market'],teahouse:['茶楼','teahouse']
 };
 function placeImage(at){
-  if(at==='home')return DECOR_ROOMS.find(r=>r.id===state.decor.current).file;
-  return 'assets/scenes/'+(Locations[at]?.[1]||'hall')+(at==='qushui'?'.webp':'.jpg');
+  if(at==='home')return assetURL(DECOR_ROOMS.find(r=>r.id===state.decor.current).file);
+  return assetURL('assets/scenes/'+(Locations[at]?.[1]||'hall')+(at==='qushui'?'.webp':'.jpg'));
 }
 function hereToday(name,interval=1,s=state){return (s.recent[name]??-999)+interval>s.turn}
 function placeButton(name,fn,hint='',key='',disabled=false){

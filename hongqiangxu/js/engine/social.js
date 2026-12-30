@@ -49,6 +49,7 @@ function beginVisit(id,requested='',visit='visit'){
     setScene('visit',visit==='date'?'如约而来':actorName(id),id,words,context);
     changeRelation(id,id==='皇帝'?1:2,1);
   }
+  commentAttire(s,id);
   if(visit==='date')scentAtHome(id);
 }
 function meetingBackdrop(id){
@@ -64,6 +65,9 @@ function growSkill(k,n,s=state){
   const sk=s.protagonist.skills;
   requireGame(SKILL_POOL.includes(k)&&Number.isFinite(n));
   sk[skillKeyIn(sk,k)||k]=skillNumber(k,s)+n;
+}
+function firstVisibleTaste(s,id,t){
+  return [...new Set([...(s.npcs[id]?.firstImpressions||[]),...Object.keys(t.values)])].find(k=>!t.discovered.includes(k));
 }
 function willingToTake(id,item){
   const n=state.npcs[id],r=affinity(id);
@@ -202,7 +206,7 @@ function settleSocial(s){
     const c=s.cases.find(r=>(r.by===b||r.target===b)&&!r.closed);
     if(c&&!c.view)learn(c,'宫人传话','打听到有人来查'+actorName(c.target)+'的'+OFFENCES[c.topic].book+'。');
     else{
-      const t=npcTasteOf(s,b),k=Object.keys(t.values).find(k=>!t.discovered.includes(k));
+      const t=npcTasteOf(s,b),k=firstVisibleTaste(s,b,t);
       if(!k){job.status='cancelled';brief('没打听到新消息，没支银。');continue}
       const found=revealMatchedNpcTaste(s,b,{id:k,value:t.values[k]});
       brief(who+'偏爱'+found.value+'。',b,'宫人传话');
@@ -274,7 +278,7 @@ commands.interact=(action,key,other)=>{
     }
     case 'observe':{
       once('see/'+id);spend(5);
-      const tastes=npcTasteOf(s,id),choice=tastes&&Object.keys(tastes.values).find(k=>!tastes.discovered.includes(k));
+      const tastes=npcTasteOf(s,id),choice=tastes&&firstVisibleTaste(s,id,tastes);
       if(choice){
         const found=revealMatchedNpcTaste(s,id,{id:choice,value:tastes.values[choice]});
         sayBack(q,'*'+TASTE_TALK[choice].replace('某人',actorName(id)).replace('某物',found.value));

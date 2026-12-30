@@ -49,7 +49,8 @@ panes['设置']=(tab='存档')=>{
   if(tab==='阅读')return common+cap('对白速度')+group(...[['slow','慢读'],['normal','平常'],['instant','整句显示']].map(([speed,label])=>
     action(label,()=>setChoice({speed}),{pressed:speed===options.speed})))+toggle('large','放大正文')+toggle('reduce','减弱动效')+
     entryRow('成就与绘卷','本机各局共藏',()=>UI.openSheet('藏卷'))+
-    entryRow('玩法索引','宫历、拜访、查案与离线存档',()=>UI.openSheet('索引'));
+    entryRow('玩法索引','宫历、拜访、查案与离线存档',()=>UI.openSheet('索引'))+
+    '<p id="packageState" class="ink-copy note">'+esc(packageStatus)+'</p>';
   if(tab==='音乐')return common+toggle('sfx','界面音效')+toggle('music','背景音乐')+cap('曲目')+
     group(...BGM_TRACKS.map(r=>action('曲目 · '+r.name,()=>setChoice({music:true,track:r.id}),{pressed:options.track===r.id})));
   const slots=[];

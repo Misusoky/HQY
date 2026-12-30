@@ -1,7 +1,8 @@
 {
-  "name": "红墙引",
-  "short_name": "红墙引",
-  "description": "古风宫斗文字游戏",
+  "name": "红墙序",
+  "id": "./hongqiangxu",
+  "short_name": "红墙序",
+  "description": "以旬为期，自选身世与归宿的离线宫廷人生模拟器",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

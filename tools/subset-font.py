@@ -5,9 +5,9 @@
     python3 -m venv /tmp/fv && /tmp/fv/bin/pip install fonttools brotli
     /tmp/fv/bin/python tools/subset-font.py
 
-取字范围：页面、样式、脚本、文案原料、文档与存档里的汉字 + GB2312 一级常用字
+取字范围：页面、样式、脚本和剧情里的汉字 + GB2312 一级常用字
 + ASCII + 常用标点。界面新增文案若出现回落字体，多半是这个字的字形不在子集里，重跑即可。
-完整字库 assets/fonts/zhuque-fangsong.woff2 只作底本，不要在前端引用。
+完整字库 design/红墙序底本/zhuque-fangsong.woff2 只作底本，不要在前端引用。
 """
 import glob
 import os
@@ -16,15 +16,13 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FULL = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong.woff2')
+FULL = os.path.join(ROOT, 'design/红墙序底本/zhuque-fangsong.woff2')
+ROOT = os.path.join(ROOT, 'hongqiangxu')
 OUT = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong-subset.woff2')
 
-SOURCES = [os.path.join(ROOT, n) for n in ('index.html', 'AGENTS.md', 'README.md')]
+SOURCES = [os.path.join(ROOT, 'index.html')]
 SOURCES += glob.glob(os.path.join(ROOT, 'css', '**', '*.css'), recursive=True)
 SOURCES += glob.glob(os.path.join(ROOT, 'js', '**', '*.js'), recursive=True)
-SOURCES += glob.glob(os.path.join(ROOT, '宫斗模拟器原料', '*'))
-SOURCES += glob.glob(os.path.join(ROOT, 'docs', '*'))
-SOURCES += glob.glob(os.path.join(ROOT, '*.json'))
 
 
 def char_set():
@@ -52,8 +50,12 @@ def char_set():
 def main():
     opts = subset.Options()
     opts.flavor = 'woff2'
+    opts.recalc_timestamp = False
     opts.desubroutinize = True
     font = TTFont(FULL)
+    missing = sorted(c for c in char_set() if ord(c) >= 0x4e00 and ord(c) not in font.getBestCmap())
+    if missing:
+        print('底本缺字，将使用系统字体', ''.join(missing))
     sub = subset.Subsetter(options=opts)
     sub.populate(text=''.join(sorted(char_set())))
     sub.subset(font)

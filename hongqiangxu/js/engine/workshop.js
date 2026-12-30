@@ -82,7 +82,8 @@ commands.plant=(action,i,id)=>{
 };
 commands.tailor=(uid,style)=>{
   atPlace('home','palaceOffice');
-  requireGame(Wardrobe.styles.includes(style));
+  const it=goods(uid);
+  requireGame(it?.bag==='fabric'&&transferableStock(it)&&!it.pieceId&&Wardrobe.styles.includes(style));
   const result=Wardrobe.settle(state,goods(uid),style,()=>true);
   requireGame(result.code==='ok',result.message);note('司衣坊已收下料子和工钱，衣裳下旬送到。');
 };
@@ -168,3 +169,37 @@ commands.use=uid=>{
   if(it.bag==='food'||it.cook)return eat(it);
   useProp(it);
 };
+
+// 先验证整套衣裳。试穿只在梳妆台草稿中，确认后才会产生一条操作。
+commands.outfit=(top,skirt,full,hair,makeup,hairPiece='')=>{
+  atPlace('home');
+  const s=state,owned=Wardrobe.owned(s);
+  for(const [part,id] of Object.entries({top,skirt,full})){
+    if(part==='full'&&id==='')continue;
+    requireGame(Wardrobe.byId.get(id)?.part===part&&(owned.has(id)||Wardrobe.unlocked(id)),'这件衣裳还未入橱。');
+  }
+  requireGame(owns(Dressing.heads.hair,hair)&&Dressing.available(s,hair)&&owns(Dressing.heads.makeup,makeup)&&typeof hairPiece==='string');
+  const before={...Wardrobe.layers(s),hair:s.dressLayers.hair,makeup:s.dressLayers.makeup,hairPiece:s.dressLayers.hairPiece||''};
+  const after={top,skirt,full:full||null,hair,makeup};
+  requireGame(Object.keys(after).some(k=>after[k]!==before[k])||before.hairPiece!==hairPiece,'这一身已穿好了。');
+  s.wardrobeOwned=[...owned];s.dressLayers=after;Keepsakes.bindHair(s,hairPiece);
+  requireGame((s.dressLayers.hairPiece||'')===hairPiece,'这件信物已经不在手上了。');
+};
+function commentAttire(s,id,feast=false){
+  const q=s.scene,n=s.npcs[id],r=s.relationships[id];
+  if(!r||!q||!n||n.servant||npcStoryExit(s,id,n)||!(inCourt(id,s)||['皇帝','太后'].includes(id)))return;
+  const match=feast?Wardrobe.feastLookPending(s,xunSerial(s.time)):Wardrobe.visitLook(s,npcTasteOf(s,id)?.values);
+  const key=feast?'feast':'dress/'+id;
+  if(!match||s.recent[key]===s.turn)return;
+  s.recent[key]=s.turn;
+  if(!feast)revealMatchedNpcTaste(s,id,match.preference);
+  const item=feast?null:Wardrobe.worn(s).find(x=>x.part===match.part);
+  const who=id==='皇帝'?'朕':id==='太后'?'哀家':word('{我}',id);
+  const elder=!feast&&inCourt(id,s)&&courtStanding(n.rank)<courtStanding(s.protagonist.rank);
+  const subject=elder?consortHonorific(s.protagonist.rank):'你';
+  const preference=feast?'':match.preference.id==='color'?item.color+'正是'+who+'喜欢的颜色。':who+'喜欢这样'+match.preference.value+'的式样。';
+  const line=feast?'你今日这身，穿来赴宴正合宜。':subject+'今日穿的这'+({skirt:'条裙子',top:'件上衣',full:'身衣裳'})[item.part]+'好看。'+preference;
+  // 只在真正相见时说出，按 v522 至多加一，和快进倍数无关。
+  q.lines.unshift({who:id,text:line});
+  if(r.value<100)r.value++;
+}

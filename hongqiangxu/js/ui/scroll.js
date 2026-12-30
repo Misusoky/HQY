@@ -51,4 +51,3 @@ UI.end=function(){
   LifeCard.paint(s);
 };
 clicks.saveCard=()=>LifeCard.save();
-
