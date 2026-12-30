@@ -123,7 +123,7 @@ function possibleActions(id,ids){
        (n.lastPlot??-10)+Flow.revisit<=s.turn&&n.silver>=Flow.openingFee&&!s.cases.some(c=>!c.closed&&(c.by===id||c.target===b))){
       add('accuse',W.accuse+heat-penalty+(r.past.truth?18:0),b,r.past);
     }else if(!r.past&&n.silver>=Flow.roomCost&&(r.shared||r.threat>0||r.tie<0||r.scarce||sameInterest)&&
-      (b!=='player'||s.turn>LAYOUT_RULES.noviceTurns&&(s.lastThreat??-20)+Flow.targetCooldown<=s.turn&&!courtDetained(s))&&
+      (b!=='player'||!(s.calmUntil>=s.turn)&&s.turn>LAYOUT_RULES.noviceTurns&&(s.lastThreat??-20)+Flow.targetCooldown<=s.turn&&!courtDetained(s))&&
       !s.disputes.some(x=>x.a===id&&x.b===b&&s.turn-x.turn<Flow.revisit)){
       add('dispute',W.dispute+(heat-penalty)/2+(r.scarce?4:0),b);
     }

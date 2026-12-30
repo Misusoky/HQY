@@ -37,6 +37,7 @@ function giftLine(id,how,item){
   if(how==='return')return id==='皇帝'?'朕给你的东西，你如今不肯要了？也好。':n.part?'既是还给{我}的，就不劳{您}费心收着了。':'既然物归原主，往后就不必再替人收着了。';
   if(how==='taste')return id==='皇帝'?'合朕的口味。这道菜，朕今日想多吃两口。':
     '*'+actorName(id)+'多尝了一口，告诉你，这道'+item.name+'合口味。';
+  if(id==='太后')return seniorWords(how==='refuse'?3:2);
   const x=id===state.chief?CHIEF_TALK[n.name]?.gift:GIFT_LINES[n.part||id];
   if(!x)return '*'+actorName(id)+(how==='refuse'?'以当值不便为由，谢绝了这份礼。':'收下了'+item.name+'。');
   return x[how==='refuse'?1:0];
@@ -64,6 +65,7 @@ function replyLetter(id,topic,letter){
   if(topic==='gift'&&n.inventory?.some(x=>x.name===letter.object)===false)return '提起那件'+letter.object+'，如今已不在手里了。';
   if(topic==='gift')return id==='皇帝'?'朕收下的东西，哪会不记得。':'送来时已当面谢过，怎么还惦记这件事。';
   const prev=state.letters.find(x=>x!==letter&&x.actor===id&&x.topic===topic&&x.status==='replied');
+  if(id==='太后')return seniorWords(prev&&state.turn-prev.turn<6?5:4);
   const back=state.appointments.find(x=>x.actor===id&&x.status==='kept'&&x.due>(prev?.turn??-1));
   if(back)return id==='皇帝'?'前回相见的地方选得好。朕也想再去。':word('上回约好在'+(back.place==='home'?'{您}宫里':MEETING_PLACES[back.place])+'见面，那天说的话，{我}还记得。',id);
   if(prev&&state.turn-prev.turn<6&&id==='皇帝')return ['朕的信纸换过两回，还是这种旧纸好。','好。你的字朕已经认得。','信我亲自拆的。你不要再追问传话的人。','宫人办差要紧。这样报平安的信，隔几日写一封足矣。','你的字透到背面来了。下次试试松烟墨。','又问一回。上次朕说的好，你信了几分？','近来灯油用得慢。你也能早睡，朕就放心了。','你频频写信，朕只当有什么急事。都好。','平安。朕想这便是最省字的写法。','上回的信你收到了？往后这种问候，不必次次等回音。'][state.emperorType];

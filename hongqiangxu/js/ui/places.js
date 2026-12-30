@@ -86,8 +86,9 @@ function locationActions(at){
   if(at==='family'||at==='temple')show('出游',at==='family'?'看望家人':'上香祈福');
   if(Object.values(OFFENCES).some(x=>x.place===at))show('经手人','询问经手人');
   if(hasBusiness(s)&&['gate','kitchen','blackMarket'].includes(at))show('暗流账','核对线索');
-  if(!['teahouse','temple','family'].includes(at)&&candidates(at,s.maid).length)
-    doIt('四处走走','explore',[],effort(exploreCost(at),at==='teahouse'?5:0));
+  const wanted=at==='garden'&&parkGuest(s);
+  if(wanted||at==='garden'&&parkChance(s).length||!['teahouse','temple','family'].includes(at)&&candidates(at,s.maid).length)
+    doIt('四处走走'+(wanted?' · '+wanted.name:''),'explore',[],effort(wanted?.cost||exploreCost(at),at==='teahouse'?5:0));
   doIt('返回','go',[placesBack(at)]);
   return list.join('');
 }

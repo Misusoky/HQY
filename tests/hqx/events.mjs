@@ -7,7 +7,7 @@ const extra='Stories,Profiles,Yearbooks,annualConsortIntake,ART_SKILLS,SKILL_POO
 const labels={
   'city.temple':'寺观','city.eastMarket':'东市','city.westMarket':'西市','city.teahouse':'茶楼',
   door:'住处接帖',private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
-  garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'墨妙斋',courtyard:'庭院',kitchen:'小厨房',home:'住处',
+  stroll:'御花园偶遇',garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'墨妙斋',courtyard:'庭院',kitchen:'小厨房',home:'住处',
   palaceOffice:'内务府',liugong:'六宫',hospital:'太医院',eastMarket:'东市',westMarket:'西市',temple:'寺庙',teahouse:'茶楼',blackMarket:'黑市',family:'家中'
 };
 const real={
@@ -22,11 +22,11 @@ const prop={like:'好感',trust:'信任',silver:'银两',energy:'精力',points:
 const acts={withdrawChallenge:'撤回责问，已立案件照旧',pressChallenge:'保留质疑',oldYardstick:'库吏信任',silkThread:'彩线',moonChild:'孩子依赖',markInquiry:'标记待查',skipInquiry:'暂时搁置',auditSeal:'掌份例核查',abdicate:'交印倒计时'};
 const bonds={understanding:'体谅',repair:'和解',dispute:'分歧',same:'照旧'};
 const steps={friend:'相熟',confidant:'知己',mutual:'两情相悦',secret:'私约',talk:'交谈',part:'暂别',end:'告别',vow:'约定来日'};
-const parts={秦阿素:'秦阿素',吴巧娘:'吴巧娘',桑宜:'桑宜',静慈师父:'静慈师父',maid:'贴身侍女',consort:'妃嫔',child:'子女',any:'宴上众人',queen:'中宫',ferry:'渡口记账',opera:'教坊旧曲',loom:'织样暗记',rider:'边地骑手',plum:'合香姊妹',herbs:'医家姊妹',ink:'旧京画师',皇帝:'帝'};
+const parts={太后:'太后',秦阿素:'秦阿素',吴巧娘:'吴巧娘',桑宜:'桑宜',静慈师父:'静慈师父',maid:'贴身侍女',consort:'妃嫔',child:'子女',any:'宴上众人',queen:'中宫',ferry:'渡口记账',opera:'教坊旧曲',loom:'织样暗记',rider:'边地骑手',plum:'合香姊妹',herbs:'医家姊妹',ink:'旧京画师',皇帝:'帝'};
 function provenance(a,d){
   const r=[d.after&&('承 '+d.after+(d.follow!=null?' 第'+(d.follow+1)+'项':'')+'，隔'+d.delay+'旬'),d.same&&d.after&&'同一人',
     d.from&&'第'+d.from+'旬起',d.until!=null&&'至第'+d.until+'旬',d.months&&d.months.join('、')+'月',
-    d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
+    d.senior,d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
     d.bond!=null&&'好感≥'+d.bond,d.trust!=null&&'信任≥'+d.trust,d.below!=null&&'好感＜'+d.below,d.heart!=null&&'知心≥'+d.heart,
     d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
     d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),(d.date||d.place==='date')&&'须有约',d.venue&&labels[d.venue],d.urgent&&'优先',
@@ -47,7 +47,8 @@ function outcome(fx){
 }
 // 针对每一条注册剧情造出最小相关条件。实际推进、合约与夜话由对应的路线回归另测。
 export function fixture(a,d,mask=0){
-  const s=a.beginRun(107,{...example,aim:d.place==='caller'?'an':'tong',family:d.family??0,emperor:d.persona??0});
+  const palace={太后王氏:18,太后崔氏:1,太后谢氏:5,太后宋氏:47,太后周氏:22,太后顾氏:4,太后陆氏:6,太后赵氏:8};
+  const s=a.beginRun(palace[d.senior]??107,{...example,aim:d.place==='caller'?'an':'tong',family:d.family??0,emperor:d.persona??0});
   const p=s.protagonist;s.turn=Math.min(120,d.until??120);s.time.year+=5;
   s.time.month=d.months?.[0]??5;s.time.xun=d.place==='feast'&&s.time.month===12?'下旬':'上旬';
   s.scene=null;s.energy=80;p.silver=150;s.emperor.intimacy=50;
@@ -77,6 +78,7 @@ export function fixture(a,d,mask=0){
     if(d.topic)s.events['challenge.'+s.npcs[id].part]={turn:79,actor:id,choice:0};
     s.disputes.push({key:'r01',a:id,b:'player',topic:d.topic||'cloth',challenge:true,turn:s.turn-1,used:!!mask,truth:false});
   }
+  if(d.place==='stroll')s.at='garden';
   if(d.place==='date'){
     s.at=d.venue||'garden';
     s.appointments.push({actor:id,turn:s.turn-1,due:s.turn,place:s.at,status:'kept'});
@@ -132,8 +134,17 @@ function rows(a){
             }
             s.disputes[s.disputes.length-1]=x;
           }
+          if(d.senior){
+            const old=s.world.dowager;s.world.dowager=null;
+            assert(!a.eligible(d,s,id));s.world.dowager={...old,title:'太后他氏'};
+            assert(!a.eligible(d,s,id));s.world.dowager=old;
+          }
           if(d.persona!=null){
             s.emperorType=(d.persona+1)%10;assert(!a.eligible(d,s,id));s.emperorType=d.persona;
+          }
+          if(d.place==='stroll'){
+            s.at='liugong';assert(!a.eligible(d,s,id));s.at='garden';
+            if(d.echoes)assert(!/[{}]|undefined|[|]/.test(a.word(d.echoes[i],id)));
           }
           if(d.place==='date'){
             const date=s.appointments[0],place=s.at;

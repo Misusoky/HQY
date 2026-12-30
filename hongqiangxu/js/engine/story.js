@@ -26,6 +26,8 @@ function eligible(def,s,actor){
   const n=s.npcs[actor],t=s.turn,p=s.protagonist,last=s.events[def.id];
   if(!matchesRole(s,actor,def.cast)||t<def.from||def.until!=null&&t>def.until||
     last&&(!def.cool||t-last.turn<def.cool))return false;
+  if(def.senior&&(s.world?.dowager?.title!==def.senior||!meetingPlace('太后',s)))return false;
+  if(def.place==='stroll'&&(s.at!=='garden'||courtDetained(s)||!meetingPlace(actor,s)))return false;
   if(def.place==='date'&&(!s.appointments.some(a=>a.actor===actor&&a.due===t&&a.place===s.at&&a.status==='kept')||
       def.venue&&s.at!==def.venue))return false;
   if(def.after){
@@ -156,6 +158,7 @@ commands.choose=i=>{
   const summary=d.title+' · '+action;
   if(d.chain||!d.cool||d.place==='night')chronicleAdd(summary,[q.actor]);
   if(s.npcs[q.actor])npcMemoryAdd(q.actor,summary);
+  if(d.place==='stroll'&&d.echoes&&s.npcs[q.actor])s.npcs[q.actor].parkReply=d.id;
   if(q.mode==='family')recordFamilyChoice(q,action,lines);
   if(q.mode==='night')recordNightTalk(q,action,lines,fx);
   if(q.mode==='romance')recordPrivateChoice(q,action,lines,fx);
@@ -179,6 +182,7 @@ commands.leave=()=>{
 commands.explore=()=>{
   const s=state;
   atPlace('garden','polo','qushui','library','hospital','palaceOffice','courtyard','studio','liugong','kitchen','temple','teahouse','eastMarket','westMarket','family','blackMarket','home');
+  if(s.at==='garden'&&meetInGarden(s))return;
   const actor=s.maid,d=selectTale(s.at,actor);
   requireGame(d,'眼下没有新鲜事。');
   if(s.at==='teahouse'){

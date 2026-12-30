@@ -53,6 +53,14 @@ panes['物件']=uid=>{
   const buttons=[],after=()=>{if(!goods(uid))UI.back()};
   if(canChange){
     if(it.durable)buttons.push(cmd(it.equipped?'收好':'启用','guard',[uid]));
+    if(shopModeOf(it.name)==='post')buttons.push(openPane('去写信','书信',['寄信']));
+    if(it.name==='邂逅笺'){
+      const guest=parkSetting(s);
+      if(guest)out+=cap('笺上写着',guest)+cmd('收回邂逅笺','parkPass',[uid,'']);
+      const list=parkContacts(s);
+      out+=cap('想遇见谁')+para('去御花园点「四处走走」。同一人本旬只见一次。未相见前可以改换人选。','note')+
+        (list.map(x=>cmd(x.name,'parkPass',[uid,x.id],s.parkPass?.id===x.id?'已选':x.seen?'下旬再遇':effort(x.cost),{disabled:s.parkPass?.id===x.id})).join('')||empty('眼下没有方便相见的人。'));
+    }
     if(it.hiddenFormula)buttons.push(openPane('托眼线送去','密用',[uid]));
     else if(it.usable&&!it.equipped&&!it.displayed&&!it.pieceId&&!it.mat&&it.name!=='同心结'&&it.name!=='迷魂香'){
       const food=b==='food'||it.cook;
@@ -77,7 +85,7 @@ panes['积分兑换']=()=>{
   return cap('本局积分',s.protagonist.points+' 分')+
     para('物件换得后收在行囊的随身一栏。','note')+
     Object.entries(SHOP_CATALOG).map(([key,data])=>{
-      const held=s.inventory.some(x=>x.name===key&&x.durable);
+      const held=data.mode==='guard'&&s.inventory.some(x=>x.name===key);
       return entryRow(key,data.fx,()=>confirmBox('换取'+key,'要用去本局 '+data.cost+' 积分。',()=>UI.run('redeem',[key]),'换取'),
         held?'已持有':data.cost+' 分','',{disabled:held||s.protagonist.points<data.cost,tag:'redeem'});
     }).join('');

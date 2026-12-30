@@ -82,7 +82,7 @@ function mistQuestion(q,uid,topic){
   requireGame(inCourt(id)&&q.mode==='visit'&&['visit','writing','taste'].includes(topic));
   if(!q.mist){
     const it=goods(uid);
-    requireGame(it?.name==='迷魂香'&&it.src==='黑市'&&!it.displayed&&!it.mat&&!it.pieceId&&it.usable);
+    requireGame(it?.name==='迷魂香'&&['黑市','商城购入'].includes(it.src)&&!it.displayed&&!it.mat&&!it.pieceId&&it.usable);
     once('mist/'+id);spend(focusEnergyCost('使用道具'));requireGame(consumeInventoryRef(it));
     const gap=courtStanding(n.rank)-courtStanding(s.protagonist.rank);
     if(dice()>=(gap>=5?.25:gap>=3?.50:.80)){

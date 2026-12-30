@@ -344,6 +344,9 @@ commands.tutor=(child,kind)=>{
 };
 commands.familyTime=(child,kind)=>{
   atPlace('nursery');
+  spendFamilyTime(child,kind);
+};
+function spendFamilyTime(child,kind){
   const h=myChild(child);
   const a=HEIR_FAMILY_ACTS[kind],why=heirFamilyStatus(h,kind);
   requireGame(!why,why);spend(a.cost);
@@ -360,7 +363,7 @@ commands.familyTime=(child,kind)=>{
     h.依赖=before+gain;heirFamilyRecord(h,kind,scene.text,scene.memory,gain);
     setScene('event',a.label,h.name,'*'+scene.text,{at:kind==='garden'?'garden':'nursery'});
   }
-};
+}
 function recordFamilyChoice(q,text,lines){
   const h=myChild(q.child),amount=heirFamilyRequest(h)?.kind==='talk'?2:1;
   h.依赖=within((h.依赖||0)+paceDelta(amount));

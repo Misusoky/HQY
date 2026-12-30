@@ -21,7 +21,7 @@ function relationTier(id,s=state){
 function greeting(id){
   const n=state.npcs[id],tier=relationTier(id);
   if(n.part||id==='皇帝')return chooseGreeting(id,tier);
-  if(id==='太后')return tier===2?'你坐近些。她们听哀家说过许多回的事，你兴许还没听过。':'送来的点心哀家吃不了这许多，你来得正好。';
+  if(id==='太后')return seniorWords(tier===2?1:0);
   if(id===state.chief)return CHIEF_TALK[n.name][affinity(id)>=CHAMBER_INTEL.chiefBond?'close':'meet'];
   if(n.servant){
     const cfg=SERVANT_TALK[n.servant.skill]||SERVANT_TALK.当值;
@@ -45,6 +45,16 @@ function recentVisitWords(id,s=state){
       if(echo)return echo;
     }
   }
+  if(n.parkReply){
+    const story=n.parkReply,seen=s.events[story];
+    if(seen&&seen.actor===id&&seen.turn<s.turn){
+      delete n.parkReply;
+      if(s.turn-seen.turn<=6&&relationTier(id,s)!==3){
+        const echo=Stories.get(story)?.echoes?.[seen.choice];
+        if(echo)return echo;
+      }
+    }
+  }
   const gift=s.lastGift?.[id];
   if(!gift||gift.noticed||s.turn<=gift.turn||s.turn-gift.turn>6||n.declinedGiftTurn>gift.turn)return '';
   gift.noticed=true;
@@ -64,9 +74,9 @@ function beginVisit(id,requested='',visit='visit'){
   unlockNpc(id);
   const record=s.visits[id]??={count:0};
   record.count++;record.last=s.turn;
-  if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':'你来养心殿请安。');
+  if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':visit==='stroll'?'你在御花园遇见了帝。':'你来养心殿请安。');
   const d=selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
-  const context={date:visit==='date',at:visit==='date'?s.at:meetingBackdrop(id)};
+  const context={date:visit==='date',at:visit==='date'||visit==='stroll'?s.at:meetingBackdrop(id)};
   if(d){
     present(d,'visit',id,context);
     if(recall)s.scene.lines.unshift(...linesOf(recall,id));
@@ -205,16 +215,45 @@ commands.keepDate=id=>{
   beginVisit(id,'','date');
   if(s.scene.story)b.story=s.scene.story;
 };
-commands.letter=(id,topic)=>{
+function letterSupplies(s=state){
+  return s.inventory.filter(x=>x.src==='商城购入'&&x.count>0&&!x.displayed&&shopModeOf(x.name)==='post');
+}
+function postReply(x){
+  const s=state,id=x.actor;
+  const available=meetingPlace(id);
+  if(x.paper==='双鲤笺'){
+    x.burnt=true;x.text=available?'对方收到了信。双鲤笺已经焚去。':'没能亲手递交，原笺已焚去。';
+  }
+  if(!available||dice()<(affinity(id)<0?.32:.08)){
+    x.status='unanswered';
+    const text=!available?'未能将信交给'+actorName(id)+'。':actorName(id)+'没有回音。';
+    if(x.paper==='传声鹤')note('纸鹤飞回来了。'+text);else brief(text);
+    return;
+  }
+  x.status='replied';x.reply=replyLetter(id,x.topic,x);
+  changeRelation(id,x.topic==='sorry'?4:2,2);
+  npcMemoryAdd(id,x.burnt?'亲手拆过你的双鲤笺。':'曾收到你的信。'+x.text);
+  s.mail.unshift({title:x.paper==='传声鹤'?'纸鹤传话':'回信',from:id,text:x.reply,time:fmtTime()});
+  if(x.paper==='传声鹤'){
+    s.mail.length=Math.min(s.mail.length,36);
+    setScene('event','纸鹤传话',id,[{who:'',text:'纸鹤绕过窗纱，落在你手上。'},{who:id,text:x.reply}]);
+  }else brief(actorName(id)+'有回信，已收在书匣。',id,'来信');
+}
+commands.letter=(id,topic,uid='')=>{
   atPlace('home');
   const s=state,n=s.npcs[id];
   requireGame(n?.met&&meetingPlace(id)&&owns(LETTER_TOPICS,topic));
   if(topic==='sorry')requireGame(affinity(id)<0||n.trust<0);
   if(topic==='gift')requireGame(s.lastGift?.[id]);
-  once('letter/'+id,2);spend(SOCIAL.letter);
-  const text=word(LETTER_TOPICS[topic],id);
-  s.letters.unshift({actor:id,title:'寄信',topic,text,object:s.lastGift?.[id]?.name,due:s.turn+1,turn:s.turn,status:'pending'});
-  note('信已封好，等候回音。');
+  const it=uid?letterSupplies().find(x=>x.uid===uid):null;
+  requireGame(uid===''||it);
+  once('letter/'+id,2);spend(it?focusEnergyCost('使用道具'):SOCIAL.letter);
+  if(it){once('prop/'+it.name);requireGame(consumeInventoryRef(it))}
+  const text=word(LETTER_TOPICS[topic],id),urgent=it?.name==='传声鹤';
+  const x={actor:id,title:'寄信',topic,text,object:s.lastGift?.[id]?.name,due:s.turn+(urgent?0:1),turn:s.turn,status:'pending'};
+  if(it)x.paper=it.name;
+  s.letters.unshift(x);
+  if(urgent)postReply(x);else note('信已封好，等候回音。');
 };
 function settleSocial(s){
   for(const b of s.appointments.filter(a=>a.status==='booked')){
@@ -227,17 +266,7 @@ function settleSocial(s){
       }else brief('本旬与'+actorName(b.actor)+'约在'+MEETING_PLACES[b.place]+'。',b.actor,'约期');
     }
   }
-  for(const x of s.letters.filter(a=>a.status==='pending'&&a.due<=s.turn)){
-    const id=x.actor;
-    if(!meetingPlace(id)||dice()<(affinity(id)<0?.32:.08)){
-      x.status='unanswered';brief('送到'+actorName(id)+'那里的信没有回音。');continue;
-    }
-    x.status='replied';x.reply=replyLetter(id,x.topic,x);
-    changeRelation(id,x.topic==='sorry'?4:2,2);
-    npcMemoryAdd(id,'曾收到你的信。'+x.text);
-    s.mail.unshift({title:'回信',from:id,text:x.reply,time:fmtTime()});
-    brief(actorName(id)+'有回信，已收在书匣。',id,'来信');
-  }
+  for(const x of s.letters.filter(a=>a.status==='pending'&&a.due<=s.turn))postReply(x);
   for(const job of s.jobs.filter(j=>j.status==='pending'&&j.due<=s.turn)){
     const {helper:a,target:b}=job,who=actorName(b);
     if(!meetingPlace(a)||!inCourt(b)||s.protagonist.silver<2||affinity(a)<0||dice()<.12){

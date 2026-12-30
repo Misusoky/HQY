@@ -65,7 +65,10 @@ export function lifespan(seed,fast=true,keep=false){
       assert.equal(s.roster.length,expected+8,JSON.stringify({seed,year,now:year-start,turn:s.turn,entered:s.roster.length-8}));
     }
   }
-  const summary={seed,fast,turn:s.turn,years:year-start,visits,entered:s.roster.length-8,extra,people,ending:s.butterflyEnd.id,
+  const elder=s.npcs.太后;
+  if(elder?.age>76)assert(!!elder.dead&&s.dowagerObituary?.title===s.world.dowager.title);
+  if(!elder)assert(!s.dowagerObituary);
+  const summary={seed,fast,dowager:!elder?'无':elder.dead?'已故':elder.poorHealth?'停访':'在宫',turn:s.turn,years:year-start,visits,entered:s.roster.length-8,extra,people,ending:s.butterflyEnd.id,
     silver:s.protagonist.silver,children:api.heirMine(s).length,actions:g.history.length};
   if(keep)return {g,summary,ageSave,final:saveText(g)};
   return summary;

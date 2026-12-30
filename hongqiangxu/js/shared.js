@@ -121,7 +121,7 @@ function applyShopCatalog(it){ // 商城词条落地：长期之物标记 durabl
   if(!it)return it;
   const cat=SHOP_CATALOG[it.name];
   if(!cat)return it;
-  if(cat.usable===false||cat.mode==='guard')it.usable=false;
+  if(cat.usable===false||['guard','post','park'].includes(cat.mode))it.usable=false;
   else if(cat.kind==='consumable'&&shopModeOf(it.name)!=='guard')it.usable=true; // 商城消耗品都能在行囊里点用；自动触发的护身物除外
   if(cat.kind!=='durable')return it;
   it.durable=true;it.usable=false;it.pawnable=false;

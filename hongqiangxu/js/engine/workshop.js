@@ -132,7 +132,7 @@ commands.pawn=(uid,count=1)=>{
   note('已典卖'+it.name+' ×'+count+'。');
 };
 function canDisplay(it){
-  return !!it&&!it.mat&&!it.usable&&!it.pieceId&&!it.equipped&&!stockRestriction(it)&&it.bag!=='fabric'&&!it.durable;
+  return !!it&&!isPointShopProp(it)&&!it.mat&&!it.usable&&!it.pieceId&&!it.equipped&&!stockRestriction(it)&&it.bag!=='fabric'&&!it.durable;
 }
 commands.display=uid=>{
   atPlace('home');
@@ -152,7 +152,7 @@ function eat(it){
       else if(roll===1&&a.体质<vitalityCap(p))healthChange(3);
       else if(roll===2&&a.外貌<100)a.外貌++;
       else energy+=10;
-    }else{a.体质=Math.max(1,a.体质-5);p.health='肠胃不适';note('这菜吃得你肚子不舒服。')}
+    }else if(!guardAgainstFood()){a.体质=Math.max(1,a.体质-5);p.health='肠胃不适';note('这菜吃得你肚子不舒服。')}
   }else{
     if(it.cookQi)healthChange(1);
     if(it.cookGlow&&s.cookGlowTurn!==s.turn&&a.外貌<100){a.外貌++;s.cookGlowTurn=s.turn}

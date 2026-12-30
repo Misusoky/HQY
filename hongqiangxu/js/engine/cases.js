@@ -20,6 +20,12 @@ function currentViews(s=state){
 function openCurrent(a,b,x){
   const s=state,n=s.npcs[a];
   if(!x||x.used||x.a!==a||x.b!==b||x.turn>=s.turn||!activeParty(b)||!inCourt(a)||n.silver<Flow.openingFee)return;
+  if(b==='player'&&!x.truth&&spendGuard('敛息佩')){
+    x.used=true;n.lastPlot=s.turn;n.silver-=Flow.openingFee;
+    ledger(a,'未果',b,'没能调到'+OFFENCES[x.topic].book);
+    brief('有人想调你的'+OFFENCES[x.topic].book+'，值房没给看。敛息佩已经用掉。','','护身');
+    return;
+  }
   const row=OFFENCES[x.topic],c={id:'a'+(++s.issueSeq),by:a,target:b,started:s.turn,step:0,next:s.turn+1,topic:x.topic,
     cause:x.key,truth:x.truth,clerk:s.clerks[x.topic].name,knows:[a],trail:[],aides:[],backers:[]};
   x.used=true;n.silver-=Flow.openingFee;n.lastPlot=s.turn;
@@ -55,8 +61,13 @@ function recordRuling(s,c,before){
 }
 function penalty(id,kind,amount,text,ref){
   const s=state,n=personal(id),player=id==='player';
-  if(player&&['unproven','false'].includes(kind)&&spendGuard('免罪金牌（小）')){
-    brief('你呈了免罪金牌，免去这次处分。');return '你呈牌免罚。';
+  if(player&&['unproven','false'].includes(kind)){
+    if(spendGuard('免罪金牌（小）')){
+      brief('你呈了免罪金牌，免去这次处分。');return '你呈牌免罚。';
+    }
+    if(spendGuard('替身纸人')){
+      brief('替身纸人替你挡了这次处分，已经用掉。');return '你免了这次责罚。';
+    }
   }
   const taken=Math.min(n.silver,amount);
   n.silver-=taken;
@@ -153,7 +164,11 @@ function ruleCase(c){
     learn(c,'覆核','暂缓的批文已被驳回，改由内务府依原件裁处。',true,'',false);
   }
   const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
-  if(exposure){
+  // 原件足以翻案时保留匣子。只有即将错判的那一次才触发，沿用同一次裁决的抽取结果。
+  const mistaken=!exposure&&c.forged&&!examined&&dice()<Flow.exposure;
+  const sealed=mistaken&&c.target==='player'&&spendGuard('藏锋匣');
+  if(exposure||sealed){
+    if(sealed)learn(c,'护身','你从藏锋匣中取出封好的'+row.counter+'，递到堂上核对。匣子已经用掉。',true);
     const text=a+'递上的'+row.receipt+'与'+row.counter+'不符。'+c.clerk+'承认受托改过凭据，'+b+'的嫌疑已清。';
     closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text,c.id),{publicCase});
     c.view.reprimanded=true;
@@ -161,7 +176,7 @@ function ruleCase(c){
       if(c.judge!=='verify')awardMerit('辨出假凭');
       s.provedForgery=true;
     }
-  }else if(c.truth&&c.original||c.forged&&!examined&&dice()<Flow.exposure){
+  }else if(c.truth&&c.original||mistaken){
     const text=c.truth?DOCKET_LINES[c.topic].compare+'经核，'+b+row.harm+'。':
       '经手人坚持凭据无误，内务府照状作了处分。';
     const before=rulingSnapshot(s,c.target);
@@ -246,7 +261,7 @@ function advanceCase(c){
 }
 function tidyCourt(s){
   const exited=id=>id!=='player'&&!inCourt(id);
-  clearCounsel(s);CourtCircles.sync(s);
+  clearCounsel(s);CourtCircles.sync(s);releasePass(s);
   if(s.glimpses)s.glimpses=s.glimpses.filter(x=>!exited(x.a)&&!exited(x.b));
   for(const pair of Object.values(s.npcLife.bonds||{}))if(pair.ids.some(exited)){
     pair.ally=false;delete pair.agreement;pair.owed=[0,0];pair.retired=true;

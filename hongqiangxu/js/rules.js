@@ -2204,6 +2204,7 @@ function conceptionChance(){
   const ti=playerConstitution(state.protagonist);
   let c=0.10+ti/2*0.0035;
   if(nightCharmActive())c+=0.14;
+  if(state.blessingUntil>=state.turn)c+=POINT_EFFECT.blessing;
   c+=0.04; // 成年主角不按年龄另分孕率档
   if(ti<50)c-=0.08;if(ti<35)c-=0.07;
   if(chamberFavor()>=70)c+=0.03;
@@ -4111,7 +4112,8 @@ function servantOpeningSeeds(rank,usedNames,mode='dowry'){
   }
   return seeds;
 }
-// 可兑换的物件必须有实际用法。这里仅列本地可核验的条目。
+// 只收有实际交割路径的物件。期限含生效的当旬，免去的处分和挡下的损失都不重算。
+const POINT_EFFECT=Object.freeze({blessing:.08,blessingTurns:3,study:2,fumeTurns:2});
 const SHOP_CATALOG=Object.fromEntries([
   ['玉容散',30,'外貌提高一点，最高一百。'],['驻颜膏',40,'外貌提高两点，最高一百。'],
   ['益气丸',35,'恢复五点气血，最多回到根基。'],['小还丹',60,'气血不足三十时，恢复到三十。'],
@@ -4119,9 +4121,23 @@ const SHOP_CATALOG=Object.fromEntries([
   ['承恩香',60,'本旬获得夜召。能否相见、是否一同歇下，仍看双方意愿。'],
   ['明目露',20,'耗五精力。本旬修习书画、女红各多进一点。','scene'],
   ['安神香',20,'耗五精力。本旬静养，恢复两点气血。','scene'],
+  ['双鲤笺',25,'耗五精力。在住处写信时选用，亲启后焚去。下一旬有无回音，仍看对方的意思。','post'],
+  ['传声鹤',40,'耗五精力。在住处写信时托纸鹤立刻送达，对方也可不回。','post'],
+  ['邂逅笺',45,'在行囊选好想见的人，去御花园走走。相见才用去一张。','park'],
+  ['《青囊残方》',45,'耗五精力。读完残卷，医术长两点。按月时翻倍。','scene'],
+  ['壮骨膏',60,'耗五精力。气血和根基各长一点，按月时翻倍。根基至多一百。','scene'],
+  ['迷魂香',55,'拜访妃嫔时，在相见里问她亲历的事。她若察觉，交情会受损。','visit'],
+  ['坐胎药',80,'耗五精力。自本旬起三回合内，两人愿意同寝时，更易有孕。可与子嗣缘符同用。','scene'],
+  ['静心香篆',35,'耗五精力。接下来两回合，你不与人争新的用度。旧怨和已起的纷争仍要处理。','scene'],
+  ['玉髓杯',50,'吃下烧糊的菜时，替你挡一次肠胃不适。没有损害就留着。','guard'],
+  ['避毒珠',55,'挡一次烧糊的菜造成的气血损失。若带着玉髓杯，先用杯子。','guard'],
+  ['敛息佩',60,'有人拿用度争执做文章时，让她查不到你的单据。拦下一次后耗去。','guard'],
+  ['藏锋匣',70,'有人拿假凭据告你时，若原本要错判，替你取出封存的真凭据翻案。只护一次。','guard'],
+  ['替身纸人',65,'随身收藏，自动代受一次小过或食物之害。专门的护身物先用。','guard'],
+  ['子嗣缘符',75,'佩戴时，两人愿意同寝后更易有孕。可以收好，反复佩戴。','guard'],
   ['耳报铃',75,'为你预警一次针对你的暗流。入手即启用，用后消失。','guard'],
   ['免罪金牌（小）',65,'挡一次无据误告或未经查实的处分。不能抵消蓄意造假。','guard']
-].map(([name,cost,fx,mode='instant'])=>[name,{kind:mode==='guard'?'durable':'consumable',cost,fx,desc:fx,mode}]));
+].map(([name,cost,fx,mode='instant'])=>[name,{kind:mode==='guard'&&name!=='替身纸人'?'durable':'consumable',cost,fx,desc:fx,mode}]));
 const SHOP_GUARD_SET=new Set(Object.keys(SHOP_CATALOG).filter(k=>SHOP_CATALOG[k].mode==='guard'));
 const SHOP_SYSTEM=new Set(Object.keys(SHOP_CATALOG));
 function shopModeOf(name){return SHOP_CATALOG[name]?.mode}

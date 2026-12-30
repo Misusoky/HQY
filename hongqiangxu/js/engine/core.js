@@ -103,7 +103,7 @@ function numberGoods(){
 }
 function seeStats(s=state){
   const p=s.protagonist;
-  return {精力:s.energy,银两:p.silver,积分:p.points,体质:p.attributes.体质,才华:p.attributes.才华,外貌:p.attributes.外貌,
+  return {精力:s.energy,银两:p.silver,积分:p.points,体质:p.attributes.体质,根基:p.constitutionBase,才华:p.attributes.才华,外貌:p.attributes.外貌,
     忌惮:p.attributes.忌惮,宠爱:mlFavor(s),知心:mlIntimacy(s),功绩:s.rankProg?.merit||0,...p.skills,
     ...Object.fromEntries(Romance.directory(s).map(id=>['@'+id+'/信任',Romance.person(s,id).trust||0])),
     ...Object.fromEntries(heirMine(s).flatMap(h=>['学识','礼仪','体魄','依赖'].map(k=>[h.name+k,h[k]||0]))),

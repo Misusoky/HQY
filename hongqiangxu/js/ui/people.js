@@ -285,7 +285,7 @@ panes['书信']=(tab='来信')=>{
     cap('往来记录')+s.appointments.filter(b=>b.status!=='booked').map(b=>entryRow(actorName(b.actor),moveLabel(b.place)+' · '+relativeTurn(b.due),null,
       ({missed:'失约',broken:'对方未至',kept:'赴约',cancelled:'已撤回'})[b.status]||'取消')).join('')+
     s.jobs.filter(j=>j.status!=='pending').map(j=>entryRow(actorName(j.helper)+' · '+j.title,actorName(j.target),null,j.status==='done'?'已办妥':'未办成')).join('');
-  if(tab==='去信')return head+(s.letters.map(x=>entryRow('致'+actorName(x.actor),x.text,null,({unanswered:'未有回音',replied:'已回信',pending:'在途'})[x.status])).join('')||empty('尚无去信。'));
+  if(tab==='去信')return head+(s.letters.map(x=>entryRow('致'+actorName(x.actor),x.text,null,({unanswered:'未有回音',replied:'已回信',pending:'在途',cancelled:'已退回'})[x.status])).join('')||empty('尚无去信。'));
   const ids=Object.keys(s.npcs).filter(id=>s.npcs[id].met&&meetingPlace(id));
   return head+(s.at!=='home'?empty('回到住处再写信。'):
     ids.map(id=>entryRow(actorName(id),personBond(id),()=>UI.openSheet('写信',id),hereToday('letter/'+id,2)?'已寄':'›',faceMark(id))).join('')+
@@ -293,10 +293,12 @@ panes['书信']=(tab='来信')=>{
 };
 panes['写信']=id=>{
   const s=state,off=hereToday('letter/'+id,2);
+  const topics=Object.entries(LETTER_TOPICS).filter(([k])=>
+    k==='ordinary'||k==='sorry'&&(affinity(id)<0||s.npcs[id].trust<0)||k==='gift'&&s.lastGift?.[id]);
+  const forms=it=>stack(topics.map(([k,text])=>cmd(word(text,id),'letter',it?[id,k,it.uid]:[id,k])));
   return speechHead(id,personBond(id))+(off?para('上一封刚发出去不久，过些日子再写。'):
-    cap('写些什么',effort(SOCIAL.letter))+stack(Object.entries(LETTER_TOPICS).filter(([k])=>
-      k==='ordinary'||k==='sorry'&&(affinity(id)<0||s.npcs[id].trust<0)||k==='gift'&&s.lastGift?.[id]).map(([k,text])=>
-      cmd(word(text,id),'letter',[id,k]))));
+    cap('写些什么',effort(SOCIAL.letter))+forms()+letterSupplies(s).filter(it=>!hereToday('prop/'+it.name))
+      .map(it=>cap('用'+it.name,effort(focusEnergyCost('使用道具')))+para(it.effect,'note')+forms(it)).join(''));
 };
 function privateMeetButton(id){
   const s=state,p=Romance.person(s,id),cost=effort(Romance.cost(s,id));

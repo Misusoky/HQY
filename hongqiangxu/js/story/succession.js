@@ -25,7 +25,24 @@ effects.set('abdicate',(s,id)=>{
   s.npcs[id].goal='交回宫印，退居别苑';
   note('中宫将于两旬后交印。若有未决案件或身孕，便等到事毕。');
 });
+// 沿用本作六宫高龄退场的年龄和停访期，太后不参与妃嫔的位份与宫室递补。
+const COURT_OLD_AGE={years:75,quiet:6};
+function elderCare(s){
+  const n=s.npcs.太后,w=s.world.dowager;
+  if(!n||!w||npcStoryExit(s,'太后',n)||n.age<COURT_OLD_AGE.years)return;
+  if(!n.poorHealth){
+    n.poorHealth=s.turn;w.health='卧病';
+    const msg='太后近日卧病，宫中停了请安和走动。';
+    brief(msg,'太后');chronicleAdd(msg);return;
+  }
+  if(s.turn-n.poorHealth<COURT_OLD_AGE.quiet)return;
+  n.status='已故';n.dead=true;w.health='已故';s.dowagerObituary={since:s.turn,title:w.title};
+  tidyCourt(s);
+  const msg=w.title+'病逝，享年'+n.age+'岁。';
+  brief(msg,'太后');chronicleAdd(msg);
+}
 hooks.turn.push(s=>{
+  elderCare(s);
   for(const id of consorts(s)){
     const n=s.npcs[id];
     if(n.lifeArc.pregnancy||s.cases.some(c=>c.target===id||c.by===id))continue;
@@ -33,9 +50,9 @@ hooks.turn.push(s=>{
       exitCourt(id,'离宫');brief('中宫辞位，后位现已空出。');
     }else if(n.part==='queen'&&n.penalties>=3&&n.repute<=20){
       exitCourt(id,'废后');
-    }else if(n.age>=75&&!n.poorHealth){
+    }else if(n.age>=COURT_OLD_AGE.years&&!n.poorHealth){
       n.poorHealth=s.turn;brief(actorName(id)+'年事已高，近日卧病，停了各宫的往来。',id);
-    }else if(n.poorHealth&&s.turn-n.poorHealth>=6)exitCourt(id,'已故');
+    }else if(n.poorHealth&&s.turn-n.poorHealth>=COURT_OLD_AGE.quiet)exitCourt(id,'已故');
   }
   npcLifeRankReview(s);
 });

@@ -18,6 +18,21 @@ function spendGuard(name){
   if(name==='耳报铃')Achievements.grant(state,'guard');
   return true;
 }
+function guardAgainstFood(){
+  for(const name of ['玉髓杯','避毒珠','替身纸人']){
+    if(!spendGuard(name))continue;
+    note(name+'替你挡了一回，肠胃并无不适。');return true;
+  }
+  return false;
+}
+const PROP_SCENES={
+  '明目露':'*你用过眼露，先把窗下的绣线理清。|~{你}，要练字还是做针线？奴婢先摆好灯。',
+  '安神香':'*你点了一支香，吩咐门口不要传人。这一觉睡到香快燃尽。',
+  '《青囊残方》':'*有一页纸缺了个角，你对着前后两张脉案，把缺的几行抄了出来。|~原来是同一位病人。前一页还说夜里怕冷，到了这里，已经能出门了。',
+  '壮骨膏':'*医官把膏药交给宫女，嘱咐她替你敷在酸痛的地方。|~奴婢去换盆热水。您试着伸伸腿，还酸不酸？',
+  '坐胎药':'*你请太医看过新送来的药，依嘱收好剩下的几包。|~奴婢在簿子上记下日子了。御前若来问话，还照您的意思回。',
+  '静心香篆':'*库房又送了几张领用的单子。|~外边正为了先后吵呢。|>把我用惯的留出来，余下的让她们先挑。'
+};
 function useProp(it){
   atPlace('home');
   const s=state,p=s.protagonist,a=p.attributes;
@@ -34,6 +49,17 @@ function useProp(it){
     case '安神香':case '益气丸':
       requireGame(a.体质<vitalityCap(p),'气血已满。');healthChange(it.name==='安神香'?2:5);break;
     case '明目露':s.bright=s.turn;break;
+    case '《青囊残方》':growSkill('医术',paceDelta(POINT_EFFECT.study));break;
+    case '壮骨膏':{
+      requireGame(p.constitutionBase<100,'气血根基已经足了。');
+      const gain=paceDelta(1);p.constitutionBase=within(p.constitutionBase+gain);healthChange(gain);break;
+    }
+    case '坐胎药':
+      requireGame(nightSummonAllowed(s)&&!(s.blessingUntil>=s.turn),'眼下不宜用药，或前一服药效未过。');
+      s.blessingUntil=s.turn+POINT_EFFECT.blessingTurns-1;break;
+    case '静心香篆':
+      requireGame(!(s.calmUntil>s.turn),'上一炉香还有效。');
+      s.calmUntil=s.turn+POINT_EFFECT.fumeTurns;break;
     case '承恩香':{
       const issue=nightSummonIssue(s);
       requireGame(!issue&&s.nightForce!==s.turn&&s.xunIntent?.mode!=='avoid'&&
@@ -43,9 +69,7 @@ function useProp(it){
     default:requireGame(false);
   }
   requireGame(consumeInventoryRef(it));
-  if(info.mode==='scene')setScene('event',it.name,s.maid,it.name==='明目露'?
-    '*你用过眼露，先把窗下的绣线理清。|~{你}，要练字还是做针线？奴婢先摆好灯。':
-    '*你点了一支香，吩咐门口不要传人。这一觉睡到香快燃尽。');
+  if(info.mode==='scene')setScene('event',it.name,s.maid,PROP_SCENES[it.name]);
   else note('已用'+it.name+'。');
 }
 function knot(q,uid){
