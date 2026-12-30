@@ -1,2 +1,5 @@
 .DS_Store
 深宫群像 · 古风头像集/
+node_modules/
+.hqx-results/
+.hqx-build/
