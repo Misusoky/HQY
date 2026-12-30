@@ -82,7 +82,7 @@ export async function bench(f){
   await choose('依存根裁处');await close();await home();await next();await next();
   result.verify=await page.evaluate(()=>[state.heardTruth,!!auditAuthority()]);
   assert.deepEqual(result.verify,[true,true]);
-  await save(j.beforeRule);await file();await choose('压下呈词');
+  await save(j.beforeRule);await file();await choose('送交书证');await choose('压下呈词');
   await close();await home();await next();await next();
   result.bury=await page.evaluate(id=>currentViews().find(c=>c.id===id).notes.map(x=>x.text),id);
   assert.equal(await page.evaluate(()=>!!auditAuthority()),false);

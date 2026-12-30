@@ -6,7 +6,7 @@ const Flow=Object.freeze({
   appeal:2, dealDelay:2, targetCooldown:8, grantFavor:4, presentationCost:4,
   consider:{rest:18,study:10,earn:6,show:6,join:5,reconcile:4,dispute:3,support:5,break:2,accuse:3,move:2},
   scale:{caution:3,mercy:3,ambition:3,envy:3,honor:2,cold:2,debt:8,office:4,weak:9},
-  clerk:{agree:18,refuse:24,warn:12}, retirement:72, career:18,
+  clerk:{agree:18,refuse:24,warn:12}, retirement:72,
   circle:12, extraSeats:3, loyalty:12, grateful:6, factionAid:5, factionTrust:3, elderHelp:3,
   neglect:3, rivalry:8, exposure:.6, privateDelay:2, failedPromise:4
 });
@@ -215,17 +215,7 @@ function simulatePalace(s){
     const plan=weighted(possibleActions(id,[...ids,...(!courtDetained(s)?['player']:[])]));
     if(plan)npcStep(plan);
   }
-  if(s.turn%Flow.career===0){
-    const choices=ids.filter(id=>{
-      const n=s.npcs[id];return !residenceIsQueen(n.rank)&&rankScoreOf(n.rank)<rankScoreOf('妃')&&
-        n.repute>=48&&n.favor>15&&!npcLifeRestricted(n,s);
-    });
-    const id=weighted(choices,id=>s.npcs[id].repute+s.npcs[id].favor);
-    if(id){
-      const n=s.npcs[id],next=rankPromotionRungs(s).find(t=>courtStanding(t)>courtStanding(n.rank));
-      if(next&&courtVacant(s,next)){n.repute-=10;npcLifeSetRank(id,next,'晋')}
-    }
-  }
+  // 先办完本旬卷宗、递状和退居，册命时才核对实缺。
   for(const id of ids)s.npcs[id].prevFavor=s.npcs[id].favor;
   s.disputes=s.disputes.filter(d=>s.turn-d.turn<20);
 }

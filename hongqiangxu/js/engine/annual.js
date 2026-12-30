@@ -87,3 +87,45 @@ function annualConsortIntake(s,book){
 hooks.turn.push(s=>{
   if(s.time.year>s.lastConsortYear)annualConsortIntake(s);
 });
+
+// 沿用 dev 的四窗核议，同一品级的异称合计名额。正在等案子结论的人本次暂缓。
+// 过失按不同案件计算，十二旬外的不连坐。功绩只能从上一旬以前的已办事项取。
+function npcAdvancement(s,id){
+  const n=s.npcs[id],turn=s.turn;
+  if(!inCourt(id,s)||residenceIsQueen(n.rank)||npcLifeRestricted(n,s))return;
+  const a=n.lifeArc,i=rankScoreOf(n.rank);
+  if(turn-(a.lastCensure??-99)<6||turn-(a.rankTurn??-99)<6)return;
+  if(Object.values(s.rulings||{}).some(r=>r.id===id&&!r.reversed&&turn-r.turn<6))return;
+  if(s.cases.some(c=>!c.closed&&(c.by===id||c.target===id))||
+      s.plans.some(p=>p.status==='pending'&&p.target===id&&p.route==='report'))return;
+  const gate=RANK_GATE.find(g=>i<=g.max);
+  const favor=Number(n.favor)||0,fear=npcFearOf(n,id);
+  const credits=(a.credits||[]).filter(entry=>entry.turn<turn&&turn-entry.turn<=24);
+  const score=Number(favor>=gate.favor)+Number(fear>=rankFearNeed(n.rank,a.fearAfterPromotion))+
+    Number(n.child===true||a.pregnancy?.confirmed===true)+Number(credits.length>=gate.merit);
+  if(!score)return;
+  const dest=rankPromotionRungs(s).filter(t=>t!==TOP_PEER&&t!=='皇后'&&courtStanding(t)>courtStanding(n.rank))
+    .slice(0,score).filter(t=>courtVacant(s,t)).at(-1);
+  if(dest)return {id,dest,score,favor,fear};
+}
+function npcLifeRankReview(s=state){
+  const book=npcLifeBook(s),turn=s.turn;
+  const ids=consorts(s).filter(id=>!residenceIsQueen(s.npcs[id].rank));
+  for(const id of ids){
+    const n=s.npcs[id],a=n.lifeArc;
+    if(a.lastCensure!==turn||a.rankTurn===turn)continue;
+    const offenses=new Set((a.censures||[]).filter(entry=>turn-entry.turn<=12).map(entry=>entry.arc));
+    if(offenses.size<(addressIsHighRank(n.rank)?3:2))continue;
+    const lower=courtLower(s,rankTitleOf(n.rank));
+    if(courtStanding(lower)>=courtStanding(n.rank))continue;
+    npcLifeSetRank(id,lower,'降');
+    a.censures=[];a.credits=[];
+  }
+  if(book.reviewed===turn||!rankWindowAt(xunSerial(s.time)).open)return;
+  book.reviewed=turn;
+  const top=ids.map(id=>npcAdvancement(s,id)).filter(Boolean).sort((a,b)=>b.score-a.score||b.favor-a.favor||b.fear-a.fear)[0];
+  if(top){
+    npcLifeSetRank(top.id,top.dest,'晋');
+    s.npcs[top.id].lifeArc.credits=[];
+  }
+}

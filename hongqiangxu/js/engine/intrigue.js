@@ -217,7 +217,11 @@ function remedy(s,p){
   if(original)original.reprimanded=true;
   const r=p.appeal;
   if(!r||r.done)return '原案的凭据已经更正。';
-  r.done=s.turn;
+  const rec=s.rulings?.[r.claim];
+  requireGame(rec&&!rec.reversed&&rec.id===r.owner&&r.paid===rec.loss.silver,'案号与原处分不一致。');
+  r.done=rec.reversed=s.turn;
+  const loss=rec.loss;
+  s.npcs[p.target].repute=within(s.npcs[p.target].repute-loss.credit);
   const victim=personal(r.owner),name=actorName(r.owner);
   let text='内务府查明原案错判，撤去了'+name+'的处分。';
   if(activeParty(r.owner)){
@@ -225,8 +229,15 @@ function remedy(s,p){
       victim.silver+=r.paid;
       text+='原罚的'+r.paid+'两银子已退还。';
     }
-    if(r.owner!=='player'){
-      victim.repute=within(victim.repute+10);
+    if(r.owner==='player'){
+      victim.attributes.忌惮=within(victim.attributes.忌惮+loss.fear);
+      const imperial=s.relationships[emperorRelKeyIn(s)];
+      imperial.value=within(imperial.value+loss.favor,-100);
+    }else{
+      victim.repute=within(victim.repute+loss.repute);
+      victim.fear=within(victim.fear+loss.fear);victim.favor=within(victim.favor+loss.favor);
+      const a=victim.lifeArc;
+      if(a.penaltyUntil===rec.turn+2&&a.lastCensure!==rec.turn)a.penaltyUntil=s.turn;
       changeRelation(r.owner,6,8);
       npcMemoryAdd(r.owner,'你出面查清旧案，替她洗清了嫌疑。');
       link(p.target,r.owner,'查实','复查旧案时查明有人改过凭据',true);
@@ -261,7 +272,7 @@ function settlePlans(s){
         changeRelation(p.target,-7,-8);
       }
     }else if(success){
-      text=p.title+'，内务府依呈词裁处。'+penalty(p.target,p.forged?'unproven':'actual',p.fromCase?OFFENCES[p.topic].value+2:OFFENCES[p.topic].value,p.title)+remedy(s,p);
+      text=p.title+'，内务府依呈词裁处。'+penalty(p.target,p.forged?'unproven':'actual',p.fromCase?OFFENCES[p.topic].value+2:OFFENCES[p.topic].value,p.title,p.id)+remedy(s,p);
       awardMerit('呈证核查');s.protagonist.attributes.忌惮=within(mlAttr(s,'忌惮')+3);
       changeRelation(p.target,-12,-9);
     }else{

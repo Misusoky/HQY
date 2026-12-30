@@ -37,4 +37,5 @@ hooks.turn.push(s=>{
       n.poorHealth=s.turn;brief(actorName(id)+'年事已高，近日卧病，停了各宫的往来。',id);
     }else if(n.poorHealth&&s.turn-n.poorHealth>=6)exitCourt(id,'已故');
   }
+  npcLifeRankReview(s);
 });

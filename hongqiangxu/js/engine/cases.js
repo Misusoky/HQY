@@ -39,14 +39,27 @@ function clerkIntent(c){
     {result:'warn',weight:row.warn+k.mercy*4+(loyal?30:0)+k.trust}
   ]).result;
 }
-function penalty(id,kind,amount,text){
+// 复查只冲回原案真的扣掉的部分，不能在旧卷里猜数字，也不让当事人白拿增益。
+function rulingSnapshot(s,id){
+  const n=personal(id);
+  return id==='player'?{silver:n.silver,fear:n.attributes.忌惮,favor:mlFavor(s)}:
+    {silver:n.silver,fear:n.fear,favor:n.favor,repute:n.repute};
+}
+function recordRuling(s,c,before){
+  const now=rulingSnapshot(s,c.target);
+  const loss=Object.fromEntries(Object.keys(before).map(k=>[k,Math.max(0,before[k]-now[k])]));
+  c.view.fine=loss.silver;
+  const credit=s.npcs[c.by];
+  loss.credit=within(credit.repute+4)-credit.repute;credit.repute+=loss.credit;
+  (s.rulings??={})[c.id]={id:c.target,turn:s.turn,loss};
+}
+function penalty(id,kind,amount,text,ref){
   const s=state,n=personal(id),player=id==='player';
   if(player&&['unproven','false'].includes(kind)&&spendGuard('免罪金牌（小）')){
     brief('你呈了免罪金牌，免去这次处分。');return '你呈牌免罚。';
   }
   const taken=Math.min(n.silver,amount);
   n.silver-=taken;
-  const lower=courtLower(s,rankTitleOf(n.rank));
   const old=actorName(id);
   if(player){
     n.attributes.忌惮=within(n.attributes.忌惮-4);
@@ -54,15 +67,17 @@ function penalty(id,kind,amount,text){
     if(kind==='false'||kind==='forged'){
       s.strikes++;
       if(s.strikes>=3){banish(text);return '你迁入了冷宫。'}
-      if(rankScoreOf(lower)<rankScoreOf(n.rank))demote(lower);
+      demote(courtLower(s,rankTitleOf(n.rank)));
     }
   }else{
+    const a=n.lifeArc;
     n.favor=within(n.favor-6);n.repute=within(n.repute-10);n.fear=within(n.fear-3);
-    if(kind!=='unproven'){
+    a.penaltyUntil=s.turn+2;
+    if(kind!=='unproven'&&s.turn-(a.lastCensure??-99)>=3){
+      requireGame(!!ref,'处分应当出自案卷。');
+      a.censures=[...(a.censures||[]).filter(x=>s.turn-x.turn<=12),{arc:ref,turn:s.turn}].slice(-4);
+      a.lastCensure=s.turn;
       n.penalties=(n.penalties||0)+1;
-      n.lifeArc.penaltyUntil=s.turn+2;
-      if(n.penalties%2===0&&rankScoreOf(lower)<rankScoreOf(n.rank)&&!residenceIsQueen(n.rank))
-        npcLifeSetRank(id,lower,'降');
     }
     ledger(id,'处分','',text);
   }
@@ -140,7 +155,7 @@ function ruleCase(c){
   const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
   if(exposure){
     const text=a+'递上的'+row.receipt+'与'+row.counter+'不符。'+c.clerk+'承认受托改过凭据，'+b+'的嫌疑已清。';
-    closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text),{publicCase});
+    closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text,c.id),{publicCase});
     c.view.reprimanded=true;
     if(c.submitted||c.opposed){
       if(c.judge!=='verify')awardMerit('辨出假凭');
@@ -149,10 +164,13 @@ function ruleCase(c){
   }else if(c.truth&&c.original||c.forged&&!examined&&dice()<Flow.exposure){
     const text=c.truth?DOCKET_LINES[c.topic].compare+'经核，'+b+row.harm+'。':
       '经手人坚持凭据无误，内务府照状作了处分。';
-    const before=personal(c.target).silver;
-    const paid=penalty(c.target,c.truth?'actual':'unproven',row.value,text);
-    c.view.fine=before-personal(c.target).silver;
-    s.npcs[c.by].repute=within(s.npcs[c.by].repute+4);
+    const before=rulingSnapshot(s,c.target);
+    const paid=penalty(c.target,c.truth?'actual':'unproven',row.value,text,c.id);
+    recordRuling(s,c,before);
+    if(c.truth){
+      npcLifeCredit(s.npcs[c.by].lifeArc,'查实'+row.title,c.id);
+      s.npcs[c.by].fear=within(s.npcs[c.by].fear+2);
+    }
     closeCase(c,'得手',text+paid,{publicCase});
   }else{
     closeCase(c,'驳回',a+'指称'+b+row.title+'，现有凭据不足，未予处分。',{publicCase});
@@ -277,6 +295,10 @@ hooks.turn.push(s=>{
   for(const c of s.cases)advanceCase(c);
   for(const c of s.cases)if(c.closed&&c.view)s.caseArchive.unshift(c.view);
   s.caseArchive=s.caseArchive.slice(0,18);
+  for(const [id,r] of Object.entries(s.rulings||{})){
+    if(s.turn-r.turn<6||s.caseArchive.some(v=>v.id===id)||s.plans.some(p=>p.source===id&&['draft','pending'].includes(p.status)))continue;
+    delete s.rulings[id];
+  }
   s.cases=s.cases.filter(c=>!c.closed);
   s.evidence=s.evidence.filter(p=>s.cases.some(c=>c.id===p.id)||s.caseArchive.some(c=>c.id===p.id));
   simulatePalace(s);

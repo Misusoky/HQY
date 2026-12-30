@@ -125,13 +125,17 @@ export function afterAppeal(answer=true,keep=false){
   assert.equal(g.plan.status,'得手');assert(original().reprimanded&&g.plan.appeal.done);
   assert.equal(original().notes.filter(x=>x.source==='复查').length,1);
   assert.equal(g.plan.appeal.paid,6);
+  const r=s.rulings[c.id];
+  assert.equal(r.reversed,g.plan.appeal.done);
+  assert.equal(r.id,c.target);
+  assert.deepEqual([r.loss.repute,r.loss.silver,r.loss.favor,r.loss.fear],[10,6,6,3]);
   assert(s.provedForgery);
   assert(!choice());refused(g,'plan','report',c.id);
   const n=original().notes.length;
   next();assert.equal(original().notes.length,n);same(g);
   return keep?g:g.plan.result;
 }
-export function judge(decision,keep=false){
+export function judge(decision,keep=false,submit=false){
   const g=authority(),{s,api:t,hearing:c,d,go,next,play}=g;
   assert(t.auditAuthority());
   const id=c.id;
@@ -141,6 +145,7 @@ export function judge(decision,keep=false){
   refused(g,'hearing',id,'verify');
   go(t.OFFENCES[c.topic].place);d('trace',id,'copy');
   go('palaceOffice');
+  if(submit)d('respond',id,'submitted');
   if(keep)g.beforeRule=saveText(g);
   d('hearing',id,decision);
   refused(g,'hearing',id,'wait');
@@ -197,13 +202,15 @@ export function schemeTests(dir){
   const g=firstPlan(1);
   g.d('launch',g.plan.id,'drop');
   refused(g,'plan','report',g.plan.source);refused(g,'launch',g.plan.id,'drop');same(g);
-  results.priority=consolidate(31);results.join=consolidate(3);
+  results.priority=consolidate(41);results.join=consolidate(3);
   results.once=afterAppeal(true);
   const a=afterAppeal(false,true);
   results.appeal=a.plan.result;store('appeal-clue',a.lost);store('appeal-file',a.beforeSend);
   const j=judge('verify',true);
   store('tribunal',j.summon);store('seal',j.beforeRule);
   results.judgment=['wait','bury'].map(x=>judge(x));
+  results.override=judge('bury',false,true);
+  assert(!results.override.office);
   return results;
 }
 if(import.meta.url==='file://'+process.argv[1])console.log(schemeTests(process.argv[2]));
