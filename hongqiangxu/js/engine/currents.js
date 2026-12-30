@@ -22,9 +22,16 @@ const clerks=[
   ['周顺','在库房经手绢料，欠过几笔赌债。',5,2,1],['徐兰','当值多年，最看重交班簿上的名字。',1,5,3],
   ['何嫂','在厨房做了十几年，遇见受冤的人愿意作证。',2,3,5]
 ];
+// 周顺、徐兰、何嫂也要出场对话。优先使用本局还没发出的同职司画像，不占用下一次抽签。
+const CLERK_FACES={cloth:[29,30],rota:[26,14,54,55,56,57,17],feast:[27,24,22,18]};
 hooks.init.push(s=>{
+  const taken=usedAvatars(s);
+  s.avatarMap??={};
   s.clerks=Object.fromEntries(Object.keys(OFFENCES).map((k,i)=>{
-    const [name,bio,greed,caution,mercy]=clerks[i];
+    const [name,bio,greed,caution,mercy]=clerks[i],pool=CLERK_FACES[k];
+    requireGame(s.protagonist.name!==name&&!s.npcs[name],'名字与本局经手宫人相同，请另取一个。');
+    const face=AV(pool.find(x=>!taken.has(AV(x)))??pool[0]);
+    s.avatarMap[name]=face;taken.add(face);
     return [k,{name,bio,greed,caution,mercy,favor:wlPick(consorts(s)),silver:wlInt(2,9),trust:0}];
   }));
   s.disputes=[];s.currentStats={};s.caseArchive=[];s.intel=[];s.strikes=0;

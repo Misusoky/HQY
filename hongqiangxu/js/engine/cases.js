@@ -12,7 +12,7 @@ function learn(c,source,text,by=false,proof='',publish=true){
   if(v.notes.some(r=>r.text===text))return;
   v.notes.push({source,text,time:fmtTime(),turn:s.turn});
   if(publish)brief(t.title+' · '+text,c.target,source);
-  else note(text);
+  else if(publish!==null)note(text);
 }
 function currentViews(s=state){
   return [...s.cases.map(c=>c.view).filter(Boolean),...s.caseArchive].sort((a,b)=>b.opened-a.opened);

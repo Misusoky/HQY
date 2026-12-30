@@ -29,6 +29,9 @@ export async function investigation(f){
   await shot('02-receipt');
   await close();await home();await next();
   await go('六宫');await file();await choose('向周顺求证');
+  const who=await page.evaluate(()=>[state.scene.actor,state.scene.lines[0].text,state.avatarMap[state.scene.actor]]);
+  assert.equal(who[0],'周顺');assert(who[1].includes(ask.actor)&&who[2]);
+  await tap('#stepLabel');await shot('03-testimony');await read();await file();
   const testimony=await text();
   assert(testimony.includes(ask.actor)&&testimony.includes('改'));
   await shot('03-witness');

@@ -31,7 +31,7 @@ function annualChoice(s){
   return weighted(list.filter(r=>weight(r)<=rare+1),r=>(r.origin==='high'?.22:.39)/(1+weight(r)-rare));
 }
 function annualConsortName(s,short){
-  const used=new Set([s.protagonist.name,s.world.emperor.name,...Object.keys(s.relationships),
+  const used=new Set([s.protagonist.name,s.world.emperor.name,...Object.keys(s.relationships),...Object.keys(s.avatarMap||{}),
     ...Object.values(s.npcs).flatMap(n=>[n.name,n.realName]),...s.heirs.map(h=>h.name),
     ...Romance.ids.map(id=>Romance.person(s,id)?.name)]);
   for(const surname of wlShuffle(WORLD_LIB.surnames)){

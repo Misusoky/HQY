@@ -62,10 +62,11 @@ commands.trace=(id,way)=>{
   }else{
     const ready=c.response==='warn'||v.proof.length>=2||k.trust>=2||!!auditAuthority();
     if(!ready){
-      note(k.name+'只肯报自己的班次，须先拿到两份书证，或请有权核查的人来。');return;
+      witnessScene(c,false);return;
     }
-    const say=k.name+'愿意作证，'+actorName(c.by)+(c.forged?'出过一笔银子，叫人改了凭据。':'来问过'+row.receipt+'。');
-    learn(c,'证词',say,true,way,false);v.notes.at(-1).tampered=!!c.forged;
+    const say=k.name+'私下证实，'+actorName(c.by)+(c.forged?'出过一笔银子，叫人改了凭据。':'来问过'+row.receipt+'。');
+    learn(c,'证词',say,true,way,null);v.notes.at(-1).tampered=!!c.forged;
+    witnessScene(c,true);
   }
 };
 commands.respond=(id,mode)=>{
@@ -194,7 +195,7 @@ commands.prepare=(id,how)=>{
     row.receipt+'上的笔迹与'+row.counter+(p.truth?'不合。经手人作证，改动出自'+who+'的授意。':'相合。没人能证明'+who+'叫人改过凭据。'):
     (how==='copy'?row.counter+'上记明，':name+'说，')+who+row[p.truth?'harm':'innocent']+'。';
   (p.records??=[]).push({text:fact,kind:how,turn:state.turn});
-  note(fact);
+  if(how==='witness')planWitnessScene(p);else note(fact);
 };
 commands.launch=(id,action)=>{
   const p=openPlan(id);

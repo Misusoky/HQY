@@ -160,7 +160,7 @@ panes['锦囊']=id=>{
 };
 panes['经手人']=()=>Object.entries(OFFENCES).filter(([,r])=>r.place===state.at).map(([k,r])=>{
   const n=state.clerks[k];
-  return cap(n.name,r.witness)+para('在此经管'+r.counter+'。')+cmd('请教经手的规矩','clerk',[k],hereToday('clerk/'+k)?'本旬已问':effort(5),{disabled:hereToday('clerk/'+k)});
+  return entryRow(n.name+' · '+r.witness,'在此经管'+r.counter+'。',null,'',faceMark(n.name))+cmd('请教经手的规矩','clerk',[k],hereToday('clerk/'+k)?'本旬已问':effort(5),{disabled:hereToday('clerk/'+k)});
 }).join('');
 
 

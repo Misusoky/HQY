@@ -12,7 +12,7 @@ export function splitCase(){
         for(const way of ['book','copy','witness']){
           if(v.proof.includes(way)||way==='witness'&&c.step<1||s.energy<25)continue;
           go({book:'palaceOffice',copy:api.OFFENCES[c.topic].place,witness:'liugong'}[way]);
-          d('trace',v.id,way);
+          d('trace',v.id,way);game.play();
         }
         if(!early.has(c.id)||!v.filed||!c.forged||v.proof.length!==3||s.energy<10)continue;
         assert(v.notes.some(x=>x.tampered));
