@@ -18,9 +18,9 @@ function currentViews(s=state){
   return [...s.cases.map(c=>c.view).filter(Boolean),...s.caseArchive].sort((a,b)=>b.opened-a.opened);
 }
 function openCurrent(a,b,x){
-  const s=state,n=s.npcs[a],row=OFFENCES[x.topic];
+  const s=state,n=s.npcs[a];
   if(!x||x.used||x.a!==a||x.b!==b||x.turn>=s.turn||!activeParty(b)||!inCourt(a)||n.silver<Flow.openingFee)return;
-  const c={id:'a'+(++s.issueSeq),by:a,target:b,started:s.turn,step:0,next:s.turn+1,topic:x.topic,
+  const row=OFFENCES[x.topic],c={id:'a'+(++s.issueSeq),by:a,target:b,started:s.turn,step:0,next:s.turn+1,topic:x.topic,
     cause:x.key,truth:x.truth,clerk:s.clerks[x.topic].name,knows:[a],trail:[],aides:[],backers:[]};
   x.used=true;n.silver-=Flow.openingFee;n.lastPlot=s.turn;
   s.cases.push(c);
@@ -53,7 +53,7 @@ function penalty(id,kind,amount,text){
     changeRelation('皇帝',-5);
     if(kind==='false'||kind==='forged'){
       s.strikes++;
-      if(s.strikes>=3){banish(text);return}
+      if(s.strikes>=3){banish(text);return '你迁入了冷宫。'}
       if(rankScoreOf(lower)<rankScoreOf(n.rank))demote(lower);
     }
   }else{
@@ -66,7 +66,7 @@ function penalty(id,kind,amount,text){
     }
     ledger(id,'处分','',text);
   }
-  return old+'罚银'+taken+'两。';
+  return taken?(player?'你被罚去'+taken+'两银子。':old+'罚银'+taken+'两。'):old+'按例受责，已无余银可缴。';
 }
 function demote(lower){
   const s=state,p=s.protagonist;
@@ -112,25 +112,46 @@ function fileCase(c){
   if(!c.knows.includes(c.target))c.knows.push(c.target);
   learn(c,'递状',a+'具名指称'+b+row.harm+'。两旬后覆核，尚未定案。',true);
   Object.assign(c.view,{status:'待审',filed:true,due:c.next});
+  joinCurrent(c);
 }
 function ruleCase(c){
   const s=state,a=actorName(c.by),b=actorName(c.target),row=OFFENCES[c.topic];
   const force=new Set(c.aides.filter(id=>inCourt(id)&&!npcLifeRestricted(s.npcs[id],s))).size+(c.warned?1:0)+(c.guarded?1:0);
-  const examined=c.submitted||c.judge==='verify'||c.opposed||force>=2;
-  const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
   const publicCase=true;
-  if(c.judge&&c.judge!=='wait'){
-    if(c.judge==='verify'&&c.view.proof.length>=2){awardMerit('核清'+row.title);s.heardTruth=true}
-    if(c.judge==='bury'&&c.truth){delete s.palaceOffice;changeRelation('皇帝',-4);brief('复查时原簿与批文不符，你被收回了核查权。')}
+  let examined=c.submitted||c.judge==='verify'||c.opposed||force>=2;
+  if(c.judge==='verify'&&c.view.proof.length>=2){
+    awardMerit('核清'+row.title);s.heardTruth=true;
   }
+  if(c.judge==='bury'){
+    // 当事人另递的实证不会随批文消失。前来对证、联署或副本都增加复核的可能。
+    const review=examined||dice()<within(Flow.discover+force*.12+(c.truth?.23:0),0,1);
+    if(!review){
+      closeCase(c,'搁置','你批了暂缓。内务府退回了呈词，双方都未受处分。',{publicCase});
+      changeRelation(c.by,-4,-3);
+      npcMemoryAdd(c.by,'你压下了她具名递交的呈词。');
+      return;
+    }
+    examined=true;
+    const seal=!!auditAuthority();
+    delete s.palaceOffice;changeRelation('皇帝',-4);
+    brief('内务府另调了原件，驳回你暂缓的批文。'+(seal?'核查印信已经收回。':''));
+    learn(c,'覆核','暂缓的批文已被驳回，改由内务府依原件裁处。',true,'',false);
+  }
+  const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
   if(exposure){
     const text=a+'递上的'+row.receipt+'与'+row.counter+'不符。'+c.clerk+'承认受托改过凭据，'+b+'的嫌疑已清。';
     closeCase(c,'反制',text+penalty(c.by,'forged',row.value+2,text),{publicCase});
-    if(c.submitted){awardMerit('辨出假凭');s.provedForgery=true}
+    c.view.reprimanded=true;
+    if(c.submitted||c.opposed){
+      if(c.judge!=='verify')awardMerit('辨出假凭');
+      s.provedForgery=true;
+    }
   }else if(c.truth&&c.original||c.forged&&!examined&&dice()<Flow.exposure){
-    const text=c.truth?row.book+'与'+row.counter+'都记着同一笔。经核，'+b+row.harm+'。':
+    const text=c.truth?DOCKET_LINES[c.topic].compare+'经核，'+b+row.harm+'。':
       '经手人坚持凭据无误，内务府照状作了处分。';
+    const before=personal(c.target).silver;
     const paid=penalty(c.target,c.truth?'actual':'unproven',row.value,text);
+    c.view.fine=before-personal(c.target).silver;
     s.npcs[c.by].repute=within(s.npcs[c.by].repute+4);
     closeCase(c,'得手',text+paid,{publicCase});
   }else{
@@ -199,6 +220,7 @@ function advanceCase(c){
     if(c.peace&&n.motive.mercy+n.motive.caution+Math.max(0,affinity(c.by))/15>=5){
       if(c.target!=='player')link(c.by,c.target,'议和','撤下呈词，核返用度',true);
       if(c.truth)m.silver=Math.max(0,m.silver-row.value);
+      joinCurrent(c,true);
       return closeCase(c,'议和','双方同意重核原单，不再追诉。',{reveal:true});
     }
     if(c.guarded&&!c.truth&&n.motive.caution>=4)return closeCase(c,'撤告','得知副本已经封存，递状人收回了帖子。');

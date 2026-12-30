@@ -93,3 +93,42 @@ tale('caller','一封邻帖','caller','consort',
   '我来是想商量一件小事。宫人来领东西，总有赶不及的时候。|若那日你我只来得及去一个人，可否替另一家留意发放的数目？',
   [['约好各自留一份抄单，日后互相核对','那我便把这话记在簿子扉页上，省得换了人当值就忘了。',{like:8,trust:5,flag:'neighbor'}],
    ['各领各的，若有短发再一同去问','也好。自己看过数，心里总是更踏实。',{like:3}]],{group:'人情',until:2});
+
+// 问证时先听两边的说法，再调原件。问话不替核查的人预判对错。
+const DOCKET_LINES={
+  cloth:{
+    plan:'列着各宫应领的匹数',opened:'发放簿上登的数目和库房出的货，能一一对得上么？',
+    claim:'我们争的是最后一匹绢。领绢的人得在库房留字，请查那张花押。',
+    reply:'我领过绢。领的是几匹，库房该有底单。',
+    deny:'我只领了一匹。库房存根上记了尺数，请当堂核一核。',
+    clerk:'老奴管发放簿，存根留在库房。花押和存根合在一处，才看得出发了几匹。',
+    compare:'发放簿上写着一匹，库房存根却记了两匹。'
+  },
+  rota:{
+    plan:'列着原定值夜的人',opened:'当值那晚，门吏把换班的时辰记在哪一页了？',
+    claim:'那一班本有定数。若换过人，总该有一张签条。请把宫门的那本交班簿取来。',
+    reply:'轮班簿上是先前排的人。那一夜谁去了宫门，门吏点过名。',
+    deny:'名单上几个人都是按时去的。轮班簿和交班簿各点一遍，就知道有没有换过。',
+    clerk:'值房先排人，宫门点到一个才记一个。我把轮班簿带来了，另一册还收在门房。',
+    compare:'值房轮班簿上的名字和宫门交班簿对不上。'
+  },
+  feast:{
+    plan:'列着席面核准的用度',opened:'小厨房收了银子就要开收条。那几张收条也带来了吗？',
+    claim:'若是添菜另支了银子，尚仪局的用度簿上也该添记一笔。钱交到谁手上了？',
+    reply:'用度簿上填的数目我认。后来厨下又收过几笔，须看掌勺的收条。',
+    deny:'按用度簿只支过一回。请查小厨房的收条，看有没有第二笔。',
+    clerk:'厨下有多少人添菜，我记不全。交来几次银子，我就得写几回收条。',
+    compare:'小厨房比尚仪局用度簿上核准的数目多收了一笔。'
+  }
+};
+function testimonyLines(c){
+  const row=OFFENCES[c.topic],script=DOCKET_LINES[c.topic],a=actorName(c.by),b=actorName(c.target);
+  return [
+    {who:'',text:a+'递交了呈词，指称'+b+row.harm+'。经手人是'+c.clerk+'。'},
+    {who:c.by,text:script.claim},
+    {who:c.target,text:c.truth?script.reply:script.deny},
+    {who:c.by,text:script.opened},
+    {who:c.clerk,text:script.clerk},
+    {who:'',text:c.clerk+'交上'+row.book+'，上面'+script.plan+'。'}
+  ];
+}

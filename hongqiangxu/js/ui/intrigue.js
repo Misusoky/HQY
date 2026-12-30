@@ -2,11 +2,7 @@
 const ProofNames={book:'原簿',copy:'存根',witness:'证词',forge:'仿制凭据'};
 const PlanNames={bargain:'以据交涉',report:'具名告发',frame:'伪造凭据'};
 function proofPlace(topic,which){return {book:'palaceOffice',copy:OFFENCES[topic].place,witness:'liugong',forge:'blackMarket'}[which]}
-function sourceKeys(s=state){
-  const known=currentViews(s).filter(v=>v.by&&inCourt(v.by)&&v.proof.includes('witness')&&!s.plans.some(p=>p.source===v.id));
-  return [...s.intel.filter(i=>!i.spent&&inCourt(i.target)),
-    ...known.map(v=>({key:v.id,topic:v.topic,target:v.by,text:v.notes.find(e=>e.source==='证词')?.text||'经手人愿意出面作证。',turn:v.opened}))];
-}
+const sourceKeys=schemeSources;
 function investigationList(s){
   return para('可在六宫或内务府查探。要找肯传话的人，可在住处或六宫安排。','note')+
     courtList().map(id=>{
@@ -108,7 +104,8 @@ panes['案卷']=id=>{
   const header=entryRow(actorName(v.target),v.by?'经手查问的人是'+actorName(v.by):'还不知道是谁在查',null,
     v.finish?'已结':v.filed?relativeTurn(v.due)+'审结':'尚未递状',faceMark(v.target));
   const trail=cap('所知经过')+v.notes.map(r=>entryRow(r.text,r.source+' · '+r.time,null,'')).join('');
-  if(v.finish)return header+trail+(v.proof.length?cap('存证')+v.proof.map(k=>tag(ProofNames[k])).join(''):'');
+  if(v.finish)return header+trail+(v.proof.length?cap('存证')+v.proof.map(k=>tag(ProofNames[k])).join(''):'')+
+    (sourceKeys().some(x=>x.key===id)?group(openPane('追查凭据的来历','用计',[id])):'');
   return header+trail+cap('查证','此处是'+moveLabel(s.at))+investigationSteps(v)+
     group(clerk&&has('book')&&reply('请库房封存原簿','guarded',5),
       v.by&&!v.filed&&s.at==='liugong'&&reply('递帖说和','peace',10),
@@ -122,7 +119,7 @@ panes['用计']=key=>{
   const s=state,item=sourceKeys().find(v=>v.key===key);
   if(!item)return empty('这条线索已用过。');
   const blocked=s.plans.some(p=>['draft','pending'].includes(p.status));
-  return speechHead(item.target,OFFENCES[item.topic].title)+para(item.text)+
+  return speechHead(item.target,item.file?'改动凭据':OFFENCES[item.topic].title)+para(item.text)+
     (s.at!=='home'?para('先回住处，在书案上筹划。'):blocked?para('手里另有一件事要先办妥。'):courtDetained(s)?para('禁足中，暂不便筹划。'):
       cap('择一而行',effort(5))+stack(cmd('备状告发','plan',['report',key],'拿齐证物后递交'),
         cmd('拿凭据去交涉','plan',['bargain',key],'先查存根，私下谈'),
@@ -135,8 +132,9 @@ panes['筹备']=id=>{
   const place=p.route==='bargain'?'liugong':'palaceOffice';
   UI.label(PlanNames[p.route]);
   return cap(p.title,relativeTurn(p.turn))+
-    (p.result?para(p.result):p.status==='pending'?para('已递交，'+relativeTurn(p.due)+'有回音。'):!active?para(p.status==='cancelled'?'已中止。':p.status):
-      (p.finding?para(p.finding):'')+(p.retry?para('当值人未归，下旬可凭留条再取。','note'):'')+
+    (p.records||[]).map(r=>entryRow(r.text,ProofNames[r.kind]+' · '+relativeTurn(r.turn),null,'')).join('')+
+    (p.result?para(p.result)+(p.caseId&&currentViews().some(v=>v.id===p.caseId)?group(openPane('看并案卷宗','案卷',[p.caseId])):''):p.status==='pending'?para('已递交，'+relativeTurn(p.due)+'有回音。'):!active?para(p.status==='cancelled'?'已中止。':p.status):
+      Object.keys(p.delays||{}).map(k=>para(ProofNames[k]+'尚缺。'+(p.delays[k]===s.turn?'下旬可凭留条再取。':'已有留条，可以去取了。'),'note')).join('')+
       investigationSteps(p,true)+backingRow(p)+cap('递交',moveLabel(place))+
       (s.turn===p.turn?para('须等下一旬再出面。','note'):!ready?para(p.route==='frame'?'还没有仿制的凭条。':'存根之外还须一份证词或原簿。','note'):s.at!==place?para('证物已齐，可往'+moveLabel(place)+'。','note'):
         cmd(p.route==='bargain'?'私下递话':'递交呈词','launch',[id,'send'],effort(10),{cls:'ink-act accent'}))+
@@ -148,7 +146,7 @@ panes['锦囊']=id=>{
   if(v){
     const t=OFFENCES[v.topic];
     out+=cap(actorName(v.target)+'的'+t.book)+para(
-      !v.proof.includes('copy')?'去'+moveLabel(t.place)+'找'+t.counter+'。簿上写的是该领多少，存根上才是实领多少。':
+      !v.proof.includes('copy')?'去'+moveLabel(t.place)+'找'+t.counter+'。'+t.book+'上'+DOCKET_LINES[v.topic].plan+'。两边对一对，才知道有没有人动过手脚。':
       !v.proof.includes('book')?'带上存根去内务府，把原簿上的数目核一遍。':
       !v.proof.includes('witness')?'到六宫找'+s.clerks[v.topic].name+'。有两份书证，经手人才好开口。':
       v.filed?'审结之前，可在内务府递交书证，也可请经手人当堂对证。':

@@ -41,7 +41,7 @@ commands.inquire=id=>{
       e.open=true;PalaceBonds.reveal(s,...pair.ids,e.ref,'亲见');note('你查明了那次往来的缘由。'+PalaceBonds.describe(s,pair,e));return;
     }
   }
-  const x=s.disputes.findLast(r=>r.b===id&&s.turn-r.turn<12&&!s.intel.some(i=>i.key===r.key));
+  const x=s.disputes.findLast(r=>r.b===id&&!r.sealed&&s.turn-r.turn<12&&!s.intel.some(i=>i.key===r.key));
   if(x){
     const text=actorName(x.a)+'和'+actorName(x.b)+OFFENCES[x.topic].dispute+'，还需核对原件。';
     s.intel.push({key:x.key,target:id,topic:x.topic,text,turn:s.turn});note(text);return;
@@ -50,15 +50,15 @@ commands.inquire=id=>{
 };
 commands.trace=(id,way)=>{
   const c=knownCase(id),v=c.view,row=OFFENCES[c.topic],k=state.clerks[c.topic];
-  requireGame(!v.proof.includes(way));
+  requireGame(['book','copy','witness'].includes(way)&&!v.proof.includes(way));
+  if(way==='witness')requireGame(c.step>0,'经手人还未见过查问的人。');
   const spot={book:'palaceOffice',copy:row.place,witness:'liugong'}[way];
   atPlace(spot);once('trace/'+id+'/'+way);
   spend(LAYOUT_RULES.searchCost);
-  if(way==='book')learn(c,'原簿',row.book+'上有'+actorName(c.target)+'的签名，记的是原定份额。',false,way,false);
+  if(way==='book')learn(c,'原簿',row.book+'上'+DOCKET_LINES[c.topic].plan+'。',false,way,false);
   else if(way==='copy'){
     learn(c,'存根',row.counter+'记明，'+actorName(c.target)+row[c.truth?'harm':'innocent']+'。',false,way,false);
   }else{
-    requireGame(c.step>0,'经手人还未见过查问的人。');
     const ready=c.response==='warn'||v.proof.length>=2||k.trust>=2||!!auditAuthority();
     if(!ready){
       note(k.name+'只肯报自己的班次，须先拿到两份书证，或请有权核查的人来。');return;
@@ -94,13 +94,8 @@ commands.hearing=(id,decision)=>{
   requireGame(auditAuthority()&&v.filed&&c.target!=='player'&&!c.judge,'须有核查权，并回避自身案件。');
   if(decision==='summon'){
     requireGame(!v.heard);spend(10);v.heard=true;
-    setScene('event','当堂问证',c.by,[
-      {who:'',text:actorName(c.by)+'指称'+actorName(c.target)+OFFENCES[c.topic].title+'。经手人是'+c.clerk+'。'},
-      {who:c.by,text:'这张呈词上有我的名字。请把经手的人也叫来，问清楚东西是怎么过手的。'},
-      {who:c.target,text:c.truth?'簿子上的数目我认。后来领了多少，须查另一处的底单。':'我只领过原定的那一份。若有人说我多领，请把原件拿来。'},
-      {who:'',text:'经手人报上当值的日子，交来一份'+OFFENCES[c.topic].book+'。'}
-    ]);
-    if(!v.proof.includes('book'))learn(c,'原簿','堂上交来原簿，记着原定的份额。',false,'book',false);
+    setScene('event','当堂问证',c.by,testimonyLines(c));
+    if(!v.proof.includes('book'))learn(c,'原簿','堂上交来的'+OFFENCES[c.topic].book+'，'+DOCKET_LINES[c.topic].plan+'。',false,'book',false);
     return;
   }
   requireGame(v.heard&&['verify','wait','bury'].includes(decision));
@@ -108,22 +103,69 @@ commands.hearing=(id,decision)=>{
   c.judge=v.judge=decision;
   note('批文已交，待覆核。');
 };
-// 玩家只能从实际发生的争执或拿到的证物开始。伪造是显式选择，不能改变原始事实。
+// 只有本人查到的争执、旧案里亲自取得且未经追究的证词，才可以另立计划。
+// 不读取暗处的立案状态。有人正式具名后，凭原始争执编号并案，杜绝一事两罚。
+function schemeSources(s=state){
+  const known=currentViews(s).filter(v=>v.finish&&v.by&&inCourt(v.by)&&!v.spent&&!v.reprimanded&&
+    v.proof.includes('witness')&&!s.plans.some(p=>p.source===v.id));
+  return [...s.intel.filter(i=>!i.spent&&inCourt(i.target)),
+    ...known.map(v=>({key:v.id,topic:v.topic,target:v.by,text:v.notes.find(e=>e.source==='证词')?.text,turn:v.opened,file:true}))];
+}
+function sealDispute(key){
+  const s=state,x=s.disputes.find(x=>x.key===key);
+  if(x){x.used=true;x.sealed=true}
+  const clue=s.intel.find(i=>i.key===key);
+  if(clue)clue.spent=true;
+}
+function joinCurrent(c,settled=false){
+  const s=state;
+  sealDispute(c.cause);
+  const p=s.plans.find(p=>p.source===c.cause&&['draft','pending'].includes(p.status));
+  if(!p)return;
+  p.status=settled?'和解':'并案';p.caseId=c.id;
+  p.result=settled?'当事人已重核过原单，不再追诉。':'同一笔用度已有呈词。两份卷宗并在一处，只审一次。';
+  if(!settled){
+    // 合卷只保留玩家已经到手的书证。查问领用的口供不能作改据人的证词。
+    const row=OFFENCES[c.topic];
+    for(const k of p.proof){
+      if(k==='witness'||c.view.proof.includes(k))continue;
+      const text=k==='book'?row.book+'上'+DOCKET_LINES[c.topic].plan+'。':row.counter+'上记明，'+actorName(c.target)+row[c.truth?'harm':'innocent']+'。';
+      learn(c,'并案',text,false,k,false);
+    }
+    if(p.route==='bargain')p.result+='私下递话的事就此作罢。';
+    else if(c.view.proof.length)p.result+='你可以在覆核前去内务府递交书证。';
+  }
+  brief(p.title+'。'+p.result,p.target,'内务府');
+}
+function takePriority(p){
+  if(p.fromCase||p.route==='bargain')return;
+  sealDispute(p.source);
+  const c=state.cases.find(c=>!c.closed&&c.cause===p.source);
+  if(c){
+    requireGame(!c.filed,'这件事已递过状。');
+    closeCase(c,'并案','你的呈词已受理，重合的查问归到同一卷里。');
+  }
+}
 commands.plan=(route,key)=>{
   atPlace('home');requireGame(!courtDetained());
   const s=state;
   requireGame(!s.plans.some(p=>p.status==='draft'||p.status==='pending'),'手上还有一件事没办完。');
-  const clue=s.intel.find(x=>x.key===key&&!x.spent);
-  const file=currentViews().find(x=>x.id===key&&x.proof.includes('witness')&&x.by&&!s.plans.some(p=>p.source===key));
-  requireGame(clue||file);
-  const topic=clue?.topic||file.topic;
-  const target=clue?.target||file.by;
+  const source=schemeSources().find(x=>x.key===key);
+  requireGame(source,'这件事已经办过，或尚无可用的线索。');
+  const {topic,target}=source;
   here(target);requireGame(['report','bargain','frame'].includes(route));
-  const truth=clue?s.disputes.find(d=>d.key===key)?.truth:file.notes.some(r=>r.source==='证词'&&r.tampered===true);
+  const file=source.file&&currentViews().find(x=>x.id===key);
+  const truth=file?file.notes.some(r=>r.source==='证词'&&r.tampered===true):s.disputes.find(d=>d.key===key&&!d.sealed)?.truth;
   requireGame(typeof truth==='boolean','原件已经散失。');
-  spend(5);if(clue)clue.spent=true;
-  s.plans.unshift({id:'p'+(++s.issueSeq),target,topic,route,source:key,truth,status:'draft',turn:s.turn,
-    title:actorName(target)+' · '+(file?'改动凭据':OFFENCES[topic].title),proof:file?['witness']:[],aides:[]});
+  spend(5);
+  (file||source).spent=true;
+  const p={id:'p'+(++s.issueSeq),target,topic,route,source:key,truth,status:'draft',turn:s.turn,
+    title:actorName(target)+' · '+(file?'改动凭据':OFFENCES[topic].title),proof:file?['witness']:[],aides:[]};
+  if(file){
+    p.fromCase=true;
+    if(file.fine!==undefined)p.appeal={claim:file.id,paid:file.fine,owner:file.target};
+  }
+  s.plans.unshift(p);
 };
 function openPlan(id){
   const p=state.plans.find(x=>x.id===id&&x.status==='draft');
@@ -131,7 +173,7 @@ function openPlan(id){
 }
 commands.prepare=(id,how)=>{
   const p=openPlan(id),row=OFFENCES[p.topic];
-  requireGame(!p.proof.includes(how)&&!p.forged);
+  requireGame(!p.proof.includes(how)&&!p.forged&&(p.route==='frame')===(how==='forge'));
   if(how==='forge'){
     atPlace('blackMarket');requireGame(p.route==='frame');
     spend(10,8);p.forged=true;
@@ -141,12 +183,17 @@ commands.prepare=(id,how)=>{
   atPlace({book:'palaceOffice',copy:row.place,witness:'liugong'}[how]);
   once('proof/'+id+'/'+how);spend(LAYOUT_RULES.searchCost);
   const chance=layoutSearchChance(state,p.proof.length===0);
-  if(dice()*100>=chance&&!auditAuthority()&&!p.aides.length&&!p.retry){
-    p.retry=true;note('经手人当值未归。下旬可凭留条再取。');return;
+  const delays=p.delays??={};
+  if(dice()*100>=chance&&!auditAuthority()&&!planSigners(p).length&&!owns(delays,how)){
+    delays[how]=state.turn;note('经手人当值未归。下旬可凭留条再取。');return;
   }
-  p.retry=false;p.proof.push(how);
-  const fact=how==='book'?'取到原簿，仍须核对经手处的存根。':p.truth?'所查之事有据可循。':'现有凭据表明，对方没有犯这桩过错。';
-  p.finding=fact;note(fact);
+  delete delays[how];p.proof.push(how);
+  const who=actorName(p.target),name=state.clerks[p.topic].name;
+  const fact=how==='book'?row.book+'到手了，上面'+DOCKET_LINES[p.topic].plan+'。':p.fromCase?
+    row.receipt+'上的笔迹与'+row.counter+(p.truth?'不合。经手人作证，改动出自'+who+'的授意。':'相合。没人能证明'+who+'叫人改过凭据。'):
+    (how==='copy'?row.counter+'上记明，':name+'说，')+who+row[p.truth?'harm':'innocent']+'。';
+  (p.records??=[]).push({text:fact,kind:how,turn:state.turn});
+  note(fact);
 };
 commands.launch=(id,action)=>{
   const p=openPlan(id);
@@ -154,37 +201,77 @@ commands.launch=(id,action)=>{
   requireGame(action==='send'&&state.turn>p.turn,'须隔旬再递交。');
   atPlace(p.route==='bargain'?'liugong':'palaceOffice');
   requireGame(p.route==='frame'?p.forged:p.proof.includes('copy')&&p.proof.length>=2,'凭据还不齐。');
-  spend(10);
+  spend(10);takePriority(p);
   if(p.route!=='bargain')state.complaints=(state.complaints||0)+1;
   p.status='pending';p.due=state.turn+Flow.dealDelay;
   note(p.route==='bargain'?'口信已带到，对方还没答复。':'呈词已送出，尚待复核。');
 };
+function planSigners(p,s=state){
+  return p.aides.filter(id=>inCourt(id)&&!npcLifeRestricted(s.npcs[id],s)&&affinity(id)>=25&&s.npcs[id].trust>=0&&
+    !PalaceBonds.pair(s,id,p.target)?.ally);
+}
+function remedy(s,p){
+  if(!p.fromCase||!p.truth||p.forged||p.route!=='report')return '';
+  s.provedForgery=true;
+  const original=currentViews(s).find(v=>v.id===p.source);
+  if(original)original.reprimanded=true;
+  const r=p.appeal;
+  if(!r||r.done)return '原案的凭据已经更正。';
+  r.done=s.turn;
+  const victim=personal(r.owner),name=actorName(r.owner);
+  let text='内务府查明原案错判，撤去了'+name+'的处分。';
+  if(activeParty(r.owner)){
+    if(r.paid){
+      victim.silver+=r.paid;
+      text+='原罚的'+r.paid+'两银子已退还。';
+    }
+    if(r.owner!=='player'){
+      victim.repute=within(victim.repute+10);
+      changeRelation(r.owner,6,8);
+      npcMemoryAdd(r.owner,'你出面查清旧案，替她洗清了嫌疑。');
+      link(p.target,r.owner,'查实','复查旧案时查明有人改过凭据',true);
+    }
+  }
+  if(original)original.notes.push({source:'复查',turn:s.turn,time:fmtTime(),text});
+  return text;
+}
 function settlePlans(s){
   for(const p of s.plans){
     if(p.status!=='pending'||p.due>s.turn)continue;
     if(!inCourt(p.target)){p.status='cancelled';continue}
     const n=s.npcs[p.target],who=actorName(p.target),c=LAYOUT_RULES;
-    const backing=p.aides.filter(id=>inCourt(id)&&affinity(id)>=25&&!PalaceBonds.pair(s,id,p.target)?.ally);
+    const backing=planSigners(p);
+    p.signed=backing;
+    for(const id of p.aides)if(!backing.includes(id)){
+      const text=actorName(id)+'原答应替你具名，最后没有在'+p.title+'的呈词上署名。';
+      brief(text,id,'回话');npcMemoryAdd(id,text);
+    }
     const aided=Math.min(c.aidLimit,backing.reduce((v,id)=>v+c.aid[affinity(id)>=60?2:affinity(id)>=40?1:0],0));
     const score=c.base+c.levels[p.forged?1:2].quality*c.qualityRate+c.proof*p.proof.length+aided-n.authority*4-n.motive.caution;
-    const chance=p.forged?Math.min(32,score-23):p.truth?within(score,c.min,96):0;
-    const success=dice()*100<chance;
+    const verified=p.route==='report'&&p.truth&&['book','copy','witness'].every(k=>p.proof.includes(k));
+    const chance=verified?100:p.forged?Math.min(32,score-23):p.truth?within(score,c.min,96):0;
+    const success=dice()*100<chance&&(p.route!=='bargain'||n.silver>=1);
     let text;
-    if(success&&p.route==='bargain'){
-      const gain=Math.min(6,n.silver);n.silver-=gain;s.protagonist.silver+=gain;
-      text=who+'送来'+gain+'两银子，请你收回手上的凭据。';changeRelation(p.target,-5,-12);
+    if(p.route==='bargain'){
+      if(success){
+        const gain=Math.min(6,n.silver);n.silver-=gain;s.protagonist.silver+=gain;p.received=gain;
+        text=who+'送来'+gain+'两银子，请你收回手上的凭据。';changeRelation(p.target,-5,-12);
+      }else{
+        text=who+(p.truth?'不肯按你提的条件私了，把口信退了回来。':'回话说愿意当面核对原件，退回了口信。');
+        changeRelation(p.target,-7,-8);
+      }
     }else if(success){
-      text=p.title+'，内务府依呈词裁处。'+penalty(p.target,p.forged?'unproven':'actual',6,p.title);
+      text=p.title+'，内务府依呈词裁处。'+penalty(p.target,p.forged?'unproven':'actual',p.fromCase?OFFENCES[p.topic].value+2:OFFENCES[p.topic].value,p.title)+remedy(s,p);
       awardMerit('呈证核查');s.protagonist.attributes.忌惮=within(mlAttr(s,'忌惮')+3);
       changeRelation(p.target,-12,-9);
     }else{
       text=p.forged?'仿制的凭据被查出，你因诬告受罚':p.truth?'证人未能到齐，原案暂未获准':'原件未见异常，你的指控被驳回';
-      if(p.forged||!p.truth)penalty('player',p.forged?'forged':'false',8,text);
-      text+='。';changeRelation(p.target,-7,-8);
+      const fine=(p.forged||!p.truth)?penalty('player',p.forged?'forged':'false',8,text):'';
+      text+='。'+fine;changeRelation(p.target,-7,-8);
     }
     p.status=success?'得手':'未成';p.result=text;
     brief(text,p.target,'复核');npcMemoryAdd(p.target,text);chronicleAdd(text);
-    for(const h of backing)link(h,p.target,'施压','在'+p.title+'一案里具名',true);
+    for(const h of backing)link(h,p.target,'施压','为'+p.title+'一事出面',p.route!=='bargain');
   }
   s.intel=s.intel.filter(v=>s.turn-v.turn<12&&s.disputes.some(d=>d.key===v.key));
   s.plans=s.plans.slice(0,25);
