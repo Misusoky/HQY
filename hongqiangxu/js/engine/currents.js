@@ -117,12 +117,21 @@ function possibleActions(id,ids){
         add('break',W.break+t.cold*C.cold-t.honor+Math.min(15,r.threat/2),b);
       if(r.tie<0&&PalaceBonds.admissible(s,id,b,'修好',s.turn))add('reconcile',W.reconcile+t.mercy*C.mercy+Math.min(9,r.danger/3)-t.envy,b);
     }
-    const heat=t.envy*C.envy+t.ambition+Math.min(14,r.threat/2+fall)+Math.max(0,-r.tie/3)+office*C.office;
+    // 只用本人账中的往来。旧怨会淡，盟誓和人情仍按关系网计算。
+    const recent=numericRules(s)?n.ledger.filter(e=>e.subject===b&&s.turn-e.turn<=8):[];
+    const hurt=recent.some(e=>['相争','背弃','施压'].includes(e.kind));
+    const helped=recent.some(e=>['相助','还情','修好','作证'].includes(e.kind));
+    const pressure=numericRules(s)?(hurt?8:0)-(helped?16:0)+
+      (r.threat>0?Math.min(10,fall*t.envy):0)-(r.higher?t.caution:0)-
+      (n.repute<20?t.caution*2:0)+(r.scarce&&r.shared?6:0):0;
+    if(helped&&r.tie<0&&b!=='player'&&PalaceBonds.admissible(s,id,b,'修好',s.turn))
+      add('reconcile',6+t.honor*2,b);
+    const heat=pressure+t.envy*C.envy+t.ambition+Math.min(14,r.threat/2+fall)+Math.max(0,-r.tie/3)+office*C.office;
     const penalty=r.danger/5+t.caution*2+t.mercy*2+(r.ally?25:0)+(r.aligned?Flow.factionTrust:0)+Math.max(0,r.trust)+r.debt*C.debt;
     if(r.past&&s.cases.filter(x=>!x.closed).length<Flow.maxCases&&s.turn>(r.past.turn)&&
        (n.lastPlot??-10)+Flow.revisit<=s.turn&&n.silver>=Flow.openingFee&&!s.cases.some(c=>!c.closed&&(c.by===id||c.target===b))){
-      add('accuse',W.accuse+heat-penalty+(r.past.truth?18:0),b,r.past);
-    }else if(!r.past&&n.silver>=Flow.roomCost&&(r.shared||r.threat>0||r.tie<0||r.scarce||sameInterest)&&
+      add('accuse',W.accuse+heat-penalty+(numericRules(s)?t.ambition*2+(hurt?4:0):r.past.truth?18:0),b,r.past);
+    }else if((!numericRules(s)||!r.ally&&!helped&&(hurt||r.tie<0||r.scarce||r.threat>3||fall>1))&&!r.past&&n.silver>=Flow.roomCost&&(r.shared||r.threat>0||r.tie<0||r.scarce||sameInterest)&&
       (b!=='player'||!(s.calmUntil>=s.turn)&&s.turn>LAYOUT_RULES.noviceTurns&&(s.lastThreat??-20)+Flow.targetCooldown<=s.turn&&!courtDetained(s))&&
       !s.disputes.some(x=>x.a===id&&x.b===b&&s.turn-x.turn<Flow.revisit)){
       add('dispute',W.dispute+(heat-penalty)/2+(r.scarce?4:0),b);

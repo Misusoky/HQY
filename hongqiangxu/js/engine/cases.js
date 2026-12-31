@@ -29,6 +29,7 @@ function openCurrent(a,b,x){
   const row=OFFENCES[x.topic],c={id:'a'+(++s.issueSeq),by:a,target:b,started:s.turn,step:0,next:s.turn+1,topic:x.topic,
     cause:x.key,truth:x.truth,clerk:s.clerks[x.topic].name,knows:[a],trail:[],aides:[],backers:[]};
   x.used=true;n.silver-=Flow.openingFee;n.lastPlot=s.turn;
+  if(numericRules(s))c.numeric=1;
   s.cases.push(c);
   ledger(a,'查账',b,row.book);
   if(!c.truth&&b!=='player')link(a,b,'构陷',row.title);
@@ -148,9 +149,13 @@ function ruleCase(c){
   if(c.judge==='verify'&&c.view.proof.length>=2){
     awardMerit('核清'+row.title);s.heardTruth=true;
   }
+  const filer=s.npcs[c.by],clerk=s.clerks[c.topic];
+  const scrutiny=c.numeric?force*4+clerk.caution+clerk.trust+
+    (c.target==='player'?Math.floor(wisdomOf(s)/20):s.npcs[c.target].motive.caution)+
+    (filer.repute<25?2:0)-filer.authority-clerk.greed:0;
   if(c.judge==='bury'){
     // 当事人另递的实证不会随批文消失。前来对证、联署或副本都增加复核的可能。
-    const review=examined||dice()<within(Flow.discover+force*.12+(c.truth?.23:0),0,1);
+    const review=examined||(c.numeric?scrutiny>=6||c.original:dice()<within(Flow.discover+force*.12+(c.truth?.23:0),0,1));
     if(!review){
       closeCase(c,'搁置','你批了暂缓。内务府退回了呈词，双方都未受处分。',{publicCase});
       changeRelation(c.by,-4,-3);
@@ -163,9 +168,9 @@ function ruleCase(c){
     brief('内务府另调了原件，驳回你暂缓的批文。'+(seal?'核查印信已经收回。':''));
     learn(c,'覆核','暂缓的批文已被驳回，改由内务府依原件裁处。',true,'',false);
   }
-  const exposure=!c.truth&&c.forged&&(examined||dice()<Flow.discover+force*.12);
+  const exposure=!c.truth&&c.forged&&(examined||(c.numeric?scrutiny>=6:dice()<Flow.discover+force*.12));
   // 原件足以翻案时保留匣子。只有即将错判的那一次才触发，沿用同一次裁决的抽取结果。
-  const mistaken=!exposure&&c.forged&&!examined&&dice()<Flow.exposure;
+  const mistaken=!exposure&&c.forged&&!examined&&(c.numeric?scrutiny<=1&&filer.repute>=30:dice()<Flow.exposure);
   const sealed=mistaken&&c.target==='player'&&spendGuard('藏锋匣');
   if(exposure||sealed){
     if(sealed)learn(c,'护身','你从藏锋匣中取出封好的'+row.counter+'，递到堂上核对。匣子已经用掉。',true);
