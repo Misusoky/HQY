@@ -1,0 +1,16 @@
+#trialSurveyDialog{box-sizing:border-box;margin:auto;width:min(390px,calc(100% - 32px));max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain;padding:16px 18px 20px;border:1px solid rgba(164,125,72,.35);border-radius:16px;background:var(--paper,#f5ede1);color:var(--ink,#352820);box-shadow:0 12px 40px rgba(39,24,12,.25)}
+#trialSurveyDialog::backdrop{background:rgba(35,22,15,.42)}
+.trial-survey-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.trial-survey-head h2{margin:0;font-size:1.16rem;font-weight:600;letter-spacing:.08em}
+.trial-survey-close{inline-size:38px;block-size:38px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:1.35rem;cursor:pointer}
+#trialSurveyForm fieldset{border:0;padding:0;margin:0;min-inline-size:0}
+#trialSurveyForm legend{padding:0;line-height:1.55}
+.trial-survey-stars{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:7px 0 2px}
+.trial-survey-stars label{position:relative;cursor:pointer}
+.trial-survey-stars input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.trial-survey-stars span{display:grid;place-content:center;min-height:40px;border-radius:8px;color:var(--emphasis,#884b3e);font-size:1rem;white-space:nowrap}
+.trial-survey-stars input:checked+span{background:rgba(158,79,61,.16);font-weight:700}
+.trial-survey-stars input:focus-visible+span,.trial-survey-close:focus-visible{outline:2px solid var(--emphasis,#884b3e);outline-offset:2px}
+.trial-survey-question{display:block;line-height:1.55;margin:13px 0 6px}
+#trialSurveyForm textarea{box-sizing:border-box;width:100%;min-height:46px;resize:vertical;padding:7px 9px;font:inherit;color:inherit;border:1px solid rgba(142,106,73,.37);border-radius:9px;background:transparent}
+#trialSurveyForm button[type=submit]{width:100%;margin-top:14px}

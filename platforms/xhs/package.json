@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "@babel/core": "7.29.21",
+    "@babel/generator": "7.29.21",
+    "@babel/parser": "7.29.21",
+    "@babel/preset-env": "7.29.20",
+    "@babel/traverse": "7.29.20",
+    "@babel/types": "7.29.20",
+    "@ffmpeg-installer/win32-x64": "4.1.0",
+    "core-js-bundle": "3.52.0",
+    "parse5": "7.3.0",
+    "sharp": "^0.35.6",
+    "wawoff2": "2.0.1"
+  }
+}

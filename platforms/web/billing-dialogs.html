@@ -1,0 +1,33 @@
+<dialog id="trialInkNotice" class="rules-dialog" aria-labelledby="trialInkNoticeTitle">
+  <div class="rm-card ink-notice-card">
+    <div id="trialInkNoticeTitle" class="rm-title">试玩笔墨更新</div>
+    <div class="rm-body">
+      <p>现在可以在「设置 → 笔墨」里给剧情对话和其他用途选墨。徽墨还是原来的快线路；松烟墨回话稍慢，文风更凝练，也更省笔墨。两种墨共用同一份余额。</p>
+      <p>如果哪段剧情卡住了，或你觉得新文风哪里不对劲，欢迎来告诉我。</p>
+    </div>
+    <div class="rm-ops"><button type="button" class="btn btn-primary btn-paper" onclick="Trial.closeInkNotice()" autofocus>知道了</button></div>
+  </div>
+</dialog>
+<dialog id="trialSurveyDialog" class="rules-dialog" aria-labelledby="trialSurveyTitle">
+  <header class="trial-survey-head">
+    <h2 id="trialSurveyTitle">试玩问卷</h2>
+    <button type="button" class="trial-survey-close" aria-label="关闭问卷" onclick="Trial.surveyClose()">×</button>
+  </header>
+  <form id="trialSurveyForm" onsubmit="Trial.surveySubmit(event)">
+    <fieldset>
+      <legend>1. 总的来说你会愿意继续玩《红墙引》吗？</legend>
+      <div class="trial-survey-stars">
+        <label><input required type="radio" name="stars" value="1" aria-label="1 星"><span aria-hidden="true">1★</span></label>
+        <label><input required type="radio" name="stars" value="2" aria-label="2 星"><span aria-hidden="true">2★</span></label>
+        <label><input required type="radio" name="stars" value="3" aria-label="3 星"><span aria-hidden="true">3★</span></label>
+        <label><input required type="radio" name="stars" value="4" aria-label="4 星"><span aria-hidden="true">4★</span></label>
+        <label><input required type="radio" name="stars" value="5" aria-label="5 星"><span aria-hidden="true">5★</span></label>
+      </div>
+    </fieldset>
+    <label class="trial-survey-question" for="trialSurveyImprove">2. 你觉得红墙引目前最需要改进的地方是什么？</label>
+    <textarea id="trialSurveyImprove" name="improve" required maxlength="1200" rows="3" placeholder="没有可填「无」"></textarea>
+    <label class="trial-survey-question" for="trialSurveyWish">3. 有没有想许愿的功能？（选填）</label>
+    <textarea id="trialSurveyWish" name="wish" maxlength="1200" rows="2"></textarea>
+    <button type="submit" class="btn btn-primary">提交问卷</button>
+  </form>
+</dialog>
