@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {offlinePhone} from './device.mjs';
+import {driver} from './driver.mjs';
+import {saveText} from './fixtures.mjs';
+const g=driver(56,{},'Archive');
+g.play();g.go('liugong');
+const [a,b]=g.api.consorts();
+g.d('visit',a);g.play();g.d('visit',b);g.d('page');
+await offlinePhone('visit-talk',async f=>{
+ const {page,save,clickRow,step}=f;
+ await save(saveText(g));
+ const choices=await page.locator('#readChoices').innerText();
+ for(const k of ['闲聊','示好','拉拢','打压','试探','讨论','礼物与往来','告辞'])assert(choices.includes(k));
+ await clickRow('讨论某位妃嫔');
+ await clickRow(g.api.actorName(a));
+ const lines=await page.evaluate(()=>state.scene.lines);
+ assert.equal(lines[0].who,'me');assert.equal(lines[1].who,b);
+ await step();await step();
+ await clickRow('示好');
+ await step();await step();
+ await clickRow('礼物与往来');await f.close();
+ await clickRow('告辞');
+ const raw=await page.evaluate(()=>Archive.exportText());
+ await page.reload();await f.uiSetting();await save(raw);
+ assert(await page.evaluate(()=>!state.scene));
+ return {choices,lines};
+},{viewport:{width:320,height:568}});

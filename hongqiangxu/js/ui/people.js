@@ -70,6 +70,11 @@ panes['相见']=()=>{
       openPane('翻看往来','人物',[id,'往来']))+
     cmd('告辞','leave');
 };
+panes['谈及旁人']=()=>{
+  const ids=VisitTalk.peers(state.scene.actor);
+  UI.label('想说起谁？');
+  return ids.length?group(ids.map(id=>converse(actorName(id),'talk','讨论',id))):para('还没见过别的妃嫔。');
+};
 panes['赠礼']=()=>{
   const s=state,id=s.scene.actor,n=s.npcs[id],gift=hereToday('gift/'+id),recover=hereToday('recover/'+id);
   const items=s.inventory.filter(it=>giftAllowed(it)&&Keepsakes.canMove(s,it)),knot=s.inventory.find(g=>g.name==='同心结'&&g.src==='商城购入');

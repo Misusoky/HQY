@@ -158,11 +158,12 @@ function beginRun(seed,profile){
     silver:fam.silver,points:100,health:'康健',constitutionBase:体质,attributes:{体质,才华,外貌},
     skills:{...skills},emperorPersona:persona.text},defaultCourtTable()).state;
   requireGame(!base.npcs[name]&&name!==base.world.emperor.name,'名字与本局在册人物相同，请另取一个。');
-  state=Object.assign(base,{game:'红墙序',saveVersion:'hqx-1',seed,random:state.random,profile:structuredClone(profile),numericAt:0,rev:0,
+  state=Object.assign(base,{game:'红墙序',saveVersion:'hqx-1',seed,random:state.random,profile:structuredClone(profile),rev:0,
     emperor:{intimacy:0,lastContact:xunSerial(base.time),memories:[]},at:'home',itemSeq:0,
     receipts:[],recent:{},flags:{},events:{},scene:null,mail:[],letters:[],appointments:[],jobs:[],reports:[],dawn:[],
     visits:{},actions:[],honors:{},gallery:[],dressLayers:{hair:'original',makeup:look},familyId:family,
     emperorType:emperor,issueSeq:0,chronicle:[],pending:[],npcLife:{news:[]},cases:[],plans:[],evidence:[],watch:{},personals:{}});
+  state.numericAt=0;
   state.world.emperor.traits=OPENING_TRAITS[emperor];
   syncPregRate(state.protagonist.attributes);
   for(const [id,n] of Object.entries(state.npcs)){

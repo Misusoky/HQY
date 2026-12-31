@@ -75,9 +75,14 @@ function beginVisit(id,requested='',visit='visit'){
   const record=s.visits[id]??={count:0};
   record.count++;record.last=s.turn;
   if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':visit==='stroll'?'你在御花园遇见了帝。':'你来养心殿请安。');
-  const d=selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
+  const talk=numericRules(s)&&visit==='visit'&&inCourt(id);
+  const d=talk&&!requested?null:selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
   const context={date:visit==='date',at:visit==='date'||visit==='stroll'?s.at:meetingBackdrop(id)};
-  if(d){
+  if(talk)context.talk={count:0};
+  if(talk&&!d){
+    const hello=relationTier(id)===3?'有话就请直说吧。':relationTier(id)===2?'快坐，今日倒能好好说说话了。':'请坐，喝盏茶吧。';
+    setScene('visit',actorName(id),id,recall?[hello, ...recall.split('|')]:hello,context);
+  }else if(d){
     present(d,'visit',id,context);
     if(recall)s.scene.lines.unshift(...linesOf(recall,id));
   }else{
@@ -345,6 +350,7 @@ commands.interact=(action,key,other)=>{
   if(action==='perform')return performArt(q,key,other);
   requireGame((q.mode==='visit'||q.mode==='night')&&meetingPlace(id));
   switch(action){
+    case 'talk':return VisitTalk.receive(q,key,other);
     case 'mist':return mistQuestion(q,key,other);
     case 'offer':return offerObject(q,goods(key));
     case 'recover':return recoverObject(q,key);

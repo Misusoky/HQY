@@ -65,6 +65,12 @@ UI.read=q=>{
       if(q.mode==='summon')return cmd('应召相见','nightDecision',['meet'],'',{cls:'reply-button'})+
         cmd('婉辞，今夜不见','nightDecision',['declined'],'',{cls:'reply-button'});
       if(q.mode==='night')return nightChoices();
+      if(q.talk){
+        const opt={cls:'reply-button'},hint=q.talk.count?effort(2):'';
+        return VisitTalk.intents.map(k=>k==='讨论'?openPane('讨论某位妃嫔','谈及旁人',[],hint,opt):
+          cmd(k,'interact',['talk',k],hint,opt)).join('')+
+          openPane('礼物与往来','相见',[],'',opt)+cmd('告辞','leave',[],'',opt);
+      }
       const feast=q.mode==='feast';
       return (!feast?openPane('与'+actorName(q.actor)+'说话','相见',[],'',{cls:'reply-button'}):canPerform(q)&&openPane('席间献艺','献艺',[],'',{cls:'reply-button'})||'')+
         cmd(feast?'散席':'告辞','leave',[],'',{cls:'reply-button'});

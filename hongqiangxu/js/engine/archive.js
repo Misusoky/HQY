@@ -70,7 +70,8 @@ const Archive=(()=>{
   }
   function encode(s,moves){
     requireGame(s.game==='红墙序'&&moves.length===s.rev&&moves.length<=maxMoves,'本局操作记录和进度不一致。');
-    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,numericAt:s.numericAt,summary:summary(s)};
+    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s)};
+    if(s.numericAt<moves.length)body.numericAt=s.numericAt;
     const data=JSON.stringify({...body,checksum:marketHash(JSON.stringify(body))});
     requireGame(data.length<=maxSize,'本局存档超过本地存储上限。');
     return data;
