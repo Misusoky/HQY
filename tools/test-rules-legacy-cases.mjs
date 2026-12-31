@@ -188,7 +188,7 @@ test('旧档连续备注只迁一次，展示原文供主动复核，不给任�
     const key=pendingKey(state.pending[0]);`);
   assert.deepEqual(json('state.chronicle.filter(e=>e.courtTopic).map(e=>[e.courtStatus,e.knownTo])'),[['legacy',[]]]);
   assert.deepEqual(json('[state.pending[0].legacyCourtNote,stalePending().map(pendText)]'),[run('separate'),['孤本清点']]);
-  assert.match(run("UI.sheetPendingDetail(key)"),/旧档备注 · 待核.*若有人来问.*立为正在办理/s);
+  assert.match(run("UI.sheetPendingDetail(key)"),/旧档备注 · 待核.*若有人来问.*接下此事/s);
   assert.doesNotMatch(run("JSON.stringify(compactState(state,'',null,a))+chronicleContinuity(state,title,a)"),/若有人来问|你答什么|旧档留有备注/);
   run("UI.renderSheet=()=>{}");
   await run("Game.pendingAction(key)");

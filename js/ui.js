@@ -1082,7 +1082,7 @@ const UI={
       actions=(ref?visit('a')+visit('b'):'<div class="sheet-note">双方眼下无法对谈。</div>')+
         '<div class="setbtns"><button class="btn btn-line" onclick="UI.sheetBack()">不插手，先观望</button></div>';
     }
-    else if(p.rumor||bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotChase(this.dataset.id)">追查，立为在办</button></div>
+    else if(p.rumor||bucket==='rumor')actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotChase(this.dataset.id)">开始追查</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不追查</button></div>`;
     else actions=`<div class="setbtns" style="margin-top:8px"><button class="btn btn-primary" data-id="${escAttr(p.id)}" onclick="Game.plotAct(this.dataset.id)">去办 · ${cost} 精力</button></div>
       <div class="setbtns"><button class="btn btn-line" data-id="${escAttr(p.id)}" onclick="Game.plotDefer(this.dataset.id)">暂不处理，承担后果</button></div>`;
@@ -1179,7 +1179,7 @@ const UI={
     const review=hospital?.review;
     return {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review};
   },
-  questLedgerHtml(){ // 紧急事项排在正在办之首；未追查的传闻留在待办
+  questLedgerHtml(){ // 待办集中展示，紧急事项优先
     const adj=plotUrgency(); // 只读判定：面板不掷骰、不改账
     const idOf=o=>String(o&&o.id);
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
@@ -1452,7 +1452,7 @@ const UI={
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${esc(status)}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${item.legacyCourtNote?`<div class="sec"><div class="sec-cap">旧档备注 · 待核</div><div class="sheet-note">${esc(item.legacyCourtNote)}</div></div>`:''}
-      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已立为在办，等你着手。')}</div>
+      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已接下此事，尚未着手。')}</div>
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}

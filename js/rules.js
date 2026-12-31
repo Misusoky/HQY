@@ -429,7 +429,7 @@ function plotSchedule(s,eligible){
   return {due,overdue,stale};
 }
 /* 玩家视角只在四类里看：迫在眉睫／正在办理／长远目标／传闻。line（主线/支线/引线/敌对/目标）留在后台，不再露给玩家 */
-const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'正在办理',long:'长远目标',rumor:'传闻'};
+const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'办理中',long:'长远目标',rumor:'传闻'};
 function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类；派系与未追查的线索归传闻，不占办理位
   if(!p)return 'doing';
   if(p.line==='主线')return 'long';
@@ -664,9 +664,9 @@ function pendingWorkStep(item,s=state){
   const activeCheck=otherHandles&&!listening&&!automatic;
   const cost=work&&!waiting&&!listening&&!otherHandles&&!automatic&&!item.proxyGift&&!item.factionTalk?focusEnergyCost('宫务'):0;
   const appointment=need&&waiting?(turnDateLabel(due,s)||'到期')+'交物':'';
-  const status=!work?'待办':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
-    (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'正在办理':'回话已到';
-  const label=!work?'立为正在办理':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
+  const status=!work?'待接手':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
+    (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'办理中':'回话已到';
+  const label=!work?'接下此事':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
     activeCheck?'主动问问':need?'选物提交':'前往办理';
   return {waiting,automatic,otherHandles,need,listening,activeCheck,cost,status,label};
 }
@@ -677,7 +677,7 @@ function pendingLedgerRow(item,s=state,stale=false){
   let status;
   if(item.unverifiedOrder)status='原单待核';
   else if(care)status='太医请脉';
-  else if(!item.work)status=stale?'久未办':'待立为在办';
+  else if(!item.work)status=stale?'久未办':'待接手';
   else if(item.dialogueGift?.direction==='receive'){
     if(item.dialogueGift.stage==='arrived')status='待收礼';
     else status=date&&due>s.turn?pendingWaitLabel(due,s):'等对方';

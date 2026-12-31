@@ -199,7 +199,7 @@ test('有期限的传闻仍能追查，办理入口只显示实际行动，已�
   const {run}=incident();
   run("due.rumor=true;due.next='带去玉佩';state.inventory.push({name:'玉佩',count:1})");
   const view=()=>run("UI.sheetPlotDetail('A')");
-  assert.match(view(),/追查，立为在办/);
+  assert.match(view(),/开始追查/);
   assert.doesNotMatch(view(),/Game\.plotAct/);
   run("Game.plotChase('A')");
   assert.match(view(),/去办/);

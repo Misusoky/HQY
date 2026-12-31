@@ -9100,7 +9100,7 @@ const Game={
     p.rumor=false;
     p.touch=now;
     syncActionState();UI.renderSheet('剧情详情',id);
-    toast('已立为在办',2400);
+    toast('已开始追查',2400);
   },
   shelveCourtIntel(id){
     const row=courtIntelById(id);
