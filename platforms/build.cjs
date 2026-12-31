@@ -1,6 +1,6 @@
 /* One source tree, three targets. Browser output is a runtime allowlist, never the repository root. */
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),cp=require('child_process');
-const style="【对白表达·每轮执行】先回应玩家实际说的事，按人物身份、所知和眼下目的直接表达态度、行动或真实答复。可以自然结束，不必抛问题维持对话。禁止把“是……还是……”“我只问你一句”“你倒说说”等当作固定收尾；只有人物确实需要澄清未知事实、且关系和场合合理时才问具体问题。不要用反问代替回答、复述玩家话或逼出二选一；不改变剧情事实、规则或既定输出格式。";
+const style="【对白收束】先回应眼前的事情，说完就停。问话须有这个人物此刻真实想知道的事，才直接问；无需每轮给玩家出题。不要把「只问一句」「我只问你一句」「本王问你一句」、无来由的二选一或反问当作引子或收尾，也不要换同义说法来延续同一套句式。闲聊时可承接一句、说出自己的看法或得体道别。譬如对方说只是路过见花开得好，可接「随意走走也好，不必拘礼。」示例仅说明意图，不照搬台词。有具体问题则自然直问。保留确有必要的询问、人物意愿、事实、规则及约定的 JSON 结构。";
 const root=path.resolve(__dirname,'..'),[target,destArg,cache]=process.argv.slice(2);
 if(!['internal','web','xhs'].includes(target)||!destArg)throw Error('Usage: node platforms/build.cjs internal|web|xhs <new-output-dir> [approved-XHS-asset-cache]');
 const dest=path.resolve(destArg);

@@ -101,7 +101,13 @@ async function run(width,height){
     }),[url,384,384]);
   };
   const end=async()=>{
+    const meeting=await page.evaluate(()=>!!sceneCtx?.romance?.session);
     await tap('#chatEnd');await tap('#chatEnd');
+    if(meeting){
+      assert.match(await $('#chatBody').innerText(),/当前关系：/);
+      assert.equal(await page.evaluate(()=>$('#chatOpts').innerHTML===Game.dialogueContinue()),true);
+      await tap('#chatOpts .btn-primary');
+    }
     assert.equal(await $('#chatview').isVisible()&&await page.evaluate(()=>$('#chatview').classList.contains('on')),false);
     await dismiss();
   };

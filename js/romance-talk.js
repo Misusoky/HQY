@@ -328,6 +328,7 @@ const RomanceTalk=(()=>{
   }
   function render(){
     const x=sceneCtx.romance,p=x.session?.p;
+    if(x.settlementShown){$("#chatOpts").innerHTML=Game.dialogueContinue();return;}
     const req=sceneCtx.miaoyan,canRetry=miaoyanCurrent(req,miaoyanFrame(sceneCtx),false);
     const retryLabel=miaoyanRetryLabel(canRetry&&req);
     const option=(kind,text)=>'<button type="button" class="chat-tool" onclick="Game.interAct(\''+kind+'\')">'+text+'</button>';
@@ -394,6 +395,16 @@ const RomanceTalk=(()=>{
   function finish(){
     const x=sceneCtx?.romance;
     if(!valid(x)||!idle()&&phase!=='EVENT_CHOICE'||x.busy)return;
+    if(x.session&&!x.settlementShown){
+      const p=R.person(state,x.session.id),rows=p?.memories.filter(m=>m.meeting===p.visits&&m.turn===x.session.turn)||[];
+      const stage=R.labels[p?.stage]||'',before=R.labels[rows[0]?.before]||stage;
+      const change=rows.some(m=>m.before!==m.after);
+      const summary=(rows.length?'本次对话已记入宫谱。':'本次会面已记入宫谱。')+(stage?'当前关系：'+(change&&before!==stage?before+' → ':'')+stage+'。':'');
+      x.settlementShown=true;x.done=true;
+      Game.bubble('sys','',summary);
+      $('#chatOpts').innerHTML=Game.dialogueContinue();
+      Game.scrollChatEnd();return;
+    }
     if(x.feast){Game.sceneDone();return}
     sceneCtx=null;currentEvent=null;phase='FOCUS_SELECT';
     $('#chatview').classList.remove('on');$('#chatBg').classList.remove('on');

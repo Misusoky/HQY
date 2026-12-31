@@ -9037,9 +9037,11 @@ const Game={
     this.scrollChatEnd();
     const farewell=sceneCtx?.banquet&&typeof RomanceTalk!=='undefined'?RomanceTalk.meeting('feast','btn btn-line'):'';
     if(farewell)sceneCtx.departure=true;
-    $('#chatOpts').innerHTML=farewell+'<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>';
+    $('#chatOpts').innerHTML=farewell+this.dialogueContinue();
   },
+  dialogueContinue(){return '<button class="btn btn-primary" style="letter-spacing:.2em;text-indent:.2em" onclick="Game.sceneDone()">继续</button>'},
   sceneDone(){
+    if(sceneCtx?.romance?.settlementShown&&!sceneCtx.romance.feast)return RomanceTalk.finish();
     if(chamberCurrent())return;
     phase='FOCUS_SELECT'; // 剧情收尾后必须复位，否则主界面所有行动都会被"请先结束当前旬务"挡下
     const wasHearing=!!sceneCtx?.supplyHearing;
