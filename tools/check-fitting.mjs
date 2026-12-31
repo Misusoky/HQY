@@ -43,15 +43,18 @@ try{
     return route.fulfill({path:file});
   });
   await page.goto(otherOrigin);
+  if(await page.locator('#updateNotice.on button').count())await page.locator('#updateNotice.on button').click();
   assert.ok(await page.evaluate(()=>{
     const s=buildHeqinOpening(),item=s.inventory.shift();
+    s.inventory=s.inventory.filter(it=>!rankGiftOf(it));
     s.dressLayers={hair:'wanji',ornament:{part:'hair',item,index:0,before:'original'}};
     restoreSave({state:s,history:[]});
     Fitting.open();Fitting.tab('hair');
     return !Fitting.freeLooks&&document.querySelectorAll('[data-fit-head]:disabled').length===2&&
       !document.querySelector('.fit-looks')&&!!Dressing.active(state,'hair')&&!state.inventory.some(i=>i.name===item.name);
-  }),'非内测站不开放发妆，不改动旧档借用记录');
+  }),'非内测站不免费开放普通发妆，不改动旧档借用记录');
   await page.goto(origin);
+  if(await page.locator('#updateNotice.on button').count())await page.locator('#updateNotice.on button').click();
   await checkWindow(page);
   await checkAvatar(page);
   await checkCatalog(page);

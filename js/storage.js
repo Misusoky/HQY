@@ -1143,6 +1143,9 @@ function dressingAllowed(it,part,s=typeof state==='undefined'?null:state){
   const lock=stockRestriction(it);
   return !!target&&(!restricted||part===target)&&!isRemovedFabric(it)&&(!lock||lock==='御赐');
 }
+function fittingItemAllowed(it,s=typeof state==='undefined'?null:state){
+  return !!s?.inventory?.includes(it)&&!!(rankGiftOf(it)||(typeof Fitting!=='undefined'&&Fitting.dressingEnabled))&&dressingAllowed(it,undefined,s);
+}
 function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';
   if(!it)return bag;

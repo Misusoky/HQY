@@ -102,6 +102,7 @@ async function run(save){
   };
   try{
     await page.goto(host);
+    if(await page.locator('#updateNotice.on button').count())await tap('#updateNotice.on button');
     if(save){
       await page.evaluate(v=>{localStorage.setItem('sgd_current',v);localStorage.setItem('sgd_slot_auto',v)},save);
       await page.reload();

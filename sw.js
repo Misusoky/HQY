@@ -1,23 +1,23 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-533';
+const VERSION = 'hqy-534';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/update-notice.js?v=533',
+  './js/update-notice.js?v=534',
   './js/fit-portraits.js?v=386',
   './js/dressing.js?v=514',
   './js/fit-pose.js?v=262',
   './js/fit-seams.js?v=514',
-  './js/fitting.js?v=533',
+  './js/fitting.js?v=534',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=532',
+  './css/game.css?v=534',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -35,11 +35,11 @@ const ASSETS = [
   './js/outside-palace.js?v=515',
   './js/wardrobe.js?v=533',
   './js/social-visits.js?v=519',
-  './js/storage.js?v=521',
+  './js/storage.js?v=534',
   './js/trial.js?v=520',
   './js/model.js?v=521',
   './js/sfx.js?v=216',
-  './js/ui.js?v=529',
+  './js/ui.js?v=534',
   './js/outside-talk.js?v=523',
   './js/forbidden-romance.js?v=521',
   './js/romance-risk.js?v=514',

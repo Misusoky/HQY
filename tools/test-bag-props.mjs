@@ -43,3 +43,5 @@ test('食物、药材、作品和剧情物品不因新增道具栏而挪动',()=
     ].map(o=>itemFlags(o).bag).join(',')`),'food,medicine,work,story');
   assert.match(run("UI.setBagPane('prop');UI.sheetItems()"),/还没有道具/);
 });
+
+test('行囊物品名称与数量保留，图标、备注移入独立详情',()=>{const run=fixture();run("state.inventory=[{name:'家传玉佩',kind:'饰物',count:1,note:'贴身之物，不典不卖',pawnable:false}];bagPane='gift'");const html=run('UI.sheetItems()');assert.match(html,/家传玉佩/);assert.doesNotMatch(html,/item-stamp|贴身之物/);assert.match(run('UI.sheetItemDetail(0)'),/贴身之物/);});

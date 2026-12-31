@@ -173,7 +173,7 @@ test('最低品初封仅赐簪，不改起始银两，旧档读写不追发',()=
   assert.equal(run('prize()'),undefined);
 });
 
-test('御赐原画随实物解锁，同名普通物不合堆，读档不扣物，公开入口保持关闭',()=>{
+test('御赐原画随实物解锁，同名普通物不合堆，读档不扣物，公开端同样可试梳固定发式',()=>{
   const run=fixture();
   for(const g of run('Object.values(RANK_GIFTS)')){
     assert.ok(existsSync('assets/appearance/portraits/'+g.hair+'.webp'),g.style);
@@ -192,7 +192,7 @@ test('御赐原画随实物解锁，同名普通物不合堆，读档不扣物�
       Fitting.dressingEnabled=false;
       const publicView=UI.sheetItemDetail(i);
       Fitting.dressingEnabled=true;
-      return !publicView.includes('dressFromBag')&&!publicView.includes(g.style);
+      return publicView.includes('dressFromBag')&&publicView.includes(g.style)&&fittingItemAllowed(state.inventory[i],state);
     })()`),g.style);
   }
 });

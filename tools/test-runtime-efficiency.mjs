@@ -202,7 +202,8 @@ test('行囊和赠礼的长列表保留物品顺序与原索引，末组不足�
   for(const name of ['sheetItems','sheetGift']){
     const html=run('UI.'+name+'()');
     assert.equal((html.match(/class="bag-group"/g)||[]).length,17);
-    assert.equal((html.match(/class="npcrow"/g)||[]).length,161);
+    assert.equal((html.match(/class="npcrow(?: bag-item)?"/g)||[]).length,161);
+    if(name==='sheetItems')assert.doesNotMatch(html,/item-stamp|nr-role/);
     assert.match(html,/--rows:1"[^]*绣帕160/);
     assert.ok(html.indexOf('绣帕0')<html.indexOf('绣帕160'));
     assert.ok(html.includes(name==='sheetGift'?'Game.giftItem(161)':"UI.goSheet('物品详情',161)"));
