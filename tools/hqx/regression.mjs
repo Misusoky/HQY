@@ -25,6 +25,7 @@ folder('logs');folder('sim');folder('saves');
 console.log('红墙序',status.package.version,output);
 flush();
 
+const legacyNumeric=new Set(['commerce','banquet','garden']);
 const legacyFixed=new Set(['kin','bonds','challenges','circles','defence','exchange','schemes','economy-legacy']);
 const test=(id,params=[],file=id,part='rules')=>({id,params,file:file.includes('/')?file:'tests/hqx/'+file+'.mjs',part});
 const sample=id=>test(id,[folder('saves',id)]);
@@ -32,14 +33,14 @@ const sim=(id,params=[],file=id)=>test(id,[...params,home('sim',id+'.json')],fil
 const ui=(id,params=[],file=id)=>test(id,params,file,'browser');
 async function run({id,file,params,part}){
   const from=Date.now(),log=home('logs',id+'.log'),dest=part==='browser'?folder('browser',id):home('logs');
-  const sub=spawn(process.execPath,[file,...params],{cwd:root,env:{...process.env,HQX_LABEL:'',HQX_RESULTS:dest,HQX_LEGACY_FIXTURE:legacyFixed.has(id)?'1':''},stdio:['ignore','pipe','pipe']});
+  const sub=spawn(process.execPath,[file,...params],{cwd:root,env:{...process.env,HQX_LABEL:'',HQX_RESULTS:dest,HQX_LEGACY_FIXTURE:legacyFixed.has(id)?'1':'',HQX_LEGACY_NUMERIC:legacyNumeric.has(id)?'1':''},stdio:['ignore','pipe','pipe']});
   const stream=createWriteStream(log);
   sub.stdout.pipe(stream,{end:false});sub.stderr.pipe(stream,{end:false});
   const [code,signal]=await once(sub,'close');
   stream.end();await once(stream,'finish');
   const raw=readFileSync(log,'utf8'),ms=Date.now()-from;
   const ok=code===0&&!!raw.trim();
-  const record={id,part,ms,file,code,signal,ok,ruleset:legacyFixed.has(id)?'旧剧情池固定种子':'当前剧情池'};
+  const record={id,part,ms,file,code,signal,ok,ruleset:legacyFixed.has(id)?'旧剧情及数值规则固定种子':legacyNumeric.has(id)?'当前剧情池、旧数值规则固定种子':'当前剧情与数值规则'};
   status.tests.push(record);flush();
   console.log(ok?'✓':'×',part,id,ms+'ms');
   if(!ok)console.error(log,raw.slice(-1700));
@@ -52,7 +53,7 @@ async function batch(list,workers){
 }
 
 const checks=[
-  test('guides-index',[],'tools/test-intrigue-tutorial.mjs'),test('isolation'),
+  test('guides-index',[],'tools/test-intrigue-tutorial.mjs'),test('isolation'),test('numeric'),test('numeric-boundary'),
   ...'archive batch2-chains cases commerce events expansion-chains family intake kin poetry review romance scene-lock story-expansion social study testimony titles'.split(' ').map(id=>test(id)),
   ...'banquet bonds challenges circles contacts dates defence exchange fitting fixtures garden greetings intercept night schemes visitors routes'.split(' ').map(sample)
 ];
@@ -60,7 +61,7 @@ const simulations=[sim('balance',['120','180','2050']),sim('life',['life'],'prog
 const phones=[ui('offline'),ui('portable',[home('build')],'offline'),
   ui('guides',[],'tools/check-panel-guides.mjs'),ui('layout'),ui('royal'),ui('walk'),ui('boards'),
   ui('court'),ui('remedy'),ui('satchel'),ui('network'),ui('affiliation',[home('saves','circles')]),ui('table'),ui('invitation'),ui('living'),
-  ui('finals',[home('saves','routes')]),ui('scene-lock-browser'),ui('story-expansion-browser'),ui('batch2-browser')];
+  ui('finals',[home('saves','routes')]),ui('scene-lock-browser'),ui('story-expansion-browser'),ui('batch2-browser'),ui('numeric-browser'),ui('refined-ux')];
 const count=Math.min(3,availableParallelism());
 await batch(checks,count);
 await batch(simulations,count);

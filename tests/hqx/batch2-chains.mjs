@@ -19,7 +19,7 @@ for(const [j,nextDef] of sequels.entries()){
     if(q.story===start.id&&choices.some(x=>x.i===choice)&&can(choice))return choice;
     return choices.find(x=>can(x.i))?.i;
    };
-   const read=()=>play(pick);
+   const read=()=>{play(pick,q=>!!q.talk&&!q.talk.count&&!q.story);if(s.scene?.step==='menu'&&s.scene.talk&&!s.scene.talk.count){d('interact','talk','闲聊');play(pick)}};
    const rest=()=>{go('home');d('rest');play(pick,q=>{if(q.mode==='summon'){d('nightDecision','declined');return true}});read()};
    read(); 
    function actorFor(def){

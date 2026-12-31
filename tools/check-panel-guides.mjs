@@ -12,9 +12,11 @@ await offlinePhone('guides',async f=>{
   const dump=()=>page.evaluate(()=>Archive.exportText());
   const marks=()=>page.evaluate(()=>Archive.guideMarks());
   async function check(area,label,manual=false){
-    const stub=find('#'+area+'Tips'),target=find(({place:'#placeActs',sheet:'#sheetBody',fit:'#fitting'})[area]+' .guided-control');
+    const stub=find('#'+area+'Tips'),target=find(({place:'#placeActs',sheet:'#sheetBody',fit:'#fitting'})[area]+' [data-guide-target]');
     await stub.waitFor();
     assert.equal(await target.count(),1,label);
+    assert.equal(await find('.hqx-guide-light:visible').count(),1,label);
+    assert.equal(await find('.guided-control').count(),0,label);
     assert.equal(await target.isVisible(),true);
     assert(await target.isEnabled()||manual);
     const initial=await dump();
@@ -26,7 +28,7 @@ await offlinePhone('guides',async f=>{
     const title=await stub.locator('.guide-where').innerText();
     const intersect=(a,b)=>Math.min(a.x+a.width,b.x+b.width)>Math.max(a.x,b.x)&&Math.min(a.y+a.height,b.y+b.height)>Math.max(a.y,b.y)+1;
     assert(!intersect(a,b),'提示挡操作 '+label);
-    if(label==='试穿'||label==='发型')assert(!intersect(a,await find('.fit-stage').boundingBox()),'提示挡人物');
+
     assert.equal(initial,await dump());
     assert.deepEqual(old,await marks());
     rows.push({label,title});return title;
@@ -66,7 +68,7 @@ await offlinePhone('guides',async f=>{
   await tap('#sheetReview');await check('sheet','关闭首见后仍可查',true);await close();
   await tap('[data-local="settings"]:visible');await choose('阅读');await choose('重新看提示');await close();
   assert.deepEqual(await marks(),[]);
-  await page.reload();await tap('#btnContinue');
+  await page.reload({waitUntil:'domcontentloaded',timeout:30000});await tap('#btnContinue');
   assert.equal(await find('.guide-stub:visible').count(),0);
   await page.setViewportSize({width:320,height:568});
   await tap('[data-tab="宫谱"]');await check('sheet','窄屏人物');

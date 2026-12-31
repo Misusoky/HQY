@@ -55,7 +55,8 @@ export function roster(quick=false){
       next();go('liugong');
       if(api.eligible(api.Stories.get(second),s,id))break;
       if(!api.s.npcs[id].poorHealth){
-        d('visit',id);play();
+        d('visit',id);play(undefined,q=>!!q.talk&&!q.talk.count&&!q.story);
+        if(s.scene?.step==='menu'&&s.scene.talk&&!s.scene.talk.count){d('interact','talk','示好');play()}
       }
     }
     assert(api.eligible(api.Stories.get(second),s,id));

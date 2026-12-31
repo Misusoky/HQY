@@ -167,6 +167,7 @@ commands.plan=(route,key)=>{
     p.fromCase=true;
     if(file.fine!==undefined)p.appeal={claim:file.id,paid:file.fine,owner:file.target};
   }
+  if(numericRules(s))p.numeric=1;
   s.plans.unshift(p);
 };
 function openPlan(id){
@@ -186,7 +187,7 @@ commands.prepare=(id,how)=>{
   once('proof/'+id+'/'+how);spend(LAYOUT_RULES.searchCost);
   const chance=layoutSearchChance(state,p.proof.length===0);
   const delays=p.delays??={};
-  if(dice()*100>=chance&&!auditAuthority()&&!planSigners(p).length&&!owns(delays,how)){
+  if((p.numeric?p.proof.length>0&&wisdomOf(state)+skillNumber("书")/3<65+state.clerks[p.topic].caution*2:dice()*100>=chance)&&!auditAuthority()&&!planSigners(p).length&&!owns(delays,how)){
     delays[how]=state.turn;note('经手人当值未归。下旬可凭留条再取。');return;
   }
   delete delays[how];p.proof.push(how);
@@ -210,7 +211,9 @@ commands.launch=(id,action)=>{
 };
 function planSigners(p,s=state){
   return p.aides.filter(id=>inCourt(id)&&!npcLifeRestricted(s.npcs[id],s)&&affinity(id)>=25&&s.npcs[id].trust>=0&&
-    !PalaceBonds.pair(s,id,p.target)?.ally);
+    !PalaceBonds.pair(s,id,p.target)?.ally&&
+    (!p.numeric||s.npcs[id].trust+Math.floor(affinity(id,s)/5)+s.npcs[id].motive.honor>=
+      PalaceBonds.leaning(s,id,p.target)+s.npcs[id].motive.caution));
 }
 function remedy(s,p){
   if(!p.fromCase||!p.truth||p.forged||p.route!=='report')return '';
@@ -248,6 +251,36 @@ function remedy(s,p){
   if(original)original.notes.push({source:'复查',turn:s.turn,time:fmtTime(),text});
   return text;
 }
+// 真伪与能否办成分开。势力只取有限差额，签名只算真正到场者。
+function planFinding(s,p,backing){
+  const n=s.npcs[p.target],k=s.clerks[p.topic],a=s.protagonist;
+  const cap=(v,max)=>Math.max(-max,Math.min(max,v));
+  const craft={cloth:'女红',rota:'书',feast:'烹饪'}[p.topic];
+  const ability=Math.floor(wisdomOf(s)/12)+Math.floor(skillNumber(craft,s)/20);
+  const own=protagonistFactionOf(s),other=s.factions.find(f=>!f.defunct&&factionHasNpc(s,f,p.target));
+  const standing=cap(courtStanding(a.rank)-courtStanding(n.rank),5)+
+    cap(Math.trunc((mlFavor(s)-n.favor+mlAttr(s,'忌惮')-n.fear)/12),5)+
+    cap(Math.trunc((factionPowerOf(own,s)-factionPowerOf(other,s))/24),4);
+  const voice=backing.reduce((sum,id)=>{
+    const h=s.npcs[id];
+    return sum+2+Number(h.trust>=10)+Number(h.repute>=50)+Number(h.allied);
+  },0);
+  const witness=p.proof.includes('witness')?cap(k.trust+k.caution-k.greed-(k.favor===p.target?3:0),4):0;
+  const resistance=n.authority*2+n.motive.caution+Math.floor(n.repute/25);
+  const leverage=cap(ability,15)+standing+Math.min(9,voice)-resistance-
+    Math.min(3,Math.floor((s.turn-p.turn)/5))+(npcLifeRestricted(n,s)?3:0);
+  if(p.route==='frame'){
+    // 疑案退回或查明作伪。任何数值都不能凭仿件处罚对方。
+    return leverage+Math.min(4,Math.floor(skillNumber('书',s)/25))>=9+k.caution?'退件':'反噬';
+  }
+  if(!p.truth)return '落空';
+  const complete=['book','copy','witness'].every(key=>p.proof.includes(key));
+  if(p.route==='report')return complete||leverage+witness+(auditAuthority()?5:0)>=4?'得手':'搁置';
+  if(!n.silver||n.trust<=-15||affinity(p.target,s)<-30)return '拒绝';
+  const terms=leverage+witness+(complete?7:0)+cap(Math.trunc((affinity(p.target,s)+n.trust)/10),5)
+    +n.motive.caution-n.motive.honor-(n.favorsOwed||0);
+  return terms>=9?'得手':terms>=3?'让步':'拒绝';
+}
 function settlePlans(s){
   for(const p of s.plans){
     if(p.status!=='pending'||p.due>s.turn)continue;
@@ -263,16 +296,22 @@ function settlePlans(s){
     const score=c.base+c.levels[p.forged?1:2].quality*c.qualityRate+c.proof*p.proof.length+aided-n.authority*4-n.motive.caution;
     const verified=p.route==='report'&&p.truth&&['book','copy','witness'].every(k=>p.proof.includes(k));
     const chance=verified?100:p.forged?Math.min(32,score-23):p.truth?within(score,c.min,96):0;
-    const success=dice()*100<chance&&(p.route!=='bargain'||n.silver>=1);
+    const outcome=p.numeric?planFinding(s,p,backing):'';
+    const success=p.numeric?['得手','让步'].includes(outcome):dice()*100<chance&&(p.route!=='bargain'||n.silver>=1);
     let text;
     if(p.route==='bargain'){
       if(success){
-        const gain=Math.min(6,n.silver);n.silver-=gain;s.protagonist.silver+=gain;p.received=gain;
-        text=who+'送来'+gain+'两银子，请你收回手上的凭据。';changeRelation(p.target,-5,-12);
+        const gain=Math.min(outcome==='让步'?2:6,n.silver);n.silver-=gain;s.protagonist.silver+=gain;p.received=gain;
+        text=who+'送来'+gain+'两银子，请你收回手上的凭据。';if(outcome==='让步')changeRelation(p.target,-2,-5);
+        else changeRelation(p.target,-5,-12);
       }else{
         text=who+(p.truth?'不肯按你提的条件私了，把口信退了回来。':'回话说愿意当面核对原件，退回了口信。');
         changeRelation(p.target,-7,-8);
       }
+    }else if(outcome==='退件'){
+      text='内务府要看原件，退回了呈词。';
+    }else if(outcome==='搁置'){
+      text='内务府要再核对'+(p.proof.includes('book')?'经手人的证词':'原簿')+'，这次没有准你的呈词。';
     }else if(success){
       text=p.title+'，内务府依呈词裁处。'+penalty(p.target,p.forged?'unproven':'actual',p.fromCase?OFFENCES[p.topic].value+2:OFFENCES[p.topic].value,p.title,p.id)+remedy(s,p);
       awardMerit('呈证核查');s.protagonist.attributes.忌惮=within(mlAttr(s,'忌惮')+3);
@@ -282,7 +321,7 @@ function settlePlans(s){
       const fine=(p.forged||!p.truth)?penalty('player',p.forged?'forged':'false',8,text):'';
       text+='。'+fine;changeRelation(p.target,-7,-8);
     }
-    p.status=success?'得手':'未成';p.result=text;
+    p.status=outcome||(success?'得手':'未成');p.result=text;
     brief(text,p.target,'复核');npcMemoryAdd(p.target,text);chronicleAdd(text);
     for(const h of backing)link(h,p.target,'施压','为'+p.title+'一事出面',p.route!=='bargain');
   }

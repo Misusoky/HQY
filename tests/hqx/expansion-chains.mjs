@@ -7,12 +7,13 @@ for(const [j,name] of names.entries()){
   const g=driver(4270+j,{emperor:j},'Archive,meetingPlace,meetingCost,courtDetained,exploreCost,affinity,nightSummonAllowed');
   const {api:t,d,go,play}=g;g.play();
   const person=()=>t.consorts().find(id=>t.meetingPlace(id)&&g.s.npcs[id].part==='opera')||t.consorts().find(id=>t.meetingPlace(id)&&g.s.npcs[id].part!=='queen');
-  const read=()=>play((q,a)=>{
+  const choose=(q,a)=>{
     if(q.story?.startsWith('chainx.'+name+'.')&&t.shownOptions(q).some(x=>x.i===chosen)){
       const fx=t.Stories.get(q.story).choices[chosen][2];
       if((fx.energy||0)>=-g.s.energy)return chosen;
     }
-  });
+  };
+  const read=()=>{play(choose,q=>!!q.talk&&!q.talk.count&&!q.story);if(g.s.scene?.step==='menu'&&g.s.scene.talk&&!g.s.scene.talk.count){d('interact','talk','闲聊');play(choose)}};
   for(let stage=1;stage<=3;stage++){
     const key='chainx.'+name+'.'+stage,def=t.Stories.get(key);
     for(let n=0;n<110&&!g.s.events[key]&&!g.s.butterflyEnd;n++){

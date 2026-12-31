@@ -1278,29 +1278,13 @@ body:has(#promoteModal.on) #deltas{bottom:calc(6px + var(--sab));flex-direction:
   content:"";position:absolute;left:50%;top:calc(100% + 16px);transform:translateX(-50%);
   width:16px;height:36px;background:var(--pendant) center/contain no-repeat;filter:saturate(.74);
 }
-#screen-main.opening-story :is(.home-banner,.home-distance),.home-pan:has(.sleeping)~.home-distance{visibility:hidden}
+#screen-main.opening-story .home-banner{visibility:hidden}
 #screen-main.opening-story .home-pan,.home-pan:has(.hotspots.sleeping){overflow-x:hidden}
 @media(max-width:360px),(max-height:680px){
   .home-banner{width:34px;padding:10px 0 16px}
   .home-banner span{font-size:16px}
   .home-banner i::before{height:16px;width:16px;bottom:-9px}
   .home-banner i::after{height:27px}
-}
-/* 仅标示横景进度。浏览器不支持滚动时间线时隐藏，触控仍然直达长景。 */
-@supports (animation-timeline:scroll()) and (timeline-scope:--room-slide){
-  @media(min-height:700px) and (prefers-reduced-motion:no-preference){
-    #screen-main{timeline-scope:--room-slide}
-    #homePan[data-room-ready]{scroll-timeline:--room-slide x}
-    #homePan[data-room-ready]~.home-distance{
-      pointer-events:none;position:absolute;z-index:3;bottom:calc(98px + var(--sab));left:50%;transform:translateX(-50%);
-      width:92px;height:4px;border-radius:2px;background:#f5d3ae61;box-shadow:0 0 0 1px #58342640;
-    }
-    .home-distance::before{
-      content:"";display:block;width:42%;height:100%;border-radius:inherit;background:#fff0cd;
-      animation:room-distance linear both;animation-timeline:--room-slide;
-    }
-    @keyframes room-distance{to{transform:translateX(138.1%)}}
-  }
 }
 /* 常驻顶栏。数字独立缩排，时间、封号与位份都保留实值。 */
 #globalbar{

@@ -103,26 +103,44 @@ function possibleActions(id,ids){
   for(const b of ids){
     if(id===b)continue;
     const r=situation(id,b),m=personal(b),low=r.higher&&r.scarce;
-    const sameInterest=rivals.some(o=>o!==b&&PalaceBonds.tie(s,b,o)<-4);
+    // 第三人的暗盟和私怨不供选目标。只能依据近来的公报。
+    const publicTie=(o,kinds)=>PalaceBonds.pair(s,b,o)?.events.some(e=>
+      e.open&&s.turn-e.turn<=8&&kinds.includes(e.kind));
+    const sameInterest=rivals.some(o=>o!==b&&(numericRules(s)?
+      publicTie(o,['相争','背弃','施压','查实']):PalaceBonds.tie(s,b,o)<-4));
+    const rivalAid=numericRules(s)&&b!=='player'&&rivals.some(o=>o!==b&&
+      publicTie(o,['相助','声援','作证','联署']));
     const support=W.support+r.debt*C.debt+(sameInterest?8:0)+(r.shared?4:0)+r.trust+r.tie/3+
       (r.aligned?Flow.factionAid:0)+(r.ally?Flow.elderHelp:0);
     if(b!=='player'){
+      if(rivalAid&&!r.ally&&!r.debt&&r.tie>0&&r.trust<8&&t.cold>t.mercy&&
+          !n.ledger.some(e=>e.kind==='离间'&&e.subject===b&&s.turn-e.turn<8))
+        add('distance',t.cold*3+fall,b);
       if(r.debt&&n.silver>=3&&m.silver>=n.silver)
         add('return',support+Flow.grateful*t.honor-t.cold,b);
       if(n.silver>=3&&m.silver<n.silver&&(r.debt||r.shared||r.tie>0||sameInterest||r.aligned))
         add('support',support+t.honor*(r.debt?Flow.grateful:C.honor),b);
-      if(n.silver>=2&&r.tie>=0&&(r.higher||r.shared||sameInterest||r.aligned||!r.ally&&r.tie>4))
+      if(!rivalAid&&n.silver>=2&&r.tie>=0&&(r.higher||r.shared||sameInterest||r.aligned||!r.ally&&r.tie>4))
         add('join',W.join+(low?C.weak:0)+(sameInterest?9:0)+(r.ally?0:3)+(r.aligned?Flow.factionTrust:0),b);
-      if(r.ally&&(r.trust<3||r.threat>8||r.scarce&&r.debt||m.brokeWord===id))
+      if(r.ally&&(rivalAid&&r.trust<8||r.trust<3||r.threat>8||r.scarce&&r.debt||m.brokeWord===id))
         add('break',W.break+t.cold*C.cold-t.honor+Math.min(15,r.threat/2),b);
       if(r.tie<0&&PalaceBonds.admissible(s,id,b,'修好',s.turn))add('reconcile',W.reconcile+t.mercy*C.mercy+Math.min(9,r.danger/3)-t.envy,b);
     }
-    const heat=t.envy*C.envy+t.ambition+Math.min(14,r.threat/2+fall)+Math.max(0,-r.tie/3)+office*C.office;
+    // 只用本人账中的往来。旧怨会淡，盟誓和人情仍按关系网计算。
+    const recent=numericRules(s)?n.ledger.filter(e=>e.subject===b&&s.turn-e.turn<=8):[];
+    const hurt=recent.some(e=>['相争','背弃','施压'].includes(e.kind));
+    const helped=recent.some(e=>['相助','还情','修好','作证'].includes(e.kind));
+    const pressure=numericRules(s)?(hurt?8:0)-(helped?16:0)+
+      (r.threat>0?Math.min(10,fall*t.envy):0)-(r.higher?t.caution:0)-
+      (n.repute<20?t.caution*2:0)+(r.scarce&&r.shared?6:0):0;
+    if(helped&&r.tie<0&&b!=='player'&&PalaceBonds.admissible(s,id,b,'修好',s.turn))
+      add('reconcile',6+t.honor*2,b);
+    const heat=pressure+t.envy*C.envy+t.ambition+Math.min(14,r.threat/2+fall)+Math.max(0,-r.tie/3)+office*C.office;
     const penalty=r.danger/5+t.caution*2+t.mercy*2+(r.ally?25:0)+(r.aligned?Flow.factionTrust:0)+Math.max(0,r.trust)+r.debt*C.debt;
     if(r.past&&s.cases.filter(x=>!x.closed).length<Flow.maxCases&&s.turn>(r.past.turn)&&
        (n.lastPlot??-10)+Flow.revisit<=s.turn&&n.silver>=Flow.openingFee&&!s.cases.some(c=>!c.closed&&(c.by===id||c.target===b))){
-      add('accuse',W.accuse+heat-penalty+(r.past.truth?18:0),b,r.past);
-    }else if(!r.past&&n.silver>=Flow.roomCost&&(r.shared||r.threat>0||r.tie<0||r.scarce||sameInterest)&&
+      add('accuse',W.accuse+heat-penalty+(numericRules(s)?t.ambition*2+(hurt?4:0):r.past.truth?18:0),b,r.past);
+    }else if((!numericRules(s)||!r.ally&&!helped&&(hurt||r.tie<0||r.scarce||r.threat>3||fall>1))&&!r.past&&n.silver>=Flow.roomCost&&(r.shared||r.threat>0||r.tie<0||r.scarce||sameInterest)&&
       (b!=='player'||!(s.calmUntil>=s.turn)&&s.turn>LAYOUT_RULES.noviceTurns&&(s.lastThreat??-20)+Flow.targetCooldown<=s.turn&&!courtDetained(s))&&
       !s.disputes.some(x=>x.a===id&&x.b===b&&s.turn-x.turn<Flow.revisit)){
       add('dispute',W.dispute+(heat-penalty)/2+(r.scarce?4:0),b);
@@ -172,6 +190,7 @@ function npcStep(plan){
       ledger(a,'献艺','皇帝',text);
       if(roll()||observed(a))brief(text,a,'御前见闻');break;
     }
+    case 'distance':link(a,b,'离间','当面提议往后分开办差',false);break;
     case 'dispute':makeDispute(a,b);break;
     case 'return':{
       // 受助者已不缺现银时，替她出三两脚钱。相应的人情只抵一笔。

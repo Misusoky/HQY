@@ -88,6 +88,7 @@ export function run(seed,policy,turnLimit,opening,fast=false){
         if(ids.length&&s.energy>35){
           const id=policy==='rival'?ids.filter(id=>!s.npcs[id].allied).sort((a,b)=>t.affinity(a)-t.affinity(b))[0]||ids[0]:ids[(s.turn>>1)%Math.min(ids.length,5)];
           if(visit(id)){
+            if(s.scene?.talk){d('interact','talk',policy==='rival'?(s.turn%2?'打压':'试探'):(s.turn%2?'示好':'闲聊'));play(true)}
             if(policy==='rival'&&s.energy>=5){d('interact','stance','offend',['cloth','rota','feast'][s.turn%3]);provocations++;play(true)}
             else if(policy==='social'){
               const it=s.inventory.find(x=>x.count>0&&t.giftAllowed(x)&&x.src==='内务府'&&x.mat!==true);

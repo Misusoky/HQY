@@ -40,11 +40,22 @@ await offlinePhone('home',async f=>{
         await page.waitForTimeout(220);
       };
       await resize(812);await center();await resize(844);await center();
-      await tap('#findAllowance');await tap('#hsAllowance');await shot('received');
+      assert.equal(await page.locator('.home-distance').count(),0);
+      const pan=await page.locator('#homePan').boundingBox(),session=await page.context().newCDPSession(page);
+      const swipe=async dir=>{
+        const y=pan.y+pan.height*.40,x=dir<0?pan.x+50:pan.x+pan.width-50,end=dir<0?pan.x+pan.width-40:pan.x+40;
+        await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        for(let i=1;i<=12;i++){await session.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+(end-x)*i/12,y}]});await page.waitForTimeout(22)}
+        await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await page.waitForTimeout(180);
+      };
+      for(let i=0;i<5;i++)await swipe(-1);
+      await tap('#hsAllowance');await shot('received');
       const left=()=>page.locator('#homePan').evaluate(p=>p.scrollLeft);
       assert(await left()<5);await resize(816);assert(await left()<5);await resize(844);assert(await left()<5);
-      await tap('#roomStep');await tap('#roomStep');await shot('bed');
-      await tap('#roomStep');await shot('desk');await page.reload();await tap('#btnContinue');await center();
+      for(let i=0;i<5;i++)await swipe(1);await shot('bed');
+      assert(await left()>0);for(let i=0;i<5;i++)await swipe(-1);await shot('desk');
+      await page.reload({waitUntil:'domcontentloaded',timeout:30000});await tap('#btnContinue');await center();
     }
   }
   assert.deepEqual(rows.flatMap(r=>r.overlap),[]);

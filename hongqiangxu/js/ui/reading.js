@@ -1,5 +1,34 @@
 'use strict';
-let pageAnimation=null;
+let pageAnimation=null,displayPage={key:'',parts:[],index:0,w:0,h:0};
+function textPages(node,text){
+  const chars=Array.from(text),parts=[];
+  let start=0;
+  while(start<chars.length){
+    let lo=start+1,hi=chars.length,best=start+1;
+    while(lo<=hi){
+      const mid=(lo+hi)>>1;
+      node.textContent=chars.slice(start,mid).join('');
+      if(node.scrollHeight<=node.clientHeight+1){best=mid;lo=mid+1}else hi=mid-1;
+    }
+    if(best<chars.length){
+      const minimum=start+Math.ceil((best-start)*.58);
+      for(let i=best-1;i>=minimum;i--)if(/[。！？；，、：…\n]/.test(chars[i])){best=i+1;break}
+    }
+    parts.push(chars.slice(start,best).join(''));start=best;
+  }
+  return parts.length?parts:[''];
+}
+function pageText(q,node,line,picking){
+  const key=runEpoch+'|'+state.rev+'|'+q.cursor+'|'+q.mode+'|'+q.step+'|'+line.text;
+  if(displayPage.key!==key||displayPage.w!==node.clientWidth||displayPage.h!==node.clientHeight){
+    const old=displayPage.key===key?displayPage.parts.slice(0,displayPage.index).join('').length:0;
+    const parts=textPages(node,line.text);
+    let index=0,offset=0;
+    while(index+1<parts.length&&offset+parts[index].length<=old){offset+=parts[index].length;index++}
+    displayPage={key,parts,index:picking?parts.length-1:index,w:node.clientWidth,h:node.clientHeight};
+  }
+  return displayPage.parts[displayPage.index];
+}
 function sayAs(who){
   if(who==='me'||who==='player')return state.protagonist.name;
   return who==='皇帝'?'帝':actorName(who);
@@ -40,21 +69,24 @@ function showLine(q){
   const box=$('#reading'),picking=['pick','menu'].includes(q.step);
   $('#stepLabel').hidden=picking;$('#storyStep').disabled=picking;
   box.classList.toggle('choosing',picking);box.classList.toggle('plain',!image);
-  $('#stepLabel').textContent=q.cursor+1<q.lines.length?'继续':q.story&&q.step==='reading'?'回应':q.mode==='report'?'收起':'继续';
+  
   const changes=$('#shownDelta');
-  const feedback=q.step==='reply'?dialogueFeedback(q.deltas).join('\n'):'';
+  const feedback=q.step==='reply'||q.talk&&q.step==='reading'&&q.talk.count?dialogueFeedback(q.deltas).join('\n'):'';
   if(changes.textContent!==feedback)changes.textContent=feedback;
   changes.scrollTop=0;
-  pageAnimation?.finish();node.textContent=line.text;node.scrollTop=0;
+  pageAnimation?.finish();
+  const part=pageText(q,node,line,picking);
+  $('#stepLabel').textContent=displayPage.index+1<displayPage.parts.length||q.cursor+1<q.lines.length?'继续':q.story&&q.step==='reading'?'回应':q.mode==='report'?'收起':'继续';
+  node.textContent=part;node.scrollTop=0;
   if(options.speed==='instant'||options.reduce||picking||q.mode==='report'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-  const letters=[...line.text],start=performance.now(),rate=options.speed==='slow'?55:27;
+  const letters=[...part],start=performance.now(),rate=options.speed==='slow'?55:27;
   const next=time=>{
     if(pageAnimation!==a)return;
     const n=Math.max(1,Math.floor((time-start)/rate));
     if(n>=letters.length){a.finish();return}
     node.textContent=letters.slice(0,n).join('');requestAnimationFrame(next);
   };
-  const a={finish(){if(a!==pageAnimation)return;node.textContent=line.text;pageAnimation=null}};
+  const a={finish(){if(a!==pageAnimation)return;node.textContent=part;pageAnimation=null}};
   node.textContent=letters[0];pageAnimation=a;requestAnimationFrame(next);
 }
 UI.logReading=function(q,command,args){
@@ -86,6 +118,12 @@ UI.read=q=>{
       if(q.mode==='summon')return cmd('应召相见','nightDecision',['meet'],'',{cls:'reply-button'})+
         cmd('婉辞，今夜不见','nightDecision',['declined'],'',{cls:'reply-button'});
       if(q.mode==='night')return nightChoices();
+      if(q.talk){
+        const opt={cls:'reply-button'},hint=q.talk.count&&state.energy<2?'精力不足':'';
+        return VisitTalk.intents.map(k=>k==='讨论'?openPane('讨论某位妃嫔','谈及旁人',[],hint,opt):
+          cmd(k,'interact',['talk',k],hint,opt)).join('')+
+          openPane('礼物与往来','相见',[],'',opt)+cmd('告辞','leave',[],'',opt);
+      }
       const feast=q.mode==='feast';
       return (!feast?openPane('与'+actorName(q.actor)+'说话','相见',[],'',{cls:'reply-button'}):canPerform(q)&&openPane('席间献艺','献艺',[],'',{cls:'reply-button'})||'')+
         cmd(feast?'散席':'告辞','leave',[],'',{cls:'reply-button'});
@@ -115,8 +153,15 @@ panes['回看']=()=>UI.readingLog.length?
 clicks.readLog=()=>UI.openSheet('回看');
 clicks.page=()=>{
   if(pageAnimation){pageAnimation.finish();return}
-  if(state.scene&&['reading','reply'].includes(state.scene.step))UI.run('page');
+  if(state.scene&&['reading','reply'].includes(state.scene.step)){
+    if(displayPage.index+1<displayPage.parts.length){displayPage.index++;showLine(state.scene);return}
+    UI.run('page');
+  }
 };
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>{
+  if(state?.scene&&!$('#reading').hidden&&displayPage.w&&
+    (displayPage.w!==$('#spoken').clientWidth||displayPage.h!==$('#spoken').clientHeight))showLine(state.scene);
+}).observe($('#spoken'));
 $('#readingPanel').addEventListener('click',e=>{if(!e.target.closest('button'))clicks.page()});
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||UI.pane||$('dialog[open]')||!state?.scene)return;

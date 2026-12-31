@@ -22,11 +22,22 @@ function peopleList(ids,visit=false){
 function courtList(){
   return consorts().sort((a,b)=>rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
 }
-panes['六宫']=()=>{
-  UI.label('往各宫拜访');
-  const main=state.world.mainConsort;
-  return (main&&inCourt(main)?para('你住在'+state.world.residence+'，主位是'+actorName(main)+'。','note'):'')+
-    peopleList(courtList(),true);
+panes['六宫']=(palace='')=>{
+  const s=state,home=residenceParts(s,s.world.residence)?.palace;
+  const ids=courtList(),rooms=[...new Set(ids.map(id=>residenceParts(s,residenceOf(s,id))?.palace).filter(Boolean))];
+  if(palace&&rooms.includes(palace)){
+    UI.label(palace);
+    const occupants=residenceResidents(s,palace).filter(r=>r.id!=='player'&&ids.includes(r.id));
+    return peopleList(occupants.map(r=>r.id),true)||empty('这处暂时无人居住。');
+  }
+  UI.label('六宫');
+  const ordered=rooms.sort((a,b)=>Number(b===home)-Number(a===home)||residencePalaces(s).indexOf(a)-residencePalaces(s).indexOf(b));
+  return ordered.map(room=>{
+    const residents=residenceResidents(s,room).filter(r=>r.id!=='player'&&ids.includes(r.id));
+    const owner=residents.find(r=>r.hall==='正殿');
+    return entryRow(room,[room===home?'你所居之宫':'',owner?'主位 · '+actorName(owner.id):'暂无主位',residents.length+' 位妃嫔'].filter(Boolean).join(' · '),
+      ()=>UI.openSheet('六宫',room),'›','',{tag:'see-palace'});
+  }).join('')||empty('暂无其他妃嫔。');
 };
 panes['拜访']=id=>{
   const s=state,n=s.npcs[id],place=meetingPlace(id),cost=meetingCost(id),met=hereToday('meet/'+id);
@@ -69,6 +80,11 @@ panes['相见']=()=>{
       inCourt(id)&&(q.mist?q.mist.length<3:s.inventory.some(it=>it.name==='迷魂香')&&!hereToday('mist/'+id))&&openPane(q.mist?'接着问话':'取出迷魂香','问话'),
       openPane('翻看往来','人物',[id,'往来']))+
     cmd('告辞','leave');
+};
+panes['谈及旁人']=()=>{
+  const ids=VisitTalk.peers(state.scene.actor);
+  UI.label('想说起谁？');
+  return ids.length?group(ids.map(id=>converse(actorName(id),'talk','讨论',id))):para('还没见过别的妃嫔。');
 };
 panes['赠礼']=()=>{
   const s=state,id=s.scene.actor,n=s.npcs[id],gift=hereToday('gift/'+id),recover=hereToday('recover/'+id);
@@ -140,7 +156,7 @@ panes['对弈']=()=>cap('请对方下盘棋',effort(focusEnergyCost('对弈')))+
 panes['宫谱']=(tab='内廷',focus='',page=0)=>{
   const s=state,buttons=sections('宫谱',['内廷','宫人','故交','关系网','派系'],tab);
   if(tab==='派系')return buttons+circleRoll();
-  if(tab==='关系网')return buttons+panes['关系网'](focus,page);
+  if(tab==='关系网')return buttons+group(openPane('查探与请援','暗流账',['查探']))+panes['关系网'](focus,page);
   if(tab==='故交'){
     const friends=Romance.directory(s);
     return buttons+(friends.length?friends.map(id=>{

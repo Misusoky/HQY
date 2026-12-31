@@ -71,6 +71,7 @@ const Archive=(()=>{
   function encode(s,moves){
     requireGame(s.game==='红墙序'&&moves.length===s.rev&&moves.length<=maxMoves,'本局操作记录和进度不一致。');
     const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s),storyPackAt:Math.min(s.storyPackAt??0,moves.length),storyPack3At:Math.min(s.storyPack3At??s.storyPackAt??0,moves.length)};
+    if(s.numericAt<moves.length)body.numericAt=s.numericAt;
     const data=JSON.stringify({...body,checksum:marketHash(JSON.stringify(body))});
     requireGame(data.length<=maxSize,'本局存档超过本地存储上限。');
     return data;
@@ -93,6 +94,8 @@ const Archive=(()=>{
       const fields=parse(text),moves=fields.moves;
       // Preserve the original event pool for every action recorded before the expansion.
       beginRun(fields.seed,profileOf(fields.profile),fields.storyPackAt??moves.length,fields.storyPack3At??moves.length);
+      state.numericAt=owns(fields,"numericAt")?fields.numericAt:moves.length;
+      requireGame(Number.isInteger(state.numericAt)&&state.numericAt>=0&&state.numericAt<=moves.length,"数值规则的启用记录有误。");
       for(let i=0;i<moves.length;i++){
         const a=moves[i];
         requireGame(Array.isArray(a)&&a.length>0&&typeof a[0]==='string'&&owns(commands,a[0]),'存档含未知操作。');

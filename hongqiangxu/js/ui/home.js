@@ -2,14 +2,6 @@
 function feastPending(s=state){
   return !!festivalOf(s.time)&&s.lastFestSerial!==xunSerial(s.time)&&!courtDetained(s);
 }
-function openRoomDoor(){
-  const p=$('#homePan'),limit=p.scrollWidth-p.clientWidth;
-  $('.home-distance').hidden=limit<10;
-  $('#findAllowance').hidden=$('#hsAllowance').hidden||p.scrollLeft<134;
-  $('[data-local="left"]').disabled=p.scrollLeft<4;
-  $('[data-local="right"]').disabled=p.scrollLeft>limit-4;
-  $('#roomStep').textContent=p.scrollLeft<limit*.30?'去宫门':p.scrollLeft<limit*.8?'去床榻':'回书案';
-}
 UI.home=()=>{
   const s=state;
   $('#homeName').textContent=s.world.residence;
@@ -22,23 +14,11 @@ UI.home=()=>{
   dot.hidden=!(feastPending(s)||feastRenewal(s)||hasBusiness(s)||kinNotice(s)||childNotices(s).length||s.appointments.some(r=>r.status==='booked'&&r.due===s.turn));
   dot.style.display=dot.hidden?'none':'block';
   RoomPan.sync(s.decor.current);
-  openRoomDoor();
 };
-const room=$('#homePan');
-room.addEventListener('scroll',openRoomDoor,{passive:true});
-new ResizeObserver(()=>openRoomDoor()).observe($('#homeRoomCanvas'));
-function shiftView(n){
-  RoomPan.takeControl();
-  room.scrollBy({left:n*room.clientWidth*.74,behavior:options.reduce||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-}
 Object.assign(clicks,{
   allowance:()=>UI.run('allowance'),map:()=>to('map'),courtyard:()=>to('courtyard'),meal:()=>UI.openSheet('传膳'),
   caller:()=>UI.openSheet('来客'),rest:()=>UI.openSheet('歇下'),craft:()=>UI.openSheet('备料','craft'),study:()=>UI.openSheet('才艺修习'),
-  market:()=>UI.openSheet('采买'),exchange:()=>UI.openSheet('积分兑换'),endings:()=>UI.openSheet('绘卷'),dress:()=>Fitting.open(),
-  purse:()=>RoomPan.revealHotspot('#hsAllowance'),left:()=>shiftView(-1),right:()=>shiftView(1),jump:()=>{
-    const progress=room.scrollLeft/Math.max(1,room.scrollWidth-room.clientWidth);
-    RoomPan.revealHotspot(progress>=.8?'#hsIntrigue':progress<.30?'#hsOut':'#hsRest');
-  }
+  market:()=>UI.openSheet('采买'),exchange:()=>UI.openSheet('积分兑换'),endings:()=>UI.openSheet('绘卷'),dress:()=>Fitting.open()
 });
 panes['来客']=()=>{
   const guest=pendingVisitor();

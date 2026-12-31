@@ -137,6 +137,7 @@ const UI={
     $('#sheet').classList.remove('on');$('#scrim').classList.remove('on');
     actionScopes.delete($('#sheetBody'));
     this.returnFocus?.focus?.({preventScroll:true});this.returnFocus=null;
+    requestAnimationFrame(()=>{if(state&&!state.scene&&!this.pane&&$('#placeview').classList.contains('on')&&$('#placeActs').dataset.was===state.at)PanelGuides.place(state.at)});
   },
   syncGlobalBar(){
     const el=$('#globalbar');
@@ -272,7 +273,7 @@ const UI={
         this.showGame();
         if(this.pane)this.panel(true);
         // Hand-written dialogue choices show their qualitative result below the reply.
-        if(command!=='choose'||!state.scene)feedback(deltas);
+        if(!state.scene||!(command==='choose'||command==='interact'&&args[0]==='talk'))feedback(deltas);
       };
       if(go)this.withSceneMotion(state.at!==before.at?'ink':'fade',update);
       else update();
@@ -293,6 +294,7 @@ const UI={
     $('#cityview').classList.toggle('on',world&&at==='city');
     $('#placeview').classList.toggle('on',world&&!['map','city','home'].includes(at));
     $('#reading').hidden=!q;$('#endScreen').hidden=!end;
+    if(!world||['home','map','city'].includes(at))PanelGuides.off('place');
     if(end){this.end();return}
     if(q){this.read(q);return}
     if(at==='home'){
@@ -305,7 +307,7 @@ const UI={
     this.layoutHotspots();
   },
   start(){
-    this.closeSheet();this.readingLog=[];
+    this.closeSheet();PanelGuides.off('place');this.readingLog=[];
     if($('#lifeCardImage'))LifeCard.reset();
     if(state)Archive.home();
     this.syncGlobalBar();

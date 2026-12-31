@@ -52,7 +52,7 @@ export async function offlinePhone(label,test,set={}){
   const f=controls(await phone(set,host.base)),{page,context}=f;
   try{
     page.setDefaultTimeout(10000);
-    await page.goto(host.base);
+    await page.goto(host.base,{waitUntil:"domcontentloaded",timeout:40000});
     await page.waitForFunction(()=>packageStatus.includes('就绪')&&navigator.serviceWorker.controller,null,{timeout:90000});
     const before=seen.length;
     await host.close();await context.setOffline(true);

@@ -75,9 +75,14 @@ function beginVisit(id,requested='',visit='visit'){
   const record=s.visits[id]??={count:0};
   record.count++;record.last=s.turn;
   if(id==='皇帝')applyEmperorPatch('contact',visit==='date'?'如约相见':visit==='stroll'?'你在御花园遇见了帝。':'你来养心殿请安。');
-  const d=selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
+  const talk=numericRules(s)&&visit==='visit'&&inCourt(id);
+  const d=talk&&!requested?null:selectTale(visit,id,requested),recall=visit==='visit'?recentVisitWords(id):'';
   const context={date:visit==='date',at:visit==='date'||visit==='stroll'?s.at:meetingBackdrop(id)};
-  if(d){
+  if(talk)context.talk={count:0,tale:!!d};
+  if(talk&&!d){
+    const hello=recall||greeting(id);
+    setScene('visit',actorName(id),id,hello,context);
+  }else if(d){
     present(d,'visit',id,context);
     if(recall)s.scene.lines.unshift(...linesOf(recall,id));
   }else{
@@ -101,7 +106,9 @@ function skillNumber(k,s=state){
 function growSkill(k,n,s=state){
   const sk=s.protagonist.skills;
   requireGame(SKILL_POOL.includes(k)&&Number.isFinite(n));
-  sk[skillKeyIn(sk,k)||k]=skillNumber(k,s)+n;
+  const before=skillNumber(k,s);
+  if(numericRules(s)&&before>=160&&n>1)n=Math.ceil(n/2);
+  sk[skillKeyIn(sk,k)||k]=before+n;
 }
 function firstVisibleTaste(s,id,t){
   return [...new Set([...(s.npcs[id]?.firstImpressions||[]),...Object.keys(t.values)])].find(k=>!t.discovered.includes(k));
@@ -109,6 +116,7 @@ function firstVisibleTaste(s,id,t){
 function willingToTake(id,item){
   const n=state.npcs[id],r=affinity(id);
   if(item.pieceId&&Keepsakes.lookup(state,item)?.origin.npc===id)return true;
+  if(numericRules()&&n.motive&&n.trust<0&&r<10)return false;
   if(id==='皇帝'&&item?.mat||r<-30)return false;
   if(r>=30||n.servant||item.cook&&item.quality!=='粗陋')return true;
   return dice()<within(72+r-(n.motive?.caution||2)*3,8,93)/100;
@@ -211,7 +219,7 @@ commands.keepDate=id=>{
   requireGame(b&&meetingPlace(id));atPlace(b.place);
   spend(SOCIAL.company);b.status='kept';s.datesKept=(s.datesKept||0)+1;
   s.npcs[id].keptDate=true;
-  changeRelation(id,3,4);npcMemoryAdd(id,'你如约赴会。');
+  changeRelation(id,3,4,true);npcMemoryAdd(id,'你如约赴会。');
   beginVisit(id,'','date');
   if(s.scene.story)b.story=s.scene.story;
 };
@@ -231,7 +239,7 @@ function postReply(x){
     return;
   }
   x.status='replied';x.reply=replyLetter(id,x.topic,x);
-  changeRelation(id,x.topic==='sorry'?4:2,2);
+  changeRelation(id,x.topic==='sorry'?4:2,2,x.topic==='sorry');
   npcMemoryAdd(id,x.burnt?'亲手拆过你的双鲤笺。':'曾收到你的信。'+x.text);
   s.mail.unshift({title:x.paper==='传声鹤'?'纸鹤传话':'回信',from:id,text:x.reply,time:fmtTime()});
   if(x.paper==='传声鹤'){
@@ -329,7 +337,7 @@ function pledge(q,stance,issue){
     if(affinity(id)<-15&&dice()<.34)return sayBack(q,'方才的话听清了。要当这件事没发生过，{我}做不到。');
     const dispute=latestChallenge(s,id);
     if(dispute)answerChallenge(dispute,'withdraw');
-    changeRelation(id,5,4);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'{您}肯当面跟{我}说清楚，咱们往后还有话可说。');
+    changeRelation(id,5,4,true);npcMemoryAdd(id,'你亲来道歉。');sayBack(q,'{您}肯当面跟{我}说清楚，咱们往后还有话可说。');
   }
 }
 commands.interact=(action,key,other)=>{
@@ -342,6 +350,7 @@ commands.interact=(action,key,other)=>{
   if(action==='perform')return performArt(q,key,other);
   requireGame((q.mode==='visit'||q.mode==='night')&&meetingPlace(id));
   switch(action){
+    case 'talk':return VisitTalk.receive(q,key,other);
     case 'mist':return mistQuestion(q,key,other);
     case 'offer':return offerObject(q,goods(key));
     case 'recover':return recoverObject(q,key);

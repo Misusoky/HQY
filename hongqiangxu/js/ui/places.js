@@ -48,7 +48,7 @@ function locationActions(at){
   }
   if(at==='liugong'){
     show('六宫','拜访妃嫔');
-    greet('太后');show('暗流账','查探与请援');show('关系网');
+    greet('太后');
   }
   if(at==='yangxin')greet('皇帝');
   if(at==='palaceOffice'){

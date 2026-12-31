@@ -31,9 +31,9 @@ const PanelGuides=(()=>{
       cmdTip('open-赠礼','取出礼物','先选行囊中带来的东西。等对方接下，才从行囊里取走。'),
       cmdTip('nightDecision','先听对方的意思','可以停一停，也能各自安寝。只要一方不愿意，今晚就不再往下问。')
     ],
-    六宫:[cmdTip('see-npc','选一处登门','点名字先看住处和可谈的事，选好再上前。每旬只能登门拜访同一人一次。')],
+    六宫:[cmdTip('see-palace','选一处宫殿','先选宫殿，再找住在这里的妃嫔。'),cmdTip('see-npc','选一位妃嫔','点名字看可谈的事。每旬只能登门拜访同一人一次。')],
     拜访:[
-      cmdTip('visit','上前相见','有未尽的事，可以点题目接着谈。未挑题目时，先听听对方的来意。'),
+      cmdTip('visit','上前相见','有未尽的事，可以点题目接着谈。普通登门先问候，再选择闲聊等来意。'),
       cmdTip('teacher','请她指点','得是你还不会、她又擅长的才艺。若她愿意教，记得这份人情。')
     ],
     相见:[
@@ -45,6 +45,7 @@ const PanelGuides=(()=>{
       cmdTip('open-御前赏银','御前的消息','先和内侍相熟。他若肯递话，入夜前可以在宫务里查看。'),
       cmdTip('open-托付','托人跑一趟','先交代要打听谁。事情办妥才付银子，回话收在书匣。')
     ],
+    谈及旁人:[cmdTip('interact','选一位见过的妃嫔','对方会根据彼此交情回应。谈话不会直接产生凭据。')],
     赠礼:[cmdTip('interact','把话说在当面','这里列着能交给对方的物件。对方收下后，回行囊看余量。')],
     御前赏银:[cmdTip('interact','当面打点','每旬只能问一次。对方若推辞，银子会退回。')],
     托付:[tip('@赏','当面赏银','赏给当值的人，等对方收下才从账上扣。'),tip('.ink-actions:last-child [data-do="interact"]','托人打听','选一人打听，过旬再看回话。对方也有可能推辞或没能办成。')],
@@ -254,8 +255,7 @@ const PanelGuides=(()=>{
   const bag=[cmdTip('item','看随身物件','点名字查来处和用处。能交割的东西，可在相见时送人。')];
   tabs.行囊={通用:bag};
   const places={
-    liugong:[cmdTip('open-六宫','登门拜访','点名字看有什么事可以谈。相见后，可在宫谱查见闻，也可以回住处写信。'),
-      cmdTip('open-暗流账','找人问问','想查一个人，在暗流账里点「查探」。已经有卷宗，点待核找经手人。')],
+    liugong:[cmdTip('open-六宫','登门拜访','先选宫殿，再找居住在此的妃嫔。相见后，可在宫谱查往来。')],
     palaceOffice:[cmdTip('review','核对领单','本月的份例有出入。核过原单以后，到行囊里看补来的料子。'),
       cmdTip('open-暗流账','调卷','选待核的事取原簿。若有人已经具名，就在审期前来此递交书证。'),
       cmdTip('open-理事','宫务和住处','看领差、办宴、迁宫的条件。主理节宴后，还要回住处入席。')],
@@ -329,7 +329,9 @@ const PanelGuides=(()=>{
   function off(surface){
     const old=surfaces.get(surface);
     if(!old)return;
-    old.el?.classList.remove('guided-control');
+    if(old.frame)cancelAnimationFrame(old.frame);
+    old.el?.removeAttribute('data-guide-target');
+    old.light?.remove();
     old.block.hidden=true;old.open.hidden=true;
     old.block.replaceChildren();
     old.open.onclick=null;
@@ -337,6 +339,7 @@ const PanelGuides=(()=>{
   }
   function render(surface,root,key,rows,manual=false,index=0){
     off(surface);
+    if(surface!=='place')for(const [other,prior] of surfaces)if(other!==surface&&prior.el)off(other);
     if(!root||!Array.isArray(rows)||!state)return;
     const block=$('#'+surface+'Tips'),open=$('#'+surface+'Review');
     const all=rows.map(r=>({...r,stamp:key+'·'+r.title})).map(r=>({...r,el:locate(root,r,true)})).filter(r=>r.el);
@@ -351,12 +354,17 @@ const PanelGuides=(()=>{
     if(!row)return;
     const el=manual?row.el:locate(root,row,false);
     if(!el)return;
+    // Do not leave a focus outline or consume layout in ordinary pages.
+    for(const [other,prior] of surfaces)if(other!==surface&&prior.el)off(other);
     const mark=()=>{
       if(manual||!el.isConnected||readSet.has(row.stamp))return;
       readSet.add(row.stamp);write();
     };
-    Object.assign(rec,{el,mark});
-    el.classList.add('guided-control');
+    const light=document.createElement('div');light.className='hqx-guide-light';light.setAttribute('aria-hidden','true');
+    const host=surface==='fit'?$('#fitting'):document.body;
+    host.append(light,block);
+    Object.assign(rec,{el,mark,light});
+    el.setAttribute('data-guide-target','');
     const close=()=>{
       mark();off(surface);
       surfaces.set(surface,{block,open,root,rows,key});open.hidden=false;open.onclick=review;
@@ -365,15 +373,9 @@ const PanelGuides=(()=>{
     const buttons=(label,className,fn,desc='')=>{
       const b=document.createElement('button');b.type='button';b.className=className;b.textContent=label;
       if(desc)b.setAttribute('aria-label',desc);
-      b.onclick=fn;
-      return b;
+      b.onclick=fn;return b;
     };
-    const locateTip=()=>{
-      if(!el.isConnected)return;
-      el.scrollIntoView({block:'nearest',inline:'nearest',behavior:options.reduce?'instant':'smooth'});
-      el.focus?.({preventScroll:true});
-      if(!options.reduce)el.animate?.([{outlineColor:'#b04c32'},{outlineColor:'#ffe2a9'},{outlineColor:'#b04c32'}],{duration:550});
-    };
+    const locateTip=()=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
     const advance=()=>{
       if(index+1>=eligible.length)return close();
       mark();render(surface,root,key,rows,manual,manual?index+1:0);
@@ -384,12 +386,34 @@ const PanelGuides=(()=>{
     if(eligible.length>1)head.append(buttons('下一条','guide-pager',advance));
     head.append(buttons('知道了','guide-dismiss',close));
     block.append(head,copy);block.hidden=false;
+    locateTip();
+    const follow=()=>{
+      if(surfaces.get(surface)!==rec)return;
+      if(!el.isConnected||!root.getClientRects().length){close();return}
+      const r=el.getBoundingClientRect(),view=window.visualViewport;
+      const vw=view?.width||innerWidth,vh=view?.height||innerHeight;
+      const x=Math.max(2,r.left-3),y=Math.max(2,r.top-3),right=Math.min(vw-2,r.right+3),bottom=Math.min(vh-2,r.bottom+3);
+      if(right<=x||bottom<=y){light.hidden=true;block.hidden=true}
+      else{
+        light.hidden=false;block.hidden=false;
+        Object.assign(light.style,{left:x+'px',top:y+'px',width:(right-x)+'px',height:(bottom-y)+'px'});
+        const w=block.offsetWidth,h=block.offsetHeight,gap=12;
+        const below=bottom+gap+h<=vh-6;
+        const above=y-gap-h>=6;
+        const top=below?bottom+gap:above?y-gap-h:Math.max(6,Math.min(vh-h-6,bottom+gap));
+        const left=Math.max(7,Math.min(vw-w-7,(x+right-w)/2));
+        Object.assign(block.style,{left:left+'px',top:top+'px'});
+      }
+      rec.frame=requestAnimationFrame(follow);
+    };
+    rec.frame=requestAnimationFrame(follow);
   }
-  // 点到标出的真正控件才记该步。翻页、关面板、空列表和主动查阅都不预记。
+  // The highlighted real control, not an imitation control, advances first-time help.
   document.addEventListener('click',e=>{
     for(const [surface,r] of surfaces)if(r.el?.contains(e.target)){
-      r.mark();r.el.classList.remove('guided-control');r.block.hidden=true;
-      r.el=null;r.open.onclick=()=>render(surface,r.root,r.key,r.rows,true);
+      r.mark();r.el.removeAttribute('data-guide-target');r.el=null;
+      r.light?.remove();cancelAnimationFrame(r.frame);r.block.hidden=true;
+      r.open.onclick=()=>render(surface,r.root,r.key,r.rows,true);
     }
   },true);
   function sheet(page){
@@ -398,6 +422,7 @@ const PanelGuides=(()=>{
     render('sheet',root,key,rows);
   }
   function place(at){
+    if(!state||state.scene||$('#sheet').classList.contains('on')||$('#fitting').open){off('place');return}
     const own=places[at];
     const list=Array.isArray(own)?[...own,...commonPlace]:own;
     render('place',$('#placeActs'),'到访/'+at,list);

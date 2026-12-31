@@ -59,6 +59,19 @@ const RoomPan=(()=>{
       layout.observe(canvas);layout.observe(viewport);
     }
     for(const evt of ['pointerdown','wheel','touchstart'])viewport.addEventListener(evt,takeControl,{passive:true});
+    // Touch and trackpad use native horizontal scrolling; a mouse can drag the painting.
+    let drag=null;
+    viewport.addEventListener('pointerdown',e=>{
+      if(e.pointerType!=='mouse'||e.button!==0||e.target.closest('button'))return;
+      takeControl();drag={id:e.pointerId,x:e.clientX,left:viewport.scrollLeft,moved:false};
+    });
+    viewport.addEventListener('pointermove',e=>{
+      if(!drag||e.pointerId!==drag.id||!e.buttons){drag=null;return}
+      if(!drag.moved&&Math.abs(e.clientX-drag.x)<5)return;
+      if(!drag.moved){drag.moved=true;viewport.setPointerCapture(e.pointerId)}
+      e.preventDefault();viewport.scrollLeft=panOffset(drag.left,drag.x-e.clientX,limit());
+    });
+    for(const kind of ['pointerup','pointercancel','lostpointercapture'])viewport.addEventListener(kind,()=>{drag=null});
     viewport.addEventListener('keydown',e=>{
       if(!ready||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
       e.preventDefault();nudge(e.key==='ArrowLeft'?-1:1);

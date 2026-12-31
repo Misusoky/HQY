@@ -66,12 +66,29 @@ function actorName(id,s=state){
   return s.npcs[id]?npcLifeName(id,s):id||'';
 }
 function affinity(id,s=state){return Number(s.relationships[id]?.value)||0}
-function changeRelation(id,amount,trust=0){
+function changeRelation(id,amount,trust=0,repair=false){
   const n=state.npcs[id];
   requireGame(n&&!npcStoryExit(state,id,n));
   const rel=state.relationships[id]??={type:id==='皇帝'?'宠爱':'好感',value:0};
   const old=rel.value;
-  rel.value=within(old+paceDelta(amount),-100);
+  let delta=paceDelta(amount);
+  // 只记明显失信。短期好感仍可回升，反复冒犯后须有实际补救，或等旧怨淡去。
+  if(numericRules()&&n.part){
+    if(trust<=-4){
+      n.grievances=(n.grievances||[]).filter(t=>state.turn-t<18).slice(-2);
+      n.grievances.push(state.turn);
+    }
+    const hurts=n.grievances?.filter(t=>state.turn-t<18);
+    if(hurts?.length){
+      if(repair&&trust>0){
+        hurts.shift();n.grievances=hurts;
+      }else{
+        if(delta>0)delta=Math.floor(delta/(1+hurts.length));
+        if(trust>0)trust=Math.floor(trust/(1+hurts.length));
+      }
+    }
+  }
+  rel.value=within(old+delta,-100);
   if(rel.value>old)longBuffOneGain(id);
   if(id!=='皇帝'){
     n.trust=within((n.trust||0)+trust,-100);
@@ -147,6 +164,7 @@ function beginRun(seed,profile,storyPackAt=0,storyPack3At=storyPackAt){
     receipts:[],recent:{},flags:{},events:{},scene:null,mail:[],letters:[],appointments:[],jobs:[],reports:[],dawn:[],
     visits:{},actions:[],honors:{},gallery:[],dressLayers:{hair:'original',makeup:look},familyId:family,
     emperorType:emperor,issueSeq:0,chronicle:[],pending:[],npcLife:{news:[]},cases:[],plans:[],evidence:[],watch:{},personals:{}});
+  state.numericAt=0;
   state.world.emperor.traits=OPENING_TRAITS[emperor];
   syncPregRate(state.protagonist.attributes);
   for(const [id,n] of Object.entries(state.npcs)){
@@ -314,3 +332,6 @@ function perform(command,args,rev,commit){
     return deltas;
   }catch(err){state=previous;throw err}
 }
+
+// 操作序号从零起。旧卷使用自己的标记，不随读档或推进换版。
+function numericRules(s=state){return s.rev>=s.numericAt}
