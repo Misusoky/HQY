@@ -24,6 +24,7 @@ function matchesRole(s,id,role){
 }
 function eligible(def,s,actor){
   const n=s.npcs[actor],t=s.turn,p=s.protagonist,last=s.events[def.id];
+  if(def.pack===2&&s.rev<(s.storyPackAt??0))return false;
   if(!matchesRole(s,actor,def.cast)||t<def.from||def.until!=null&&t>def.until||
     last&&(!def.cool||t-last.turn<def.cool))return false;
   if(def.senior&&(s.world?.dowager?.title!==def.senior||!meetingPlace('太后',s)))return false;
@@ -160,7 +161,7 @@ commands.choose=i=>{
     n.repute=within(n.repute+(fx.repute||0));n.hidden.当前目标=n.goal;
   }
   const summary=d.title+' · '+action;
-  if(d.chain||!d.cool||d.place==='night')chronicleAdd(summary,[q.actor]);
+  if(d.chain||!d.cool||d.place==='night'||d.place==='morning')chronicleAdd(summary,[q.actor]);
   if(s.npcs[q.actor])npcMemoryAdd(q.actor,summary);
   if(d.place==='stroll'&&d.echoes&&s.npcs[q.actor])s.npcs[q.actor].parkReply=d.id;
   if(q.mode==='family')recordFamilyChoice(q,action,lines);

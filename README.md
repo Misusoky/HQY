@@ -80,3 +80,5 @@ HQX_FIREFOX="$(command -v firefox)" node tests/hqx/booklet.mjs ../hqx-book
 ```
 
 只做复验时不需要重新生成或提交报告。试运行结果、图片、日志与构建物保留在仓库外的本机目录。
+
+- [首批新增剧情与验收](docs/红墙序剧情扩充验收_20261231.md)

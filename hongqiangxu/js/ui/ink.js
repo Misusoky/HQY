@@ -271,7 +271,8 @@ const UI={
       const update=()=>{
         this.showGame();
         if(this.pane)this.panel(true);
-        feedback(deltas);
+        // Hand-written dialogue choices show their qualitative result below the reply.
+        if(command!=='choose'||!state.scene)feedback(deltas);
       };
       if(go)this.withSceneMotion(state.at!==before.at?'ink':'fade',update);
       else update();

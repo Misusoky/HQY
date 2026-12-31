@@ -2,7 +2,8 @@ import {example,sandbox} from './harness.mjs';
 export const EXPOSE='rankLadder,promotionResult,courtPromotionOptions,chamberOffer,chamberCurrent,LifeEndings,shownOptions,allowanceDue,PalaceBonds,OFFENCES,currentViews,eligible,candidates,Stories,consortHonorific,mlIntimacy,mlFavor,auditAuthority';
 export function driver(seed,profile={},extra='',options={}){
   const api=sandbox(EXPOSE+(extra?','+extra:''),options.globals);
-  api.beginRun(seed,{...example,...profile});
+  // Fixed-seed pre-expansion fixtures retain their original random event pool.
+  api.beginRun(seed,{...example,...profile},options.storyPackAt??(process.env.HQX_LEGACY_FIXTURE?Number.MAX_SAFE_INTEGER:0));
   return drive(api,options);
 }
 export function drive(api,options={}){

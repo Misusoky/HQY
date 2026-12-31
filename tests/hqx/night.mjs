@@ -70,13 +70,14 @@ export function nightCheck(dir){
       assert.equal(gift,!!s.npcs.皇帝.inventory?.find(it=>it.name==='素缎帕子'));
       proof.perform=k+3;
     }
-    const prior=t.mlFavor(s);
+    let prior=t.mlFavor(s),priorBuff=0;
+    const rest=verb=>{prior=t.mlFavor(s);priorBuff=s.longBuff?.xun===t.xunSerial(s.time)?s.longBuff.tong:0;d('nightDecision',verb)};
     stops(g,'nightDecision','accept');
     stops(g,'nightDecision','kiss');
     if(!proof.pause){
       d('nightDecision','hesitate');menu();proof.pause=k+3;
       stops(g,'nightDecision','shared');stops(g,'nightDecision','hand');stops(g,'interact','offer','w2');
-      d('nightDecision','separate');
+      rest('separate');
     }else if(!proof.touch||!proof.declineTouch){
       d('nightDecision','hand');menu();
       stops(g,'nightDecision','shared');
@@ -84,18 +85,19 @@ export function nightCheck(dir){
         d('nightDecision','accept');menu();
         stops(g,'nightDecision','accept');stops(g,'nightDecision','hand');
         assert.equal(night().events[0].result,'mutual');
-        d('nightDecision','shared');proof.touch=k+3;
+        rest('shared');proof.touch=k+3;
       }else{
         stops(g,'nightDecision','accept');stops(g,'nightDecision','hug');
-        d('nightDecision','separate');proof.declineTouch=k+3;
+        rest('separate');proof.declineTouch=k+3;
       }
-    }else d('nightDecision','shared');
+    }else rest('shared');
     const last=s.bedchamber.last;
     assert.equal(s.bedchamber.log.filter(x=>x.turn===start).length,1);
     if(last.kind==='me'){
       assert(s.mainLine.id==='tong'&&s.longBuff.xun===t.xunSerial(s.time));
-      assert.equal(s.longBuff.tong,1);
-      assert([2,3].includes(last.favor-s.longBuff.tong));
+      const added=s.longBuff.tong-priorBuff;
+      assert(added===0||added===1);assert(s.longBuff.tong<=5);
+      assert([2,3].includes(last.favor-added)||t.mlFavor(s)>=100);
       assert.equal(t.mlFavor(s),prior+last.favor);
       assert(s.honors.firstNight);
     }else{

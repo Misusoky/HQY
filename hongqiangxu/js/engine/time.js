@@ -74,7 +74,12 @@ commands.nightDecision=verb=>{
   if(n.exchange)chamberBond(n,n.exchange);
   if(verb==='declined'){finishXun();return}
   const rest=verb==='shared'?'*你与帝一同歇下。':'*你与帝各自安寝。';
-  setScene('morning','晨起','皇帝',rest+'|*'+chamberMorningText(n),{at:q.at});
+  // Morning choices follow the actual night outcome, never the pre-consent conversation.
+  const morning=verb==='shared'&&state.rev>=(state.storyPackAt??0)?selectTale('morning','皇帝'):null;
+  if(morning){
+    present(morning,'morning','皇帝',{at:q.at});
+    state.scene.lines.unshift(...linesOf(rest,'皇帝'));
+  }else setScene('morning','晨起','皇帝',rest+'|*'+chamberMorningText(n),{at:q.at});
 };
 function finishXun(report={}){
   const s=state,prev=s.turn,old=xunSerial(s.time),exhausted=s.energy===0;

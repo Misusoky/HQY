@@ -4,6 +4,25 @@ function sayAs(who){
   if(who==='me'||who==='player')return state.protagonist.name;
   return who==='皇帝'?'帝':actorName(who);
 }
+// Display qualitative results; the original numerical deltas remain in the ledger.
+function dialogueFeedback(deltas,s=state){
+  const other=new Map();
+  for(const id of Object.keys(s.relationships||{})){
+    if(id==='皇帝')continue;
+    const name=actorName(id,s);
+    for(const key of ['好感','信任'])other.set(name+key,name+'对你的'+key+'发生了变化');
+  }
+  for(const id of Romance.directory(s)){
+    const name=actorName(id,s);other.set(name+'信任',name+'对你的信任发生了变化');
+  }
+  for(const key of ['宠爱','知心'])other.set(key,'皇帝对你的'+key+'发生了变化');
+  for(const h of heirMine(s))for(const key of ['学识','礼仪','体魄','依赖'])other.set(h.name+key,h.name+'的'+key+'发生了变化');
+  return [...new Set((deltas||[]).flatMap(value=>{
+    const m=/^(.+) [+-]\d+(?:\.\d+)?$/.exec(value);
+    if(!m)return [];
+    return [other.get(m[1])||'你的'+m[1]+'发生了变化'];
+  }))];
+}
 function showLine(q){
   const line=q.lines[q.cursor]||q.lines.at(-1),node=$('#spoken');
   const who=line.who,id=who||(q.mode==='visit'||q.mode==='romance'||q.mode==='night'||q.mode==='family'?q.actor:'');
@@ -23,7 +42,8 @@ function showLine(q){
   box.classList.toggle('choosing',picking);box.classList.toggle('plain',!image);
   $('#stepLabel').textContent=q.cursor+1<q.lines.length?'继续':q.story&&q.step==='reading'?'回应':q.mode==='report'?'收起':'继续';
   const changes=$('#shownDelta');
-  changes.textContent=picking||q.mode==='report'&&q.cursor>0?'':(q.deltas||[]).join('　');
+  const feedback=q.step==='reply'?dialogueFeedback(q.deltas).join('\n'):'';
+  if(changes.textContent!==feedback)changes.textContent=feedback;
   changes.scrollTop=0;
   pageAnimation?.finish();node.textContent=line.text;node.scrollTop=0;
   if(options.speed==='instant'||options.reduce||picking||q.mode==='report'||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
@@ -58,7 +78,8 @@ UI.read=q=>{
       const d=Stories.get(q.story);
       return shownOptions(q).map(o=>{
         const f=d.choices[o.i][2],p=state.protagonist,disabled=f.silver < -p.silver||f.energy < -state.energy||f.points < -p.points;
-        return cmd(o.text,'choose',[o.i],o.costs.join(' · '),{cls:'reply-button',disabled});
+        const shortage=[f.silver < -p.silver&&'银两不足',f.energy < -state.energy&&'精力不足',f.points < -p.points&&'积分不足'].filter(Boolean).join(' · ');
+        return cmd(o.text,'choose',[o.i],shortage,{cls:'reply-button',disabled});
       }).join('');
     }
     if(q.step==='menu'){

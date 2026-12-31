@@ -56,7 +56,8 @@ export async function offlinePhone(label,test,set={}){
     await page.waitForFunction(()=>packageStatus.includes('就绪')&&navigator.serviceWorker.controller,null,{timeout:90000});
     const before=seen.length;
     await host.close();await context.setOffline(true);
-    await page.reload();
+    await page.reload({waitUntil:"domcontentloaded",timeout:40000});
+    await page.waitForSelector("#screen-start:visible");
     const at=performance.now();
     await f.uiSetting();
     const data=await test(f);

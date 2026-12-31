@@ -70,7 +70,7 @@ const Archive=(()=>{
   }
   function encode(s,moves){
     requireGame(s.game==='红墙序'&&moves.length===s.rev&&moves.length<=maxMoves,'本局操作记录和进度不一致。');
-    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s)};
+    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s),storyPackAt:Math.min(s.storyPackAt??0,moves.length)};
     const data=JSON.stringify({...body,checksum:marketHash(JSON.stringify(body))});
     requireGame(data.length<=maxSize,'本局存档超过本地存储上限。');
     return data;
@@ -83,13 +83,15 @@ const Archive=(()=>{
     requireGame(marketHash(JSON.stringify(fields))===checksum,'文件校验未通过，原进度未改动。');
     requireGame(Array.isArray(body.moves)&&body.moves.length<=maxMoves&&body.summary?.rev===body.moves.length&&
       typeof body.summary?.name==='string'&&typeof body.summary?.time==='string'&&typeof body.summary?.rank==='string','存档缺少必要记录。');
+    requireGame(fields.storyPackAt==null||Number.isSafeInteger(fields.storyPackAt)&&fields.storyPackAt>=0&&fields.storyPackAt<=fields.moves.length,'剧情版本记录不完整。');
     return fields;
   }
   function rebuilt(text){
     const old=state,last=phase;
     try{
       const fields=parse(text),moves=fields.moves;
-      beginRun(fields.seed,profileOf(fields.profile));
+      // Preserve the original event pool for every action recorded before the expansion.
+      beginRun(fields.seed,profileOf(fields.profile),fields.storyPackAt??moves.length);
       for(let i=0;i<moves.length;i++){
         const a=moves[i];
         requireGame(Array.isArray(a)&&a.length>0&&typeof a[0]==='string'&&owns(commands,a[0]),'存档含未知操作。');
@@ -109,8 +111,8 @@ const Archive=(()=>{
       throw new RuleError('这份进度无法还原，原档已保留。');
     }finally{state=old;phase=last}
   }
-  function replace(s,moves){
-    const data=encode(s,moves);
+  function replace(s,moves,sourceText){
+    const data=sourceText??encode(s,moves);
     write('auto',data);
     log=moves;currentText=expectedAuto=data;state=s;phase=s.butterflyEnd?'DREAM_END':'FOCUS_SELECT';runEpoch++;
     awards(s);
@@ -126,7 +128,7 @@ const Archive=(()=>{
   }
   function resume(data){
     const {session,moves}=rebuilt(data);
-    return replace(session,moves);
+    return replace(session,moves,data);
   }
   function play(command,args=[],rev=state?.rev,epoch=runEpoch){
     requireGame(!running&&epoch===runEpoch&&state&&rev===log.length,'这次操作已过期。');

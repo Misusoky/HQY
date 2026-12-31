@@ -6,7 +6,7 @@ import {example,sandbox} from './harness.mjs';
 const extra='Stories,Profiles,Yearbooks,annualConsortIntake,ART_SKILLS,SKILL_POOL,shownOptions,word,linesOf,present,eligible,Romance,CR_FAMILIES,OPENING_TRAITS,effects,FESTIVALS,byPlace';
 const labels={
   'city.temple':'寺观','city.eastMarket':'东市','city.westMarket':'西市','city.teahouse':'茶楼',
-  door:'住处接帖',private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
+  door:'住处接帖',private:'轮值场所',privateRest:'轮值场所',visit:'当面拜访',date:'依约会面',child:'皇嗣',parents:'家书',night:'夜话',morning:'次晨',feast:'节宴',caller:'住处来客',opening:'开局',dawn:'旬首',
   stroll:'御花园偶遇',garden:'御花园',polo:'马球场',qushui:'曲水亭',library:'藏书阁',studio:'墨妙斋',courtyard:'庭院',kitchen:'小厨房',home:'住处',
   palaceOffice:'内务府',liugong:'六宫',hospital:'太医院',eastMarket:'东市',westMarket:'西市',temple:'寺庙',teahouse:'茶楼',blackMarket:'黑市',family:'家中'
 };
@@ -26,7 +26,7 @@ const parts={太后:'太后',秦阿素:'秦阿素',吴巧娘:'吴巧娘',桑宜:
 function provenance(a,d){
   const r=[d.after&&('承 '+d.after+(d.follow!=null?' 第'+(d.follow+1)+'项':'')+'，隔'+d.delay+'旬'),d.same&&d.after&&'同一人',
     d.from&&'第'+d.from+'旬起',d.until!=null&&'至第'+d.until+'旬',d.months&&d.months.join('、')+'月',
-    d.senior,d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
+    d.senior,d.minRank&&'位份≥'+d.minRank,d.family!=null&&a.CR_FAMILIES[d.family].k,d.persona!=null&&a.OPENING_TRAITS[d.persona],
     d.bond!=null&&'好感≥'+d.bond,d.trust!=null&&'信任≥'+d.trust,d.below!=null&&'好感＜'+d.below,d.heart!=null&&'知心≥'+d.heart,
     d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
     d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),(d.date||d.place==='date')&&'须有约',d.venue&&labels[d.venue],d.urgent&&'优先',
@@ -52,7 +52,7 @@ export function fixture(a,d,mask=0){
   const p=s.protagonist;s.turn=Math.min(120,d.until??120);s.time.year+=5;
   s.time.month=d.months?.[0]??5;s.time.xun=d.place==='feast'&&s.time.month===12?'下旬':'上旬';
   s.scene=null;s.energy=80;p.silver=150;s.emperor.intimacy=50;
-  if(mask)p.rank='正二品 贵妃';
+  if(mask||d.minRank)p.rank='正二品 贵妃';
   const age=({'child.moon':3,'child.shoes':4,'child.ink':5,'child.race':9,'child.wrong':10,'child.tomorrow':14})[d.id]??5;
   const h={name:'谢知远',id:'test-child',age,mother:p.name,raisedBy:p.name,gender:'皇子',依赖:30};
   s.heirs.unshift(h);
@@ -170,6 +170,7 @@ function rows(a){
           if(d.family!=null){
             s.familyId=(d.family+1)%6;assert(!a.eligible(d,s,id));s.familyId=d.family;
           }
+          if(d.minRank){const kept=s.protagonist.rank;s.protagonist.rank='从九品 官女子';assert(!a.eligible(d,s,id));s.protagonist.rank=kept}
           assert(a.eligible(d,s,id),'正例未触发 '+id);
           assert(!fx.act||a.effects.has(fx.act));
           assert(!fx.skill||a.SKILL_POOL.includes(fx.skill));
