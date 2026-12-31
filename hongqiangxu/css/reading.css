@@ -29,7 +29,7 @@
   box-shadow:inset 0 0 0 2px #782b26,inset 0 0 0 3px #ebbf7eaa,0 2px 5px #773f2126;border-radius:3px}
 #speaker.narration{background:#51433a;box-shadow:inset 0 0 0 2px #3c2f27,inset 0 0 0 3px #f7e4b79e}
 #spoken,#shownDelta{white-space:pre-line;overflow:hidden;overscroll-behavior:contain;line-height:1.84;font-size:calc(var(--copy) + 2px);letter-spacing:.025em}
-#spoken{height:100%;overflow:hidden;overflow-wrap:anywhere}
+#spoken{height:100%;overflow-y:auto;overflow-x:hidden;overflow-wrap:anywhere;scrollbar-width:thin;overscroll-behavior:contain}
 #shownDelta{position:absolute;left:12px;bottom:6px;max-width:calc(100% - 105px);font-size:var(--note);color:#fbf7f1;max-height:48px;overflow:auto}
 #shownDelta:not(:empty){width:fit-content;background:#625e58de;border-radius:6px;margin:0;padding:4px 8px;line-height:1.48;text-align:center;box-shadow:0 2px 5px #4f443d25;animation:readIn .2s both}
 #stepLabel{position:absolute;right:0;bottom:0;padding:10px 20px;color:#7c4b38;line-height:1;font-size:15px;min-height:38px}

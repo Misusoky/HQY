@@ -1,22 +1,19 @@
 'use strict';
 let pageAnimation=null,displayPage={key:'',parts:[],index:0,w:0,h:0};
+// 完整句子才允许换页。单句过长保留原句，由固定对白框滚动阅读。
 function textPages(node,text){
-  const chars=Array.from(text),parts=[];
-  let start=0;
-  while(start<chars.length){
-    let lo=start+1,hi=chars.length,best=start+1;
-    while(lo<=hi){
-      const mid=(lo+hi)>>1;
-      node.textContent=chars.slice(start,mid).join('');
-      if(node.scrollHeight<=node.clientHeight+1){best=mid;lo=mid+1}else hi=mid-1;
-    }
-    if(best<chars.length){
-      const minimum=start+Math.ceil((best-start)*.58);
-      for(let i=best-1;i>=minimum;i--)if(/[。！？；，、：…\n]/.test(chars[i])){best=i+1;break}
-    }
-    parts.push(chars.slice(start,best).join(''));start=best;
+  const sentences=text.match(/[^。！？!?]+(?:[。！？!?]+[”’」』）》】]*|$)|[。！？!?]+[”’」』）》】]*/gu)||[text];
+  const parts=[];
+  let pending='';
+  for(const sentence of sentences){
+    const joined=pending+sentence;
+    node.textContent=joined;
+    if(pending&&node.scrollHeight>node.clientHeight+1){
+      parts.push(pending);pending=sentence;
+    }else pending=joined;
   }
-  return parts.length?parts:[''];
+  if(pending||!parts.length)parts.push(pending);
+  return parts;
 }
 function pageText(q,node,line,picking){
   const key=runEpoch+'|'+state.rev+'|'+q.cursor+'|'+q.mode+'|'+q.step+'|'+line.text;

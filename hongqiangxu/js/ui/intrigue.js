@@ -26,7 +26,7 @@ panes['查探']=id=>{
       para('可回住处或到六宫安排眼线。','note'))+
     (active.length?cap('相关案卷')+active.map(caseRow).join(''):'')+
     clues.map(i=>entryRow(i.text,relativeTurn(i.turn),()=>UI.openSheet('用计',i.key))).join('')+
-    group(openPane('看她的近况','人物',[id,'见闻']),openPane('锦囊','锦囊'));
+    openPane('锦囊','锦囊');
 };
 function caseRow(v){
   const filed=v.filed&&!v.finish,next=filed?'待审 · '+relativeTurn(v.due):v.status;
@@ -50,22 +50,23 @@ function privateHearing(){
 function intrigueSheet(which,tab){
   const s=state,home=which==='布局',vs=currentViews(),old=vs.filter(v=>v.finish),open=vs.filter(v=>!v.finish);
   const plans=s.plans.filter(p=>['draft','pending'].includes(p.status)),past=s.plans.filter(p=>!plans.includes(p));
-  const head=sections(which,home?['筹谋','待核','查探','旧案']:['待核','筹谋','查探','旧案'],tab);
+  const head=home?sections(which,['筹谋','待核','旧案'],tab):'';
   if(tab==='旧案')return head+(past.map(planRow).join('')+old.map(caseRow).join('')||empty('旧案架上尚无卷宗。'));
-  if(tab==='查探')return head+investigationList(s);
+  if(tab==='查探')return investigationList(s);
   if(tab==='筹谋'){
     const items=sourceKeys(),lead=plans.map(planRow).join('');
     return head+lead+cap('可用的线索')+
       (items.length?items.map(i=>entryRow(actorName(i.target)+' · '+OFFENCES[i.topic].title,i.text,()=>UI.openSheet('用计',i.key),relativeTurn(i.turn))).join(''):
         empty('六宫有人为用度争执时，可留心查问。案中经手人的证词也可留下。'))+
-      group(openPane('锦囊','锦囊'),action('从人查起',()=>UI.swap(which,'查探')));
+      openPane('锦囊','锦囊');
   }
   const issues=privateHearing();
   return head+issues+(open.map(caseRow).join('')||(!issues?empty('还没有听说值得追查的事。'):''))+
     (plans.length?cap('手头的事')+plans.map(planRow).join(''):'')+
-    group(openPane('锦囊','锦囊'),action('从人查起',()=>UI.swap(which,'查探')));
+    openPane('锦囊','锦囊');
 }
-panes['暗流账']=(tab='待核')=>intrigueSheet('暗流账',tab);
+panes['暗流账']=()=>intrigueSheet('暗流账','待核');
+panes['查探名单']=()=>investigationList(state);
 panes['布局']=(tab='筹谋')=>intrigueSheet('布局',tab);
 function investigationSteps(v,isPlan=false){
   const s=state,t=OFFENCES[v.topic];
@@ -174,7 +175,7 @@ function checkPalaceWork(){
       group(task('清点各宫账册','count'),task('贴补拮据的宫室','aid',5),task('私取一笔宴银','keep'),
         action('交回宫印',()=>confirmBox('交印','交印后便不能再提审案卷，已领的宴差也一并交回。',()=>UI.run('office',['resign']),'交还')));
   }else out+=para('可请帝或中宫委任。若已查明有人伪造凭据，可据此请领差事。平日也可凭位份、交情或棋艺争取。','note');
-  return out+group(openPane('调卷与审案','暗流账'),openPane('拨人当值','内侍与宫女'));
+  return out+recruitStaff();
 }
 function answerBanquet(){
   const j=feastRenewal();
@@ -191,7 +192,7 @@ function banquetBoard(){
   let out=cap(f.name,f.scale);
   if(!feastPending()){
     if(s.lastFestSerial!==serial)return out+para('眼下不得赴宴。');
-    return out+answerBanquet()+(last?.serial===serial?para(last.result):para('你已赴过宴。'))+para('下次节宴由'+owner+'掌管。','note');
+    return out+(last?.serial===serial?para(last.result):para('你已赴过宴。'))+para('下次节宴由'+owner+'掌管。','note');
   }
   if(!canPlanBanquet(s)&&j?.host!==FEAST_ME){
     if(j)return out+para('本场由'+feastName(j.host)+'承办，'+feastName(j.lead)+'核签引座。回住处可入席。');
@@ -247,8 +248,7 @@ panes['位份']=()=>{
       (L.canPush&&target?(isHome?cap('请晋 · 选择位号')+group(courtPromotionOptions(s,target).map(name=>
         cmd('请封'+name,'promote',[name],'',{cls:'ink-act accent'}))):para('条件已足，回住处后可请晋。')):''):
       para(LifeEndings.crowned(s)?'你已是六宫之主。':'当下已无更高的空位。'))+
-    cap('月例与用度')+allowanceLine()+
-    (isHome&&allowanceDue()?cmd('领取份例','allowance'):'');
+    cap('月例与用度')+allowanceLine();
 };
 function allowanceLine(){
   const q=state.allowance,short=q?.shortfall;
@@ -257,24 +257,34 @@ function allowanceLine(){
 }
 function homeNews(){
   const s=state,r=rankLadder(s),fest=festivalOf(s.time);
-  return socialCalendar()+circleNotice()+childNotices(s).map(({child:h,text})=>
-    entryRow(h.name,text,()=>UI.openSheet('教养',h.id),'›',faceMark(h.name))).join('')+
-    (pendingVisitor(s)?openPane('来客 · '+actorName(pendingVisitor(s).id),'来客'):'')+
-    (r.canPush?cap('本旬可晋位')+openPane('递交请封的折子','位份'):'')+
-    (feastPending()?cap(fest.name,fest.scale)+(feastJob()?.host===FEAST_ME?para('这次由你承办。歇下前记得入席。','note'):canPlanBanquet(s)?para('若想亲自掌宴，入席前去内务府理事。','note'):'')+cmd('入席','feast'):answerBanquet())+
+  return (s.circles.invitation?para('有派系帖子待答，见宫谱的派系。','note'):'')+childNotices(s).map(({child:h,text})=>entryRow(h.name,text+' · 庭院皇嗣居所',null,'',faceMark(h.name))).join('')+
+    (pendingVisitor(s)?para('门外有'+actorName(pendingVisitor(s).id)+'来访，可回住处接见。','note'):'')+
+    (r.canPush?para('本旬可请晋，点顶栏位份查看。','note'):'')+
+    (feastPending()?para(fest.name+'：本旬可赴宴。','note'):'')+
     (s.allowance?.shortfall?.status==='pending'?allowanceLine():'')+
-    (promotionReady(s)?openPane('回晋封贺信','家书'):'' )+privateHearing();
+    (promotionReady(s)?para('家族有贺信，见宫谱的家族。','note'):'')+
+    (currentViews(s).some(v=>!v.finish)||s.plans.some(p=>['draft','pending'].includes(p.status))?para('尚有案卷待核，回书案查看布局。','note'):'')+
+    (s.romance.traces.some(r=>r.status==='question')?para('内务府有人问及私下往来。','note'):'');
 }
 function palaceDaily(){
   const s=state,d=can=>({disabled:!can});
-  return homeNews()+group(openPane('暗流账','暗流账',[],currentViews().filter(v=>!v.finish).length+' 件待核'),openPane('书匣','书信',[],s.mail.length+' 封来信'),
-    openPane('当值簿','内侍与宫女'),openPane('子女','皇嗣'),openPane('家书','家书'),openPane('宫外故交','宫外故交'),openPane('大事记','大事记'),openPane('绘卷','绘卷'))+
-    cap('独处')+
+  return homeNews()+(s.at!=='home'?para('回住处可抄经、休息。','note'):cap('日常')+
     group(cmd('抄经','idle',['copy'],effort(10),d(!hereToday('copy'))),
       cmd('小憩','idle',['nap'],'',d(!hereToday('nap')&&s.energy<100)),
-      candidates('parents',s.maid).length&&cmd('写家书','familyStory',[],effort(10),d(!courtDetained(s)&&!hereToday('parents',2))),
-      exploration('home'),allowanceDue()&&cmd('领取份例','allowance'))+
-    openPane('准备歇下','歇下');
+      exploration('home')));
+}
+function palaceInvites(){
+  return (socialCalendar()||empty('暂无待赴的约或待办的委托。'))+
+    openPane('书匣','书信',[],state.mail.length+' 封来信');
+}
+function palaceAuthority(){
+  return cap('宫权',auditAuthority()||'未领宫务')+
+    para('领差、掌宴、迁宫及拨人，均在内务府办理。','note');
+}
+function palaceFeast(){
+  const f=festivalOf(state.time);
+  return (feastPending()?cap(f.name,f.scale)+para(feastJob()?.host===FEAST_ME?'这次由你承办。':'本旬可赴宴。')+
+    (state.at==='home'?cmd('入席','feast'):para('请回住处入席。')):answerBanquet()||empty('本旬没有待办的节宴。'));
 }
 function palaceSchedule(){
   const s=state,m=requestedFastPace(s);
@@ -294,22 +304,26 @@ function decorateRoom(){
   }));
 }
 panes['宫务']=(tab='行事')=>{
-  const show={行事:palaceDaily,承宠:nightPlan,装潢:decorateRoom,历法:palaceSchedule};
+  const homeOnly=fn=>()=>state.at==='home'?fn():para('回到住处后办理。','note');
+  const show={行事:palaceDaily,承宠:homeOnly(nightPlan),邀请:palaceInvites,宫权:palaceAuthority,装潢:homeOnly(decorateRoom),宴席:palaceFeast};
+  if(tab==='历法')return palaceSchedule();
+  if(!show[tab])tab='行事';
   return sections('宫务',Object.keys(show),tab)+show[tab]();
 };
-panes['状态']=(tab='近况')=>{
+panes['状态']=(tab='属性')=>{
   const s=state,p=s.protagonist,a=p.attributes,fam=CR_FAMILIES[s.familyId],main=MAIN_LINES[s.mainLine.id];
+  if(tab==='近况'||tab==='身世')tab='属性';
   const header=entryRow(p.name,LifeEndings.rank(s)+' · '+p.age+'岁',null,s.world.residence,faceMark('me','close-face'))+
-    sections('状态',['近况','才艺','身世'],tab);
-  if(tab==='身世')return header+cap(fam.k)+para(fam.d)+cap('入宫时的心愿',main.name)+para(main.wish)+
-    para(s.mainLine.openingBuff||main.buff,'note')+para(main.longBuff,'note')+cap('入宫以来',LifeEndings.tenure(s))+group(openPane('往事','大事记'),openPane('成就','绘卷',['成就']));
+    sections('状态',['属性','才艺','孕事'],tab);
   if(tab==='才艺')return header+SKILL_POOL.map(k=>entryRow(CR_SKILLNAME[k]||k,skillNumber(k)?'造诣 '+skillNumber(k):'未入门',
     ()=>UI.openSheet('才艺详情',k),'›')).join('');
   const care=hospitalCare(),preg=s.pregnancy;
+  if(tab==='孕事')return header+facts(['孕率',a.孕率+'%'])+
+    (preg?.confirmed?tag('孕'+preg.month+'月 · 胎象'+preg.health,'good'):para('尚无确诊孕事。','note'));
   return header+facts(['精力',s.energy+' / 100'],['体质',care.qi+' / '+care.cap],['才华',a.才华],['外貌',a.外貌],['宠爱',mlFavor(s)],['知心',mlIntimacy(s)],
-    ['忌惮',a.忌惮],['孕率',a.孕率+'%'],['功绩',s.rankProg.merit||0],['月俸',monthlySalaryFor(p.rank)+' 两'],['银两',p.silver],['积分',p.points])+
-    (preg?.confirmed?tag('孕'+preg.month+'月 · 胎象'+preg.health,'good'):'')+
+    ['忌惮',a.忌惮],['功绩',s.rankProg.merit||0],['月俸',monthlySalaryFor(p.rank)+' 两'],['银两',p.silver],['积分',p.points])+
     (courtDetained(s)?tag(courtInExile(s)?'冷宫':'禁足','warn'):'')+
     (auditAuthority()?tag('执掌份例核查','good'):'')+para(care.advice+restAdvice(s),'note')+
-    group(openPane('晋位条件','位份'),openPane('子女','皇嗣'),openPane('大事记','大事记'),openPane('绘卷','绘卷'));
+    cap(fam.k)+para(fam.d)+cap('入宫时的心愿',main.name)+para(main.wish)+
+    para(s.mainLine.openingBuff||main.buff,'note')+para(main.longBuff,'note')+cap('入宫以来',LifeEndings.tenure(s));
 };

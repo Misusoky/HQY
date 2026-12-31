@@ -44,8 +44,9 @@ $('#loadFile').addEventListener('change',async event=>{
   }catch(e){messageError(e)}
 });
 panes['设置']=(tab='存档')=>{
-  const common=tabs(['存档','音乐','阅读',...(state?['回封面']:[])],tab,k=>k==='回封面'?UI.start():UI.swap('设置',k));
+  const common=tabs(['存档','音乐','阅读',...(state?['历法','回封面']:[])],tab,k=>k==='回封面'?UI.start():UI.swap('设置',k));
   const toggle=(key,label)=>entryRow(label,'',()=>setChoice({[key]:!options[key]}),options[key]?'开　●':'关　○','',{pressed:options[key]});
+  if(tab==='历法')return common+palaceSchedule();
   if(tab==='阅读')return common+cap('对白速度')+group(...[['slow','慢读'],['normal','平常'],['instant','整句显示']].map(([speed,label])=>
     action(label,()=>setChoice({speed}),{pressed:speed===options.speed})))+toggle('large','放大正文')+toggle('reduce','减弱动效')+
     toggle('guides','首次操作提示')+

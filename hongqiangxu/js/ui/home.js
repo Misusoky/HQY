@@ -67,8 +67,7 @@ panes['歇下']=()=>{
   for(const id of Romance.directory(s))if(privateAppointment(s,id))reminders.push('今日与'+actorName(id)+'有约');
   for(const v of currentViews(s))if(v.due===s.turn+1&&!v.finish)reminders.push(OFFENCES[v.topic].title+'即将审结');
   return cap('入夜前',fmtTime())+reminders.map(t=>para(t,'note')).join('')+
-    group(allowanceDue()&&cmd('领取份例','allowance'),feastPending()&&cmd('入席','feast'))+
-    nightPlan()+cmd('歇下 · '+fmtTime(advanceTime(s.time,requestedFastPace(s))),'rest',[],'',{cls:'ink-act accent'});
+    para('今夜：'+({strive:'争宠',wait:'候着',avoid:'避宠'}[nightIntentStatus().mode]||'候着')+'。如需更改，请到宫务的承宠。','note')+cmd('歇下 · '+fmtTime(advanceTime(s.time,requestedFastPace(s))),'rest',[],'',{cls:'ink-act accent'});
 };
 panes['大事记']=(active='近来')=>{
   const s=state;

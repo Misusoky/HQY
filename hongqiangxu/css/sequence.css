@@ -266,3 +266,16 @@ body:has(#reading:not([hidden])) #toast,body:has(#sheet.on) #toast{top:calc(var(
 .thread-person .ink-face{width:50px;height:50px;border:2px solid #fff5df;outline:1px solid var(--thread);box-shadow:0 2px 6px #65311820;margin-bottom:4px}
 .thread-person.main .ink-face{width:59px;height:59px;outline:3px double var(--thread)}
 @media(max-width:340px){.thread-person{font-size:14px}.thread-person .ink-face{width:43px;height:43px}.thread-person.main .ink-face{width:52px;height:52px}}
+
+/* 主面板使用左侧目录，内部详情仍保留普通标签页。 */
+.hqx-split{min-height:0;flex:1;gap:12px}
+.hqx-split>.ink-tabs.sheet-snav{align-items:stretch;flex-direction:column;flex-wrap:nowrap;
+  width:clamp(62px,19vw,106px);min-height:0;margin:0;padding:10px 0 4px;gap:2px;border:0}
+.hqx-split>.ink-tabs.sheet-snav button{flex:none;height:auto;min-height:44px;min-width:0;
+  white-space:normal;overflow-wrap:anywhere;margin:0;padding:5px 3px;border-bottom:0}
+.hqx-split>.ink-tabs.sheet-snav .current{background:var(--delta-up);color:var(--cinnabar);
+  box-shadow:inset -2px 0 var(--cinnabar)}
+.hqx-split>.sheet-spane{min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:3px}
+
+#placeview>.tabbar{margin-top:0;flex:none;position:relative;z-index:10}
+#placeview:has(>.tabbar) .place-panel{padding-bottom:12px}

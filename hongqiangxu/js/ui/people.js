@@ -22,22 +22,18 @@ function peopleList(ids,visit=false){
 function courtList(){
   return consorts().sort((a,b)=>rankScoreOf(state.npcs[b].rank)-rankScoreOf(state.npcs[a].rank));
 }
+function palaceVisitRows(palace){
+  const occupants=residenceResidents(state,palace).filter(r=>r.id!=='player'&&courtList().includes(r.id));
+  return occupants.map(({id})=>{
+    const met=hereToday('meet/'+id),available=meetingPlace(id)===state.at&&!met&&state.energy>=meetingCost(id);
+    const hint=met?'本旬已见':!meetingPlace(id)?'谢客':state.energy<meetingCost(id)?'精力不足':effort(meetingCost(id));
+    return entryRow(actorName(id),personBond(id),available?()=>UI.run('visit',[id]):null,hint,faceMark(id),{tag:'see-npc'})+
+      teacherOptions(id);
+  }).join('')||empty('这处暂时无人居住。');
+}
 panes['六宫']=(palace='')=>{
-  const s=state,home=residenceParts(s,s.world.residence)?.palace;
-  const ids=courtList(),rooms=[...new Set(ids.map(id=>residenceParts(s,residenceOf(s,id))?.palace).filter(Boolean))];
-  if(palace&&rooms.includes(palace)){
-    UI.label(palace);
-    const occupants=residenceResidents(s,palace).filter(r=>r.id!=='player'&&ids.includes(r.id));
-    return peopleList(occupants.map(r=>r.id),true)||empty('这处暂时无人居住。');
-  }
-  UI.label('六宫');
-  const ordered=rooms.sort((a,b)=>Number(b===home)-Number(a===home)||residencePalaces(s).indexOf(a)-residencePalaces(s).indexOf(b));
-  return ordered.map(room=>{
-    const residents=residenceResidents(s,room).filter(r=>r.id!=='player'&&ids.includes(r.id));
-    const owner=residents.find(r=>r.hall==='正殿');
-    return entryRow(room,[room===home?'你所居之宫':'',owner?'主位 · '+actorName(owner.id):'暂无主位',residents.length+' 位妃嫔'].filter(Boolean).join(' · '),
-      ()=>UI.openSheet('六宫',room),'›','',{tag:'see-palace'});
-  }).join('')||empty('暂无其他妃嫔。');
+  if(palace){UI.label(palace);return palaceVisitRows(palace)}
+  return residencePalaces(state).map(room=>entryRow(room,'',()=>UI.openSheet('六宫',room),'›','',{tag:'see-palace'})).join('');
 };
 panes['拜访']=id=>{
   const s=state,n=s.npcs[id],place=meetingPlace(id),cost=meetingCost(id),met=hereToday('meet/'+id);
@@ -77,9 +73,7 @@ panes['相见']=()=>{
       inCourt(id)&&openPane('谈彼此的立场','表态',[id]),
       inCourt(id)&&openPane('请她相助','请援',[id]),
       inCourt(id)&&openPane('替人说项','说项',[id]),
-      inCourt(id)&&(q.mist?q.mist.length<3:s.inventory.some(it=>it.name==='迷魂香')&&!hereToday('mist/'+id))&&openPane(q.mist?'接着问话':'取出迷魂香','问话'),
-      openPane('翻看往来','人物',[id,'往来']))+
-    cmd('告辞','leave');
+      inCourt(id)&&(q.mist?q.mist.length<3:s.inventory.some(it=>it.name==='迷魂香')&&!hereToday('mist/'+id))&&openPane(q.mist?'接着问话':'取出迷魂香','问话'));
 };
 panes['谈及旁人']=()=>{
   const ids=VisitTalk.peers(state.scene.actor);
@@ -153,27 +147,28 @@ panes['对弈']=()=>cap('请对方下盘棋',effort(focusEnergyCost('对弈')))+
   stack(converse('随手落子','chess'),(state.repertoire||[]).filter(x=>x.skill==='棋').map(x=>cmd(x.name,'interact',['chess',x.id],x.quality+' · 熟习 '+x.mastery)));
 
 
-panes['宫谱']=(tab='内廷',focus='',page=0)=>{
-  const s=state,buttons=sections('宫谱',['内廷','宫人','故交','关系网','派系'],tab);
+panes['宫谱']=(tab='后宫',focus='',page=0)=>{
+  const s=state;
+  if(tab==='内廷'||tab==='故交')tab='后宫';
+  const buttons=sections('宫谱',['后宫','关系网','宫人','派系','家族'],tab);
   if(tab==='派系')return buttons+circleRoll();
-  if(tab==='关系网')return buttons+group(openPane('查探与请援','暗流账',['查探']))+panes['关系网'](focus,page);
-  if(tab==='故交'){
-    const friends=Romance.directory(s);
-    return buttons+(friends.length?friends.map(id=>{
-      const a=Romance.person(s,id);
-      return entryRow(a.name,a.rank+' · '+Romance.labels[a.stage],()=>UI.openSheet('故交',id),
-        privateAppointment(s,id)?'今日有约':'›',faceMark(id));
-    }).join(''):empty('御花园、曲水亭常有宗室奉召入苑，马球场和宫门也有宿卫轮值。'));
-  }
+  if(tab==='关系网')return buttons+group(openPane('查探与请援','查探名单'))+panes['关系网'](focus,page);
+  if(tab==='家族')return buttons+group(openPane('家书','家书'),openPane('宫外故交','宫外故交'))+
+    cap('皇嗣')+(heirMine(s).map(h=>entryRow(h.name,'在庭院的皇嗣居所照料',null,'',faceMark(h.name))).join('')||empty('尚无子女。'));
+  const friends=Romance.directory(s),romance=friends.map(id=>{
+    const a=Romance.person(s,id);
+    return entryRow(a.name,a.rank+' · '+Romance.labels[a.stage],()=>UI.openSheet('故交',id),
+      privateAppointment(s,id)?'今日有约':'›',faceMark(id));
+  }).join('');
   const known=Object.keys(s.npcs).filter(id=>s.npcs[id].known);
   if(tab==='宫人'){
     const staff=known.filter(id=>!['皇帝','太后'].includes(id)&&!s.npcs[id].part&&s.npcs[id].rank!=='皇嗣');
-    return buttons+peopleList(staff)+group(openPane('当值簿','内侍与宫女'));
+    return buttons+panes['内侍与宫女']()+cap('其他宫人')+peopleList(staff.filter(id=>!s.servantIds.includes(id)));
   }
   const former=known.filter(id=>s.npcs[id].part&&!inCourt(id));
   return buttons+peopleList(known.filter(id=>id==='皇帝'||id==='太后'))+
     cap('六宫',consorts().length+' 人')+peopleList(courtList())+
-    (former.length?cap('旧录')+peopleList(former):'')+group(openPane('查看皇嗣','皇嗣'),openPane('书匣','书信'),openPane('家书','家书'),openPane('宫外故交','宫外故交'));
+    (romance?cap('宗亲与宿卫')+romance:'')+(former.length?cap('旧录')+peopleList(former):'');
 };
 panes['人物']=(id,tab='小传')=>{
   const s=state,n=s.npcs[id],exit=npcStoryExit(s,id),met=n.met;
@@ -184,8 +179,7 @@ panes['人物']=(id,tab='小传')=>{
     const m=[...(n.memories||[])].reverse();
     return content+(m.map(r=>entryRow(r.text,r.xun,null,'')).join('')||empty('还没有记下往来。'))+
       cap('交情')+tag(n.allied?'盟约尚在':affinity(id)<0?'有隙':affinity(id)>=40?'亲近':met?'相识':'听说')+
-      (n.favorsOwed?tag('欠陪练人情 '+n.favorsOwed):'')+(n.keptDate?tag('曾经赴约','good'):'')+
-      (s.at==='home'&&!s.scene&&met&&meetingPlace(id)?group(openPane('寄信','写信',[id])):'');
+      (n.favorsOwed?tag('欠陪练人情 '+n.favorsOwed):'')+(n.keptDate?tag('曾经赴约','good'):'');
   }
   if(tab==='见闻'){
     const a=contactRows(s,id),saw=[...(n.sightings||[])].reverse();
@@ -211,9 +205,7 @@ panes['人物']=(id,tab='小传')=>{
   content+=cap('喜好')+(known.length?known.map(z=>tag(z.label+' · '+z.value,'good')).join(''):para('还未打听到。相见时可以留心。','note'));
   if(!s.scene&&meetingPlace(id)){
     const here=meetingPlace(id);
-    content+=group(here===s.at?openPane('拜访','拜访',[id],effort(meetingCost(id))):null,
-      met&&s.at==='home'&&openPane('写信','写信',[id]),inCourt(id)&&openPane('查看线索','查探',[id]));
-    content+=teacherOptions(id)+medicineOptions(id);
+    if(s.at==='home')content+=medicineOptions(id);
     if(here!==s.at)content+=para('可在'+moveLabel(here)+'拜访。','note');
   }
   return content;
@@ -275,10 +267,10 @@ panes['两人往来']=(a,b)=>{
   const rows=[...r.clues,...r.events].sort((x,y)=>y.turn-x.turn);
   const q=state.scene;
   const ask=q?.mode==='visit'&&q.step==='menu'&&[a,b].includes(q.actor);
-  const reach=id=>!q&&state.at===meetingPlace(id)&&!hereToday('meet/'+id)&&openPane('拜访'+actorName(id),'拜访',[id],effort(meetingCost(id)));
+
   return cap(actorName(a)+'、'+actorName(b),r.tag)+group(choices)+
     rows.map(e=>entryRow(e.text,e.source+' · '+relativeTurn(e.turn),null,'')).join('')+
-    group(ask&&openPane('当面问一问','说项',[q.actor,Counsel.other(r,q.actor)]),reach(a),reach(b))+
+    group(ask&&openPane('当面问一问','说项',[q.actor,Counsel.other(r,q.actor)]))+
     (r.clues.length?para('廊下的事还没问明白。可拜访当事人，谈起另一位。','note'):'');
 };
 function relativeTurn(turn){
@@ -289,15 +281,15 @@ function socialCalendar(){
   const s=state,booked=s.appointments.filter(b=>b.status==='booked'),todo=s.jobs.filter(j=>j.status==='pending');
   const priv=Romance.directory(s).map(id=>Romance.person(s,id)).filter(p=>p.date?.status==='booked');
   return booked.map(b=>entryRow(actorName(b.actor)+' · '+moveLabel(b.place),relativeTurn(b.due),
-    b.due===s.turn&&s.at===b.place?()=>UI.run('keepDate',[b.actor]):null,(s.at===b.place&&b.due===s.turn?'赴约\n'+effort(SOCIAL.company):'待赴约'),faceMark(b.actor))).join('')+
-    priv.map(p=>entryRow(p.name+' · '+moveLabel(p.date.place),p.date.time,()=>UI.openSheet('故交',p.id),'私帖',faceMark(p.id))).join('')+
+    b.place==='home'&&s.at==='home'&&b.due===s.turn?()=>UI.run('keepDate',[b.actor]):null,b.place==='home'&&s.at==='home'&&b.due===s.turn?'赴约':'待赴约',faceMark(b.actor))).join('')+
+    priv.map(p=>entryRow(p.name+' · '+moveLabel(p.date.place),p.date.time,null,'私帖',faceMark(p.id))).join('')+
     (s.dialogueReceipts||[]).filter(pendingCounsel).map(r=>entryRow(actorName(r.npc)+' · '+r.action+' · '+actorName(r.target),relativeTurn(r.due)+'前回话',null,'待回信')).join('')+
     todo.map(j=>entryRow(actorName(j.helper)+'打听'+actorName(j.target)+'的近况',relativeTurn(j.due)+'交差，办妥后付二两。',null,'已托付')).join('');
 }
 panes['书信']=(tab='来信')=>{
   const s=state,head=sections('书信',['来信','寄信','邀约','去信'],tab);
   if(tab==='来信')return head+(s.mail.map(x=>cap(actorName(x.from)+' · '+x.title,x.time)+para(x.text)).join('')||empty('书匣里还没有来信。'));
-  if(tab==='邀约')return head+(socialCalendar()||empty('眼下没有需要赴的约。'))+
+  if(tab==='邀约')return head+
     cap('往来记录')+s.appointments.filter(b=>b.status!=='booked').map(b=>entryRow(actorName(b.actor),moveLabel(b.place)+' · '+relativeTurn(b.due),null,
       ({missed:'失约',broken:'对方未至',kept:'赴约',cancelled:'已撤回'})[b.status]||'取消')).join('')+
     s.jobs.filter(j=>j.status!=='pending').map(j=>entryRow(actorName(j.helper)+' · '+j.title,actorName(j.target),null,j.status==='done'?'已办妥':'未办成')).join('');
@@ -341,7 +333,7 @@ panes['故交']=id=>{
       !p.letter&&!hereToday('privateMail/'+id,2)&&cmd(p.hurt?'致信致歉':'寄一封私信','privatePost',[id,'letter'],effort(PRIVATE_RULES.letter))):'')+
     (reason&&!end?para(reason,'note'):'')+(p.letter?tag('信在途中'):'')+
     (places.length?para('今日可在'+places.map(moveLabel).join('、')+'见他。','note'):'')+
-    (dutyHere(s,id)?privateMeetButton(id):'')+
+
     p.known.filter(k=>title[k]&&v[k]).map(k=>cap(title[k])+para(v[k])).join('')+
     cap('说过的话','信任 '+p.trust)+[...p.memories].reverse().map(r=>entryRow(r.action,r.reply,null,r.time||relativeTurn(r.turn))).join('');
 };

@@ -228,10 +228,13 @@ panes['内侍与宫女']=()=>{
   return cap('本宫当值',rows.length+' / '+quota)+
     rows.map(({id,sv})=>entryRow(actorName(id)+(s.maid===id?' · 近侍':''),sv.job+' · 擅长'+sv.skill+'　好感 '+affinity(id),
       ()=>UI.openSheet('差事',id),'›',faceMark(id),{tag:'servant'})).join('')+
-    (s.at==='palaceOffice'&&!full?cap('请拨人手','每旬一人')+
-      group(Object.entries({maid:'宫女',eunuch:'内侍',matron:'嬷嬷'}).map(([k,label])=>cmd(label,'staff',[k],'',{disabled:hereToday('staff')}))):
-      para(full?'本宫随侍已足。':'内务府可按位份拨人。','note'));
+    para(full?'本宫随侍已足。':'内务府可按位份拨人。','note');
 };
+function recruitStaff(){
+  const s=state,full=servantRows(s).length>=servantQuota(s.protagonist.rank);
+  return s.at==='palaceOffice'&&!full?cap('请拨人手','每旬一人')+
+    group(Object.entries({maid:'宫女',eunuch:'内侍',matron:'嬷嬷'}).map(([k,label])=>cmd(label,'staff',[k],'',{disabled:hereToday('staff')}))):'';
+}
 panes['差事']=id=>{
   const s=state,n=s.npcs[id],sv=n.servant;
   UI.label(actorName(id));

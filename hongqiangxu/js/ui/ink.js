@@ -53,6 +53,19 @@ const tabs=(rows,active,fn)=>'<nav class="ink-tabs">'+rows.map(row=>{
 function sections(key,choices,chosen=null,args=[]){
   return tabs(choices,chosen??choices[0],id=>UI.swap(key,...args,id));
 }
+const rootSplitPages=new Set(['状态','行囊','宫谱','宫务','布局','设置']);
+function splitRootPage(body,key){
+  if(!rootSplitPages.has(key))return;
+  const tabs=body.querySelector(':scope > .ink-tabs');
+  if(!tabs)return;
+  const split=document.createElement('div'),content=document.createElement('div');
+  split.className='sheet-split hqx-split';content.className='sheet-spane';
+  tabs.before(split);tabs.classList.add('sheet-snav');
+  tabs.querySelectorAll('button.current').forEach(b=>b.classList.add('on'));
+  while(tabs.nextSibling)content.append(tabs.nextSibling);
+  split.append(tabs,content);
+}
+function sheetScroller(){return $('#sheetBody > .hqx-split > .sheet-spane')||$('#sheetBody')}
 function facts(...entries){
   return '<dl class="ink-facts">'+entries.filter(x=>x&&x[1]!=null&&x[1]!=='').map(([k,v])=>'<div><dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd></div>').join('')+'</dl>';
 }
@@ -102,7 +115,7 @@ const UI={
   label(name){this.caption=name},
   openSheet(key,...args){
     requireGame(owns(panes,key),'这扇门还未打开。');
-    if(this.pane)this.pane.y=$('#sheetBody').scrollTop;
+    if(this.pane)this.pane.y=sheetScroller().scrollTop;
     else this.returnFocus=document.activeElement;
     this.history.push({key,args,y:0});this.panel();
   },
@@ -115,15 +128,16 @@ const UI={
     const panel=$('#sheet'),body=$('#sheetBody'),page=this.pane;
     if(!page)return;
     const {key,args}=page;
-    const scroll=keep?body.scrollTop:page.y;
+    const scroll=keep?sheetScroller().scrollTop:page.y;
     this.caption=this.titles[key]||key;
     draw(body,()=>panes[key](...args));
+    splitRootPage(body,key);
     $('#sheetTitle').textContent=this.caption;
     $('.hqx-back').hidden=this.history.length<2;
     panel.dataset.pane=key;
     panel.classList.add('on');$('#scrim').classList.add('on');
     PanelGuides.sheet(page);
-    body.scrollTop=scroll||0;
+    sheetScroller().scrollTop=scroll||0;
     body.tabIndex=-1;
     if(!keep)body.focus({preventScroll:true});
     body.animate?.(options.reduce||keep?[]:[{opacity:.4,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:180,easing:'ease-out'});
@@ -292,7 +306,10 @@ const UI={
     $('#screen-main').classList.toggle('active',world&&at==='home');
     $('#mapview').classList.toggle('on',world&&at==='map');
     $('#cityview').classList.toggle('on',world&&at==='city');
-    $('#placeview').classList.toggle('on',world&&!['map','city','home'].includes(at));
+    const place=world&&!['map','city','home'].includes(at);
+    $('#placeview').classList.toggle('on',place);
+    const nav=document.querySelector('.tabbar'),host=place?$('#placeview'):$('#screen-main');
+    if(nav.parentElement!==host)host.append(nav);
     $('#reading').hidden=!q;$('#endScreen').hidden=!end;
     if(!world||['home','map','city'].includes(at))PanelGuides.off('place');
     if(end){this.end();return}
@@ -315,6 +332,7 @@ const UI={
     $('#screen-creation').classList.remove('active');
     for(const id of ['mapview','cityview','placeview'])$('#'+id).classList.remove('on');
     $('#screen-main').classList.remove('active');
+    const nav=document.querySelector('.tabbar');if(nav.parentElement!==$('#screen-main'))$('#screen-main').append(nav);
     $('#reading').hidden=$('#endScreen').hidden=true;
     const a=Archive.slot(0);$('#btnContinue').disabled=!a||a.damaged;
     $('#btnContinue').textContent=a&&!a.damaged?'继续 · '+a.name:'继续本机进度';

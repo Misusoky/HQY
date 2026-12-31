@@ -38,12 +38,12 @@ await offlinePhone('guides',async f=>{
   assert.equal(await find('.guide-stub:visible').count(),0);
   const original=await dump();
   await tap('#hsIntrigue');await check('sheet','筹谋');
-  await tap('#sheetTips .guide-pager');
+  await tap('#sheetTips .guide-dismiss');
   assert.equal((await marks()).length,1);
   await choose('待核');
   assert.equal(await find('#sheetTips:visible').count(),0);
   assert(!(await marks()).some(x=>x.includes('待核')));
-  await choose('查探');await check('sheet','查探');
+  await close();await tap('[data-tab="宫谱"]');await choose('关系网');await act('open-查探名单');await check('sheet','查探');
   await tap('#sheetTips .guide-dismiss');await close();
   assert.equal(original,await dump());
   await tap('#hsDressing');await check('fit','试穿');await tap('#fitTips .guide-dismiss');
@@ -73,13 +73,14 @@ await offlinePhone('guides',async f=>{
   await page.setViewportSize({width:320,height:568});
   await tap('[data-tab="宫谱"]');await check('sheet','窄屏人物');
   const heights=[];
-  for(const key of ['内廷','宫人','故交','关系网']){
+  for(const key of ['后宫','宫人','家族','关系网']){
     await choose(key);
     heights.push((await find('#sheet').boundingBox()).height);
   }
   assert(Math.max(...heights)-Math.min(...heights)<2);
   await close();
   await go('内务府');await check('place','窄屏内务府');
+  if(await find('#placeTips .guide-dismiss:visible').count())await tap('#placeTips .guide-dismiss');
   await act('open-暗流账');await check('sheet','窄屏待核');
   assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth));
   console.log('逐步定位、回看、空态保留、首次开关、重置、续档、窄屏与固定高度',rows.length,heights);

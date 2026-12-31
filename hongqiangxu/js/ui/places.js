@@ -47,24 +47,25 @@ function locationActions(at){
     show('遇见',who,[id],privateAppointment(s,id)?'应约':'相见');
   }
   if(at==='liugong'){
-    show('六宫','拜访妃嫔');
+    for(const palace of residencePalaces(s)){
+      const people=residenceResidents(s,palace).filter(r=>r.id!=='player'&&courtList().includes(r.id));
+      show('六宫',palace,[palace],people.length+' 位妃嫔');
+    }
     greet('太后');
   }
   if(at==='yangxin')greet('皇帝');
   if(at==='palaceOffice'){
-    if(s.allowance?.shortfall?.status==='pending')doIt('核对短发','review',[],effort(ALLOWANCE_REVIEW_COST));
-    show('暗流账','调卷与审案');show('理事','宫务与迁宫');show('采买');show('制衣','司衣坊');
+    show('暗流账','调卷与审案');show('理事','宫务与迁宫');show('制衣','司衣坊');
     greet(s.chief);
   }
   if(at==='courtyard'){
     show('种植');go('kitchen');go('nursery');
-    show('内侍与宫女','当值簿');doIt('小憩','idle',['nap'],'',hereToday('nap')||s.energy===100);
+
   }
-  if(at==='kitchen'){show('备料','生火下厨',['cook']);show('行囊','食材与菜肴',['膳食'])}
+  if(at==='kitchen'){show('备料','生火下厨',['cook'])}
   if(at==='nursery')show('皇嗣','教养与陪伴');
   if(at==='library')show('藏书阁','查阅藏书');
   if(at==='studio')show('墨妙斋','铺纸研墨');
-  if(at==='garden')show('种植','看自家花圃');
   if(at==='hospital'){
     show('诊治','请脉与调养');
     Object.keys(s.npcs).filter(id=>s.npcs[id].rank==='太医').forEach(greet);
@@ -85,7 +86,7 @@ function locationActions(at){
   if(at==='teahouse')show('茶楼','坐下喝茶');
   if(at==='family'||at==='temple')show('出游',at==='family'?'看望家人':'上香祈福');
   if(Object.values(OFFENCES).some(x=>x.place===at))show('经手人','询问经手人');
-  if(hasBusiness(s)&&['gate','kitchen','blackMarket'].includes(at))show('暗流账','核对线索');
+  if(hasBusiness(s)&&['liugong','gate','kitchen','blackMarket'].includes(at))show('暗流账','核对线索');
   const wanted=at==='garden'&&parkGuest(s);
   if(wanted||at==='garden'&&parkChance(s).length||!['teahouse','temple','family'].includes(at)&&candidates(at,s.maid).length)
     doIt('四处走走'+(wanted?' · '+wanted.name:''),'explore',[],effort(wanted?.cost||exploreCost(at),at==='teahouse'?5:0));
