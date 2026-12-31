@@ -7303,8 +7303,8 @@ const Game={
     recordCardNote(payload,line);
   },
   // 所有普通气泡场景共用工具栏与输入区；各场景只提供自身可用的互动项及草稿保存方式。
-  dialogueToolbar(menu,endLabel='结束对话'){
-    return `<div class="chat-tools" onkeydown="Game.chatMenuKey(event)">${menu}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault();if(event.key==='Escape'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${esc(endLabel)}</button></div>`;
+  dialogueToolbar(menu,endLabel='结束对话',restAction=''){
+    return `<div class="chat-tools${restAction?' night-toolbar':''}" onkeydown="Game.chatMenuKey(event)">${menu}${restAction}<button type="button" class="chat-tool" id="chatEnd" onclick="Game.confirmSceneEnd(this)" onkeydown="if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault();if(event.key==='Escape'&&Game.resetSceneEnd(this)){event.preventDefault();event.stopPropagation()}">${esc(endLabel)}</button></div>`;
   },
   dialogueComposer({attrs='',placeholder='写下你想说的话，或用括号写动作',canRetry=false,retryLabel='',busy=false,maxLength=0,miaoyan=true,privateDraft=false}={}){
     const oninput=privateDraft?'RomanceTalk.captureDraft(this.value)':'Game.previewCourtReply(this.value)';
@@ -7335,12 +7335,14 @@ const Game={
     const chamber=!!(sceneCtx&&sceneCtx.chamber);
     const night=sceneCtx?.night;
     const offer=chamberOffer(night);
+    const canShare=!!night&&night.actions.includes('share')&&chamberChoices(night).includes('share');
+    const restAction=night&&offer?.action!=='share'?`<button type="button" class="chat-tool night-share" id="chatShare" ${canShare?'':'disabled'} title="${canShare?'先问对方是否愿意共寝':'对方暂不愿亲近，可继续谈心或分寝'}" onclick="Game.interAct('share')">共寝</button>`:'';
     const endLabel=night?CHAMBER_BUTTONS.separate:'结束对话';
     const interBtn='<button type="button" class="chat-tool gift" id="chatInterTrigger" aria-controls="chatInter" aria-expanded="false" onclick="Game.toggleInter()">互动</button>';
     const hasIncense=incenseFaceTarget(state,sceneCtx)&&state.inventory?.some(it=>incenseStock(state,it));
     const interItem=(kind,label,attrs='')=>`<button type="button" class="chat-tool"${attrs} onclick="Game.interAct('${kind}')">${label}</button>`;
     const interMenu=banquet?interItem('fest','献艺'):
-      chamber?(night?chamberChoices(night).filter(k=>night.actions.includes(k)).map(k=>interItem(k,CHAMBER_ACTS[k])).join(''):'')+
+      chamber?(night?chamberChoices(night).filter(k=>k!=='share'&&night.actions.includes(k)).map(k=>interItem(k,CHAMBER_ACTS[k])).join(''):'')+
         interItem('perform','献艺')+interItem('gift','物品'):
       interItem('perform','献艺')+interItem('chess','对弈')+interItem('consult','问诊')+interItem('gift','物品')+
         (hasIncense?interItem('incense','迷魂香'):'');
@@ -7378,7 +7380,8 @@ const Game={
         <div class="chat-tools">${choice('accept','确认'+CHAMBER_ACTS[offer.action])}${choice('hesitate',CHAMBER_BUTTONS.wait)}${choice('decline',CHAMBER_BUTTONS.decline)}</div></div>`:'';
     const stop=night&&!offer&&night.events.at(-1)?.result==='mutual'?choice('withdraw',CHAMBER_BUTTONS.stop):'';
     box.innerHTML=decision+warn+intelPrompt+forgedPrompt+(night?'':UI.caseHelpHtml?.(visitor)||'')+(readOriginal?'<div class="chat-tools">'+readOriginal+'</div>':'')+
-      this.dialogueToolbar(miaoyanMenuHtml(sceneCtx)+interBtn+interaction+tips+stop,endLabel)+
+      this.dialogueToolbar(miaoyanMenuHtml(sceneCtx)+interBtn+interaction+tips+stop,endLabel,restAction)+
+      (restAction&&!canShare?'<div class="miao-status" role="status">他暂不愿亲近，可以继续谈心或分寝。</div>':'')+
       this.dialogueComposer({attrs:night?' data-guide-page="寝殿夜话"':npcJournalEnabled()&&npcLifeEligible(canonicalSceneWho(sceneCtx.who))&&!disguiseActive(state)&&!courtDetained()?' data-counsel':'',
         placeholder:intrigueFirst?'你想怎么开口？':'写下你想说的话，或用括号写动作',canRetry,retryLabel,busy:!!req?.busy})+courtDraft;
     const input=$('#chatInput');
