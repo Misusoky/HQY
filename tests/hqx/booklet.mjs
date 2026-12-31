@@ -42,7 +42,7 @@ try{
   assert.equal(await set('saves','交证或旁观'),1);
   assert.equal(await page.$$eval('#saves a[download]',a=>a.length),tests.paths.length);
   await photo('02-存档');
-  await navigate('stories');assert.equal(await set('stories',''),546);
+  await navigate('stories');assert.equal(await set('stories',''),946);
   assert.equal(await set('stories','audience.0'),1);
   await photo('03-事件');
   await navigate('photos');
@@ -60,5 +60,5 @@ try{
   }
   await photo('05-图册');
   assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
-  console.log('手册正常，相对链接与图像',refs.length,'项，存档',tests.paths.length,'份，事件 546 条，四种宽度通过');
+  console.log('手册正常，相对链接与图像',refs.length,'项，存档',tests.paths.length,'份，事件 946 条，四种宽度通过');
 }finally{await browser.close()}

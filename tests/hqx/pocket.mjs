@@ -39,7 +39,7 @@ try{
   assert.equal(file.suggestedFilename(),'02-交证或旁观.json');
   assert(readFileSync(await file.path()).equals(readFileSync(join('验收存档','04-暗流与审案',file.suggestedFilename()))));
   await go('stories');
-  assert.equal(await find('#stories tbody tr').count(),546);
+  assert.equal(await find('#stories tbody tr').count(),946);
   await find('#stories input').fill('audience.0');
   assert.equal(await find('#stories tbody tr:visible').count(),1);await shot('选故事');
   await page.setViewportSize({width:320,height:568});

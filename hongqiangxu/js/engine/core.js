@@ -122,8 +122,8 @@ function statChanges(before){
 }
 const START_FACES=['original','tinglan','taoniang','shuying','yuepo','zhuyu','hongmei','qinghe','jinling','xinghe'];
 const OPENING_TRAITS=['寡言念旧','清冷自持','热烈多疑','沉稳护短','务实好奇','风趣敏锐','温和多虑','正直急躁','聪明好胜','耐心重诺'];
-function beginRun(seed,profile,storyPackAt=0){
-  requireGame(Number.isSafeInteger(storyPackAt)&&storyPackAt>=0);
+function beginRun(seed,profile,storyPackAt=0,storyPack3At=storyPackAt){
+  requireGame(Number.isSafeInteger(storyPackAt)&&storyPackAt>=0&&Number.isSafeInteger(storyPack3At)&&storyPack3At>=storyPackAt);
   bounded(seed,4294967296);
   requireGame(profile&&typeof profile==='object');
   const {name,family,face,aim,emperor,attributes,skills}=profile;
@@ -142,7 +142,7 @@ function beginRun(seed,profile,storyPackAt=0){
     silver:fam.silver,points:100,health:'康健',constitutionBase:体质,attributes:{体质,才华,外貌},
     skills:{...skills},emperorPersona:persona.text},defaultCourtTable()).state;
   requireGame(!base.npcs[name]&&name!==base.world.emperor.name,'名字与本局在册人物相同，请另取一个。');
-  state=Object.assign(base,{game:'红墙序',saveVersion:'hqx-1',seed,random:state.random,profile:structuredClone(profile),rev:0,storyPackAt,
+  state=Object.assign(base,{game:'红墙序',saveVersion:'hqx-1',seed,random:state.random,profile:structuredClone(profile),rev:0,storyPackAt,storyPack3At,
     emperor:{intimacy:0,lastContact:xunSerial(base.time),memories:[]},at:'home',itemSeq:0,
     receipts:[],recent:{},flags:{},events:{},scene:null,mail:[],letters:[],appointments:[],jobs:[],reports:[],dawn:[],
     visits:{},actions:[],honors:{},gallery:[],dressLayers:{hair:'original',makeup:look},familyId:family,

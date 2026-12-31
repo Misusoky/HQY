@@ -31,6 +31,7 @@ function provenance(a,d){
     d.temper&&({ambition:'野心',envy:'善妒',honor:'重诺',mercy:'宽和',cold:'薄情',caution:'谨慎'}[d.temper[0]]+'≥'+d.temper[1]),
     d.stageIn?.map(x=>a.Romance.labels[x]).join('或'),(d.date||d.place==='date')&&'须有约',d.venue&&labels[d.venue],d.urgent&&'优先',
     real[d.id]||(d.id.startsWith('challenge.')?'近七个行动旬内曾当面责问对方'+(d.topic?({cloth:'绢料',feast:'宴银',rota:'夜班津贴'}[d.topic])+'，无未读专属答话':'')+'，尚未回应':d.id.startsWith('tip.')?'本案待核，未取证或标记':d.id.startsWith('old.')?'已经相识':'')];
+  if(d.id.startsWith('life2.heir.')){const k=Number(d.id.split('.').at(-1));r.push(k<=20?'当前交谈子女3至6岁':k<=40?'当前交谈子女7至11岁':'当前交谈子女12至16岁');if([24,25,28,35,40,43].includes(k))r.push('已请教习')}
   if(d.when)assert(r.at(-1),'缺剧情条件说明 '+d.id);
   return r.filter(Boolean).join('，')||'到场';
 }
@@ -53,8 +54,10 @@ export function fixture(a,d,mask=0){
   s.time.month=d.months?.[0]??5;s.time.xun=d.place==='feast'&&s.time.month===12?'下旬':'上旬';
   s.scene=null;s.energy=80;p.silver=150;s.emperor.intimacy=50;
   if(mask||d.minRank)p.rank='正二品 贵妃';
-  const age=({'child.moon':3,'child.shoes':4,'child.ink':5,'child.race':9,'child.wrong':10,'child.tomorrow':14})[d.id]??5;
+  const lifeAge=d.id.startsWith('life2.heir.')?Number(d.id.split('.').at(-1)):0;
+  const age=lifeAge?(lifeAge<=20?4:lifeAge<=40?9:14):({'child.moon':3,'child.shoes':4,'child.ink':5,'child.race':9,'child.wrong':10,'child.tomorrow':14})[d.id]??5;
   const h={name:'谢知远',id:'test-child',age,mother:p.name,raisedBy:p.name,gender:'皇子',依赖:30};
+  if(lifeAge)h.teacher={kind:'letter'};
   s.heirs.unshift(h);
   let id=d.cast;
   if(d.cast==='maid')id=s.maid;
@@ -65,7 +68,7 @@ export function fixture(a,d,mask=0){
   }
   if(s.npcs[id]){
     if(d.temper){
-      id=a.consorts().find(k=>s.npcs[k].motive[d.temper[0]]>=d.temper[1]&&s.npcs[k].part!=='queen');
+      id=a.consorts().find(k=>s.npcs[k].motive[d.temper[0]]>=d.temper[1]&&(d.cast==='consort'?s.npcs[k].part!=='queen':s.npcs[k].part===d.cast));
       assert(id);
     }
     s.npcs[id].trust=50;

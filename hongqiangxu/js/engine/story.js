@@ -24,7 +24,7 @@ function matchesRole(s,id,role){
 }
 function eligible(def,s,actor){
   const n=s.npcs[actor],t=s.turn,p=s.protagonist,last=s.events[def.id];
-  if(def.pack===2&&s.rev<(s.storyPackAt??0))return false;
+  if(def.pack===2&&s.rev<(s.storyPackAt??0)||def.pack===3&&s.rev<(s.storyPack3At??0))return false;
   if(!matchesRole(s,actor,def.cast)||t<def.from||def.until!=null&&t>def.until||
     last&&(!def.cool||t-last.turn<def.cool))return false;
   if(def.senior&&(s.world?.dowager?.title!==def.senior||!meetingPlace('太后',s)))return false;

@@ -70,7 +70,7 @@ const Archive=(()=>{
   }
   function encode(s,moves){
     requireGame(s.game==='红墙序'&&moves.length===s.rev&&moves.length<=maxMoves,'本局操作记录和进度不一致。');
-    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s),storyPackAt:Math.min(s.storyPackAt??0,moves.length)};
+    const body={game:'红墙序',format,seed:s.seed,profile:s.profile,moves,summary:summary(s),storyPackAt:Math.min(s.storyPackAt??0,moves.length),storyPack3At:Math.min(s.storyPack3At??s.storyPackAt??0,moves.length)};
     const data=JSON.stringify({...body,checksum:marketHash(JSON.stringify(body))});
     requireGame(data.length<=maxSize,'本局存档超过本地存储上限。');
     return data;
@@ -84,6 +84,7 @@ const Archive=(()=>{
     requireGame(Array.isArray(body.moves)&&body.moves.length<=maxMoves&&body.summary?.rev===body.moves.length&&
       typeof body.summary?.name==='string'&&typeof body.summary?.time==='string'&&typeof body.summary?.rank==='string','存档缺少必要记录。');
     requireGame(fields.storyPackAt==null||Number.isSafeInteger(fields.storyPackAt)&&fields.storyPackAt>=0&&fields.storyPackAt<=fields.moves.length,'剧情版本记录不完整。');
+    requireGame(fields.storyPack3At==null||Number.isSafeInteger(fields.storyPack3At)&&fields.storyPack3At>=(fields.storyPackAt??fields.moves.length)&&fields.storyPack3At<=fields.moves.length,'第二批剧情版本记录不完整。');
     return fields;
   }
   function rebuilt(text){
@@ -91,7 +92,7 @@ const Archive=(()=>{
     try{
       const fields=parse(text),moves=fields.moves;
       // Preserve the original event pool for every action recorded before the expansion.
-      beginRun(fields.seed,profileOf(fields.profile),fields.storyPackAt??moves.length);
+      beginRun(fields.seed,profileOf(fields.profile),fields.storyPackAt??moves.length,fields.storyPack3At??moves.length);
       for(let i=0;i<moves.length;i++){
         const a=moves[i];
         requireGame(Array.isArray(a)&&a.length>0&&typeof a[0]==='string'&&owns(commands,a[0]),'存档含未知操作。');

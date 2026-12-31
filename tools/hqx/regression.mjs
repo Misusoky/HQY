@@ -53,14 +53,14 @@ async function batch(list,workers){
 
 const checks=[
   test('guides-index',[],'tools/test-intrigue-tutorial.mjs'),test('isolation'),
-  ...'archive cases commerce events expansion-chains family intake kin poetry review romance scene-lock story-expansion social study testimony titles'.split(' ').map(id=>test(id)),
+  ...'archive batch2-chains cases commerce events expansion-chains family intake kin poetry review romance scene-lock story-expansion social study testimony titles'.split(' ').map(id=>test(id)),
   ...'banquet bonds challenges circles contacts dates defence exchange fitting fixtures garden greetings intercept night schemes visitors routes'.split(' ').map(sample)
 ];
 const simulations=[sim('balance',['120','180','2050']),sim('life',['life'],'progression'),sim('rank',['rank'],'progression'),sim('economy'),sim('economy-legacy',[],'economy')];
 const phones=[ui('offline'),ui('portable',[home('build')],'offline'),
   ui('guides',[],'tools/check-panel-guides.mjs'),ui('layout'),ui('royal'),ui('walk'),ui('boards'),
   ui('court'),ui('remedy'),ui('satchel'),ui('network'),ui('affiliation',[home('saves','circles')]),ui('table'),ui('invitation'),ui('living'),
-  ui('finals',[home('saves','routes')]),ui('scene-lock-browser'),ui('story-expansion-browser')];
+  ui('finals',[home('saves','routes')]),ui('scene-lock-browser'),ui('story-expansion-browser'),ui('batch2-browser')];
 const count=Math.min(3,availableParallelism());
 await batch(checks,count);
 await batch(simulations,count);

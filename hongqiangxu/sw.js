@@ -1,6 +1,6 @@
 'use strict';
 // 由 node tools/hqx/pack.mjs --worker 生成。只接管本作目录内、清单中列出的同源 GET。
-const VERSION="1.efa6363658bc5fb3";
+const VERSION="1.60d3b929992e0708";
 const directory=new URL('./',self.location);
 const group='hqx.static.'+encodeURIComponent(directory.pathname)+'.';
 const nameHQX=group+VERSION;
@@ -392,6 +392,14 @@ const contents=[
   "js/story/zz-expansion-night.js",
   "js/story/zz-expansion-palace.js",
   "js/story/zz-expansion-places.js",
+  "js/story/zz-expansion2-backstory_a.js",
+  "js/story/zz-expansion2-backstory_b.js",
+  "js/story/zz-expansion2-echoes.js",
+  "js/story/zz-expansion2-feasts_city.js",
+  "js/story/zz-expansion2-heirs.js",
+  "js/story/zz-expansion2-intrigue_a.js",
+  "js/story/zz-expansion2-intrigue_b.js",
+  "js/story/zz-expansion2-servants.js",
   "js/studio-practice.js",
   "js/ui/archive.js",
   "js/ui/arts.js",
