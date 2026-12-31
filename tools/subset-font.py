@@ -1,65 +1,54 @@
 #!/usr/bin/env python3
-"""重新生成前端用的字体子集。
-
-用法（需 fonttools 与 brotli）：
-    python3 -m venv /tmp/fv && /tmp/fv/bin/pip install fonttools brotli
-    /tmp/fv/bin/python tools/subset-font.py
-
-取字范围：页面、样式、脚本、文案原料、文档与存档里的汉字 + GB2312 一级常用字
-+ ASCII + 常用标点。界面新增文案若出现回落字体，多半是这个字的字形不在子集里，重跑即可。
-完整字库 assets/fonts/zhuque-fangsong.woff2 只作底本，不要在前端引用。
-"""
-import glob
-import os
-
+"""Build compact body font (requires fonttools and brotli)."""
+from collections import Counter
+from pathlib import Path
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FULL = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong.woff2')
-OUT = os.path.join(ROOT, 'assets/fonts/zhuque-fangsong-subset.woff2')
+ROOT = Path(__file__).resolve().parents[1]
+FULL = ROOT / "assets/fonts/zhuque-fangsong.woff2"
+OUT = ROOT / "assets/fonts/zhuque-fangsong-subset.woff2"
+LIMIT = 2800
+CORE = ("index.html", "js/ui.js", "js/panel-guides.js", "js/game.js",
+        "js/romance-talk.js", "js/storage.js", "js/trial.js")
+PUNCT = "，。、；：？！“”‘’（）《》〈〉【】—…·「」『』～％＃＠￥＆×÷＋－＝│｜"
 
-SOURCES = [os.path.join(ROOT, n) for n in ('index.html', 'AGENTS.md', 'README.md')]
-SOURCES += glob.glob(os.path.join(ROOT, 'css', '**', '*.css'), recursive=True)
-SOURCES += glob.glob(os.path.join(ROOT, 'js', '**', '*.js'), recursive=True)
-SOURCES += glob.glob(os.path.join(ROOT, '宫斗模拟器原料', '*'))
-SOURCES += glob.glob(os.path.join(ROOT, 'docs', '*'))
-SOURCES += glob.glob(os.path.join(ROOT, '*.json'))
+def han(cp):
+    return 0x4E00 <= cp <= 0x9FFF
 
-
-def char_set():
-    text = ''
-    for path in SOURCES:
-        if os.path.isfile(path):
-            try:
-                text += open(path, encoding='utf-8', errors='ignore').read()
-            except OSError:
-                pass
-    chars = {ch for ch in text if '\u4e00' <= ch <= '\u9fff'}
-    for cp in range(0x4e00, 0x9fa6):  # GB2312 一级汉字（3755 常用字）
-        ch = chr(cp)
-        try:
-            b = ch.encode('gb2312')
-        except UnicodeEncodeError:
-            continue
-        if len(b) == 2 and b[0] < 0xD8:
-            chars.add(ch)
-    chars |= {chr(c) for c in range(0x20, 0x7f)}
-    chars |= set('，。、；：？！“”‘’（）《》〈〉【】—…·「」『』～％＃＠￥＆×÷＋－＝│｜')
-    return chars
-
+def common(cp):
+    try:
+        code = chr(cp).encode("gb2312")
+        return len(code) == 2 and code[0] < 0xD8
+    except UnicodeEncodeError:
+        return False
 
 def main():
-    opts = subset.Options()
-    opts.flavor = 'woff2'
-    opts.desubroutinize = True
     font = TTFont(FULL)
+    available = set(font.getBestCmap())
+    freq = Counter()
+    for path in [ROOT / "index.html", *sorted((ROOT / "js").rglob("*.js"))]:
+        weight = 8 if path.relative_to(ROOT).as_posix() in CORE else 2
+        for ch in path.read_text(encoding="utf-8", errors="ignore"):
+            cp = ord(ch)
+            if han(cp) and cp in available:
+                freq[cp] += weight
+    candidates = sorted((cp for cp in available if han(cp)),
+                        key=lambda cp: (-freq[cp], -int(common(cp)), cp))
+    chosen = set(candidates[:LIMIT])
+    chosen |= (set(range(0x20, 0x7F)) | set(map(ord, PUNCT))) & available
+    opts = subset.Options()
+    opts.flavor = "woff2"
+    opts.desubroutinize = True
     sub = subset.Subsetter(options=opts)
-    sub.populate(text=''.join(sorted(char_set())))
+    sub.populate(unicodes=chosen)
     sub.subset(font)
     font.save(OUT)
-    print(f'{OUT}: {os.path.getsize(OUT) / 1024:.1f} KB (from {os.path.getsize(FULL) / 1024:.1f} KB)')
+    result = set(TTFont(OUT).getBestCmap())
+    assert sum(map(han, result)) == LIMIT
+    assert chosen <= result
+    cover = sum(freq[cp] for cp in result) / sum(freq.values())
+    print(f"{OUT.name}: {OUT.stat().st_size} bytes; {LIMIT} Han characters; weighted project character coverage {cover:.2%}")
 
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

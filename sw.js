@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-530';
+const VERSION = 'hqy-532';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -16,7 +16,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=530',
+  './css/game.css?v=532',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -74,7 +74,7 @@ const ASSETS = [
   './js/incense-dial.js?v=65',
   './assets/ui/kitchen/ingredients.webp',
   './manifest.webmanifest?v=276',
-  './assets/fonts/zhuque-fangsong-subset.woff2?v=266',
+  './assets/fonts/zhuque-fangsong-subset.woff2?v=532',
   './assets/fonts/map-brush-labels.ttf?v=4',
   './assets/ui/cover.jpg',
   './assets/ui/home-courtyard-v344.webp',
