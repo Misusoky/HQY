@@ -1,6 +1,6 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-528';
+const VERSION = 'hqy-529';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
@@ -16,7 +16,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=523',
+  './css/game.css?v=529',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -56,8 +56,8 @@ const ASSETS = [
   './js/butterfly-catalog.js?v=514',
   './docs/butterfly-manual.md?v=520',
   './js/life-endings.js?v=514',
-  './js/life-card.js?v=445',
-  './js/butterfly-chronicle.js?v=514',
+  './js/life-card.js?v=529',
+  './js/butterfly-chronicle.js?v=529',
   './js/achievements.js?v=514',
   './js/life-ending-ui.js?v=514',
   './js/arts-practice.js?v=216',
@@ -65,7 +65,7 @@ const ASSETS = [
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=519',
   './js/game.js?v=528',
-  './js/panel-guides.js?v=528',
+  './js/panel-guides.js?v=529',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=514',
   './css/courtyard-planting.css?v=284',

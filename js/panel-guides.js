@@ -144,7 +144,7 @@ const PanelGuides=(()=>{
     查看暗流账:tip('.court-caption','这本账有剧透','这里能读到她没说出口的心思。翻账不会改变结果。想看主角真正知道的事，去「宫谱」点人名，展开「近来」。'),
     palaceNewsModal:skip('普通旬报沿用原提示，六宫进展、死讯和失势各在首次有消息时说明'),
     actModal:skip('普通行动结果已有文字，首次出手另讲回音'),
-    butterflyEnding:skip('终章与结局卡'),
+    butterflyEnding:skip('终章及结局卡均有明确的推进、保存和返回按钮'),
     fitting:tip(['@确认换装', '.fit-rack nav button'],'试穿后怎样保存？','想看还有哪些样式，可以左右滑动下面的列表。搭配满意后点「确认换装」一起保存，点「返回」会放弃这次没确认的改动。'),
     butterflyDialog:tip(['@查玩家手册', '#butterflyManual summary'],'想知道按钮在哪儿？','不知道一个按钮在哪儿，可以展开「查玩家手册」按主题找，查手册不用积分，也不用配接口。'),
     restModal:tip(['@确认歇下', '.btn-primary'],'确认进入下一旬','歇下会结算本旬并按气血恢复精力。若还有本旬到期的事，点「再撑一撑」去「宫务 · 行事」办理。'),
@@ -284,7 +284,7 @@ const PanelGuides=(()=>{
     },
     actModal:{递话:tip('.court-discussion','她肯听你的吗？','看这一行，先分清话送到了没有，再看她肯听几分。就算她肯听，也不能替她定输赢。歇下一旬，在「本旬新鲜事」看回音。'),
       出手:tip('.court-receipt','这一步办成了吗？','框内是已经发生的结果。点「好」后，去相关人物的「近来」核对这一步，过旬再看「本旬新鲜事」里谁改了主意。')},
-    butterflyEnding:{结局卡:tip('#lifeCard','留住这一生','可以保存结局卡。设备支持时也可直接分享。回到标题后，点「回看终章」还能再看。'),失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
+    butterflyEnding:{失势:tip('#butterflyWakeNext','这一夜怎么往下读？','忌惮已经低于 0，本档走到了终章。点「入夜」看完最后一幕，再回标题。手动另存的旧档还可以读取。')},
     restModal:{
       六宫合写:root=>tip('.journal-rest','这时就开始续写了？','点「歇下一旬」时，模型就开始合写这旬的近况。选「再撑一撑」不会入档，同旬再点会沿用这份草稿。'+
         (root.querySelector('.journal-rest')?.textContent.includes('自配')?'自配接口可能已经计费。':'确认过旬且采用后才扣笔墨。'))
@@ -667,7 +667,7 @@ const PanelGuides=(()=>{
       case 'NPC详情':return [one('.court-record')&&'六宫见闻',one('[data-section="activity"][open] .court-thread')&&'同一桩事',one('[data-section="activity"][open] .npc-correction')&&'订正'];
       case '完整记录':return [one('.court-record')&&'案情'];
       case 'screen-main':return [typeof courtInExile==='function'&&courtInExile()&&'冷宫'];
-      case 'butterflyEnding':return [state?.butterflyEnd?.id==='poison'&&!state.butterflyEnd.awake&&'失势',state?.butterflyEnd?.awake&&'结局卡'];
+      case 'butterflyEnding':return [state?.butterflyEnd?.id==='poison'&&!state.butterflyEnd.awake&&'失势'];
       default:return [];
     }
   }

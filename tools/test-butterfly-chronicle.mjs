@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 function fixture(){
   const nodes=new Map(),node=id=>{
-    if(!nodes.has(id))nodes.set(id,{open:false,textContent:'',focus(){},classList:{contains(){return false}}});
+    if(!nodes.has(id))nodes.set(id,{open:false,textContent:'',focus(){},classList:{contains(){return false},toggle(){}}});
     return nodes.get(id);
   };
   const ctx=vm.createContext({

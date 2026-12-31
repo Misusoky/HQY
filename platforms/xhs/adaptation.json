@@ -497,13 +497,13 @@
     "edits": [
       {
         "offset": 3872,
-        "old": "'此处无法制图，可复制上方小传保存。';};status.textContent='正在装裱结局卡…';try{const canvas=draw(card);if(!canvas)return fail();canvas.toBlob(blob=>{if(!blob||current!==token)return fail();try{token.blob=blob;token.url=URL.",
-        "replacement": "'此处无法制图，可复制上方小传保存。';};status.textContent='正在装裱结局卡…';try{const canvas=draw(card);if(!canvas)return fail();token.dataUrl=canvas.toDataURL('image/png');canvas.toBlob(blob=>{if(!blob||current!==token)return fail();try{token.blob=blob;token.url=URL."
+        "old": "'此处无法制图，可复制上方小传保存。';};status.textContent='正在装裱结局卡…';try{const canvas=draw(card,closing);if(!canvas)return fail();canvas.toBlob(blob=>{if(!blob||current!==token)return fail();try{token.blob=blob;token.url=URL.",
+        "replacement": "'此处无法制图，可复制上方小传保存。';};status.textContent='正在装裱结局卡…';try{const canvas=draw(card,closing);if(!canvas)return fail();token.dataUrl=canvas.toDataURL('image/png');canvas.toBlob(blob=>{if(!blob||current!==token)return fail();try{token.blob=blob;token.url=URL."
       },
       {
         "offset": 4329,
-        "old": "仍可保存图片。';};img.alt=plain;img.hidden=false;byId('lifeCardText').hidden=true;save.disabled=false;status.textContent='也可长按图片保存。';img.src=token.url;send.hidden=!(window.xhs&&window.xhs.miniTool&&typeof window.xhs.miniTool.postNote==",
-        "replacement": "仍可保存图片。';};img.alt=plain;img.hidden=false;byId('lifeCardText').hidden=true;save.disabled=false;status.textContent='点击保存图片至相册。';img.src=token.url;send.hidden=!(window.xhs&&window.xhs.miniTool&&typeof window.xhs.miniTool.postNote=="
+        "old": "仍可保存图片。';};img.alt=plain;img.hidden=false;byId('lifeCardText').hidden=true;save.disabled=false;status.textContent='也可长按图片保存，回到标题可重看终章。';img.src=token.url;send.hidden=!(window.xhs&&window.xhs.miniTool&&typeof window.xhs.miniTool.postNote==",
+        "replacement": "仍可保存图片。';};img.alt=plain;img.hidden=false;byId('lifeCardText').hidden=true;save.disabled=false;status.textContent='点击保存图片至相册，回到标题可重看终章。';img.src=token.url;send.hidden=!(window.xhs&&window.xhs.miniTool&&typeof window.xhs.miniTool.postNote=="
       },
       {
         "offset": 4788,
