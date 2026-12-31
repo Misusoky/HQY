@@ -9,7 +9,7 @@ test('衣橱 75 件标签有效，旧质地资料保留，短评不超过 20 字
  const keys=new Set();
  assert.equal(w.catalog.length,75);
  for(const g of w.catalog){
-  assert.ok(w.colors.includes(g.color)&&w.fabrics.includes(g.fabric)&&w.styles.includes(g.style),g.id);
+  assert.ok(w.colors.includes(g.color)&&w.fabrics.includes(g.fabric)&&w.historicalStyles.includes(g.style),g.id);
   assert.ok(g.description.length>0&&Array.from(g.description).length<=20,g.id);
   const recipe=[g.color,g.fabric,g.style].join('/');
   assert.ok(!keys.has(recipe),recipe);keys.add(recipe);
@@ -54,16 +54,17 @@ test('同色不同质地给同款；同配方另一款未拥有时可继续制�
  const wSave={inventory:[{name:'青瓷棉布一匹',count:3}],wardrobeOwned:[],protagonist:{silver:60}};
  const b={name:'青瓷缎一匹',count:1};
  const a=wSave.inventory[0];
- assert.equal(w.match(wSave,a,'清雅').recipe.id,w.match(wSave,b,'清雅').recipe.id);
- assert.equal(w.match(wSave,{fabricColor:'青瓷'},'清雅').recipe.id,'shuangting');
- assert.equal(w.settle(wSave,a,'清雅',()=>true).recipe.id,'shuangting');
- assert.equal(w.settle(wSave,wSave.inventory[0],'清雅',()=>true).recipe.id,'chunjian');
- assert.equal(w.settle(wSave,wSave.inventory[0],'清雅',()=>assert.fail()).code,'pending');
+ assert.equal(w.match(wSave,a,'婉约').recipe.id,w.match(wSave,b,'婉约').recipe.id);
+ assert.equal(w.match(wSave,{fabricColor:'青瓷'},'婉约').recipe.id,'yanshui');
+ assert.equal(w.settle(wSave,a,'婉约',()=>true).recipe.id,'yanshui');
+ assert.equal(w.settle(wSave,wSave.inventory[0],'婉约',()=>true).recipe.id,'fuqu-skirt');
+ assert.equal(w.settle(wSave,wSave.inventory[0],'婉约',()=>assert.fail()).code,'pending');
  assert.equal(wSave.inventory[0].count,1);
  const no={inventory:[{name:'颜色未明的锦缎一匹',count:2}]};
  assert.equal(w.settle(no,no.inventory[0],'华丽',()=>assert.fail()).code,'no');
  assert.equal(no.inventory[0].count,2);
 });
+
 test('存档出错时不扣衣料、不解锁服装',()=>{
  const item={name:'松绿棉布一匹',count:1},s={inventory:[item],protagonist:{silver:20}};
  assert.equal(w.settle(s,item,'华丽',()=>{throw Error('storage quota')}).code,'save');
@@ -101,10 +102,17 @@ test('已接入内测的新衣各归全身、上装、下装；原存档解锁�
 
 test('内测衣装覆盖全部颜色和风格，分类和数量保持一致',()=>{
  const pairs=new Set(w.catalog.map(g=>g.color+'|'+g.style));
- assert.equal(w.colors.length*w.styles.length,72);
+ assert.deepEqual(Array.from(w.styles),['朴素','婉约','华丽']);
+ assert.equal(w.colors.length*w.styles.length,36);
+ assert.equal(w.availableCatalog.length,38);
  for(const color of w.colors)for(const style of w.styles)
    assert.ok(pairs.has(color+'|'+style),color+' × '+style);
  assert.equal(w.catalog.filter(g=>g.part==='top').length,28);
  assert.equal(w.catalog.filter(g=>g.part==='skirt').length,22);
  assert.equal(w.catalog.filter(g=>g.part==='full').length,25);
 });
+
+ test('旧衣和已付款旧单保留原 ID、色彩、效果与所有权；不再提供旧款下单',()=>{
+ for(const g of w.catalog){const s={turn:5,dressLayers:{[g.part]:g.id},wardrobeOwned:[g.id]};w.restore(s);assert.equal(w.layers(s)[g.part],g.id);assert.ok(w.owned(s).has(g.id));assert.equal(w.byId.get(g.id).style,g.style);if(!w.styles.includes(g.style)){assert.equal(w.match(s,{fabricColor:g.color},g.style).code,'no');if(g.id!=='haitang'&&g.id!=='brocade'){const q={turn:5,wardrobeOrders:[{id:g.id,due:5}]};assert.equal(w.deliver(q)[0].id,g.id);assert.equal(w.deliver(q).length,0);}}}
+ const s={wardrobeOwned:w.availableCatalog.map(x=>x.id)};assert.equal(w.allowance(s),null);
+ });

@@ -2,6 +2,7 @@
 const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries([...Wardrobe.byId.values()].filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
+  const artId=id=>typeof XhsAtlas!=='undefined'&&XhsAtlas.artId?XhsAtlas.artId(id):id;
   const {heads,labels:headLabels,headId}=Dressing;
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
@@ -29,7 +30,7 @@ const Fitting=(()=>{
   let selectedPiece=null,accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
     if(Object.hasOwn(Wardrobe.dyes,id))return Wardrobe.unlocked(id);
-    return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
+    return Wardrobe.byId.has(id)&&((internal&&Wardrobe.isNew(id))||Wardrobe.owned(s).has(id));
   }
   function equipped(s){
     const saved=s?.dressLayers||{};
@@ -179,7 +180,7 @@ const Fitting=(()=>{
     const id=full||top,clothes=document.createElement('canvas');
     clothes.width=1024;clothes.height=400;
     const [{portrait,makeHead},upper]=await Promise.all([face(hair,makeup,loadImage),loadImage(url(id))]);
-    if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id,collarOnly:true}))throw Error('无法合成头像');
+    if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id:artId(id),collarOnly:true}))throw Error('无法合成头像');
     return snapshot(makeHead(),clothes);
   }
   const avatarKey=layers=>[layers.hair,layers.makeup,layers.full||layers.top].join('|');
@@ -395,8 +396,8 @@ const Fitting=(()=>{
           g.imageSmoothingQuality='high';
           g.drawImage(detail,0,0,bottom.width,bottom.height);
         }
-        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:dye?.source||skirt,skirt:full?null:dye?dyedSkirt(bottom,dye):bottom,
-          full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
+        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:artId(dye?.source||skirt),skirt:full?null:dye?dyedSkirt(bottom,dye):bottom,
+          full:full?bottom:null,id:artId(full||top)})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head,detail};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
         if(swatch&&!swatch.firstElementChild)thumbnail(swatch,part,head);

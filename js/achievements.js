@@ -60,7 +60,7 @@ const Achievements=(()=>{
     ['market','rich','千金压袖','你在市集买过东西，手里还留着千两银子。',r=>r.silver>=1000],
     ['shop','zero','一分不剩','你在商城一笔花光了剩余积分。',r=>r===0],
     ['tailor','suit','上下齐整','你收到了司衣坊的新衣，衣橱里已有初装之外的上装和下装。',r=>r.parts.has('top')&&r.parts.has('skirt')],
-    ['tailor','gala','盛装赴会','你从司衣坊收到了礼服风格的衣裳。',r=>r.gala],
+    ['tailor','gala','盛装赴会','你从司衣坊收到了一件华丽的衣裳。',r=>r.gala],
     ['rival','rival','谁说她是我的死对头','你把一份礼物送到了与你结怨的人手里。',()=>true],
     ['ending','endPhoenix','凤印归匣','你以中宫之身选择落幕。',id=>id==='phoenix'],
     ['ending','endQuiet','关门过自己的日子','你选择以深宫自守落幕。',id=>id==='quiet'],

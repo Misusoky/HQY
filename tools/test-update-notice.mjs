@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const notice=readFileSync('js/update-notice.js','utf8');
+const key='hqy_update_notices_seen_v1';
+function boot(storage=new Map(),xhs=false,version=null){
+ const node=tag=>{const values=new Set();return {tag,children:[],attrs:{},style:{},isConnected:true,appendChild(x){this.children.push(x)},append(...xs){this.children.push(...xs)},classList:{add:x=>values.add(x),remove:x=>values.delete(x),contains:x=>values.has(x)},getBoundingClientRect(){},setAttribute(k,v){this.attrs[k]=v},addEventListener(){},focus(){}}};
+ const body=node('body'),ctx=vm.createContext({document:{body,activeElement:body,readyState:'complete',createElement:node},localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},...xhs?{XhsRuntime:{}}:{}});
+ vm.runInContext(version?notice.replace(/version:'\d+'/u,`version:'${version}'`):notice,ctx);
+ return {body,run:s=>vm.runInContext(s,ctx),storage};
+}
+test('公告版本和离线缓存版本一致，入口已加载且预缓存',()=>{
+ const sw=readFileSync('sw.js','utf8'),html=readFileSync('index.html','utf8');const v=notice.match(/version:'(\d+)'/)[1];assert.match(sw,new RegExp(`hqy-${v}'`));for(const s of [sw,html])assert.ok(s.includes('js/update-notice.js?v='+v));
+});
+test('每个版本、每个独立玩家首次展示；关闭、刷新、旧档载入不重弹',()=>{
+ const storage=new Map(),a=boot(storage);assert.equal(a.body.children.length,1);assert.ok(a.body.children[0].classList.contains('on'));assert.equal(a.run('UpdateNotice.show()'),false);a.run('UpdateNotice.close()');assert.equal(a.body.children[0].attrs['aria-hidden'],'true');assert.equal(boot(storage).body.children.length,0);const n=boot(storage,false,'534');assert.equal(n.body.children.length,1);assert.equal(boot(storage,false,'534').body.children.length,0);assert.equal(boot(storage).body.children.length,0);assert.equal(boot(new Map()).body.children.length,1);assert.equal(JSON.parse(storage.get(key)).length,2);
+});
+test('平台专属公告仅在小红书出现，不把未部署的媒体改善写进网页版',()=>{const a=boot(new Map()),b=boot(new Map(),true);const paragraphs=x=>x.body.children[0].children[0].children[1].children.map(n=>n.textContent);assert.equal(paragraphs(a).length,1);assert.equal(paragraphs(b).length,2);assert.match(paragraphs(b)[1],/头像/)});

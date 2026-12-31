@@ -5,6 +5,9 @@ const root=path.resolve(__dirname,'..'),[target,destArg,cache]=process.argv.slic
 if(!['internal','web','xhs'].includes(target)||!destArg)throw Error('Usage: node platforms/build.cjs internal|web|xhs <new-output-dir> [approved-XHS-asset-cache]');
 const dest=path.resolve(destArg);
 if(fs.existsSync(dest)||dest===root||root.startsWith(dest+path.sep)||dest.startsWith(root+path.sep))throw Error('Output must be a new directory outside source.');
+const notice=fs.readFileSync(path.join(root,'js/update-notice.js'),'utf8').match(/version:'(\d+)'/);
+const cacheVersion=fs.readFileSync(path.join(root,'sw.js'),'utf8').match(/const VERSION = 'hqy-(\d+)'/);
+if(!notice||!cacheVersion||notice[1]!==cacheVersion[1])throw Error('Update notice must match the release version');
 if(target==='xhs'){
  const run=cp.spawnSync(process.execPath,[path.join(__dirname,'xhs','build.cjs'),root,dest,cache||''],{stdio:'inherit'});process.exit(run.status??1);
 }
