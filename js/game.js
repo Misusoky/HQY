@@ -3168,6 +3168,10 @@ const Game={
   },
   arrangeFeast(serial,action,id){
     if(!feastDecide(serial,action,id))return;
+    const j=feastJob();
+    const msg=action==='keep'?'已留任掌宴，往后节宴由你承办':action==='return'?'已将宴差交还尚仪局':
+      action==='take'?'已接下本场排席，请先选定主事':action==='pass'?'已交由尚仪局另派':j?.reply||'';
+    if(msg&&typeof document!=='undefined'&&document.querySelector&&typeof toast==='function')toast(msg);
     syncActionState();persistCurrent();UI.renderSheet('宫务',null,true);
   },
   openFestival(){
@@ -5359,8 +5363,8 @@ const Game={
     if(courtInExile()){toast('冷宫门锁着，不能去内务府');return}
     if(phase!=='FOCUS_SELECT'||!officeSupplyCases().some(sc=>sc.id===id))return;
     this.enterPlace('palaceOffice');
-    UI.openSheet('内务府案卷');
-    this.openSupplyCase(id);
+    UI.openSheet('剧情详情');
+    UI.renderSheet('剧情详情',id);
   },
   goOfficeAudit(){
     if(courtInExile()){toast('冷宫门锁着，不能去内务府');return}
@@ -5510,6 +5514,7 @@ const Game={
     logXunAction('份例案');
     syncActionState();UI.updateStatusbar();
     persistCurrent();UI.renderSheet('剧情详情',sid);
+    if(typeof document!=='undefined'&&document.querySelector&&typeof toast==='function')toast(sc.done?'份例案已结案':result);
   },
   openSupplyHearing(sc,action,route){
     const officers=[canonicalSceneWho('内务府管事'),...Object.keys(state.npcs||{}).filter(id=>
