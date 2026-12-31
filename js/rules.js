@@ -429,7 +429,7 @@ function plotSchedule(s,eligible){
   return {due,overdue,stale};
 }
 /* 玩家视角只在四类里看：迫在眉睫／正在办理／长远目标／传闻。line（主线/支线/引线/敌对/目标）留在后台，不再露给玩家 */
-const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'正在办理',long:'长远目标',rumor:'传闻'};
+const PLOT_BUCKETS={urgent:'迫在眉睫',doing:'办理中',long:'长远目标',rumor:'传闻'};
 function plotBucketOf(p,now){ // 危机（发难/敌对/将到期）单独一类；派系与未追查的线索归传闻，不占办理位
   if(!p)return 'doing';
   if(p.line==='主线')return 'long';
@@ -664,9 +664,9 @@ function pendingWorkStep(item,s=state){
   const activeCheck=otherHandles&&!listening&&!automatic;
   const cost=work&&!waiting&&!listening&&!otherHandles&&!automatic&&!item.proxyGift&&!item.factionTalk?focusEnergyCost('宫务'):0;
   const appointment=need&&waiting?(turnDateLabel(due,s)||'到期')+'交物':'';
-  const status=!work?'待办':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
-    (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'正在办理':'回话已到';
-  const label=!work?'立为正在办理':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
+  const status=!work?'待接手':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
+    (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'办理中':'回话已到';
+  const label=!work?'接下此事':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
     activeCheck?'主动问问':need?'选物提交':'前往办理';
   return {waiting,automatic,otherHandles,need,listening,activeCheck,cost,status,label};
 }
@@ -677,7 +677,7 @@ function pendingLedgerRow(item,s=state,stale=false){
   let status;
   if(item.unverifiedOrder)status='原单待核';
   else if(care)status='太医请脉';
-  else if(!item.work)status=stale?'久未办':'待立为在办';
+  else if(!item.work)status=stale?'久未办':'待接手';
   else if(item.dialogueGift?.direction==='receive'){
     if(item.dialogueGift.stage==='arrived')status='待收礼';
     else status=date&&due>s.turn?pendingWaitLabel(due,s):'等对方';
@@ -16358,11 +16358,25 @@ function officeSupplyCases(){
 const OFFICE_AUDIT_COST=10;
 const OFFICE_AUDIT_ASK_COST=5;
 const OFFICE_AUDITS={
-  silk:{title:'绢料发放',issue:'两匹绢的签收单写的是西库，发放簿却记在东库名下。',
+  silk:{title:'绢料发放',
+    summary:'签收西库 · 发放簿误记东库',
+    expected:'签收单：西库实收两匹绢',
+    actual:'发放簿：记在东库名下',
+    anomaly:'账实库名不合（实发西库，账登东库）',
+    correctEffect:'按签收单改登西库并重对签，当场办结',
+    askEffect:'召两房经手人带原签核对，下旬听回话办结',
+    issue:'两匹绢的签收单写的是西库，发放簿却记在东库名下。',
     corrected:'你按签收单改登西库，命两房重新对签。库房收回了发错的单子。',
     pending:'你叫两房的经手人带原签来回话，约在下旬核对。',
     verified:'两房的原签对得上。绢确实送到了西库，只是发放簿抄错了库名。你让经手人当面更正。'},
-  thread:{title:'针线拨用',issue:'内务府签收了两盒绣线，领用簿却誊了两遍。',
+  thread:{title:'针线拨用',
+    summary:'实发两盒 · 领用簿重记两遍',
+    expected:'签收单：实发两盒绣线（一笔）',
+    actual:'领用簿：照同一领条重誊两遍',
+    anomaly:'同一笔拨用重复入账，多记两盒',
+    correctEffect:'按原签划去重项、余料归库，当场办结',
+    askEffect:'查交班簿核对原单，下旬听回话办结',
+    issue:'内务府签收了两盒绣线，领用簿却誊了两遍。',
     corrected:'你按原签划去重记的一笔，将余下的两盒绣线记回库里。',
     pending:'你请经手人查交班簿，约在下旬带原单回来。',
     verified:'经手人带回两份笔迹不同的交班抄本。两班照同一张领条各记了一回，余下两盒仍在库里。你当面划去重项。'}
@@ -22749,15 +22763,28 @@ function feastDecide(serial,action,id){
     if(host!==FEAST_ME)book.holder=FEAST_OFFICE;
   }else{
     if(j.host!==FEAST_ME)return false;
-    if(action==='reserve')j.seats='另备侧席';
-    else if(action==='standard')j.seats='依原席单';
-    else if(action==='dismiss')j.second='';
+    if(action==='reserve'){j.seats='另备侧席';j.reply='已改为另备侧席，供副手在漏签时引客补位。'}
+    else if(action==='standard'){j.seats='依原席单';j.reply='已改回依原席单，不另留侧席。'}
+    else if(action==='dismiss'){const prev=j.second;j.second='';j.reply=prev?'已撤下'+feastName(prev)+'的副手差事。':'已撤下副手。'}
     else if(action==='lead'||action==='second'){
       if(!feastAssign(j,action,id))return false;
     }else return false;
   }
   feastPromises(j);
   return true;
+}
+function feastPlanSummary(j){
+  if(!j)return null;
+  const people=feastCandidates();
+  const ready=id=>id===FEAST_CLERK||people.some(c=>c.id===id);
+  const expert=id=>id===FEAST_CLERK||people.some(c=>c.id===id&&c.skilled);
+  const leadReady=!!j.lead&&ready(j.lead),leadExpert=leadReady&&expert(j.lead);
+  const secondReady=!!j.second&&ready(j.second),hasReserve=j.seats==='另备侧席';
+  if(!leadReady)return {ready:false,warn:true,leadExpert:false,text:'尚未定主事。请先选一位主事核对席签，方可入席。'};
+  if(leadExpert)return {ready:true,warn:false,leadExpert:true,text:'主事'+feastName(j.lead)+'为熟手，可辨开两张同姓席签，散席由主事领功。'};
+  if(hasReserve&&secondReady)return {ready:true,warn:false,leadExpert:false,text:'主事'+feastName(j.lead)+'为新手，已留侧席并设'+feastName(j.second)+'为副手；正席若漏签，可由副手补位领功。'};
+  const lack=[!hasReserve?'另备侧席':'',!secondReady?'设一位副手':''].filter(Boolean).join('并');
+  return {ready:true,warn:true,leadExpert:false,text:'主事'+feastName(j.lead)+'为新手，眼下尚缺'+lack+'；若席间漏签，你与主事将受责并交还宴差。'};
 }
 function feastOutcome(j){
   const people=feastCandidates();

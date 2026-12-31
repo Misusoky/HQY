@@ -107,10 +107,11 @@ const ButterflyChronicle=(()=>{
     const $id=id=>document.getElementById(id);
     $id('butterflyEndingRoute').textContent=route.label+' · 终章';
     const poison=id==='poison';
-    if(awake)LifeCard.paint(state);else LifeCard.reset();
+    const dlg=$id('butterflyEnding');dlg.classList.toggle('card-view',awake);
+    if(!awake)LifeCard.reset();
     $id('butterflyWakeNext').textContent=poison?'入夜':'循蝶而去';
-    $id('butterflyWakeBody').hidden=poison||!awake;
-    $id('butterflyEndingText').hidden=!poison&&awake;
+    $id('butterflyWakeBody').hidden=true;
+    $id('butterflyEndingText').hidden=awake;
     $id('butterflyWakeNext').hidden=awake;
     $id('butterflyWakeExit').hidden=!awake;
     if(poison){
@@ -119,6 +120,7 @@ const ButterflyChronicle=(()=>{
       $id('butterflyEndingText').textContent=awake?route.text:
         (loss?loss.reason+'。'+loss.warning:'御前退回了你的折子。')+
         '你把最后一封求见的信递到阶前。往常争着来接的人，今日一个也没伸手。宫门在你身后落了锁。';
+      if(awake)LifeCard.paint(state,route.text);
       return;
     }
     $id('butterflyEndingTitle').textContent=awake?'黄粱一梦':'朱蝶归来';
@@ -126,6 +128,7 @@ const ButterflyChronicle=(()=>{
     $id('butterflyWakeText').textContent='朱蝶在你手背上停了一停。帘外有人唤你的旧名。你睁眼，'+
       (heqin?'案上搁着一封还未封口的信，纸上分明是母亲的字。':'案上衣裳尚未换，来接你的轿子还没到。')+
       '窗下那碗黄粱，还冒着一点热气。';
+    if(awake)LifeCard.paint(state,$id('butterflyWakeText').textContent+'你抬手推窗。袖口上没有宫里的沉香味，只沾了一星朱色的蝶粉。');
 
   }
   function showEnding(){
