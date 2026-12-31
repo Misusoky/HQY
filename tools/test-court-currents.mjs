@@ -9,7 +9,7 @@ const sources=['content','rules','storage','model','ui','game','life-endings','l
 function game(){
   const elements=new Map();
   const get=id=>{
-    if(!elements.has(id))elements.set(id,{style:{},innerHTML:'',classList:{add(){},remove(){},contains(){return false}},
+    if(!elements.has(id))elements.set(id,{style:{},innerHTML:'',classList:{add(){},remove(){},toggle(){},contains(){return false}},
       insertAdjacentHTML(_side,html){this.innerHTML+=html},focus(){},removeAttribute(){},showModal(){this.open=true}});
     return elements.get(id);
   };

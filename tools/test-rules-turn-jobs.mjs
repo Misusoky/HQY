@@ -12,7 +12,7 @@ function ready(){
     UI.withSceneMotion=(_,act)=>act();UI.pushCard=()=>{};UI.flashDeltas=()=>{};
     Game._xunAfterDawn=()=>{};Game._endXunOpening=()=>{seen.push(state.turn);return true};
     Game.leavePlace=Game.endCityTrip=()=>{};Game.escapeStuck=()=>{throw Error('旬首出错')};
-    UI.openSheet=()=>{};UI.renderSheet=(...args)=>seen.push(args);
+    UI.openSheet=(name,_tab,param)=>UI.renderSheet(name,param);UI.renderSheet=(...args)=>seen.push(args);
     resolveNight=()=>null;npcJournalEnabled=()=>false;
     routedModelReady=()=>true;
     callModel=(message,opts)=>new Promise((resolve,reject)=>jobs.push({message,opts,resolve,reject}));

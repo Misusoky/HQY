@@ -197,3 +197,19 @@ test('份例案联署只记有核查权、确实联名且三证齐备的协办�
     if(joint)assert.match(r('UI.sheetPalaceBonds()'),/宫权.*方嫔联署核实了罗贵妃授意冒领/s);
   }
 });
+
+test('排席预判和真实散席结果一致；准备面板只读，不加额外数值',()=>{
+  for(const mode of ['empty','clerk','novice','rescue']){
+    const r=fixture();r("act('take')");
+    if(mode==='clerk')r("act('lead',FEAST_CLERK)");
+    if(mode==='novice'||mode==='rescue')r("act('lead','方嫔')");
+    if(mode==='rescue')r("act('reserve');act('second',FEAST_CLERK)");
+    assert.equal(r("const snap=JSON.stringify(state);feastPlanSummary(feastJob());UI.feastControls();JSON.stringify(state)===snap"),true);
+    if(mode==='empty')assert.equal(r('feastPlanSummary(feastJob()).ready'),false);
+    else {
+      assert.equal(r('feastPlanSummary(feastJob()).warn'),mode==='novice');
+      assert.equal(r('feastOutcome(feastJob()).blame.length>0'),mode==='novice');
+      assert.match(r('UI.gongFestivalHtml(festivalOf(state.time))'),/备宴排席[^]*赴宴/);
+    }
+  }
+});
