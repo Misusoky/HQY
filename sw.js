@@ -1,89 +1,106 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-435';
+const VERSION = 'hqy-526-web';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
+  './css/trial-survey.css?v=525',
   './index.html',
-  './assets/fonts/silk-brush.woff2?v=346',
-  './assets/ui/start-path-background.webp?v=346',
-  './assets/ui/home-courtyard-v344.webp?v=344',
-  './css/game.css?v=427',
-  './css/panel-guides.css?v=370',
-  './css/poetry-meet.css?v=370',
-  './css/fit-seams.css?v=378',
-  './css/courtyard-planting.css?v=370',
-  './css/dance-practice.css?v=370',
-  './css/garden-apothecary.css?v=370',
-  './css/studio-practice.css?v=370',
-  './js/content.js?v=435',
-  './js/rules.js?v=435',
-  './js/wardrobe.js?v=370',
-  './js/social-visits.js?v=421',
-  './js/storage.js?v=427',
-  './js/sfx.js?v=370',
-  './js/trial.js?v=376',
-  './css/trial-survey.css?v=240',
-  './js/model.js?v=435',
-  './js/ui.js?v=435',
   './js/fit-portraits.js?v=386',
-  './js/dressing.js?v=377',
-  './js/fit-pose.js?v=370',
-  './js/fit-seams.js?v=386',
-  './js/fitting.js?v=386',
-  './js/embroidery.js?v=370',
-  './js/cook-catch.js?v=370',
-  './js/incense-dial.js?v=370',
-  './js/room-pan.js?v=370',
-  './js/pill-press.js?v=370',
-  './js/go-puzzle.js?v=370',
-  './js/butterfly-save-consent.js?v=370',
-  './js/butterfly-tasks.js?v=370',
-  './js/butterfly.js?v=370',
-  './js/arts-practice.js?v=370',
-  './js/studio-practice.js?v=370',
-  './js/poetry-meet.js?v=370',
-  './js/game.js?v=435',
-  './js/panel-guides.js?v=427',
-  './js/courtyard-planting.js?v=370',
-
+  './js/dressing.js?v=514',
+  './js/fit-pose.js?v=262',
+  './js/fit-seams.js?v=514',
+  './js/fitting.js?v=514',
   './assets/appearance/portrait.webp',
   './assets/appearance/portraits/original.webp?v=260',
   './assets/appearance/haitang.webp',
+  './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
+  './css/game.css?v=523',
+  './css/fit-seams.css?v=378',
+  './css/dance-practice.css?v=173',
+  './css/garden-apothecary.css?v=177',
+  './assets/ui/menu-marks/flower.svg',
+  './assets/ui/menu-marks/lantern.svg',
+  './assets/ui/menu-marks/fan.svg',
+  './assets/ui/menu-marks/book.svg',
+  './assets/ui/menu-marks/bag.svg',
+  './assets/ui/menu-marks/vessel.svg',
+  './assets/ui/menu-marks/knot.svg',
+  './assets/ui/haitang-folded-sprig.webp?v=86',
+  './js/content.js?v=517',
+  './js/rules.js?v=524',
+  './js/family-origins.js?v=487',
+  './js/outside-palace.js?v=515',
+  './js/wardrobe.js?v=519',
+  './js/social-visits.js?v=519',
+  './js/storage.js?v=521',
+  './js/trial.js?v=520',
+  './js/model.js?v=521',
+  './js/sfx.js?v=216',
+  './js/ui.js?v=525',
+  './js/outside-talk.js?v=523',
+  './js/forbidden-romance.js?v=521',
+  './js/romance-risk.js?v=514',
+  './js/romance-model.js?v=525',
+  './js/romance-talk.js?v=525',
+  './js/dev-numbers.js?v=519',
+  './css/dev-numbers.css?v=172',
+  './js/room-pan.js?v=525',
+  ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
-  './assets/scenes/qushui.webp',
-  './docs/butterfly-manual.md?v=292',
-  './manifest.webmanifest',
-  './assets/fonts/zhuque-fangsong-subset.woff2',
+  './js/pill-press.js?v=75',
+  './js/go-puzzle.js?v=514',
+  './js/butterfly.js?v=520',
+  './js/butterfly-save-consent.js?v=514',
+  './js/butterfly-catalog.js?v=514',
+  './docs/butterfly-manual.md?v=520',
+  './js/life-endings.js?v=514',
+  './js/life-card.js?v=445',
+  './js/butterfly-chronicle.js?v=514',
+  './js/achievements.js?v=514',
+  './js/life-ending-ui.js?v=514',
+  './js/arts-practice.js?v=216',
+  './js/studio-practice.js?v=513',
+  './css/poetry-meet.css?v=246',
+  './js/poetry-meet.js?v=519',
+  './js/game.js?v=525',
+  './js/panel-guides.js?v=525',
+  './css/panel-guides.css?v=368',
+  './js/courtyard-planting.js?v=514',
+  './css/courtyard-planting.css?v=284',
+  './js/embroidery.js?v=514',
+  './js/cook-catch.js?v=346',
+  './js/incense-dial.js?v=65',
+  './assets/ui/kitchen/ingredients.webp',
+  './manifest.webmanifest?v=276',
+  './assets/fonts/zhuque-fangsong-subset.woff2?v=266',
   './assets/fonts/map-brush-labels.ttf?v=4',
   './assets/ui/cover.jpg',
-  './assets/ui/bottom-tab-marks.webp?v=78',
-  './assets/ui/start-path-background.png',
-  './assets/ui/start-path-card.png',
-  './assets/rooms/suju.jpg',
-  './assets/rooms/panorama/begonia-perch.webp?v=141',
-  ...['suju','qingling','zixiao','xuanlu','zhuwei','bisha'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=141'),
-  './assets/icons/icon-32.png',
-  './assets/icons/icon-180.png',
-  './assets/icons/icon-192.png',
-  './assets/icons/icon-512.png',
-  './assets/ui/haitang-folded-sprig.webp?v=86',
-  ...['bag','book','fan','flower','knot','lantern','vessel'].map(mark=>'./assets/ui/menu-marks/'+mark+'.svg'),
-  './assets/ui/kitchen/ingredients.webp',
+  './assets/ui/home-courtyard-v344.webp',
+  './assets/ui/start-path-background.webp?v=346',
+  './assets/ui/menu-marks/tab-mirror.svg?v=346',
+  './assets/ui/menu-marks/tab-pouch.svg?v=346',
+  './assets/ui/menu-marks/tab-register.svg?v=346',
+  './assets/ui/menu-marks/tab-hall.svg?v=346',
+  './assets/ui/menu-marks/pendant.svg?v=346',
+  './assets/ui/menu-marks/settings.svg?v=346',
+  './assets/ui/menu-marks/help.svg?v=346',
+  './assets/ui/menu-marks/brush.svg?v=346',
+  './assets/ui/menu-marks/hand-fan.svg?v=346',
+  './assets/ui/menu-marks/corner.svg?v=346',
+  './assets/fonts/silk-brush.woff2?v=346',
   './assets/ui/palace-news-paper.svg',
-  './assets/ui/map.jpg',
-  './assets/ui/citymap.jpg',
-  './assets/ui/citymap-south.webp',
   './assets/audio/ui/click1.wav',
+  './assets/rooms/suju.jpg',
+  ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=517'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',
   './assets/scenes/palace-office.jpg',
   './assets/scenes/courtyard.jpg',
-  ...[4,5,6,7,8,9,10,11,13,15,19,20,21,23,34,35,36,37,38,39,41,42,43].map(id=>'./assets/avatars/'+id+'.jpg?v=288'),
-  ...Array.from({length:10},(_,i)=>'./assets/avatars/'+(48+i)+'.jpg?v=288')
+  ...Array.from({length:74},(_,i)=>i+1).filter(id=>id!==28&&id!==40).map(id=>'./assets/avatars/'+id+'.jpg')
 ];
 
 self.addEventListener('install', e => { e.waitUntil(self.skipWaiting()); });
@@ -100,23 +117,73 @@ async function olderCaches() {
 async function previousAsset(key) {
   for (const cacheName of await olderCaches()) {
     const hit = await caches.match(key, { cacheName });
-    if (hit) return hit;
+    if (hit && !isDocument(hit)) return hit;
+  }
+}
+
+// 更新时首页、工作线程和脚本可能分别到达。旧线程可以展示新页面，但只替换与自己同版的离线入口。
+const ENTRY = './index.html';
+const BOOT_FILES = new Set(ASSETS.filter(path => /^\.\/(?:js|css)\//.test(path)));
+function isDocument(response) {
+  return /(?:text\/html|application\/xhtml)/i.test(response?.headers?.get('Content-Type') || '');
+}
+async function bootFiles(response) {
+  const html = await response.clone().text();
+  return Array.from(html.matchAll(/(?:src|href)=["'](?:\.\/)?((?:js|css)\/[^"']+)["']/g), m => './' + m[1]);
+}
+async function suitable(path, response) {
+  if (!response) return false;
+  if (path !== ENTRY) return !isDocument(response);
+  const mime = response.headers?.get('Content-Type');
+  if (!mime) return true;
+  if (!isDocument(response)) return false;
+  const files = new Set(await bootFiles(response));
+  return files.size === BOOT_FILES.size && [...files].every(p => BOOT_FILES.has(p));
+}
+async function offlineEntry(cache) {
+  const locations = [ASSET_CACHE, ...await olderCaches()];
+  const available = new Set();
+  let checked = 0;
+  for (const name of locations) {
+    const page = name === ASSET_CACHE ? await cache.match(ENTRY) : await caches.match(ENTRY, {cacheName:name});
+    if (!page) continue;
+    if (!isDocument(page)) return page; // 最早的离线入口没有单独的脚本清单。
+    const files = await bootFiles(page);
+    if (!files.length) continue;
+    // 只比对完整 URL。相同版本的公共脚本可以沿用，缺图不会挡住读档。
+    for (;;) {
+      if (files.every(path => available.has(new URL(path, self.location.href).href))) return page;
+      if (checked >= locations.length) break;
+      const key = locations[checked++];
+      const dir = key === ASSET_CACHE ? cache : await caches.open(key);
+      for (const req of await dir.keys()) available.add(req.url);
+    }
   }
 }
 
 // 新版接管和多个标签页可能同时发来预缓存请求。共用一次下载，优先存好页面与脚本。
+async function openCache() {
+  try { return await caches.open(ASSET_CACHE); }
+  catch (err) { console.warn('离线存储暂不可用', err); }
+}
 let warming = null;
 async function precache() {
-  const cache = await caches.open(ASSET_CACHE);
+  const cache = await openCache();
+  if (!cache) return;
   const pending = ASSETS.values();
   let complete = true;
   async function worker() {
     for (const path of pending) {
       try {
-        if (await cache.match(path)) continue;
-        const url = new URL(path, self.location.href);
-  if (url.pathname.startsWith('/api/trial/')) return;
-        await cache.add(new Request(url, artFetchOptions(url)));
+        const hit = await cache.match(path);
+        if (!hit) {
+          const url = new URL(path, self.location.href);
+          await cache.add(new Request(url, artFetchOptions(url)));
+        }
+        if (!await suitable(path, hit || await cache.match(path))) {
+          complete = false;
+          await cache.delete(path);
+        }
       } catch (err) { complete = false; } // 单件失败不拖累其余，下次启动可继续补齐
     }
   }
@@ -134,7 +201,15 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // 模型接口等跨域请求一律放行，不掺和
-  if (req.mode === 'navigate') { e.respondWith(navigate(req)); return; }
+  const root = new URL('./', self.location.href);
+  if (!url.pathname.startsWith(root.pathname)) return;
+  const path = url.pathname.slice(root.pathname.length);
+  if (path.startsWith('api/')) return; // 包括子目录部署。余额和接口回执都不能进离线缓存。
+  if (req.mode === 'navigate') {
+    if (!path || path === 'index.html') e.respondWith(navigate(req));
+    return;
+  }
+  if (!/^(?:assets\/|js\/|css\/|docs\/butterfly-manual\.md$|manifest\.webmanifest$)/.test(path)) return;
   if (req.destination === 'script' || req.destination === 'style') {
     e.respondWith(networkFirst(req, req));
     return;
@@ -143,21 +218,35 @@ self.addEventListener('fetch', e => {
 });
 
 async function navigate(req) {
-  const res = await networkFirst(req, './index.html');
+  const res = await networkFirst(req, ENTRY);
   return res || new Response('离线状态，且页面尚未缓存：请连网打开一次。', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 }
 
 async function networkFirst(req, cacheKey) {
-  const cache = await caches.open(ASSET_CACHE);
+  const cache = await openCache();
+  const page = cacheKey === ENTRY;
+  let res;
   try {
-    const res = await withTimeout(fetch(req, { cache: 'no-cache' }), 5000);
-    if (res.ok) await cache.put(cacheKey, res.clone()).catch(() => {});
-    return res;
-  } catch (err) {
-    const cached = await cache.match(cacheKey) || await previousAsset(cacheKey);
-    if (cached || req.mode === 'navigate') return cached;
-    return new Response('', { status: 504 });
+    res = await withTimeout(fetch(req, { cache: 'no-cache' }), 5000);
+  } catch {
+    // 连接中断、超时及网关不可用共用下面的离线回退。
   }
+  if (res && res.status < 500 && res.status !== 408 && (page || !isDocument(res))) {
+    if (cache && res.ok && (!page || await suitable(ENTRY, res))) {
+      try { await cache.put(cacheKey, res.clone()); }
+      catch (err) { console.warn('无法更新离线文件', req.url, err); }
+    }
+    return res;
+  }
+  if (!cache) return res || new Response('暂时无法连接。', { status: 503 });
+  if (page) {
+    const saved = await offlineEntry(cache);
+    // 站点可能把 index.html 重定向到目录。导航在断网时无法再次跟随预缓存记录中的跳转。
+    if (saved?.redirected) return new Response(saved.body, { status: saved.status, headers: saved.headers });
+    return saved;
+  }
+  const cached = await cache.match(cacheKey) || await previousAsset(cacheKey);
+  return cached && !isDocument(cached) ? cached : new Response('', { status: 504 });
 }
 
 function artFetchOptions(url) {
@@ -165,18 +254,19 @@ function artFetchOptions(url) {
 }
 
 async function asset(req) {
-  const cache = await caches.open(ASSET_CACHE);
-  const hit = await cache.match(req);
-  if (hit) return hit;
-  try {
-    const res = await fetch(req, artFetchOptions(new URL(req.url)));
-    if (res && res.status === 200 && res.type === 'basic') { // 206 分段响应（音频 Range）不能进 Cache
-      cache.put(req, res.clone()).catch(() => {}); // 头像、住处、BGM 用过一次就留底
+  const cache = await openCache();
+  const hit = await cache?.match(req);
+  if (hit && !isDocument(hit)) return hit;
+  let res;
+  try { res = await fetch(req, artFetchOptions(new URL(req.url))); }
+  catch { /* 断网可读同一地址的旧版手册和图片。 */ }
+  if (res && res.status < 500 && res.status !== 408 && !isDocument(res)) {
+    if (cache && res.status === 200 && res.type === 'basic') { // 206 分段响应（音频 Range）不能进 Cache
+      cache.put(req, res.clone()).catch(err => console.warn('无法留存离线资源', req.url, err));
     }
     return res;
-  } catch (err) {
-    return await previousAsset(req) || new Response('', { status: 504 });
   }
+  return (cache && await previousAsset(req)) || new Response('', { status: 504 });
 }
 
 function withTimeout(p, ms) {

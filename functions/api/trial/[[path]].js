@@ -1,5 +1,4 @@
 import {inkQuote,inkReservation} from '../../_lib/ink-tariff.mjs';
-import {bridgeRequest,FORMAL} from '../../_lib/ink-bridge.mjs';
 import {routeTrial} from '../../_lib/trial-route.mjs';
 import {paidInkConfig,paidBalanceSql,paidHoldSql,redeemPaidInk,issueInkRecovery,recoverInk} from '../../_lib/paid-ink.mjs';
 const MODEL = 'deepseek-flash';
@@ -183,14 +182,14 @@ async function read(request, maxBytes=MAX_AFFORDABLE_BODY) {
     return {body:JSON.parse(text+dec.decode()),size};
   } catch { return null; }
 }
-export async function handleTrial({request,env,linkedFormalPass},upstream=(...args)=>fetch(...args), clock=()=>Date.now(),routing={}) {
+export async function handleTrial({request,env},upstream=(...args)=>fetch(...args), clock=()=>Date.now(),routing={}) {
   try {
     if (new URL(request.url).hostname !== 'hongqiangyin-preview.pages.dev' ||
         env.TRIAL_ENABLED !== '1' || !env.TRIAL_DB || !env.DEEPSEEK_API_KEY) return json({available:false},503);
     const apiKey=String(env.DEEPSEEK_API_KEY).trim();
     if (!/^[\x21-\x7e]+$/.test(apiKey)) return json({message:'内测试玩密钥格式不正确。',upstreamStatus:'key_format'},503);
     const db=env.TRIAL_DB, url=new URL(request.url), action=url.pathname.split('/').pop(), now=clock(), today=dayStart(now);
-    const token=cookie(request), id=linkedFormalPass||(token ? await digest(token) : null);
+    const token=cookie(request), id=token ? await digest(token) : null;
     const cachedPasses=emergencyPasses(env,now);
     const paused=!!cachedPasses;
     // Fail closed to the old route until the production smoke test has passed.
@@ -202,9 +201,9 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     if(useLedger&&id&&(action==='status'||action==='chat')){
       try{await settleInterrupted(db,now)}catch{lastSweepAt=now}
     }
-    const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1||!!linkedFormalPass);
+    const metered=useLedger&&(rollout.enabled===1||rollout.is_pilot===1);
     const paid=useLedger?await paidInkConfig(db):null;
-    const redemptionOpen=!linkedFormalPass&&useLedger&&rollout.enabled===1&&!paused&&paid?.enabled===1&&paid.provider_cap>0;
+    const redemptionOpen=useLedger&&rollout.enabled===1&&!paused&&paid?.enabled===1&&paid.provider_cap>0;
     const poolTotalSql=useLedger?`(${poolTotal}+COALESCE((SELECT adjustment FROM trial_ink_pool WHERE id=1),0)${paid?'-'+paidHoldSql:''}-COALESCE((SELECT SUM(credit_micros-MAX(billed_upper_micros-held_micros,0)) FROM trial_pool_invoice_reconciliation),0))`:poolTotal;
     const selectBalance=balanceSql(poolTotalSql,paid);
     const paidOnly=paid&&id?!!(await db.prepare('SELECT pass_id FROM trial_paid_ink_only_passes WHERE pass_id=?').bind(id).first()):false;
@@ -229,16 +228,16 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
         : await db.prepare(`SELECT ${poolTotalSql} AS total, EXISTS(SELECT 1 FROM trial_surveys WHERE pass_id=?) AS answered`).bind(id).first();
       if(!Number.isSafeInteger(remaining?.total)||remaining.total<0)return json({available:false},503);
       const shared=Math.max(0,TOTAL-remaining.total);
-      const purchased=active&&!linkedFormalPass?await paidBalance():0;
+      const purchased=active?await paidBalance():0;
       const left=active?(paidOnly?0:Math.max(0,Math.min(personalBalance(remaining),shared)))+purchased:null;
       const replenishes=now<REFILL_END;
       return json({available:true,inkV2:metered,sharedNotice:true,active,eligible:!active&&shared>0&&replenishes,
         budget:Math.max(LIMIT,left??0),remaining:left,ink:left===null?null:inkOf(left),inkLimit:Math.max(inkOf(LIMIT),inkOf(left??0)),surveyAnswered:!!remaining.answered,
         poolExhausted:shared===0&&purchased===0,replenishes,
-        ...(paid&&!linkedFormalPass?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
+        ...(paid?{purchasedInk:purchased/1000,redemptionOpen:!!redemptionOpen,recoveryAvailable:!!paid.provider_cap}:{}),
         nextRefillAt:shared>0&&today+DAY<REFILL_END?today+DAY:null},200,{'x-hqy-trial-accounting':'metered-v4','x-hqy-trial-ledger':'rolling-v1','x-hqy-trial-budget':'provider-baseline-v1','x-hqy-trial-release':'pool-20261223-relay-v6','x-hqy-trial-admission':'open-v1'});
     }
-    if (request.method!=='POST' || request.headers.get('origin')!==(linkedFormalPass?FORMAL:url.origin) ||
+    if (request.method!=='POST' || request.headers.get('origin')!==url.origin ||
         !request.headers.get('content-type')?.startsWith('application/json')) return error('请求无效',403);
     if (action==='start') {
       if(paused){
@@ -284,7 +283,6 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       if(paused||!paid?.provider_cap)return error('暂时不能找回笔墨。',503);
       const input=(await read(request,512))?.body;
       const pass=id?await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first():null;
-      if(!pass&&linkedFormalPass)return error('请前往试玩站找回笔墨。',401);
       const recoveryToken=pass?null:(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
       const destination=pass?.id??await digest(recoveryToken);
       const won=await recoverInk(db,destination,input?.code,now,!!recoveryToken);
@@ -294,7 +292,6 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     if(action==='redeem'){
       if(!redemptionOpen)return error('兑换暂未开放。',503);
       const pass=id?await db.prepare('SELECT id FROM trial_passes WHERE id=? AND expires_at>?').bind(id,now).first():null;
-      if(!pass&&linkedFormalPass)return error('笔墨凭证未连接或已失效。',401);
       const packet=(await read(request,512))?.body;
       const newToken=pass?null:(crypto.randomUUID()+crypto.randomUUID()).replaceAll('-','');
       const destination=pass?.id??await digest(newToken);
@@ -323,7 +320,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       return inkUnavailable('本轮问卷奖励已结束。');
     }
     if(action==='notice'){
-      if(!metered||!id||linkedFormalPass)return json({show:false});
+      if(!metered||!id)return json({show:false});
       if(rollout.enabled!==1)return json({show:false,pending:true});
       const won=await db.prepare(`INSERT INTO trial_ink_notice_seen(pass_id,opened_at)
         SELECT id,? FROM trial_passes WHERE id=? AND expires_at>?
@@ -384,7 +381,7 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
       row=admitted?.results?.[0];
       reservedInk=r?.results?.[0]?.reserved??0;
     }else if(!paidOnly)row=await admission.first();
-    if(!row&&!linkedFormalPass&&metered&&paid?.provider_cap>0){
+    if(!row&&metered&&paid?.provider_cap>0){
       // Paid work never consumes the free pool. One unsettled paid action per pass.
       // Reserve the provider worst-case estimate and at most the remaining paid ink.
       const start=db.prepare(`INSERT INTO trial_calls(id,pass_id,cost,created_at)
@@ -478,4 +475,4 @@ export async function handleTrial({request,env,linkedFormalPass},upstream=(...ar
     return json({choices:result.choices,usage:u,model:MODEL},200,{'x-hqy-trial-ended':(personalBalance(measured)===0||measured.total>=TOTAL)?'1':'0'});
   } catch { return error('试玩目前不可用，请稍后再试，或使用自己的 API。',503); }
 }
-export const onRequest=ctx=>bridgeRequest(ctx,handleTrial);
+export const onRequest=ctx=>handleTrial(ctx);

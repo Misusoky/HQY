@@ -1,6 +1,6 @@
 /* Only included in the public edition. Trial credentials and balances are server-side. */
 const Trial=(()=>{
-  const root=new URL('./api/trial/',location.href);
+  const root=new URL('./api/trial/',location.href),scope=root.hostname==='hongqiangyin-preview.pages.dev';
   const noticeSeen='hqy_trial_ink_update_20261220';
   let showed=false,noticePending=false,lastDebit='';
   async function maybeShowNotice(){
@@ -45,9 +45,10 @@ const Trial=(()=>{
   const select=on=>{picked=!!on;try{if(on)localStorage.setItem(pref,'1');else localStorage.removeItem(pref)}catch{}};
   // A network failure must not silently switch an existing player to a paid personal key.
   function prefersInk(){try{return (preference??localStorage.getItem(preferenceKey))==='1'}catch{return preference==='1'}}
-  function active(){return prefersInk()||selected()}
+  function active(){return scope&&(prefersInk()||selected())}
   function configuredHere(s,lane){return typeof configuredApi==='function'?configuredApi(s,lane):s}
   function usesInk(s,lane){
+    if(!scope)return false;
     const route=configuredHere(s,lane);
     return ['@ink','@ink-hui','@ink-songyan'].includes(route.profileId)||(!route.profileId&&active());
   }
@@ -233,6 +234,7 @@ const Trial=(()=>{
     }finally{clearTimeout(timer)}
   }
   function refresh(force=false){
+    if(!scope)return Promise.resolve(null);
     if(!force){
       if(statusInFlight)return statusInFlight;
       if(snapshot?.available&&Date.now()-statusAt<3000){paint();return Promise.resolve(snapshot)}
@@ -253,6 +255,7 @@ const Trial=(()=>{
     return run;
   }
   async function enter(mode){
+    if(!scope)return mode==='continue'?Game.continueGame():Game.askNewGame();
     if(pending)return;
     pending=true;
     const buttons=['btnContinue','btnNewGame'].map(id=>document.getElementById(id)).filter(Boolean);
@@ -275,9 +278,9 @@ const Trial=(()=>{
   document.addEventListener('DOMContentLoaded',refresh);
   // Compatibility for a briefly stale cached home page: enter by its normal save choice.
   const start=()=>enter(typeof loadCurrent==='function'&&loadCurrent()?'continue':'new');
-  return {start,enter,active,usesInk,claim,refresh,settle,closeInkNotice,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
+  return {scope,start,enter,active,usesInk,claim,refresh,settle,enabled:id=>!!snapshot?.available&&(id==='hui'||!!snapshot.inkV2),closeInkNotice,routeType:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'songyan':'hui',routeModel:(s,lane)=>configuredHere(s,lane).profileId==='@ink-songyan'?'松烟墨':'徽墨',priorityPane,setPriority,prefersInk,notePersonalFallback,stop:()=>{if(!prefersInk())select(false);paint()},endpoint:()=>new URL('chat',root).href,
     surveyOpen,surveyClose,surveySubmit,surveyReady,redeemOpen,redeemClose,redeemClosed,redeemSubmit,createRecovery,recoverSubmit,
-    pane:()=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
+    pane:(routing='')=>{Promise.resolve().then(refresh);return `<div class="sec"><div class="sec-cap" style="position:relative">笔墨
     <button type="button" class="rule-info" style="position:absolute;right:0;top:0" aria-label="笔墨说明" aria-controls="trialInkInfo" aria-expanded="false" onclick="const p=document.getElementById('trialInkInfo');p.hidden=!p.hidden;this.setAttribute('aria-expanded',String(!p.hidden))">i</button></div>
     <p id="trialInkInfo" class="sheet-note" hidden>笔墨用来生成剧情和对白。每天北京时间零点，不足 1,000 就补到 1,000，已有更多照常保留。同一个试玩凭证只能提交一次问卷、领取一次奖励，用完也可以用自己的接口继续原档。</p>
     <div class="sheet-note" id="trialQuotaText" aria-live="polite">${copy()}</div>
@@ -317,10 +320,10 @@ const Trial=(()=>{
         </form>
       </div>
     </details>
-    ${typeof UI!=='undefined'&&UI.paneApiAssignments?UI.paneApiAssignments(true):''}
+    ${routing}
     <section id="trialSurveyBox" ${surveyReady()?'':'hidden'}>
       <button type="button" id="trialSurveyOpen" class="btn btn-line" aria-haspopup="dialog" aria-controls="trialSurveyDialog" onclick="Trial.surveyOpen()">填写问卷 · 送 1,000 笔墨</button>
     </section>
     <p id="trialSurveyDone" class="sheet-note" ${snapshot?.surveyAnswered?'':'hidden'}>问卷已提交，多谢。</p></div>`}};
 })();
-function hasStoryApi(){return (typeof Trial!=='undefined'&&Trial.active())||!!loadSettings().apiKey}
+function hasStoryApi(){const s=loadSettings();return Trial.usesInk(s,'story')||!!configuredApi(s,'story').apiKey}

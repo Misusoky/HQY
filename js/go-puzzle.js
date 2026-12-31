@@ -18,7 +18,7 @@ const GoPuzzle=(()=>{
   let previous=-1,played=0;
   function open(){
     const get=id=>document.getElementById(id);
-    const modal=get('goPuzzle'),board=get('goBoard'),status=get('goStatus'),skip=get('goSkip'),title=get('goTitle');
+    const modal=get('goPuzzle'),board=get('goBoard'),status=get('goStatus'),skip=get('goSkip'),cancel=get('goCancel'),title=get('goTitle');
     const abort=new AbortController(),before=document.activeElement;
     // 前三局只从单子题出题，之后所有题都可以出现。
     const pool=layouts.map((_,i)=>i).filter(i=>i!==previous&&(played>=3||i<3));
@@ -35,7 +35,7 @@ const GoPuzzle=(()=>{
         const placed=board.children[puzzle.answer];
         placed.classList.remove('go-hint');placed.classList.add('stone-black');
         puzzle.white.forEach(i=>board.children[i].classList.remove('stone-white'));
-        status.textContent='吃到了！';skip.disabled=true;
+        status.textContent='吃到了！';skip.disabled=cancel.disabled=true;
         timer=setTimeout(()=>resolve({solved:true}),matchMedia('(prefers-reduced-motion: reduce)').matches?0:280);
       }else resolve({solved:false});
     }
@@ -69,14 +69,16 @@ const GoPuzzle=(()=>{
     status.textContent=puzzle.hint?'亮点是白棋最后一口气。':'找找白棋旁边唯一没被堵住的空点。';
     if(puzzle.hint)lightHint();
     bind(skip,'click',()=>finish(false));
+    const leave=()=>{if(!done)close()};
+    bind(cancel,'click',leave);bind(window,'pagehide',leave);
     bind(modal,'keydown',e=>{
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish(false);return;}
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();leave();return;}
       if(e.key!=='Tab')return;
-      const targets=[...board.querySelectorAll('button:not(:disabled)'),skip].filter(b=>!b.disabled);
+      const targets=[...board.querySelectorAll('button:not(:disabled)'),cancel,skip].filter(b=>!b.disabled);
       const i=targets.indexOf(document.activeElement);
       e.preventDefault();targets[i<0?(e.shiftKey?targets.length-1:0):(i+targets.length+(e.shiftKey?-1:1))%targets.length].focus();
     });
-    skip.disabled=false;modal.inert=false;modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
+    skip.disabled=cancel.disabled=false;modal.inert=false;modal.setAttribute('aria-hidden','false');modal.classList.add('on');title.focus({preventScroll:true});
     return {result,close};
   }
   return {open,pick,move,neighbors,count:layouts.length};

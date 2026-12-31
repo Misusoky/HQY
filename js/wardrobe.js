@@ -90,15 +90,37 @@ const Wardrobe=(()=>{
   const catalog=Object.freeze(Object.entries(groups).flatMap(([part,entries])=>Object.entries(entries).map(([id,[name,color,style,fabric,description]])=>
     Object.freeze({id,part,name,color,style,fabric:fabric==='绢'?'素绢':fabric,description}))));
   const byId=new Map(catalog.map(item=>[item.id,item]));
+  // 限定染色沿用原裙裁片，独立于司衣坊配方。
+  const dyes={
+    jinXia:{source:'wardrobe-041',tint:'#a52836',award:'seal',name:'锦霞牡丹裙',color:'绛红'},
+    biShui:{source:'wardrobe-002',tint:'#4baf93',award:'queen',name:'碧水玉兰裙',color:'青瓷'}
+  };
+  for(const [id,dye] of Object.entries(dyes)){
+    byId.set(id,{...byId.get(dye.source),id,color:dye.color,name:dye.name,description:'你在绘卷中获得的限定裙装。'});
+  }
+  function unlocked(id){
+    return Object.hasOwn(dyes,id)&&typeof Achievements!=='undefined'&&Achievements.earned().some(([key])=>key===dyes[id].award);
+  }
   const starter=['haitang','brocade'];
   const sewingFee=20;
   const ordering=s=>Array.isArray(s?.wardrobeOrders)?s.wardrobeOrders:[];
   const noMatch='这样的衣服暂时还制不出来';
-  const already='小主已经制过这样的衣裳了，宫中不尚奢靡，小主还是另择样式吧';
+  const already='已有同款衣裳，请另选衣料或风格。';
+  // 限定染色只认当前浏览器。旧档穿着记录、持有列表和制衣订单均不能授予染色。
+  function layers(s){
+    const saved=s?.dressLayers||{};
+    const valid=(part,id,fallback)=>byId.get(id)?.part===part&&(!Object.hasOwn(dyes,id)||unlocked(id))?id:fallback;
+    return {top:valid('top',saved.top,starter[0]),skirt:valid('skirt',saved.skirt,starter[1]),full:valid('full',saved.full,null)};
+  }
+  function restore(s){
+    if(!s)return;
+    if(Object.hasOwn(dyes,s.dressLayers?.skirt)&&!unlocked(s.dressLayers.skirt))s.dressLayers.skirt=starter[1];
+    if(Array.isArray(s.wardrobeOwned))s.wardrobeOwned=s.wardrobeOwned.filter(id=>!Object.hasOwn(dyes,id));
+  }
   function owned(s){
     const worn=s?.dressLayers||{};
     return new Set([...starter,...(Array.isArray(s?.wardrobeOwned)?s.wardrobeOwned:[]),
-      ...Object.entries(worn).filter(([part,id])=>byId.get(id)?.part===part).map(([,id])=>id)].filter(id=>byId.has(id)));
+      ...Object.entries(worn).filter(([part,id])=>byId.get(id)?.part===part).map(([,id])=>id)].filter(id=>byId.has(id)&&!Object.hasOwn(dyes,id)));
   }
   const aliases={
     月白:/月白|银白|雪白|白色|白[绫绢绸缎锦罗纱布]|素白/,
@@ -174,12 +196,16 @@ const Wardrobe=(()=>{
     const known=owned(s),later=[],delivered=[];
     for(const order of orders){
       const garment=byId.get(order?.id);
-      if(!garment||!Number.isSafeInteger(order.due)||order.due<1||known.has(garment.id))continue;
+      if(!garment||Object.hasOwn(dyes,garment.id)||!Number.isSafeInteger(order.due)||order.due<1||known.has(garment.id))continue;
       if(order.due>(Number(s.turn)||0)){later.push(order);continue;}
       known.add(garment.id);delivered.push(garment);
     }
     if(later.length)s.wardrobeOrders=later;else delete s.wardrobeOrders;
     if(delivered.length)s.wardrobeOwned=[...known];
+    if(typeof Achievements!=='undefined'&&delivered.length)Achievements.record(s,'tailor',{
+      parts:new Set([...known].filter(id=>!starter.includes(id)).map(id=>byId.get(id)?.part)),
+      gala:delivered.some(g=>g.style==='礼服')
+    });
     return delivered;
   }
   // 人物档案的喜好词与衣橱标签分开写，仅在相近的颜色／风格上对应。
@@ -195,10 +221,8 @@ const Wardrobe=(()=>{
   const festivalStyles={yuandan:['礼服','端庄'],duanwu:['清雅','端庄'],qixi:['婉约','清雅'],
     zhongqiu:['礼服','端庄'],chuxi:['礼服','端庄']};
   function worn(s){
-    const dress=s?.dressLayers||{};
-    const from=(part,id)=>byId.get(id)?.part===part?byId.get(id):null;
-    const full=from('full',dress.full);
-    return full?[full]:[from('top',dress.top)||byId.get(starter[0]),from('skirt',dress.skirt)||byId.get(starter[1])];
+    const {full,top,skirt}=layers(s);
+    return (full?[full]:[top,skirt]).map(id=>byId.get(id));
   }
   function visitLook(s,tastes){
     const rows=worn(s);
@@ -248,7 +272,7 @@ const Wardrobe=(()=>{
     }).join('');
     return `<div class="wardrobe-tailor"><div class="sec"><div class="sec-cap">选衣料</div>${buttons||'<div class="sheet-note">行囊里还没有衣料，可从月份例领取。</div>'}</div>
       <div class="sec"><div class="sec-cap">选风格</div><div class="wardrobe-styles">${styles.map((s,i)=>`<button type="button" class="btn btn-line" onclick="Wardrobe.selectStyle(${i})" aria-pressed="${s===selectedStyle}">${s}</button>`).join('')}</div></div>
-      <p class="sheet-note">每件用一匹衣料、二十两银子。下旬旬首送到，届时见「本旬新鲜事」。</p>
+      <p class="sheet-note">每件耗衣料 1 匹、银两 20 两，下旬旬首送达。</p>
       ${ordering(state).length?'<p class="sheet-note">正在制衣：'+ordering(state).length+' 件</p>':''}
       <p class="wardrobe-notice" role="status">${esc(notice)}</p><button type="button" class="btn btn-primary" onclick="Wardrobe.sew()" ${viable&&selectedStyle?'':'disabled'}>制衣 · 20 两</button></div>`;
   }
@@ -265,9 +289,9 @@ const Wardrobe=(()=>{
   function sew(){
     if(source!==state||phase!=='FOCUS_SELECT'||!fabricItem||!selectedStyle)return;
     const result=settle(state,fabricItem,selectedStyle,persistCurrent);
-    notice=result.message||'已收下一匹衣料和二十两银子，下旬旬首送来。';
+    notice=result.message||'已接单（耗衣料 1 匹、20 两），下旬旬首送达。';
     if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
-  return {colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
+  return {layers,restore,dyes,unlocked,colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();
