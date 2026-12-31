@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const require=createRequire(import.meta.url);let chromium;try{({chromium}=require('playwright'))}catch{({chromium}=require('playwright-core'))}
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const host='https://chamber.invalid';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||
@@ -80,8 +80,12 @@ async function run(width,height,visit){
     await tap('#chatDraft .go');
   };
   const invite=async(action,label)=>{
-    await tap('#chatInterTrigger');
-    await tap('#chatInter button:text-is("'+label+'")');
+    if(action==='share'){
+      assert.equal(await $('#chatShare').isVisible(),true);
+      assert.equal(await $('#chatEnd').isVisible(),true);
+      assert.equal(await page.locator('#chatInter button:text-is("共寝")').count(),0);
+      await tap('#chatShare');
+    }else{await tap('#chatInterTrigger');await tap('#chatInter button:text-is("'+label+'")')}
     assert.match(await $('#actChip').innerText(),/问他/);
     await reply('朕也愿意。',{action,player:'request',emperor:'accept'});
     await send();
@@ -113,7 +117,9 @@ async function run(width,height,visit){
     assert.match(await $('#chatBody').innerText(),/那盘棋/);
     await tap('#chatInterTrigger');await guide('先问他的心意');
     await fits();await shot('menu');
-    assert.equal(await page.locator('#chatInter button').count(),6);
+    assert.equal(await page.locator('#chatInter button').count(),5);
+    assert.equal(await page.locator('#chatInter button:text-is("共寝")').count(),0);
+    assert.equal(await $('#chatShare').isVisible(),true);
     await tap('#chatInter button:text-is("亲吻")');await tap('#actChip');
     assert.equal(await check(()=>calls.length),1);
     await invite('hand','牵手');
@@ -132,6 +138,8 @@ async function run(width,height,visit){
     await $('#chatBody').getByText('那时朕也想说句对不起。',{exact:false}).first().waitFor();
     await invite('share','共寝');
     assert.match(await $('#nightAsk').innerText(),/有孕/);
+    assert.equal(await page.locator('#chatShare').count(),0);
+    assert.equal(await $('#chatEnd').isVisible(),true);
     await $('#chatInput').fill('等等。');
     await tap('.night-choice button:text-is("确认共寝")');
     assert.equal(await check(()=>state.bedchamber.log.length),0);

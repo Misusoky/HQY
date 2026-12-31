@@ -2071,6 +2071,17 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chatview #chatInterTrigger{margin-left:6px;border-image:linear-gradient(transparent 26%,var(--line-gold) 27% 73%,transparent 74%) 1;border-width:0 0 0 1px;padding-left:12px}
 .chatview #chatEnd{margin-left:auto;color:var(--ink-soft);font-size:14px}
 .chatview #chatEnd.confirming{color:var(--cinnabar)}
+.chatview .night-toolbar #chatShare{flex:0 1 auto;margin-left:auto;min-width:48px;min-height:44px;background:none;border:0;color:var(--emphasis);padding:0 5px;font-size:14px;white-space:nowrap}
+.chatview .night-toolbar #chatShare:disabled{opacity:.42}
+.chatview .night-toolbar #chatEnd{margin-left:0;flex:0 1 auto}
+.chatview .night-toolbar :is(#chatInterTrigger,#chatMiaoTrigger){min-width:62px;gap:3px;padding-inline:3px;font-size:15px}
+.chatview .night-toolbar #chatInterTrigger{margin-left:3px;padding-left:5px}
+@media(max-width:360px){
+  .chatview .night-toolbar :is(#chatInterTrigger,#chatMiaoTrigger)::before{display:none}
+  .chatview .night-toolbar :is(#chatInterTrigger,#chatMiaoTrigger){min-width:45px;font-size:14px}
+  .chatview .night-toolbar .night-stop{min-width:51px;flex:0 0 51px;font-size:12px;white-space:nowrap;padding-inline:2px}
+  .chatview .night-toolbar :is(#chatShare,#chatEnd){font-size:13px;min-width:0;padding-inline:3px}
+}
 .night-choice{padding-block:4px 6px;border-bottom:1px solid var(--line-gold)}
 .night-choice .sheet-note{margin:0 0 5px;font:15px/1.45 var(--serif);text-align:center;color:var(--ink)}
 .night-choice .chat-tool{border-radius:7px 2px;border-color:var(--line-gold);color:var(--emphasis)}
