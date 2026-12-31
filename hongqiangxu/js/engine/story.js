@@ -143,7 +143,11 @@ function basicEffect(fx,id,d){
 }
 commands.choose=i=>{
   const s=state,q=s.scene,d=Stories.get(q.story);
-  requireGame(d&&q.step==='pick'&&eligible(d,s,q.actor)&&shownOptions(q).some(r=>r.i===i));
+  // The entry conditions were checked by present() when this scene opened.
+  // A real greeting or attire bonus may legitimately change a relationship
+  // before the same scene reaches its choices. Preserve the committed scene;
+  // validate the current actor/turn and the option's own conditions and costs.
+  requireGame(d&&q.step==='pick'&&q.turn===s.turn&&matchesRole(s,q.actor,d.cast)&&shownOptions(q).some(r=>r.i===i));
   const [text,reply,fx={}]=entry(d.choices,i);
   const action=word(text,q.actor),lines=linesOf(reply,q.actor);
   const before=s.events[d.id];
