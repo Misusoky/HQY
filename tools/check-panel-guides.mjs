@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const {chromium}=createRequire(import.meta.url)('playwright');
+const require=createRequire(import.meta.url);let chromium;try{({chromium}=require('playwright'))}catch{({chromium}=require('playwright-core'))}
 const root=fileURLToPath(new URL('../',import.meta.url));
 const host='https://dev.hongqiangyin-preview.pages.dev';
 const browser=await chromium.launch({
@@ -135,9 +135,18 @@ async function run(save){
     assert.ok(!(await keys()).includes('hqy.guide.状态/孕事'));
     await tap('#hsAllowance');await tap('#actModal button');
     assert.equal(await energy(),100);
+    if(save)await page.evaluate(()=>localStorage.setItem('hqy.guide.mapview','1'));
     await tap('#hsOut');
-    await tour('02-map',3);
-    await tap('.guide-prev');await tap('.guide-prev');await tap('#mapview button:has-text("六宫")');
+    const mapLabels=['六宫','御花园','藏书阁','养心殿','墨妙斋','太医院','内务府','马球场','曲水亭','出宫'];
+    const mapEnergy=await energy();
+    for(const [i,label] of mapLabels.entries()){
+      await check('02-map-'+(i+1),new RegExp(label));
+      if(i<mapLabels.length-1)await tap('.guide-advance');
+    }
+    assert.equal(await energy(),mapEnergy);
+    assert.ok((await keys()).includes('hqy.guide.mapview.v2'));
+    for(let i=1;i<mapLabels.length;i++)await tap('.guide-prev');
+    await tap('#mapview button:has-text("六宫")');
     await check('03-palace',/宫|殿|阁|轩/);
     await page.evaluate(()=>saveSettings({...loadSettings(),apiKey:'local',baseUrl:'https://model.invalid/v1',model:'local',stream:false,bgm:false}));
     // 此处检验的是跨宫登门。开局名册重排后第一座可访宫殿也可能是本宫。

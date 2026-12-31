@@ -47,6 +47,16 @@ test('检查实际路由、直达入口、场景、原生窗口和弹窗',()=>{
   const windows=html.match(/<(?:dialog|div)\b[^>]*>/g).filter(t=>/^<dialog|class="(?:restmodal|mapview|chatview|placeview|sheet )/.test(t));
   check({...pages,...except,placeview:'场景按地点登记',sheet:'按实际路由登记'},windows.map(t=>t.match(/id="([^"]+)"/)?.[1]).filter(Boolean));
 });
+test('宫城图与京城图每个真实地点均有唯一引导，遗漏或新增未登记入口即失败',()=>{
+  for(const id of ['mapview','cityview']){
+    // 京城图开头含独立背景元素，使用下一场景之前的区间提取按钮。
+    const body=html.split('id="'+id+'"')[1].split(id==='mapview'?'id="cityview"':'id="placeview"')[0];
+    const labels=ids(body,/<button[^>]*onclick="Game\.(?:mapGo|cityGo)\([^)]*\)"[^>]*><i><\/i><span>([^<]+)<\/span><\/button>/g);
+    assert.equal(labels.length,id==='mapview'?10:7);
+    const steps=pages[id];assert.equal(steps.length,labels.length);
+    assert.deepEqual(Array.from(steps,s=>s.target.slice(1)).sort(),labels.sort());
+  }
+});
 test('子面板独立覆盖，新增标签未登记时失败',()=>{
   const section=name=>ui.split('  '+name+'(')[1].split('\n  },')[0];
   for(const [key,method] of [['状态','sheetStatus'],['设置','sheetSettings']])check(tabs[key],ids(section(method),/\{k:'([^']+)'/g));
