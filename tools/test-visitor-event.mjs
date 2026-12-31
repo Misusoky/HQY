@@ -12,6 +12,8 @@ function fixture(){
     RoomPan:{sync(id){pan++;assert.equal(id,state.decor.current)},main(){flatten++}},
     UI:{markHtml:x=>x},sceneSpeaker:(p,s)=>s.who||'宫中来人',isPlaceholderWho:()=>false,filterText:x=>x,trimNpcSpeech:x=>x,
     courtTopicForScene:()=>null,esc:x=>x});
+  const rules=readFileSync('js/rules.js','utf8');
+  vm.runInContext(rules.slice(rules.indexOf('function timelineTextKey('),rules.indexOf('function sceneStock(')),c);
   const bg=src.slice(src.indexOf('  applySceneBg('),src.indexOf('  setChatBg('));
   const incident=src.slice(src.indexOf('  showIncident('),src.indexOf('  incidentGo('));
   vm.runInContext(`const Game={${bg}${incident}

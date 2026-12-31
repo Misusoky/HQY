@@ -101,7 +101,13 @@ async function run(width,height){
     }),[url,384,384]);
   };
   const end=async()=>{
+    const meeting=await page.evaluate(()=>!!sceneCtx?.romance?.session);
     await tap('#chatEnd');await tap('#chatEnd');
+    if(meeting){
+      assert.match(await $('#chatBody').innerText(),/当前关系：/);
+      assert.equal(await page.evaluate(()=>$('#chatOpts').innerHTML===Game.dialogueContinue()),true);
+      await tap('#chatOpts .btn-primary');
+    }
     assert.equal(await $('#chatview').isVisible()&&await page.evaluate(()=>$('#chatview').classList.contains('on')),false);
     await dismiss();
   };
@@ -169,6 +175,7 @@ async function run(width,height){
   };
   const setup=async()=>{
     await page.goto(host);
+    await tap('#updateNotice.on button');
     await page.evaluate(()=>{
       saveSettings({...loadSettings(),apiKey:'offline',baseUrl:'https://model.invalid/v1',model:'offline',stream:false,bgm:false});
       const player={name:'许安',adult:true,silver:60,rank:'答应',family:'官员',attributes:{体质:60,忌惮:10}};

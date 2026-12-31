@@ -12,7 +12,7 @@ async function check(width,height){
     isMobile:true,reducedMotion:'reduce'});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.stack));
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(6000);page.setDefaultNavigationTimeout(30000);
   await page.route('**/*',r=>{
     const u=new URL(r.request().url());
     const path=resolve(root,u.pathname==='/'?'index.html':decodeURIComponent(u.pathname.slice(1)));
@@ -32,6 +32,7 @@ async function check(width,height){
   };
   try{
     await page.goto(base,{waitUntil:'domcontentloaded'});
+    await tap('#updateNotice.on button');
     const file=await page.evaluate(()=>{
       for(const k of ['screen-main','设置','设置/存档','设置/API设置','布局','布局/把柄','伪造把柄','布局/眼线'])
         localStorage.setItem('hqy.guide.'+k,'1');

@@ -8694,7 +8694,7 @@ function supplyCasePenalty(sc,now){
 }
 const SUPPLY_HEARING_ROUTES=Object.freeze({
   clear:{
-    goal:'提交副册，洗清冒领嫌疑', standard:'指出两册的押记为何对不上，并明确请撤掉自己名下的冒领指控。无需指认幕后授意者。',
+    goal:'提交副册，洗清冒领嫌疑', standard:'以副册说明领用簿多记或押记不符，并求洗清自己的冒领嫌疑。请求核销自己名下不实记录、按实领更正或据此解除暂扣都表达了自辩，无须另说撤告、指认他人或取得告发方同意。',
     question:'副册已经在案上。请说清这两处押记有什么不同，你要内务府作何处置？',
     options:['领用簿上的押记与库房副册不同。请先对验两册，查清实领人，再撤掉我名下这笔冒领。','先不指认任何人，请把库房副册当面翻到这一笔，我愿就着两册解释。']
   },
@@ -8704,7 +8704,7 @@ const SUPPLY_HEARING_ROUTES=Object.freeze({
     options:['请先保全经手人的签字，不必四处传他的名字。对方若肯交还凭据并当面撤告，我不把此事张扬出去。','我先问清对方肯让到哪一步。若只口头说不追究，领用簿上还是我的名字，这事就不能算了。']
   },
   expose:{
-    goal:'当众出示证据，查实授意者', standard:'用副册证明冒领不实，用经手人签证说明经手环节，用传令存根把授意者和冒领联系起来；请按可核实的证据处分。无证据的指控、空泛应付或离题不能成功。',
+    goal:'当众出示证据，查实授意者', standard:'用副册指出冒领不实，经手人核册签字即说明经手，传令存根与签证相合即能指认案卷中的授意者。玩家须把三证与本案授意联系起来并请求追究，不能只报证物名称。无需再证明怎么领走、另找经手人或取得告发方同意。',
     question:'两册和签证已经过手，传令存根也在案上。哪一件能证明冒领不是你做的，哪一件又能证明是谁授意？',
     options:['请先对验领用簿与副册，证实绸缎不曾由我领走；再把经手人的签证与传令存根逐一对上签押，按案追究授意者。','不要让经手人先认错了事。请把签证和传令存根摆在一处，当众问清他奉谁的令、在哪一步改了领用簿。']
   }
@@ -8744,8 +8744,9 @@ function supplyHearingView(s,ctx){
   const proof=['已核副册：库房副册的押记与领用簿对不上',c.witness?'经手人核过副册，已签字作证':'',
     c.order?'传令存根：签押与证词相合，指向'+npcLifeName(sc.who,s)+'授意':''].filter(Boolean).join('；');
   return {场景:'份例案对证',主持人:host,听者职责:'主持对证、核验凭据并听取你的请求',
-    告发方:'提出冒领指控的一方，只有该方能答应撤告。主持人不能代为承诺。',
-    证人:c.witness?'经手人已签字，只证实核过的经手环节。':'未得经手人的签证，不能引用其口供。',
+    判准:route.standard,必需凭据:supplyHearingEvidence(h.action),
+    告发方:h.action==='peace'?'提出冒领指控的一方，只有该方能答应撤告。主持人不能代为承诺。':'本路线不以撤告为条件，告发方无权否决核验。',
+    证人:c.witness?'经手人核对副册后已签字作证。这就是本案的经手凭据。':'未得经手人的签证，不能引用其口供。',
     路线:({clear:'自辩',peace:'私下对质',expose:'当众举证'})[h.action],所求:route.goal,已核凭据:proof,
     证据范围:c.order?'存根已验，须把授意与冒领相联。':'授意者尚待核实，猜测和待验材料不能作凭据。'};
 }
@@ -8759,6 +8760,34 @@ function supplyHearingPlayerLines(lines){
 }
 function supplyHearingEvidence(action){
   return action==='clear'?['ledger']:action==='peace'?['ledger','witness']:action==='expose'?['ledger','witness','order']:[];
+}
+// 只让模型辨认原话的用途。缺项必须落在本路线的封闭清单内，不能凭自由理由锁旬。
+function supplyStatementVerdict(value,lines,h){
+  const required=supplyHearingEvidence(h.action);
+  if(!value||value.caseId!==h.id||value.action!==h.action||sceneUnverified(value)||
+    !lines.length||!required.length||!Array.isArray(value.findings))return null;
+  const expected=[...required,'request'],seen=new Set(),evidence=[];
+  const gaps={ledger:'尚未用副册说明领用簿的出入。',witness:'尚未说明经手人的签证能证明什么。',
+    order:'尚未把存根与本案授意者联系起来。',
+    request:{clear:'尚未提出为自己澄清冒领一事的请求。',peace:'尚未提出可以落实的撤告条件。',expose:'尚未提出追究授意者的请求。'}[h.action]};
+  let gap='';
+  for(const row of value.findings){
+    if(!expected.includes(row?.kind)||seen.has(row.kind)||sceneUnverified(row))return null;
+    seen.add(row.kind);
+    if(row.status==='missing'){
+      if(row.line||row.quote)return null;
+      gap||=gaps[row.kind];continue;
+    }
+    const i=dialogueIndex(row.line);
+    if(!lines[i]||row.line!=='L'+(i+1)||typeof row.quote!=='string'||!row.quote.trim()||!lines[i].includes(row.quote))return null;
+    if(row.status==='withdrawn'){
+      gap='你后来收回了陈述或请求，本次没有结案。';
+    }else if(row.status==='applied'){
+      if(row.kind!=='request')evidence.push({kind:row.kind,line:row.line,applied:true});
+    }else return null;
+  }
+  if(seen.size!==expected.length)return null;
+  return {caseId:h.id,action:h.action,stage:gap?'failed':'done',success:!gap,effective:true,reason:gap||'陈述与已核凭据相符。',evidence};
 }
 function supplyHearingVerdict(value,lines,h){
   if(!h||!value||sceneUnverified(value)||value.caseId!==h.id||value.action!==h.action||typeof value.reason!=='string'||
@@ -14303,6 +14332,58 @@ function sanitizeEmperorMemory(m){ // 共同经历条目归一（xun 缺省由�
   return {xun:String(m.xun||'').slice(0,24),text,type:EMPEROR_MEM_TYPES.includes(m.type)?m.type:'共历',open:m.open===true||m.open===1||m.open==='true'};
 }
 function timelineTextKey(text){return String(text||'').normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')}
+// 日期来自同一份旬历。模型可补本旬的时辰，不能另换月份、年号或旬次。
+function sceneWhen(t,when){
+  const raw=String(when||'').trim();
+  if(!t?.month||!t.era||!t.year||!/(?:月|[上中下]旬|年|次日|翌日|明日)/.test(raw))return raw;
+  const time=raw.match(/(?:清晨|早晨|上午|午后|下午|傍晚|黄昏|夜深|深夜|夜间|正午|晨|夜|[子丑寅卯辰巳午未申酉戌亥]时)$/)?.[0];
+  return fmtTime(t)+(time?'·'+time:'');
+}
+// 只移除完整复现的长段。保留短应声、不同人物的答话及另外发生的动作。
+function sceneWithoutEcho(text,segments){
+  let out=String(text||'');
+  for(const segment of segments){
+    const exact=String(segment||'').trim();
+    if(timelineTextKey(exact).length<8)continue;
+    for(const [l,r] of [['“','”'],['「','」'],['"','"'],['（','）'],['','']]){
+      const block=l+exact+r;
+      if(out.trim()===block)return '';
+      if(l||/[。！？!?]$/.test(exact))out=out.replaceAll(block,(match,index,source)=>{
+        // 不在另一句或另一人的引文中间挖掉原文，避免截断说话人的引导语。
+        const prior=source.slice(0,index).trimEnd();
+        return !prior||/[。！？!?」”）]$/.test(prior)?'':match;
+      });
+    }
+  }
+  return out.trim();
+}
+function sceneClosingText(text,lines,speaker){
+  const spoken=(lines||[]).filter(l=>l.who==='npc'&&!l.rumor&&!l.closing&&(!speaker||sameNpcName(l.name,speaker)))
+    .flatMap(l=>[l.text,l.text.replace(/（[^（）]*）/g,''),...(l.evidence||[]).filter(x=>x.type==='say').map(x=>x.text)]);
+  return sceneWithoutEcho(text,spoken);
+}
+// 仅供本宫宫人清点具名物件。按行囊原名合并多叠，不把待采买、已送出或旧约算在手里。
+function sceneStock(s,who,words){
+  if(typeof words!=='string'||!words||!servingHere(who,s)||!Array.isArray(s.inventory))return;
+  const stock=new Map();
+  for(const it of s.inventory){
+    if(it?.name&&words.includes(it.name)&&Number.isSafeInteger(+it.count)&&+it.count>0)
+      stock.set(it.name,(stock.get(it.name)||0)+Number(it.count));
+  }
+  const catalog=new Set([...Object.keys(KITCHEN_MATERIALS),...Object.keys(CRAFT_MATERIALS),...stock.keys()]);
+  const named=[...catalog].filter(n=>words.includes(n));
+  // 只对独立的逐项盘点给出本地回执。托办、假设、报价、复合要求仍走原对话与核收。
+  const clauses=words.trim().split(/[？?。，,！!\s]+/u).filter(Boolean);
+  if(clauses[0]===who)clauses.shift();
+  const q=clauses.shift()?.match(/^(?:请问|你看看|你瞧瞧|帮我看看|查一下|清点一下)?(?:咱们|我这儿|手头|手上|行囊里|库里)?(?:现在|如今|眼下)?(?:现有|还有|剩下|的)?([\p{Script=Han}、]{2,40}?)(?:各|分别)?(?:还剩|尚有|还有|现有|有|余下|剩)(?:多少|几份|几件|几样)$/u);
+  const names=q?[...new Set(catalog.has(q[1])?[q[1]]:q[1].split(/、|和|与|以及/))]:[];
+  const onlyCount=clauses.every(t=>/^(?:(?:没有的|没有就|若没有|无则)?请?(?:照实|如实)(?:回话|回禀|说)?(?:便是|即可)?|也?(?:不必|不用|不要|别)(?:去买|买|托人|采买))$/.test(t));
+  const direct=onlyCount&&names.some(n=>catalog.has(n))&&names.every(n=>catalog.has(n)||
+    /^[\p{Script=Han}]{2,5}$/u.test(n)&&!named.some(existing=>n.includes(existing))&&!['银子','银两','份例','积分','精力','笔墨'].includes(n));
+  if(!named.length&&!direct)return;
+  const counts=Object.fromEntries((direct?names:named).map(n=>[n,stock.get(n)||0]));
+  return {counts,direct:!!direct};
+}
 function sceneCalendarDate(text){
   const parts=String(text||'').match(/(?:([元一二三四五六七八九十\d]+)年\s*)?([正冬腊一二三四五六七八九十\d]{1,2})月\s*(上旬|下旬|初[一二三四五六七八九十]|[一二三四五六七八九十廿卅]{1,3}|\d{1,2})?/);
   if(!parts)return {};

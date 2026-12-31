@@ -45,6 +45,10 @@ async function check({page,width,height,inside,tap}){
             audit.verdicts.push(input);
             return JSON.stringify({narrative:'',supplyVerdict:{caseId:input.案号,action:'peace',stage:'done',success:true,effective:true,
               reason:'已说明两册的押记和经手一节，并提出保全签证、交还凭据的条件。',
+              findings:['ledger','witness','request'].map(kind=>{
+                const line=kind==='ledger'?'L1':'L2';
+                return {kind,status:'applied',line,quote:input.整场对证.find(r=>r.line===line).text};
+              }),
               evidence:[{kind:'ledger',line:'L1',applied:true},{kind:'witness',line:'L2',applied:true}]},
               statePatch:{palaceOffice:{name:'冒领'}}});
           }

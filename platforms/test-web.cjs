@@ -16,11 +16,11 @@ page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',route=>{c
  if(f.startsWith(root+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile())return route.fulfill({path:f});
  missing.push(u.pathname);return route.abort();
 });
-await page.goto(origin);await page.locator('#screen-start button:text-is("开新档")').waitFor();
+await page.goto(origin);await page.locator('#updateNotice.on button').tap();await page.locator('#screen-start button:text-is("开新档")').waitFor();
 await page.waitForFunction(()=>typeof Trial==='object'&&typeof Game==='object');
 assert.equal(await page.evaluate(()=>Trial.scope),true);
 assert.equal(await page.evaluate(()=>DevNumbers.supported?.()??location.hostname==='dev.hongqiangyin-preview.pages.dev'),false);
-assert.deepEqual(await page.evaluate(()=>BGM_TRACKS.map(t=>t.id)),[2,4,6]);
+assert.deepEqual(await page.evaluate(()=>BGM_TRACKS.map(t=>[t.id,t.name])),[[2,'一'],[4,'二'],[6,'三']]);
 await page.locator('#screen-start button:text-is("开新档")').tap();await page.locator('#screen-create.active').waitFor();
 assert.equal(requests.filter(x=>x.name==='start').length,1);assert.equal(await page.evaluate(()=>Trial.usesInk(loadSettings(),'story')),true);
 await page.waitForFunction(()=>Trial.enabled('hui'));

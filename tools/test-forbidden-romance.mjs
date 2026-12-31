@@ -1573,3 +1573,25 @@ test('宗亲档案用与皇帝一致的四栏、折叠键与逐旬记录，保�
   run('UI.npcDetailOpen.set(id+"|activity",true)');
   assert.match(run('UI.sheetNpcDetail(id)'),/data-section="activity"[^>]*open/);
 });
+
+test('王爷侍卫收尾采用共通结算与继续按钮，已入账往来不重复结算',()=>{
+  const {run,get}=game();
+  run(`const se=open(),id=se.id;
+    conversation(se,"talk",{},"只是来走走。");
+    sceneCtx={romance:{owner:state,turn:state.turn,epoch:runEpoch,session:se},who:id,lines:[]};
+    phase='EVENT_CHOICE';const before=JSON.stringify(state),bubbles=[];
+    Game.bubble=(who,name,text)=>bubbles.push({who,text});Game.scrollChatEnd=()=>{};
+    syncActionState=()=>{};saveActionProgress=()=>true;Game.showCourtEnding=()=>false;
+    Game.leavePlace=()=>{};Game.backHome=()=>{};UI.goHome=()=>{};UI.syncGlobalBar=()=>{};
+    Game.sceneEnd();`);
+  assert.equal(run('bubbles.length'),1);
+  assert.equal(run('bubbles[0].who'),'sys');
+  assert.match(run('bubbles[0].text'),/本次对话已记入宫谱.*当前关系：初识/);
+  assert.equal(get('#chatOpts').innerHTML,run('Game.dialogueContinue()'));
+  assert.equal(run('JSON.stringify(state)'),run('before'));
+  run('RomanceTalk.render()');
+  assert.equal(get('#chatOpts').innerHTML,run('Game.dialogueContinue()'));
+  run('Game.sceneDone()');
+  assert.equal(run('sceneCtx'),null);assert.equal(run('phase'),'FOCUS_SELECT');
+  assert.equal(run('JSON.stringify(state)'),run('before'));
+});

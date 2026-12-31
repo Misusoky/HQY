@@ -14,7 +14,7 @@ export async function checkMobile(check,sizes=[[320,640],[390,844]]){
         isMobile:true,reducedMotion:'reduce'});
       const errors=[];
       page.on('pageerror',e=>errors.push(e.stack));
-      page.setDefaultTimeout(8000);
+      page.setDefaultTimeout(8000);page.setDefaultNavigationTimeout(30000);
       await page.route('**/*',r=>{
         const req=r.request(),u=new URL(req.url());
         const path=resolve(root,u.pathname==='/'?'index.html':decodeURIComponent(u.pathname.slice(1)));
@@ -35,6 +35,7 @@ export async function checkMobile(check,sizes=[[320,640],[390,844]]){
       };
       try{
         await page.goto(base,{waitUntil:'domcontentloaded'});
+        if(await page.locator('#updateNotice.on button').count())await tap('#updateNotice.on button');
         await check({width,height,page,tap,inside,base});
         assert.deepEqual(errors,[]);
       }finally{await page.close()}

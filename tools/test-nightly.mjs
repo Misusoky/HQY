@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const env=vm.createContext({console,window:{addEventListener(){}},document:{documentElement:{dataset:{}},addEventListener(){}},
+  location:{search:''},navigator:{},localStorage:{getItem(){}},setTimeout(){},clearTimeout(){}});
+for(const f of ['content','rules','storage','model','game'])vm.runInContext(readFileSync('js/'+f+'.js','utf8'),env);
+const run=s=>vm.runInContext(s,env);
+const plea=['领用簿多记了我没领的绸缎，副册押记与原簿不合。请核销错账并解除暂扣。','经手人核过副册并签字，存根签押与证词相符，指明皇后授意。请查办。'];
+const verdict=(action,lines,findings,extra={})=>{
+  const v={caseId:'A',action,findings,...extra};
+  const h={id:'A',action};
+  const report=env.supplyStatementVerdict(v,lines,h);
+  return env.supplyHearingVerdict(report,lines,h);
+};
+const use=(kind,i=0)=>({kind,line:'L'+(i+1),quote:plea[i],status:'applied'});
+const clear=[use('ledger'),use('request')];
+const exposed=[use('ledger'),use('witness',1),use('order',1),use('request',1)];
+test('按本卷路线从主控实录核验，核销错账可自辩，三证分轮指认可以追究',()=>{
+  assert.equal(verdict('clear',plea.slice(0,1),clear).success,true);
+  assert.equal(verdict('expose',plea,exposed).success,true);
+  assert.equal(verdict('peace',plea,exposed),null);
+  assert.equal(verdict('expose',plea,clear),null);
+  assert.equal(verdict('clear',plea,clear,{caseId:'B'}),null);
+  assert.equal(verdict('expose',plea,exposed,{rumor:true}),null);
+  assert.equal(verdict('clear',[],clear),null);
+});
+test('无效判词不能锁旬，缺项或明确撤回不能结案，旧引用不得替代原话',()=>{
+  for(const row of [{kind:'fourth',status:'missing'},{kind:'consent',status:'missing'},use('ledger'),
+    {...use('request'),quote:'未曾说过'}, {...use('request'),line:'L2'}, {...use('request'),verified:false}]){
+    assert.equal(verdict('clear',plea,[clear[0],row]),null);
+  }
+  assert.equal(verdict('clear',plea,undefined,{stage:'failed',success:false,reason:'尚需告发方同意'}),null);
+  assert.equal(verdict('expose',plea,[...exposed.slice(0,3),{kind:'request',status:'missing'}]).success,false);
+  const withdrawal='我改了主意，不再追究。';
+  assert.equal(verdict('expose',[...plea,withdrawal],[...exposed.slice(0,3),
+    {kind:'request',status:'withdrawn',line:'L3',quote:withdrawal}]).success,false);
+});
+test('清点合并同名库存，不把待办当存货，不给旁人看私账，不把吩咐或假设截成报数',()=>{
+  const s={servantIds:['采薇'],npcs:{采薇:{servant:{role:'maid'}},宋良妃:{}},inventory:[{name:'鸡脯',count:1},{name:'鸡脯',count:3}],
+    pending:[{t:'红参炖鸡汤'}]};
+  const ask='现有鸡脯和红参各有多少？没有的照实回禀，不必买，也不必托人';
+  const copy=JSON.stringify(s);
+  assert.deepEqual({...env.sceneStock(s,'采薇',ask).counts},{鸡脯:4,红参:0});
+  assert.equal(env.sceneStock(s,'宋良妃',ask),undefined);
+  for(const words of ['鸡脯有多少？买一份回来。','若鸡脯有两块就开火。','拿鸡脯去炖汤。'])
+    assert.equal(env.sceneStock(s,'采薇',words).direct,false);
+  assert.equal(JSON.stringify(s),copy);
+});
+test('时辰可保留，开场不改旬次；收场保留新进展和另一人的原话',()=>{
+  assert.equal(env.sceneWhen({era:'熙宁',year:6,month:11,xun:'下旬'},'十一月上旬·上午'),'熙宁六年·冬月下旬·上午');
+  const text='园子里的梅花正好，你要同我去看看吗？';
+  const lines=[{who:'npc',name:'宋良妃',text}];
+  assert.equal(env.sceneClosingText('“'+text+'”她送你出门。',lines,'宋良妃'),'她送你出门。');
+  assert.equal(env.sceneClosingText(text,lines,'沈嫔'),text);
+  assert.equal(env.sceneWithoutEcho('她放下手里的书，起身让座。你走了进去。',['她放下手里的书，起身让座。']),'你走了进去。');
+  assert.equal(env.sceneWithoutEcho('可是急事？',['可是急事？']),'可是急事？');
+});
+test('小红书无摘要调用，超限未发、取消可恢复，未知协议不裁剪，最终输出最多2048',async()=>{
+  const calls=[];
+  env.window.xhs={AI:{createModel:()=>({generateText:async spec=>{calls.push(spec);return {choices:[{finish_reason:'stop',message:{content:'{}'}}]}}})}};
+  run(readFileSync('platforms/xhs/adapter/xhs-runtime.js','utf8'));
+  const runtime=env.XhsRuntime;
+  const input=content=>[{role:'system',content},{role:'user',content:'{"要点":"请核验L1"}'}];
+  const protectedText='\n事实：鸡脯1、红参0，证据L1。协议 {"id":"A"}';
+  const msgs=input(run("buildStaticSystem('event')")+protectedText+'案'.repeat(4600));
+  const copy=JSON.stringify(msgs);
+  await assert.rejects(runtime.fit(msgs,{aborted:true}),{name:'AbortError'});
+  await assert.rejects(runtime.request({messages:input('事实'.repeat(6500))}),/尚未发送/);
+  assert.equal(calls.length,0);
+  await runtime.request({messages:msgs,max_tokens:4096});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].max_output_tokens,2048);
+  const out=calls[0].messages;
+  assert.ok(out[0].content.includes(protectedText+'案'.repeat(4600)));
+  assert.ok(out[0].content.includes(run('TURN_CORE')));
+  assert.match(out[0].content,/"scene".*"parts"/);
+  assert.ok(out[1].content.startsWith(msgs[1].content));
+  assert.ok(out.reduce((n,m)=>n+m.content.length,0)<=12000);
+  assert.equal(JSON.stringify(msgs),copy);
+  await runtime.request({messages:input('普通短请求')});
+  assert.equal(calls.length,2);
+});

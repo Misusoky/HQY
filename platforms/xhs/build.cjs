@@ -31,6 +31,11 @@ try{
    else{for(const e of entry.edits){const i=data.indexOf(e.old);if(i<0||data.indexOf(e.old,i+1)>=0)throw Error('Adapter conflict or ambiguity: '+n+'; update the adaptation against the current source.');data=data.slice(0,i)+e.replacement+data.slice(i+e.old.length)}}
    fs.writeFileSync(file,data);
  }
+ // Keep the existing track IDs for saved preferences; label the retained tracks consecutively.
+ const musicFile=path.join(built,'js/storage.js');let music=read(musicFile);
+ const tracks=music.match(/const BGM_TRACKS=\[[^\]]*\];/);
+ if(!tracks||!/^const BGM_TRACKS=\[\{id:2,name:'二',src:[^}]+\},\{id:4,name:'四',src:[^}]+\},\{id:6,name:'六',src:[^}]+\}\];$/.test(tracks[0]))throw Error('Unexpected miniTool BGM mapping');
+ music=music.replace(tracks[0],tracks[0].replace(/name:'[^']*'/g,(()=>{let i=0;return()=>"name:'"+['一','二','三'][i++]+"'"})()));fs.writeFileSync(musicFile,music);
  // Only actual, trusted click handlers may invoke media APIs; ordinary dispatch never does.
  const bindFile=path.join(built,'xhs-bind.js');let bind=read(bindFile),edits=[];
  traverse(parser.parse(bind,{sourceType:'script'}),{ArrayExpression(p){const n=p.node;if(n.elements.length===2&&n.elements[0]?.type==='NewExpression'&&n.elements[1]?.type==='FunctionExpression'&&/LifeCard\.(?:save|share)\(\)/.test(bind.slice(n.start,n.end))){let a=n.start,b=n.end;while(/\s/.test(bind[b]||''))b++;if(bind[b]===',')b++;else{while(/\s/.test(bind[a-1]||''))a--;if(bind[a-1]===',')a--}edits.push([a,b])}}});

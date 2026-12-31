@@ -33,7 +33,7 @@ else{
  fileEdit('js/storage.js',s=>{
    const list=s.match(/const BGM_TRACKS=\[[\s\S]*?\];/);
    if(!list)throw Error('Missing BGM track list');
-   const keep=list[0].match(/\{[^}]+\}/g).filter(t=>/id:\s*[246]\s*,/.test(t));
+   const keep=list[0].match(/\{[^}]+\}/g).filter(t=>/id:\s*[246]\s*,/.test(t)).map((t,i)=>t.replace(/name:'[^']*'/,"name:'"+['一','二','三'][i]+"'"));
    if(keep.length!==3)throw Error('Unexpected BGM selection');
    return swap(s,list[0],'const BGM_TRACKS=['+keep.join(',')+'];').replace('bgmTrack:1,','bgmTrack:2,').replace('playing=false,track=1,','playing=false,track=2,').replace('id=Number(id)||1;','id=Number(id)||2;').replace('s.bgmTrack||1,false','s.bgmTrack||2,false');
  });
