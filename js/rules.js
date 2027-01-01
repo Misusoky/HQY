@@ -10955,16 +10955,15 @@ function dialogueRoleRules(roles){
 }
 function dialogueFactPrompt(s,ctx,review=false){
   const who=canonicalSceneWho(ctx?.wantWho||ctx?.who);
-  const recent=(s.dialogueReceipts||[]).filter(r=>who&&dialogueWitnesses(r).has(who)).slice(-6);
+  const recent=(s.dialogueReceipts||[]).filter(r=>who&&dialogueWitnesses(r).has(who));
   const held=(s.pending||[]).filter(r=>r.proxyGift?.amount&&[r.proxyGift.carrier,r.proxyGift.payer].includes(who)).map(r=>({deliveryId:r.id,...r.proxyGift}));
   const offers=(ctx?.incoming||[]).filter(g=>g.npc===who).map(({npc,target,item,stage,handed})=>({npc,target,item,stage,handed:!!handed}));
   const roles=who&&dialogueRoleOptions(s,ctx,who);
   return '\n【对白事实】'+(review?'核对已演全场，不补演。':'只报本轮新进展。')+DIALOGUE_DECISION_RULES+
-    DIALOGUE_FACT_SCHEMA+'已生效加 effective:true。'+(review?'line 引本人行，basis 引玩家授权行。':'用 source:say/act/player、quote:本人完整原句或动作，basisQuote 引玩家实际授权。')+
+    'dialogueFacts 填 kind、npc、target、stage、生效加 effective:true，同一授权分项写原序 part。'+(review?'line 引本人行，basis 引玩家授权行。':'用 source:say/act/player、quote:本人完整原句或动作，basisQuote 引玩家实际授权。')+
     (!review&&(servingHere(who,s)||palaceStaffInfo(s,who))?'宫人受合礼赏赐本属常情，通常欣然领受、谢赏。按实际身份、差事、性情和处境判断，禁令、仇怨或违规请托可能使人拒绝。收礼与应承差事分开演。':'')+
-    '实物交接填 itemTransfers，sender 交出人、recipient 接手人、item 原物名、count 件数、gift 是否赠礼。status 用 offered 提议、handed 递出待答、accepted 收妥、refused 拒收、withdrawn 撤回。展示、借看不转手，不代对方表态。NPC 无独立实物账时只能赠一件寻常物；食物或常用绣料可从下列登记原名选，有实存则按实存原名与数量。未确定入账不能说已经收好。寻常吃食：'+Object.keys(FOOD_TASTE_PRESET).join('、')+'；常用绣料：'+Object.entries(CRAFT_MATERIALS).filter(([,m])=>m.kind==='绣'&&m.tier===1).map(([name])=>name).join('、')+'。'+
-    '银钱不作实物、礼约或普通待办。玩家用 player，现银'+dialogueSilverBalance(s,'player')+'两为私账。主控出银逐笔填 payments，amount 按最终实际数以两计至多两位小数，target 为受益人，gift 区分赏赠与办事。status 用 paid 本人实收、held 经手人已持款代递（另填 carrier 和复命 wait 旬数）、pending 尚未交、refused 拒收或 withdrawn 撤回。仅另行实付加 fresh:true。受款后另作打算不算代递。来款或原银实退用 dialogueFacts.silver，填 payer、target、amount、handed:true。在途进展引原 deliveryId。'+
-    '尚无交割的决定用 matter。差事用 taskUpdates，迁令用 residenceMove。缺钱、缺物、越权照实说明，不替专门流程宣告结果，不以 statePatch、changes 或记忆重复结算。'+
+    '实物 itemTransfers:{sender,recipient,item,count,gift,status}。提议 offered、递出待答 handed、收妥 accepted、拒收 refused、撤回 withdrawn。展示、借看不转手。按原名与实存，无实物账只可赠一件寻常物。'+
+    '玩家 player，私账'+dialogueSilverBalance(s,'player')+'两。出银 payments:{target,amount,gift,status}，按两至多两位。status 用 paid 本人实收、held 持款代递另填 carrier 和 wait、pending 未交、refused 拒收、withdrawn 撤回。另实付加 fresh:true。来银或实退用 dialogueFacts.silver:{payer,target,amount,handed:true}。在途引 deliveryId，不另立差事，不重扣。未交割决定用 matter。'+
     (roles?.rank?'帝亲定且有资格，正式下旨才报 rank 的 done、decreed:true 与位号，不能凭许诺晋降。御前引荐只限 introductions，须帝明确应允。':'')+
     (roles?.caseAid?'若玩家就 caseAid.title 向本人求助，按本人现有立场 reply 自然表态并填 dialogueCheck:action。没有明说就不主动提，不擅说幕后人或认定办成。asked 为真时只承接已有答复。此事不另立差事。':'')+
     (roles?.office?'掌宴只派本席主副手，不能授宫权。':'')+
@@ -11966,7 +11965,7 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
       peers.has(x.work?.who)||!!included(x),
       due:x.work?.due!=null&&x.work.due<=turn}))
     .sort((a,b)=>Number(b.relevant)-Number(a.relevant)||Number(b.due)-Number(a.due)||b.i-a.i)
-    .slice(0,Array.isArray(hint)?undefined:16).map(({x},i)=>({ref:ctx?dialogueTaskRef(ctx,x):'T'+(i+1),row:x}))
+    .map(({x},i)=>({ref:ctx?dialogueTaskRef(ctx,x):'T'+(i+1),row:x}))
     .sort((a,b)=>Number(a.ref.slice(1))-Number(b.ref.slice(1)));
 }
 function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false,sceneSystem=false){
@@ -19014,26 +19013,6 @@ function trimDialogueFiller(text){
       (_match,left,right)=>/[：:]/.test(right)?'：':left))
     .filter(s=>!delay.test(s)).join('').trim();
 }
-// 短窗外最多补四组原话。相邻不等于答应，不把问句、意向或旧候选升级为事实。
-function sceneEarlierExchanges(lines,windowSize){
-  const end=lines.length-windowSize;
-  if(end<=0)return '';
-  const rows=[];
-  let next='';
-  for(let i=end-1;i>=Math.max(0,end-36)&&rows.length<4;i--){
-    const l=lines[i];
-    if(l.who==='me'){next=String(l.text||'').slice(-80);continue}
-    if(sceneUnverified(l)||l.who==='quote'||l.unclearTo||l.to&&l.to!=='player'){next='';continue}
-    if(l.who!=='npc'||!l.name)continue;
-    const text=String(l.text||'').slice(-80);
-    if(text&&(next||/[？?]/.test(text))){
-      rows.unshift([l.name,text,next]);
-      next='';
-    }
-  }
-  return rows.length?'\n【更早原话：发言人、原话、随后玩家输入（空缺看下文，不等于同意）】'+JSON.stringify(rows):'';
-}
-
 // 模型区分无意重问、合理再问、改口和真实受阻。这里仅查同一说话人、逐字来源与结构化冲突。
 // 没有判断或依据时保留原回话。不能在复核交割前按词面删掉一轮。
 const SCENE_PACE_RULE='只在整份回话无新进展、非玩家要求重述，且无新事实、条件、拒绝、改口、授权、交割、复命时，才可报 scene.pace:{kind:repeat（同一人无意重问或空诺）或 stall（明示当场请求却只空等）或 echo（只把玩家本轮所说的话冒充本人答复，包括换词复述）,who:本人,quote:本次完整台词,priorQuote:repeat时填本人之前的完整台词,basisQuote:stall或echo时填本轮玩家完整输入}，同时 dialogueCheck 填 none。首次明确阻碍、主动闲谈和真正的跟进不能报。';

@@ -56,7 +56,7 @@ test('历史可缺省，损坏历史不能作为可用存档，裸旧档只走�
   }
 });
 
-test('专用任务重试保留原请求，收尾只带一份分段协议', () => {
+test('专用任务重试保留原请求，收尾只带结算协议', () => {
   const context = load('js/content.js', { sceneCtx: null });
   vm.runInContext(readFileSync('js/rules.js', 'utf8'), context);
   vm.runInContext(readFileSync('js/model.js', 'utf8'), context);
@@ -67,7 +67,8 @@ test('专用任务重试保留原请求，收尾只带一份分段协议', () =>
   assert.doesNotMatch(retry[0].content, /statePatch/);
   const settle = context.buildSettleSystem();
   const parts = vm.runInContext('SCENE_PARTS_RULES', context);
-  assert.equal(settle.split(parts).length, 2);
+  assert.ok(!settle.includes(parts));
+  assert.doesNotMatch(settle,/scene\.disclosures|scene\.entered|【近况入册】/);
   assert.ok(settle.includes(vm.runInContext('SCENE_SETTLE_RULES', context)));
   assert.match(settle,/不开新事件、不续演对白、不提供选项/);
   assert.doesNotMatch(settle,/先演绎本旬养成|有剧情时给两项|旬首请求到达时/);
