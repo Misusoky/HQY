@@ -90,3 +90,24 @@ test('布局正文重复已核末句时仅保留一次，保留有意义的其�
   assert.equal(env.withoutRepeatedLayoutEnding('他说：“'+ending+'”',ending),'他说：“'+ending+'”');
   assert.equal(env.withoutRepeatedLayoutEnding('前提不同，'+ending,ending),'前提不同，'+ending);
 });
+
+test('不存在的中旬只在明确开场到场题头中移除；真实历史日期、时序和引语不改',()=>{
+  const t={era:'熙宁',year:7,month:5,xun:'下旬'};
+  const opening='裴更衣独至棠梨宫侧殿门前，先向唐贵人见礼。';
+  assert.equal(env.sceneOpeningNarrative(t,'五月中旬，'+opening),opening);
+  assert.equal(env.sceneCalendarDate('五月中旬·午后').period,'中旬');
+  for(const text of ['五月下旬，'+opening,'五月上旬，'+opening,'四月中旬，'+opening,'去年五月中旬，'+opening,'五月中旬，裴更衣曾至此，今日又来。','五月中旬，她还记得当时那封信。','五月中旬，裴更衣说：“我从前来过。”','五月中旬，裴更衣打算来请安。']){
+    assert.equal(env.sceneOpeningNarrative(t,text),text);
+  }
+});
+test('收场只略去同一人物已经做过的离场礼节；保留玩家离场、新动作、否定和他人行为',()=>{
+  const pei=[{who:'npc',name:'裴更衣',text:'（敛衽一礼，退至门边）贵人既有事，嫔妾不多搅扰。',evidence:[{type:'act',text:'敛衽一礼，退至门边'},{type:'say',text:'贵人既有事，嫔妾不多搅扰。'}]},{who:'me',text:'（结束对话）'}];
+  const gao=[{who:'npc',name:'高答应',text:'（起身送到门边，行了个平礼，没有多留）贵人慢走。',evidence:[{type:'act',text:'起身送到门边，行了个平礼，没有多留'}]}];
+  assert.equal(env.sceneClosingNarrative('裴更衣敛衽退至门边，唐贵人未再留客。',pei),'唐贵人未再留客。');
+  assert.equal(env.sceneClosingNarrative('高答应送到门边行平礼，你转身出院。',gao),'你转身出院。');
+  for(const text of ['高答应送到门边取来一封信，你转身出院。','裴更衣送到门边行平礼，你转身出院。','高答应没有送到门边，你转身出院。','高答应送到廊外，你转身出院。','她送到门边行平礼，你转身出院。']){
+    assert.equal(env.sceneClosingNarrative(text,gao),text);
+  }
+  const uncertain=[{who:'npc',name:'高答应',text:'她欲行礼',evidence:[{type:'act',text:'欲送到门边行平礼'}]}];
+  assert.equal(env.sceneClosingNarrative('高答应送到门边行平礼，你转身出院。',uncertain),'高答应送到门边行平礼，你转身出院。');
+});

@@ -14350,6 +14350,19 @@ function sceneWhen(t,when){
   const time=raw.match(/(?:清晨|早晨|上午|午后|下午|傍晚|黄昏|夜深|深夜|夜间|正午|晨|夜|[子丑寅卯辰巳午未申酉戌亥]时)$/)?.[0];
   return fmtTime(t)+(time?'·'+time:'');
 }
+// 开场标题已经给出当场日期。仅去掉不存在的「某月中旬，某人来见」这种直接到场的题头，保留回忆、计划和引语。
+function sceneOpeningNarrative(t,text){
+  const raw=String(text||'');
+  if(!t?.month)return raw;
+  const date=raw.match(/^\s*([正冬腊一二三四五六七八九十\d]{1,2})月(中旬)([，,。；]\s*)/u);
+  if(!date||date[1]+'月'!==MONTHS[t.month]&&cnNum(date[1])!==Number(t.month))return raw;
+  const body=raw.slice(date[0].length);
+  const first=body.split(/[。！？!?]/u,1)[0];
+  if(!first||/[「『“”」』]|曾|先前|当年|那时|旧事|此前|之前|早些|从前|回想|记得|打算|约定|将于|明日|后日|次日|翌日|来日|今[日儿]|昨日|昨夜|原定|本欲/u.test(first))return raw;
+  if(!/^(?:你|[\p{Script=Han}]{2,12}?)(?:独自?|径自|亲自|如约)?(?:至|来到|走到|行至|前来|登门|到访|入殿|进殿|进门|往)/u.test(first))return raw;
+  // 此处为本场不成立的旬次题头，不是已发生的旧事；当前时间由界面展示，不必猜测别的日期。
+  return body;
+}
 // 只移除完整复现的长段。保留短应声、不同人物的答话及另外发生的动作。
 function sceneWithoutEcho(text,segments){
   let out=String(text||'');
@@ -14372,6 +14385,39 @@ function sceneClosingText(text,lines,speaker){
   const spoken=(lines||[]).filter(l=>l.who==='npc'&&!l.rumor&&!l.closing&&(!speaker||sameNpcName(l.name,speaker)))
     .flatMap(l=>[l.text,l.text.replace(/（[^（）]*）/g,''),...(l.evidence||[]).filter(x=>x.type==='say').map(x=>x.text)]);
   return sceneWithoutEcho(text,spoken);
+}
+// 收尾中的离场礼节只由已见的本人动作核实；不按相似句或关键词删去尚未发生的事。
+const CLOSING_GESTURE_RE=/(起身|敛衽|送(?:到|至)(?:门边|门口|门前)|退(?:到|至)(?:门边|门口|门前)|行(?:了?个?|个)?平礼|行(?:了?个?|个)?一礼|行(?:了)?礼|一礼|平礼)/gu;
+function closingGestureKey(token){
+  return token.replace(/^(送|退)(?:到|至)(门边|门口|门前)$/u,'$1至$2').replace(/^行(?:了?个?|个)?/u,'');
+}
+function closingGestureKeys(raw){
+  const value=String(raw||'').trim();
+  // 假设、否定、未完成、转述均不可作为已演动作。
+  if(!value||/[「『“”」』]|不曾|未|没|不愿|不肯|欲|正要|将要|打算|若|仿佛|似乎|险些/u.test(value.replace(/没有多留|未再多留/gu,'')))return null;
+  const tokens=[...value.matchAll(CLOSING_GESTURE_RE)].map(x=>closingGestureKey(x[0]));
+  const rest=value.replace(CLOSING_GESTURE_RE,'').replace(/[，。！？；、\s（）]/gu,'');
+  if(rest||!tokens.length)return null;
+  return tokens;
+}
+function sceneClosingNarrative(text,lines){
+  const raw=sceneClosingText(text,lines);
+  if(!raw)return raw;
+  // 只考察最后一轮本人已展示的可靠动作。早先的同类礼节不能证明这次也已经做过。
+  const recent=(lines||[]).filter(l=>!l.closing).slice(-4);
+  const pieces=raw.split(/(?<=[，,。！？!?；])/u);
+  const first=pieces[0]||'';
+  for(const line of recent){
+    if(line.who!=='npc'||sceneUnverified(line)||!line.name)continue;
+    const name=String(line.name);
+    if(!first.startsWith(name))continue;
+    const narrated=closingGestureKeys(first.slice(name.length));
+    if(!narrated)continue;
+    const actions=(line.evidence||[]).filter(x=>x.type==='act'&&!sceneUnverified(x)).flatMap(x=>
+      String(x.text||'').split(/[，。；]/u).flatMap(part=>closingGestureKeys(part)||[]));
+    if(narrated.every(x=>actions.includes(x)))return pieces.slice(1).join('').trim();
+  }
+  return raw;
 }
 // 仅供本宫宫人清点具名物件。按行囊原名合并多叠，不把待采买、已送出或旧约算在手里。
 function sceneStock(s,who,words){
@@ -14396,7 +14442,7 @@ function sceneStock(s,who,words){
   return {counts,direct:!!direct};
 }
 function sceneCalendarDate(text){
-  const parts=String(text||'').match(/(?:([元一二三四五六七八九十\d]+)年\s*)?([正冬腊一二三四五六七八九十\d]{1,2})月\s*(上旬|下旬|初[一二三四五六七八九十]|[一二三四五六七八九十廿卅]{1,3}|\d{1,2})?/);
+  const parts=String(text||'').match(/(?:([元一二三四五六七八九十\d]+)年\s*)?([正冬腊一二三四五六七八九十\d]{1,2})月\s*(上旬|中旬|下旬|初[一二三四五六七八九十]|[一二三四五六七八九十廿卅]{1,3}|\d{1,2})?/);
   if(!parts)return {};
   const [,year,month,day]=parts;
   const date={month:MONTHS.indexOf(month+'月')>0?MONTHS.indexOf(month+'月'):cnNum(month)};
@@ -21997,7 +22043,7 @@ function repairOpeningEnvoy(p){
 function guardScenePresence(p,ctx){
   if(!p||ctx?.destiny||p._fest&&!ctx?.supplyHearing)return '';
   const sc=p.scene;
-  if(typeof p.narrative==='string')p.narrative=sceneNameNow(p.narrative);
+  if(typeof p.narrative==='string')p.narrative=sceneNameNow(!ctx&&sc?sceneOpeningNarrative(state?.time,p.narrative):p.narrative);
   if(!sc)return ctx?.envoy?sceneEnvoyBrief(ctx):'';
   if(!ctx)repairOpeningEnvoy(p);
   const original=ctx?.supplyHearing?caseSceneParts(sc):undefined;

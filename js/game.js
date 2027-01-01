@@ -6574,7 +6574,7 @@ const Game={
     const meta=[sceneWhen(state.time,sc.when),sc.where,agenda?.effort].filter(Boolean).join('｜');
     const parts=this.sceneParts(sc);
     const lead=sc.line?trimNpcSpeech(filterText(sc.line)):(parts?parts.map(x=>x.type==='say'?`“${x.text}”`:x.type==='quote'?`${x.who?x.who+'说：':''}「${x.text}」`:x.text).join(''):this.chatLead(p));
-    const setup=sceneWithoutEcho(filterText(p.narrative||''),[lead,...(parts||[]).map(x=>x.text)]);
+    const setup=sceneWithoutEcho(sceneOpeningNarrative(state.time,filterText(p.narrative||'')),[lead,...(parts||[]).map(x=>x.text)]);
     const setupTail=setup?setup.split(/(?<=[。！？])/).filter(Boolean).slice(-2).join('').slice(-180):''; // 先交代在何处遇上谁，避免剧情凭空开始
     // 派系账的 note 还是前端排的底本时，本场若根本不见这一系的人，就不拿它当标题
     const planPlot=(plot&&plot.factionId&&isFactionPlanNote(plot.note))?plot:null;
@@ -7110,7 +7110,7 @@ const Game={
     const oldDate=prev.date||sceneCalendarDate(prev.when);
     const crossesDay=/次日|翌日|隔日|隔天|第二天|明[日天早晨夜]|后[日天]|前日|昨[日天夜]|翌晨/.test(when)
       ||Object.keys(date).some(key=>oldDate[key]&&date[key]!==oldDate[key]);
-    if(crossesDay)return;
+    if(crossesDay||date.period==='中旬')return;
     const fixed=sceneCtx.chamberWhere||(sceneCtx.supplyHearing?prev.where:'');
     const moved=sc.move;
     const arrived=moved!=null&&!sceneUnverified(moved)&&!sceneUnverified(sc)&&moved.actor==='player'&&moved.where===where&&typeof moved.quote==='string'&&!!moved.quote.trim()&&
@@ -7193,7 +7193,7 @@ const Game={
     this.setChatSpeaker(sceneCtx.who);
     const body=$('#chatBody');body.innerHTML='';
     this.sceneMeta(sc,parts,true);
-    if(p.narrative){this.sayNarrative(sceneWithoutEcho(p.narrative,parts?.map(x=>x.text)||[sc.line]),!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
+    if(p.narrative){this.sayNarrative(sceneWithoutEcho(sceneOpeningNarrative(state.time,p.narrative),parts?.map(x=>x.text)||[sc.line]),!!parts);p._narrShown=true} // 有 parts 时 narrative 整段当旁白，不再按引号猜
     const book=agenda?.meetingBook;
     if(book&&!sceneCtx.envoy&&dialogueActiveScene(sceneCtx)&&!sceneCtx.banquet){
       book.contact=sceneCtx.who;
@@ -8972,7 +8972,7 @@ const Game={
     const promiseAsk=!sceneCtx.pendingWork&&!sceneCtx.intrigue&&!sceneCtx.scheme&&promiseMentioned
       ?'\n【兑现未来礼约】仅识别已说出口、对象和物件都明确、未兑现且未撤回的日后赠物承诺。引用实际许诺人的一句完整原话：顶层 dialogueGifts:[{"effective":true,"asset":"item","stage":"promised","wait":"约定等几旬，填1至6的整数或省略","direction":"give（玩家许诺）或 receive（NPC 许诺）","npc":"对方在册称谓","item":"原话中的具体物品","quote":"完整连续原话"}]。提议、请求、附条件的意向不算。若已当场收到或许诺被撤回便不写。实际言行见下方「整场实况」。礼约由游戏排进待办；勿重复写 statePatch.pending、库存或数值。':'';
     const boundary=walkthrough?'【主控已进门，同行者留在门外】现在正常结算已经说完的这一场。收尾至多一笔交代分开，不让门外的人隔门续话，也不代主控办事、不临时加人，不虚构下一处答复或办理结果。若主控在原话里已经明确接下具体、尚未办的事，正常从整场实况审查待办；未明确接下的不记。':'';
-    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，已交代清楚可留空，${sceneCtx.banquet?'如席散、眾人各自起身告退、你随引座宫人一路出殿':'如各自散去、欠身告退'}；不写引号对白），${settle}${giftNote}${pendingGiftNote}${rapportNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
+    const msg=`第${xunNo()}旬剧情对话：${sceneCtx.banquet?`玩家示意要散席了，收「${sceneCtx.banquet.name}」这一场。`:(walkthrough?`玩家已迈入下一处，与${sceneCtx.who}的交谈在此截止。`:`玩家示意话已说完，结束与${sceneCtx.who}的对话。`)}请收尾：scene.state="resolve"，补一段简短的收场演绎（narrative 一句旁白，最多 ${SCENE_CLOSE_LIMIT} 字，只写尚未演出的离场或直接结果；已演的行礼、送到门边等不再写，若已交代清楚则留空；不写引号对白），${settle}${giftNote}${pendingGiftNote}${rapportNote}${schemeAsk}${plotAsk}收场只写本场已发生的事：结算只认本场实际发生的，不是让你复述；交付按原场经过核实，已结的物品、银两与好感不再写入补丁；月俸和份例另行登记。narrative 一句带过收场即可，不得复述 scene.parts 已演的场面与台词。`+(boundary?'\n'+boundary:'')+(isIntrigue?'':this.sceneContextBlock({review:true}));
     const rank=sceneCtx.standalone?'':rankBrief(state);
     const pending=sceneCtx.pendingWork;
     const pendingNote=pending?`
@@ -9009,9 +9009,9 @@ const Game={
     if(!p._narrShown){
       const parts=this.sceneParts(p.scene);
       if(parts)this.sayParts(parts.map(x=>['say','narr'].includes(x.type)?
-        {...x,text:sceneClosingText(x.text,sceneCtx?.lines,x.type==='say'?(x.who||p.scene.who||sceneCtx?.who):'')}:x).filter(x=>x.text),undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
+        {...x,text:x.type==='narr'?sceneClosingNarrative(x.text,sceneCtx?.lines):sceneClosingText(x.text,sceneCtx?.lines,x.who||p.scene.who||sceneCtx?.who)}:x).filter(x=>x.text),undefined,true); // 兼容收尾里附带的对白，筛掉刚说过的同一句
       else if(p.scene?.line)this.saySceneLine({...p.scene,line:sceneClosingText(p.scene.line,sceneCtx?.lines,p.scene.who||sceneCtx?.who)});
-      if(p.narrative)this.sayNarrative(sceneClosingText(p.narrative,sceneCtx?.lines),!!parts); // 有 parts 时收尾 narrative 整段当旁白
+      if(p.narrative)this.sayNarrative(sceneClosingNarrative(p.narrative,sceneCtx?.lines),!!parts); // 有 parts 时收尾 narrative 整段当旁白
     }
     if(sceneCtx?.intrigue){
       this.finishPlayerIntrigue(p,sceneCtx.lines.slice(0,firstNewLine));

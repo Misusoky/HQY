@@ -1,12 +1,12 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-537';
+const VERSION = 'hqy-538';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/update-notice.js?v=537',
+  './js/update-notice.js?v=538',
   './js/fit-portraits.js?v=386',
   './js/dressing.js?v=514',
   './js/fit-pose.js?v=262',
@@ -29,8 +29,8 @@ const ASSETS = [
   './assets/ui/menu-marks/vessel.svg',
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
-  './js/content.js?v=537',
-  './js/rules.js?v=537',
+  './js/content.js?v=538',
+  './js/rules.js?v=538',
   './js/family-origins.js?v=487',
   './js/outside-palace.js?v=536',
   './js/wardrobe.js?v=533',
@@ -65,7 +65,7 @@ const ASSETS = [
   './js/studio-practice.js?v=513',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=519',
-  './js/game.js?v=536',
+  './js/game.js?v=538',
   './js/panel-guides.js?v=535',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=514',
