@@ -5763,7 +5763,7 @@ function adjudicatePlots(skipDice,mode){ // 续已有的事，排定节宴和暗
   }
   const before={};[...overdue,...due].forEach(p=>before[p.id]=p.dueText||'');
   const self={due,overdue,stale,pendStale,fest:festJoining?fest:null,schemeFire:sch.fire}; // 降噪判定要的几样：本旬有主戏时人物动向/派系只留背景
-  return {due,overdue,stale,pendStale,factionNow:!!currentFactionMove(state),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
+  return {due,overdue,stale,pendStale,plotFull:ledged.length>=PLOT_ACTIVE_CAP,factionNow:!!currentFactionMove(state),fest:festJoining?fest:null,gardenMeet:'',empDue:emp.due,schemeFire:sch.fire,schemeClue:sch.clues,before,parked:parkedList,text:'【剧情裁决 · 本旬】（前端判定：节宴仅由玩家选择赴席＋到期/超期强制兑现＋搁置发酵强制处理，覆盖"自行决定是否触发剧情"）\n'+lines.map((l,i)=>`${i+1}. ${l}`).join('\n')+npcMoveBrief(self)+rankBrief(state)+fearBrief(state)+pregnancyBrief(state)};
 }
 function matchLeads(ctxList){ // 只为主持人检索候选，不代表本次已经提起或办理。
   const cvs=(ctxList||[]).map(s=>String(s||'').trim()).filter(s=>s.length>=2);
@@ -6255,7 +6255,7 @@ function seniorCourtAuthority(s,who){
 function residenceAuthority(s,who){
   return who==='player'?residenceIsQueen(s?.protagonist?.rank)&&residenceLiving(s,'player'):seniorCourtAuthority(s,who);
 }
-function residenceDialoguePrompt(s,who){
+function residenceDialoguePrompt(s,who,opening=false){
   if(!s?.world?.residence)return '';
   const authority=who&&residenceAuthority(s,factionNpcKey(s,who)||canonicalSceneWho(who)||who);
   const playerAuthority=residenceAuthority(s,'player');
@@ -6265,9 +6265,10 @@ function residenceDialoguePrompt(s,who){
   const roster=residencePalaces(s).map(p=>({宫室:p,住户:residenceResidents(s,p)
     .filter(r=>r.id==='player'||dialogueKnownActor(s,r.id)).map(r=>({身份:r.id,人:r.name,殿:r.hall})),
     已定迁居:orders.filter(o=>o.palace===p).map(o=>({身份:o.target,期限:turnDateLabel(o.due,s)}))}));
+  if(opening)return '\n【宫室与迁居】现住'+s.world.residence+'。每宫一正两侧，椒房正殿限皇后，帝准建宫。按[宫室,住户[身份,人,殿],已定迁居[身份,期限]]列出：'+
+    JSON.stringify(roster.map(p=>[p.宫室,p.住户.map(h=>[h.身份,h.人,h.殿]),p.已定迁居.map(o=>[o.身份,o.期限])]));
   return '\n【宫室与迁居】你现住'+s.world.residence+'。各宫实际住户和已定迁居：'+JSON.stringify(roster)+'。'+
-    '每宫一正殿、最多两侧殿（配殿计入侧殿）；椒房殿正殿专属皇后，侧殿允许低位妃嫔入住。帝、太后或中宫有权正式赐居，新建宫室须帝明确准建。玩家是皇后时有权命宫人迁置低于其位份的在册妃嫔，不必另候帝准。有真正授意时必须与本轮正文一起返回顶层 residenceMove:{stage:"ordered",target:"player 或在册妃嫔身份键",palace:"确切宫名；仅明确授权自行择宫时填空串并加 choose:true",kind:"assign|build|cancel",wait:0 或 1—3 旬,source:"player 或 say",speaker:"player 或有权者原称",quote:"授权者明确授意的原句",line:"原话 L 编号（如有）",basis:"相关玩家请求 L 编号（帝、太后或 NPC 皇后简短允准时）"}。' +
-    '一次正式安置多人时 residenceMove 可为数组，每人各报一条，改口只报各对象最后有效决定。由皇后玩家下令则 source:"player",speaker:"player"，以玩家实际原话为准；宫人答应承办或复命不等于授意。若有工期填写 wait，由已定迁居订单到期办理，迁居不另建 taskUpdates。只询问、提议、未准或传闻不填；正文演绎授意和工期，实际迁居以游戏回执为准。';
+    '每宫一正殿、最多两侧殿（含配殿），椒房正殿只住皇后，侧殿可住低位。帝、太后或中宫可赐居，仅帝准建。皇后玩家可直接命宫人迁置在册低位妃嫔。仅实际授意报顶层 residenceMove:{stage:"ordered",target:"player或妃嫔键",palace:"确切宫名",kind:"assign|build|cancel",wait:0或1—3旬,source:"player|say",speaker:"player或授权者原称",quote:"授权原句",line:"授权行号（如有）",basis:"简短允准时玩家请求行号"}。仅明准自择时宫名留空加 choose:true。多人用数组，各取最后有效决定。宫人复命、询问、提议、未准和传闻不算授意。正文写授意和工期，由游戏到期迁居，不另立待办。';
 }
 function residenceDialogue(s,p,rows,{completed=false,ctx=null}={}){
   if(Array.isArray(p?.residenceMove)){
@@ -6928,7 +6929,7 @@ function sceneAddress(who,{s=state,currentRankOnly=false,person=null}={}){
 function sceneCastAddress(s,who,cast){
   const ids=[...new Set([who,...(cast||[])].map(w=>courtNpcKey(s,w)).filter(id=>id&&!npcStoryExit(s,id)))];
   if(ids.length<2)return;
-  const people=ids.slice(0,4).map(id=>courtSpeaker(s,id)),player=courtSpeaker(s,'player');
+  const people=ids.map(id=>courtSpeaker(s,id)),player=courtSpeaker(s,'player');
   return people.map(person=>{
     const listeners=[player,...people.filter(p=>p!==person)];
     return {who:person.id,name:person.title,grade:addressGrade(person.rank)||undefined,
@@ -11968,13 +11969,24 @@ function dialogueTaskEntries(s=state,ctx=null,hint=''){
     .map(({x},i)=>({ref:ctx?dialogueTaskRef(ctx,x):'T'+(i+1),row:x}))
     .sort((a,b)=>Number(a.ref.slice(1))-Number(b.ref.slice(1)));
 }
-function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false,sceneSystem=false){
-  if(storyOnly&&!entries.length&&!review)return '';
-  const rows=entries.map(({ref,row:x})=>({id:ref,draftOnly:x.dialogueTask?.draftOnly,target:x.dialogueTask?.target,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||undefined,
+function dialogueTaskRows(entries){
+  return entries.map(({ref,row:x})=>({id:ref,draftOnly:x.dialogueTask?.draftOnly,target:x.dialogueTask?.target,scope:x.dialogueTask?.scope||(unclassifiedDuty(x)?'未核实，不可作为授权或办理依据':undefined),topic:pendText(x),npc:x.dialogueTask?.npc||x.dialogueGift?.npc||x.allyVisit||x.work?.who||undefined,
     note:x.work?.note??x.note,next:x.work?.next??x.next,actor:x.dialogueTask?.actor||(x.work?.due!=null?'npc':'player'),
     due:typeof x.work?.due==='number'?turnDateLabel(x.work.due,state):undefined,
     stage:x.dialogueTask?.stage||x.dialogueGift?.stage,
     fixed:x.allyVisit?'御前引荐':x.dialogueGift?'礼约':x.factionTalk?'退系／投靠':undefined}));
+}
+function actionOpeningTasks(entries){
+  const rows=dialogueTaskRows(entries);
+  // 自拟行事中，只有不进入会面的办理可在此时核销原单。会面由整场独立复核。
+  const keys=[...new Set(rows.flatMap(row=>Object.keys(row).filter(k=>row[k]!=null)))];
+  return dutyAuthorityPrompt(state)+DUTY_AUTHORIZATION_RULE+
+    (rows.length?'\n【本轮待办】未开场仅原承办人实际进展写 taskUpdates:[{id:原T号,op,stage,source,speaker,quote:本人完整原话,basisQuote:玩家授权原话}]。办理 update/working，改期 update/rescheduled 加 actor:npc 和 wait:1至6，须玩家授权及本人确认。达成 done/done 加 result:success，拒办、未成、当面撤回 done/refused、failed 或 withdrawn 加 result:failed。计划、备妥或无据自称不销单。原单按列读取：'+
+      JSON.stringify({列:keys,行:rows.map(row=>keys.map(k=>row[k]))}):'');
+}
+function dialogueTaskPrompt(entries,storyOnly=false,review=null,sharedRecord=false,sceneSystem=false){
+  if(storyOnly&&!entries.length&&!review)return '';
+  const rows=dialogueTaskRows(entries);
   const transcript=sharedRecord?'整场实况见上方本场完整记录。me 为玩家，npc 为发言者，括号内为动作，quote 与 rumor 不可作证。'
     :review?'整场实况（按时序）：'+JSON.stringify(review.map((row,i)=>({line:'L'+(i+1),...row})))+
       '。taskUpdates、dialogueFacts 和 residenceMove 可用 line 指向本人实际言行代替抄写 quote，basis 指向相关的玩家原话。只按已展示的行核实，依次分清发起人、承办人、最终对象、期限及是否完成。'
@@ -22170,6 +22182,12 @@ function sceneLinesForListener(lines,who){
     if(row.who==='npc'&&Array.isArray(row.evidence)&&row.evidence.some(p=>p.to&&p.to!=='player'))
       return row.evidence.some(p=>p.to===who);
     return heard;
+  }).flatMap(row=>{
+    if(row.who!=='npc'||canonicalSceneWho(row.name)===who||!Array.isArray(row.evidence)||
+      !row.evidence.some(p=>p.to&&p.to!=='player'&&p.to!==who))return [row];
+    const evidence=row.evidence.filter(p=>p.to===who);
+    if(!evidence.length)return [];
+    return [{...row,evidence,to:who,text:evidence.map(p=>p.type==='act'?'（'+p.text+'）':p.text).join('')}];
   });
 }
 // 原话随既有会面记录保存，按当时听话人取回，不用关系值推测玩家说过什么。

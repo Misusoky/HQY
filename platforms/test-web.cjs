@@ -32,7 +32,7 @@ assert.match(result,/"ok":true/);
 await page.waitForFunction(()=>true);await new Promise(r=>setTimeout(r,300));
 const chats=requests.filter(x=>x.name==='chat'),settles=requests.filter(x=>x.name==='settle');assert.equal(chats.length,1);assert.equal(settles.length,1);
 assert.equal(chats[0].body.inkType,'hui');assert.equal(chats[0].headers.authorization,undefined);assert.equal(chats[0].body.actionId,settles[0].body.actionId);
-assert.match(chats[0].body.messages.map(m=>m.content).join('\n'),/【对白表达·每轮执行】/);
+assert.deepEqual(chats[0].body.messages,[{role:'system',content:'测试系统'},{role:'user',content:'测试'}]);
 const pane=await page.evaluate(()=>Trial.pane(UI.inkApiRoutingPane()));assert.match(pane,/模型分工/);assert.match(pane,/兑换/);
 await page.evaluate(async()=>{saveSettings({...loadSettings(),apiKey:'fixture-only',baseUrl:'https://personal.invalid/v1',model:'fixture-personal',stream:false});await Trial.setPriority({checked:true});});
 const ask=()=>page.evaluate(()=>callModel('校验',{expect:'dialogueReview',messages:[{role:'system',content:'测试系统'},{role:'user',content:'测试'}],modelLane:'story',noRetry:true,maxTokens:100}));

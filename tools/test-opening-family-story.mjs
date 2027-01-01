@@ -113,8 +113,9 @@ test('开场、日常、对话及直发消息经同一入口时只追加一份�
   assert.equal(calls.length,7);
   for(const [i,req] of calls.entries()){
     const all=JSON.stringify(req.messages);
-    assert.equal(all.split('灯旁长大的孤女').length-1,i===4?0:1);
-    if(i!==4){
+    const personal=![4,6].includes(i); // 攻略问答、宫市上新均不附玩家原稿
+    assert.equal(all.split('灯旁长大的孤女').length-1,personal?1:0);
+    if(personal){
       const {messages}=req;
       assert.equal(messages.at(-1).role,'user');
       assert.match(messages.at(-1).content,/灯旁长大的孤女/);

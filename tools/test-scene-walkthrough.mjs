@@ -190,7 +190,8 @@ test('玩家有意重聊、帝设和早先旧档原话都保留，候选不回�
   assert.equal(b.run('reqs.length'),1);
   const prompt=b.run("reqs[0].opts.messages.map(m=>m.content).join('')");
   assert.match(prompt,/只爱闲谈花木/);
-  assert.match(prompt,/皇帝","你最喜欢哪种花？","梅花。/);
+  assert.match(prompt,/皇帝：你最喜欢哪种花？\n玩家→皇帝：梅花。/);
+  assert.equal(prompt.split('风过').length-1,32);
   assert.doesNotMatch(prompt,/假候选/);
 });
 test('旁人单独补证不换对象，明确转向并获答才换，不呈现主控代答',async()=>{

@@ -1,6 +1,5 @@
 /* One source tree, three targets. Browser output is a runtime allowlist, never the repository root. */
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),cp=require('child_process');
-const style="【对白表达·每轮执行】先回应玩家实际说的事，按人物身份、所知和眼下目的直接表达态度、行动或真实答复。可以自然结束，不必抛问题维持对话。禁止把“是……还是……”“我只问你一句”“你倒说说”等当作固定收尾；只有人物确实需要澄清未知事实、且关系和场合合理时才问具体问题。不要用反问代替回答、复述玩家话或逼出二选一；不改变剧情事实、规则或既定输出格式。";
 const root=path.resolve(__dirname,'..'),[target,destArg,cache]=process.argv.slice(2);
 if(!['internal','web','xhs'].includes(target)||!destArg)throw Error('Usage: node platforms/build.cjs internal|web|xhs <new-output-dir> [approved-XHS-asset-cache]');
 const dest=path.resolve(destArg);
@@ -74,8 +73,7 @@ else{
           }
           const e=new Error(data?.message||'笔墨服务返回异常，未扣笔墨。');`);
   s=swap(s,"if(inkAction)inkAction.receipts.set(content,inkReceipt);","if(inkAction){inkAction.type=inkType;inkAction.receipts.set(content,inkReceipt);}");
-  const marker="const modeKey=JSON.stringify([url,model]);";
-  return swap(s,marker,"if(initial.length){const system=initial.findIndex(m=>m.role==='system');const i=system<0?initial.length-1:system;initial[i]={...initial[i],content:initial[i].content+'\\n'+"+JSON.stringify(style)+"};}\n  "+marker);
+  return s;
 
  });
  fileEdit('css/game.css',s=>s+'\n'+"#trialInkNotice .ink-notice-card{background:var(--paper,#f5ecdc);box-sizing:border-box;width:100%}\n#trialInkNotice .rm-body{max-height:min(52vh,24rem);overflow:auto;line-height:1.65;overflow-wrap:anywhere}\n#trialInkNotice .rm-ops button{min-height:44px}"+'\n');
