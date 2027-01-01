@@ -21964,11 +21964,42 @@ function scenePresenceIssue(p,ctx,parts){
   }
   return '';
 }
+// 兼容漏写 envoy 的开场：必须同时有来使入场、奉某位妃嫔的命，以及其本人自称的原话。
+// 仅在这三件事都写明且只有一个实际发言人时纠正归属。身份不清时不凭一个「老奴」猜人。
+function repairOpeningEnvoy(p){
+  const sc=p?.scene,from=canonicalSceneWho(sc?.who),n=state?.npcs?.[from];
+  if(!sc||sc.envoy||sc.entered||sc.departures?.length||!from||!isConsortNpc(from,n)||npcStoryExit(state,from))return;
+  const parts=Array.isArray(sc.parts)?sc.parts:[];
+  const spoken=parts.filter(x=>x?.type==='say');
+  if(spoken.length!==1||parts.some(x=>x?.type==='act'||x?.type==='say'&&x.who&&canonicalSceneWho(x.who)!==from))return;
+  if(sc.line||sc.speakers?.some?.(w=>canonicalSceneWho(w)!==from))return;
+  const narration=String(p.narrative||'');
+  const line=String(spoken[0].text||'');
+  if(sceneUnverified(p)||sceneUnverified(sc)||sceneUnverified(spoken[0])||/[「『“”」』]/.test(line))return;
+  const incoming=narration.match(/([\p{Script=Han}]{1,6}(?:宫|殿|阁|轩|院|馆|斋))来了(?:一)?位(嬷嬷|宫女|宫人|太监|内侍)/u);
+  if(!incoming)return;
+  const [,place,role]=incoming;
+  if(!new RegExp(role+'(?:入殿|进殿|进门|入内|走进|进来)').test(narration))return;
+  const aliases=[from,n.name,npcLifeName(from,state),...(rankTitleOf(n.rank)==='皇后'?['皇后娘娘','皇后']:[])].filter(Boolean);
+  const servantSelf=/嬷嬷|老奴/.test(role)?'老奴':/宫女|宫人/.test(role)?'奴婢':'奴才';
+  const sent=aliases.some(name=>narration.includes('奉'+name+'的意思')||narration.includes('奉'+name+'之命')||narration.includes('奉'+name+'的命'));
+  // 发言者称主人为第三人，并明确说自己是来传话的；仅在这条已写出的叙事与台词一致时重归属。
+  const own=aliases.some(name=>line.includes(name))&&new RegExp('(?:叫|命|让|遣|打发|吩咐)'+servantSelf+'来').test(line);
+  if(!sent||!own)return;
+  const who=place+role;
+  if(!isServantWho(who)||canonicalSceneWho(who)===from)return;
+  sc.envoy={from,who};
+  sc.who=who;
+  sc.speakers=[who];
+  spoken[0].who=who;
+  if(p.eventSource&&canonicalSceneWho(p.eventSource)===from)p.eventSource=who;
+}
 function guardScenePresence(p,ctx){
   if(!p||ctx?.destiny||p._fest&&!ctx?.supplyHearing)return '';
   const sc=p.scene;
   if(typeof p.narrative==='string')p.narrative=sceneNameNow(p.narrative);
   if(!sc)return ctx?.envoy?sceneEnvoyBrief(ctx):'';
+  if(!ctx)repairOpeningEnvoy(p);
   const original=ctx?.supplyHearing?caseSceneParts(sc):undefined;
   if(sc.parts&&(!Array.isArray(sc.parts)||sc.parts.some(x=>x&&!x.type||x?.type&&!x.text))&&
       typeof Game!=='undefined'&&Game.sceneParts){

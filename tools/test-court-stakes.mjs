@@ -1039,3 +1039,23 @@ test('会面原话只随实际听话人送回，晋位、帝的别称及不在�
   assert.equal(run('forgedDraftDateFits({time:{era:"淳熙"}},"残页：永安二年八月，某宫登记。")'),false);
   assert.equal(run('forgedDraftDateFits({time:{era:"淳熙"}},"残页：淳熙八年三月，某宫登记。")'),true);
 });
+
+test('漏写来使字段时，只凭确证入场和本人传话原文更正开场归属，不让主人或旁人冒领关系',()=>{
+  const {run}=fixture();
+  run(`state.npcs[A].rank=rankWithGrade('皇后');
+  const p={eventSource:A,narrative:'方姑姑话音刚落，殿外采薇掀帘进来，低声道：“小主，椒房殿来了位嬷嬷，说是奉皇后娘娘的意思，来问一句。”那嬷嬷入殿福身，眉眼不抬。',
+  scene:{who:A,speakers:[A],parts:[{type:'say',who:A,text:'裴美人安好。皇后娘娘听说近来在议红参炖鸡的事，叫老奴来问一句：这鸡，是打算自己备，还是借正殿的手？'}]}};
+  guardScenePresence(p);
+  const e=sceneEnvoy(p);
+  const noEntry={narrative:'椒房殿来了位嬷嬷，说是奉皇后娘娘的意思，尚在门外。',scene:{who:A,parts:[{type:'say',who:A,text:'皇后娘娘叫老奴来问一句。'}]}};
+  guardScenePresence(noEntry);
+  const quoted={narrative:'椒房殿来了位嬷嬷，说是奉皇后娘娘的意思。那嬷嬷入殿。',scene:{who:A,parts:[{type:'quote',who:A,text:'皇后娘娘叫老奴来问一句。'}]}};
+  guardScenePresence(quoted);`);
+  assert.equal(run('e.from'),run('A'));
+  assert.equal(run('e.who'),'椒房殿嬷嬷');
+  assert.equal(run('sceneSpeaker(p,p.scene)'),'椒房殿嬷嬷');
+  assert.equal(run('p.scene.parts[0].who'),'椒房殿嬷嬷');
+  assert.equal(run('relInCast(A,castSetOf(p))'),false);
+  assert.equal(run('sceneEnvoy(noEntry)'),null);
+  assert.equal(run('sceneEnvoy(quoted)'),null);
+});

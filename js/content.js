@@ -742,7 +742,7 @@ const SCENE_CLOSE_LIMIT = 40;
 
 const SCENE_SCOPE_RULE='沿眼下来意写清谁在何处、怎样回应，有转折交代前因。闲谈可自然收场。玩家提出多件事须逐件回应，分别核实条件、承领、执行和最后改口，不合并、不另生枝节。';
 const CALENDAR_RULE='通常月分上、下旬，快进月合为一旬。以存档当月日期为准，不补旬、不自行翻倍。';
-const COPY_STYLE_RULE='面向玩家的台词、动作、旁白及选项使用简体中文，保留专名与原话。先辨清眼前的人知道什么、想做什么，依身份、性情、关系和场合回应玩家实际的问话、动作和改口。问事答所知，推拒也有本人的缘由。不把玩家的问题重复一遍当作答复，不编旧交或日期。叙述限亲见亲闻，分清传闻、打算、承诺和实情，不替玩家发言、动心或决定。动作只写有助于理解现场的细节，不堆古语、姿态或感悟。开场旁白不抢台词，收场不重演。闲聊可以说说自己的见解，也可自然停下。好奇、挂念或确需澄清时可以直接问，不用「我只问你一句」「斗胆问一句」、反问或无来由的二选一强续话头，已问过的不要换词追问。';
+const COPY_STYLE_RULE='面向玩家的台词、动作、旁白及选项使用简体中文，保留专名与原话。先辨清眼前的人知道什么、想做什么，依身份、性情、关系和场合回应玩家实际的问话、动作和改口。问事答所知，推拒也有本人的缘由。不把玩家的问题重复一遍当作答复，不编旧交或日期。叙述限亲见亲闻，分清传闻、打算、承诺和实情，不替玩家发言、动心或决定。动作只写有助于理解现场的细节，不堆古语、姿态或感悟。开场旁白不抢台词，收场不重演。闲聊可以说说自己的见解，也可自然停下。答复已明确就承接其结果，拒绝不能反复问同一个选择。好奇、挂念或确需澄清时可以直接问，不用「我只问你一句」「斗胆问一句」、反问或无来由的二选一强续话头，已问过的不要换词追问。';
 const STYLE_CORE = `## 1. 叙事与文风
 
 - 采用架空盛唐语境的自然白话，不把现代流行语、办公室或心理学术语翻作古词。玩家读完要知道眼前发生了什么，有什么可回应的事情；真正不确定的信息须保留疑问。
@@ -986,7 +986,7 @@ const DRESSING_PROMPT=[
 const SCENE_CHILD_RULE='【皇嗣】实龄未满两岁只写动作，不列入 speakers，不说话或引语。两至五岁只谈身边小事，发言段标 childVoice=daily，不能代大人议事（adultAffairs）。宫务不让孩子代言，在场乳母开口须标她自己的 who，无合适人只写动作物件。';
 const SCENE_PARTS_RULES = [
 '【喜好】开场若本人亲口肯定自己的明确喜好，scene.disclosures 逐件填 {kind:"taste",stage:"done",effective:true,disclosed:true,npc:发言者键,target:本人键,topic:"food 或 color 或 style",value:标准名,quote:本人原话}。无披露省略。主控接话后改用 dialogueFacts 和 dialogueCheck:action，引用本人行，传闻、推测、否定和转述不得认作亲口表态。',
-'使者独到填 scene.envoy:{from:主人键,who:使者}，不替主人承诺、签收或下令。'+
+'使者独到填 scene.envoy:{from:主人键,who:实际使者称呼}；scene.who、speakers、本人 say.who 用使者，不填未到场的主人。主人原话若须引用另用 quote，不让使者代主人承诺、签收或下令。'+
 '本人到场且开口才填 scene.entered 和 entryQuote（逐字入场旁白），交接用 narr 过渡，更新 scene.focus 和 scene.who。离场报 scene.departures:[{who,quote:完整退场旁白}]。主谈者无人接替只告辞。scene.listeners 仅列确实听见并回应的人。',
 '【scene.parts】speakers 依次列实际发言者，至多三人。parts 合计最多 '+SCENE_TEXT_LIMIT+' 字。say 写本人台词，act 写本人可见动作，按语义分段，各标 who 和 to（听者或交接对象键，对玩家填 player）。narr 写客观经过不标人，quote 写书信、转述或传闻原话，who 标原主。scene.who 用当前接话人名册键，帝用皇帝。'
 ].join('\n');
@@ -1000,7 +1000,7 @@ const SCENE_DRAMATIC_FOCUS='【戏从人起】照当下地点与来意开场。�
 const SCENE_KNOWLEDGE_RULE='【知情边界】只接亲历、亲闻和有据传到的事。玩家表示不知情时先补足来由。暗账、计划、人设不作共同经历。第三人消息注明来源和疑点，未到场者不能凭传闻现身。replies 和游戏回执均已结，不重办。';
 const OPENING_RULES = [
 SCENE_KNOWLEDGE_RULE,
-'【开场】有当面言行便用 scene，摆一个能接话的局面。开场 narrative 最多 60 字，交代时地和怎样相遇；把第一句当面话交给开口的人。冲突交代指控、依据与得失，串门问安可只寒暄。演到该主控开口或行动时停。',
+'【开场】有当面言行便用 scene，摆一个能接话的局面。开场 narrative 最多 60 字，交代时地和怎样相遇；本人原话只在 parts 的 say 写一次，旁白不摘录或复述同一口信。冲突交代指控、依据与得失，串门问安可只寒暄。演到该主控开口或行动时停。',
 '{"hasEvent":true,"eventSource":"在册称谓","narrative":"相遇经过。","scene":{"state":"ongoing","who":"在册称谓","speakers":["在册称谓"],"when":"当场时辰","where":"实际地点","parts":[{"who":"在册称谓","to":"player","type":"say","text":"本人开场白。"}]},"options":[],"statePatch":{}}',
 SCENE_DRAMATIC_FOCUS,
 SCENE_PARTS_RULES

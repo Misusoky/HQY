@@ -81,3 +81,12 @@ test('小红书无摘要调用，超限未发、取消可恢复，未知协议�
   await runtime.request({messages:input('普通短请求')});
   assert.equal(calls.length,2);
 });
+
+test('布局正文重复已核末句时仅保留一次，保留有意义的其他句与引语',()=>{
+  const ending='乐署收起问帖，御前不再过问改腔的出处。';
+  const body='经手人将问帖合上，不再追问改腔的出处。';
+  assert.equal(env.withoutRepeatedLayoutEnding(body+' '+ending,ending),body);
+  assert.equal(env.withoutRepeatedLayoutEnding(ending,ending),'');
+  assert.equal(env.withoutRepeatedLayoutEnding('他说：“'+ending+'”',ending),'他说：“'+ending+'”');
+  assert.equal(env.withoutRepeatedLayoutEnding('前提不同，'+ending,ending),'前提不同，'+ending);
+});
