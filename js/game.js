@@ -6129,14 +6129,18 @@ const Game={
         +'\n【对白事实】当面交涉只开场。按实存和本人权限写，承诺不等于交割，递交、收妥、拒绝或撤回写清原物、数量、经手和去向。以最后有效意愿为准。玩家私账'+dialogueSilverBalance(state,'player')+'两。会面待办、银物、迁居由游戏另核全场，开场勿报这些结果。';
     }else if(!opts?._pendingWork)msg+=dialogueTaskPrompt(taskEntries,noScene)+(!noScene?residenceDialoguePrompt(state,openingWho)+dialogueFactPrompt(state,{who:openingWho}):'');
     if(!noScene&&opts?.visitId)msg+=talkFactionPrompt(state,{who:opts.visitId})+layoutWitnessBrief(state,opts.visitId,recall);
+    const returnFocusDraft=message=>{
+      UI.hideBusy();lastRequest=null;phase='FOCUS_SELECT';
+      UI._focusDraft={owner,turn:owner.turn,text:opts.draft??opts.mode?.text??personalFocus??''};
+      gongPane='行事';UI.openSheet('宫务');
+      toast(message+'原稿已放回行事栏。');
+    };
     const settle=p=>settleAtXun(()=>{
       p=guardExitedStory(p,state);
       if(p._exitBlocked&&(opts?.arrival||!opts?._xunPop)&&!adj.fest){
-        if(e.capacity&&opts?.freeAction){
-          UI.hideBusy();lastRequest=null;phase='FOCUS_SELECT';
-          UI._focusDraft={owner,turn:owner.turn,text:opts.draft??opts.mode.text};
-          gongPane='行事';UI.openSheet('宫务');
-          toast(e.message+'原稿已放回行事栏。');return;
+        if(opts?.freeAction){
+          returnFocusDraft('这次相遇涉及已离场的人，未消耗物件或精力。');
+          return false;
         }
         if(opts?.socialAppointment)SocialVisits.markOpeningFailure(opts.socialAppointment);
         phase='FOCUS_SELECT';UI.hideBusy();
@@ -6439,10 +6443,7 @@ const Game={
       }).catch(e=>{
         if(e.name==='AbortError'||!live()||lastRequest!==request)return;
         if(e.capacity&&opts?.freeAction){
-          UI.hideBusy();lastRequest=null;phase='FOCUS_SELECT';
-          UI._focusDraft={owner,turn:owner.turn,text:opts.draft??opts.mode.text};
-          gongPane='行事';UI.openSheet('宫务');
-          toast(e.message+'原稿已放回行事栏。');return;
+          returnFocusDraft(e.message);return;
         }
         if(opts?.socialAppointment)SocialVisits.markOpeningFailure(opts.socialAppointment);
         UI.hideBusy();this.handleCallErr(e);

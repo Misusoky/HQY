@@ -75,3 +75,35 @@ test('同一回合分别对两人说的话按分段听者传递，不改全场�
   assert.match(reply,/花样给您/);assert.doesNotMatch(reply,/私信|密谈摘要/);
   assert.equal(run('Game.sceneItemReviewRows(sceneCtx)[1].to'),'沈美人');
 });
+
+test('离场人物误入自拟行事回包及容量拒发均保留原稿，不扣资源、不退回本旬起点',async()=>{
+  for(const reason of ['exit','capacity']){
+    const {run,json}=world();
+    run(BASE_SETUP);
+    run(`
+      state.npcs.方嫔.dead=true;
+      const draft='请抱琴去内务府问问纸墨份例。';
+      const original=JSON.stringify([state.energy,state.inventory,state.protagonist.silver,state.turn]);
+      const errors=[],cards=[],escapes=[],toasts=[],sheets=[];
+      Object.assign(UI,{hideBusy(){},showBusy(){},closeSheet(){},openSheet(x){sheets.push(x)},updateStatusbar(){},flashDeltas(){},errCard(s){cards.push(s)}});
+      Game.handleCallErr=e=>errors.push(e.message);
+      Game.escapeStuck=()=>escapes.push('escapeStuck');
+      Game.applySceneBg=Game.backHome=schedulePalaceNotices=()=>{};
+      toast=s=>toasts.push(s);
+      const blocked={hasEvent:true,narrative:'方嫔亲自走来。',scene:{state:'ongoing',who:'方嫔',line:'请坐。'},statePatch:{}};
+      const assertBlocked=guardExitedStory(JSON.parse(JSON.stringify(blocked)),state)._exitBlocked;
+    `);
+    assert.equal(run('assertBlocked'),true);
+    await run(`callModel=async()=>{${reason==='capacity'?"throw Object.assign(Error('本轮超限，未发出。'),{capacity:true})":"return JSON.stringify(blocked)"}};
+      Game.round1('离线普通工作','行事',20,{freeAction:true,mode:{kind:'act',text:draft},draft,allowScene:true})`);
+    assert.equal(run('phase'),'FOCUS_SELECT');
+    assert.equal(run('UI._focusDraft.text'),run('draft'));
+    assert.equal(run('lastRequest'),null);
+    assert.deepEqual(json('escapes'),[]);
+    assert.deepEqual(json('errors'),[]);
+    assert.deepEqual(json('cards'),[]);
+    assert.deepEqual(json('sheets'),['宫务']);
+    assert.match(run('toasts.at(-1)'),/原稿已放回行事栏/);
+    assert.equal(run('JSON.stringify([state.energy,state.inventory,state.protagonist.silver,state.turn])'),run('original'));
+  }
+});
