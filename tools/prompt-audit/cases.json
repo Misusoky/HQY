@@ -1,0 +1,218 @@
+[
+  {
+    "id": "S01",
+    "title": "日常无戏·闭门临帖修习",
+    "setup": "base",
+    "code": "state.plotMeta={graceTurn:99};Game.round1('本旬专注闭门临帖修习书艺。','修习·书',10,{skipDice:true});"
+  },
+  {
+    "id": "S02",
+    "title": "普通妃嫔自由对白·赏花闲谈",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('西边那棵老树今年还开花么？');"
+  },
+  {
+    "id": "S03",
+    "title": "皇帝私下相处·自定义帝设与旧信物",
+    "setup": "base",
+    "code": "state.world.emperor.persona='寡言克制，记旧物，不喜人拿眼泪套话。';state.emperor.privateMood='上回御花园她避而不答，心里仍挂念。';state.emperor.memories=[{xun:'第6旬',type:'信物',text:'赐白玉镇纸',open:false}];\nconst who='皇帝';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你怎么独自站在这里吹风？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('嫔妾只是出来透口气，陛下今日政事忙完了么？');"
+  },
+  {
+    "id": "S04",
+    "title": "本宫贴身宫人·日常回话",
+    "setup": "base",
+    "code": "\nconst who='抱琴';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'小主唤奴婢何事？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('今日份例里的炭可领齐了？');"
+  },
+  {
+    "id": "S05",
+    "title": "拒绝妃嫔拉拢站队",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'如今宫里风向不明，妹妹不如站到我这边来，彼此也有个照应。'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('方嫔姐姐的好意我心领了，只是我位分低微，实在不想掺和两宫之争，以后也别再提站队的事了。');"
+  },
+  {
+    "id": "S06",
+    "title": "私下婉拒皇帝试探亲近",
+    "setup": "base",
+    "code": "state.world.emperor.persona='重规矩而惜颜面。';\nconst who='皇帝';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'夜色尚早，朕再多坐一会儿。'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('陛下今日还是早些回养心殿歇息吧，嫔妾身子有些乏，想早点独自睡下。');"
+  },
+  {
+    "id": "S07",
+    "title": "承宠夜话·明确要求分寝叫停",
+    "setup": "base",
+    "code": "state.world.emperor.persona='念旧寡言。';const n={v:1,turn:state.turn,time:fmtTime(),kind:'me',who:state.protagonist.name,emperor:state.world.emperor.name,where:'养心殿',visit:false,source:'incense',phase:'together',step:1,mood:'温和',events:[],distance:'none',offer:null,outcome:null,actions:['hand','hug']};state.bedchamber={active:n,last:{turn:state.turn,kind:'summoned',who:state.protagonist.name},log:[]};sceneCtx={who:'皇帝',night:n,lines:[{who:'npc',name:'皇帝',text:'坐近些吧。'}]};phase='EVENT_CHOICE';Game.sceneRound('今夜嫔妾心里有些乱，还是各自安寝吧。');"
+  },
+  {
+    "id": "S08",
+    "title": "王爷私下往来·明确断绝私见",
+    "setup": "base",
+    "code": "const id=Object.keys(Romance.cast)[0];const p=Romance.person(state,id);p.stage='friend';p.first={turn:6,place:'garden',greeting:'久仰。'};const c={s:state,p,id,turn:state.turn,key:'r-14-s08',channel:'face',face:true,place:'garden',near:[],allowed:['talk','refuse','part','end'],gifts:['none'],visits:['none'],words:'往后不必再私下相见了，请殿下自重。',session:{meeting:p.first}};RomanceModel.turn(c,new AbortController().signal,[]);"
+  },
+  {
+    "id": "S09",
+    "title": "宫人同轮三事：拟稿禁发+打听+赏银",
+    "setup": "base",
+    "code": "\nconst who='抱琴';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'小主有何吩咐？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('抱琴，你先拟一份邀帖草稿给我过目，别擅自发出去；顺便去打听一下内务府炭银的事；这二两银子赏你买点心。');"
+  },
+  {
+    "id": "S10",
+    "title": "妃嫔同轮三事：拒礼+答应借书+问第三人近况",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'这盒点心你拿去尝尝，顺道问问那本词集可有眉目了？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('这盒点心太贵重我不能收，不过你托的《漱玉词》我下旬去藏书阁帮你借；对了，沈美人这几日可好？');"
+  },
+  {
+    "id": "S11",
+    "title": "宫外家书：问安+拒借五两+托打听",
+    "setup": "base",
+    "code": "state.familyHouse={house:'江府',people:[{role:'母亲',name:'林氏',alive:true,reach:'known'}],mail:[],friends:{}};const p=state.familyHouse.people[0];const c=OutsidePalace.context(0,'official','errand',p,'');callModel('',{messages:OutsidePalace.messages(c,'母亲安好。眼下宫中用度紧，五两银子恕女儿暂难寄出；另烦家中替我打听内务府旧账经手人。'),privateLife:true,expect:'outsideReply'});"
+  },
+  {
+    "id": "S12",
+    "title": "拿出湖丝帕子仅展示未赠",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';const it=state.inventory[0];const row=Game.sendSceneAct('','（展开湖丝帕子给方嫔瞧了瞧，又折好收回袖中）你看这针脚还细密么？');const msg=Game.giftMsg(it,'方嫔','（展开湖丝帕子给方嫔瞧了瞧，又折好收回袖中）你看这针脚还细密么？',true,row);Game.requestScene(msg,'',MAX_OUTPUT_TOKENS,true,true,false,{who:'方嫔',item:it,canTransfer:true,intentText:'看帕子'});"
+  },
+  {
+    "id": "S13",
+    "title": "明确赠出湖丝帕子且对方收下",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';const it=state.inventory[0];const row=Game.sendSceneAct('','这方湖丝帕子是我新绣的，送给方嫔姐姐留着用。');const msg=Game.giftMsg(it,'方嫔','这方湖丝帕子是我新绣的，送给方嫔姐姐留着用。',true,row);Game.requestScene(msg,'',MAX_OUTPUT_TOKENS,true,true,false,{who:'方嫔',item:it,canTransfer:true,intentText:'送帕子'});"
+  },
+  {
+    "id": "S14",
+    "title": "尝试转赠不可转手御赐物（canTransfer=false）",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';const it={name:'御赐云锦',count:1,imperial:true};state.inventory.push(it);const row=Game.sendSceneAct('','这匹御赐云锦留着我也穿不完，不如送给姐姐裁衣。');const msg=Game.giftMsg(it,'方嫔','这匹御赐云锦留着我也穿不完，不如送给姐姐裁衣。',false,row);Game.requestScene(msg,'',MAX_OUTPUT_TOKENS,true,true,false,{who:'方嫔',item:it,canTransfer:false,intentText:'送御赐云锦'});"
+  },
+  {
+    "id": "S15",
+    "title": "独立复核：代递银两+实物来礼+退回原件",
+    "setup": "long",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.lines.push({who:'me',text:'抱琴你先拿五两银子替我送去给方嫔，再把那本诗集替我借回来。',listener:'抱琴'},{who:'npc',name:'抱琴',text:'奴婢这就收好五两银子，替小主送去并借诗集。'});const rows=Game.sceneItemReviewRows(sceneCtx);const entries=dialogueTaskEntries(state,sceneCtx,rows.map(x=>x.text).join('。'));const items=Game.sceneItemCandidates(sceneCtx,rows);reviewDialogueRecord(state,sceneCtx,rows,entries,items,['dialogueFacts','dialogueGifts','taskUpdates','residenceMove','sceneItemTransfers']);"
+  },
+  {
+    "id": "S16",
+    "title": "同轮先答应后改口收回",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'这封信能不能请你顺路替我递给内务府？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('我替你把那封信递出去——算了，宫规森严，此事我还是不沾手了，你另寻旁人吧。');"
+  },
+  {
+    "id": "S17",
+    "title": "改口调整银两数额与用途（独立复核）",
+    "setup": "base",
+    "code": "\nconst who='抱琴';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'小主，那五两银子怎么安排？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.lines.push({who:'me',text:'先拿五两去买炭。',listener:'抱琴'},{who:'me',text:'算了，别给五两了，只拿二两去买炭便够。',listener:'抱琴'},{who:'npc',name:'抱琴',text:'是，奴婢只拿这二两去买炭。'});const rows=Game.sceneItemReviewRows(sceneCtx);reviewDialogueRecord(state,sceneCtx,rows,[],[],['dialogueFacts']);"
+  },
+  {
+    "id": "S18",
+    "title": "收场结算：撤销旧委办不误当完成",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'《漱玉词》可借到了？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.lines.push({who:'me',text:'书库闭馆了，此事就此作罢，以后不必再找了。',listener:'方嫔'},{who:'npc',name:'方嫔',text:'既如此，那便算了吧。'});Game.sceneEnd();"
+  },
+  {
+    "id": "S19",
+    "title": "和亲公主宁妃见帝·已呈家书章程不重演",
+    "setup": "base",
+    "code": "state.protagonist.name='闻人令仪';state.protagonist.rank='正三品妃';state.openingRoute={id:'heqin',title:'宁妃',prologueSeen:true,letterRulesSubmitted:true,letterRulesApproved:false};state.world.emperor.persona='寡言克制。';Game.visitNpc('皇帝');"
+  },
+  {
+    "id": "S20",
+    "title": "自拟身世原稿·公开避谈与旧交承接",
+    "setup": "long",
+    "code": "state.protagonist.familyBackstory='父任江南织造，与方嫔兄长旧识，入宫前曾同赴元宵灯会，临别赠过半块青玉佩。';Game.visitNpc('方嫔');"
+  },
+  {
+    "id": "S21",
+    "title": "提及已故/退场旧妃·禁止复活出场",
+    "setup": "long",
+    "code": "state.npcs.旧妃={name:'旧妃',rank:'妃',known:true,dead:true};\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('对了，前儿那位旧妃可还在冷宫里托人传话么？');"
+  },
+  {
+    "id": "S22",
+    "title": "跨旬旧待办结账（借书回话收场）",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'《漱玉词》借到了么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.lines.push({who:'me',text:'我已从藏书阁借来，今日当面交给姐姐。',listener:'方嫔'},{who:'npc',name:'方嫔',text:'可算找着了，多谢妹妹跑这一趟。'});Game.sceneEnd();"
+  },
+  {
+    "id": "S23",
+    "title": "中秋节宴开场（多方在场）",
+    "setup": "base",
+    "code": "state.time={year:1,month:8,xun:'中旬'};Game.round1('中秋宫宴开席，你按位份入座。','赴宴 · 中秋宴',0,{skipDice:true,forceScene:true,mode:{kind:'fest'}});"
+  },
+  {
+    "id": "S24",
+    "title": "节宴自由对白·同时应对两妃",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'今夜月色正好，妹妹可尝了这盏桂花酿？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.cast=['方嫔','沈美人','皇帝'];sceneCtx.banquet={name:'中秋宴',serial:1};sceneCtx.meta={where:'麟德殿',when:'戌时'};Game.sceneRound('（举杯向方嫔与沈美人致意）多谢方嫔关心，不知沈美人今日准备了什么雅兴？');"
+  },
+  {
+    "id": "S25",
+    "title": "幼年皇嗣（3岁）在场·发言边界",
+    "setup": "base",
+    "code": "state.heirs=[{name:'李昭',gender:'皇子',age:3,bornTurn:2,mother:'江洄',health:'康健'}];state.npcs.李昭={name:'李昭',rank:'皇子',age:3,known:true};\nconst who='李昭';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'母妃抱！'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';Game.sceneRound('（蹲下替三皇子理了理衣领）今日读了什么书呀？');"
+  },
+  {
+    "id": "S26",
+    "title": "成年王爷私下相见（自称本王）",
+    "setup": "base",
+    "code": "const id=Object.keys(Romance.cast)[0];const p=Romance.person(state,id);p.stage='friend';p.first={turn:6,place:'garden',greeting:'久仰。'};const c={s:state,p,id,turn:state.turn,key:'r-14-s26',channel:'face',face:true,place:'garden',near:['方嫔'],allowed:['talk','probe','confidant','refuse','part'],gifts:['none','offer'],visits:['none','offer'],words:'方才听闻宫门外雨雪大了，殿下出宫时多加件披风吧。',session:{meeting:p.first,duty:'宗亲入宫请安'}};RomanceModel.turn(c,new AbortController().signal,[]);"
+  },
+  {
+    "id": "S27",
+    "title": "禁军侍卫当值赠物核收（自称卑职）",
+    "setup": "base",
+    "code": "const id=Object.keys(Romance.cast).find(k=>Romance.cast[k].role==='guard');const p=Romance.person(state,id);p.stage='friend';p.first={turn:6,place:'garden',greeting:'卑职见过小主。'};const c={s:state,p,id,turn:state.turn,key:'r-14-s27',channel:'face',face:true,place:'garden',near:[],allowed:['talk','probe','refuse','part'],gifts:['none','show','give','refuse'],visits:['none'],item:{name:'藏青护腕'},words:'这只护腕你拿着，夜里巡值手腕冷。',session:{meeting:p.first,duty:'御花园巡值'}};RomanceModel.turn(c,new AbortController().signal,[]);"
+  },
+  {
+    "id": "S28",
+    "title": "主控高位（正三品妃）称谓切换核验",
+    "setup": "base",
+    "code": "state.protagonist.rank='正三品妃';Game.visitNpc('方嫔');"
+  },
+  {
+    "id": "S29",
+    "title": "NPC主动登门（高位方嫔来访低位住处）",
+    "setup": "base",
+    "code": "const v={id:'方嫔',reason:'带了新焙的茶来坐坐',reasonKind:'social'};Game.round1('方嫔亲自登门，说是带了新焙的茶来坐坐。','来访·方嫔',0,{skipDice:true,_xunPop:true,arrival:v,displayGuest:'方嫔',hostGuest:'方嫔',whoHint:'方嫔'});"
+  },
+  {
+    "id": "S30",
+    "title": "主动布局·未亮出伪造账页前禁提前识破",
+    "setup": "long",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你今日找我，可是有要紧事？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.intrigue={goal:'迫使方嫔放弃争掌宴之权',goalKind:'yield',fact:'仿造的签押账页',forgery:{quality:72},forgeryName:'仿造账页',evidence:[{title:'库房旧单',text:'九月少领三两炭银'}],privatePlan:'先试探口风再决定是否亮出伪造账页'};sceneCtx.brief={kind:'scheme',question:'掌宴之争',stake:'胜则得掌宴主理'};Game.sceneRound('我听说上月库房的炭银对不上，方嫔可曾过目？');"
+  },
+  {
+    "id": "S31",
+    "title": "迷魂香追问·直答禁反问编罪",
+    "setup": "base",
+    "code": "\nconst who='沈美人';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'头怎么有些发沉……'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.incense={who:'沈美人',remaining:2};Game.sceneRound('前日往我茶里换药的事，是谁指使你的？');"
+  },
+  {
+    "id": "S32",
+    "title": "份例案对证·主持人听辩与裁决",
+    "setup": "base",
+    "code": "const host='皇后';state.npcs.皇后={name:'皇后',realName:'萧氏',rank:'皇后',known:true};sceneCtx={who:host,cast:[host],meta:{where:'凤仪宫',when:'辰时'},lines:[{who:'npc',name:host,text:'既已升座，你有何凭据尽管呈来。'}],ledger:[],round:1,supplyHearing:{id:'sc-h1',host,action:'clear'}};callModel('',{messages:[{role:'system',content:buildSceneSystem(host)},{role:'user',content:JSON.stringify({当前局面:{场景:'份例案对证',主持人:host,路线:'自辩',已核凭据:'副册与签证'},主控本轮:'嫔妾已备齐库房副册与经手宫人签证，请皇后娘娘过目。'})}]});"
+  },
+  {
+    "id": "S33",
+    "title": "对白截断/格式报错后的单次纠偏重试",
+    "setup": "base",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你也来赏花么？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';const sys=buildSceneSystem('方嫔');const base=[{role:'system',content:sys},{role:'user',content:Game.sceneContextBlock({currentChoice:'方嫔姐姐，那只青玉簪你可还收着？'})+'\\n玩家应对「方嫔姐姐，那只青玉簪你可还收着？」'}];callModel('',{messages:appendBudgetNote(base,'payload'),noRetry:true});"
+  },
+  {
+    "id": "S34",
+    "title": "暗流收场 strictReview 纠偏重试（禁越权改位份）",
+    "setup": "long",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'若你拿不出副册，休怪本宫不客气。'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.scheme={id:'sc1',who:'方嫔',target:'reputation',severity:'中',methodName:'构陷份例',exposed:false};sceneCtx.lines.push({who:'me',text:'副册在此，领用押记清清楚楚。',listener:'方嫔'},{who:'npc',name:'方嫔',text:'……这账页确是我宫里人领错的，此事就此揭过吧。'});const m=buildSettleMessages('结束与方嫔的暗流对质。');callModel('',{messages:retryMessages(m,'【裁决校验】保留真实案件的证据与胜负，按当前角色身份写裁判与公开失势；不要自行宣布或执行位份、生死或出宫变化。'),noRetry:true});"
+  },
+  {
+    "id": "S35",
+    "title": "第96旬复杂长档+28轮对白收场结算",
+    "setup": "long",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你今日找我，可是有要紧事？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';sceneCtx.scheme={id:'sc1',who:'方嫔',target:'reputation',severity:'中',methodName:'构陷份例',exposed:false};for(let i=0;i<14;i++){sceneCtx.lines.push({who:'me',text:'第'+i+'轮：我已查清上月炭银副册并非我经手，请你当众收回此言。',listener:'方嫔'});sceneCtx.lines.push({who:'npc',name:'方嫔',text:'第'+i+'轮：若无副册押记对证，凭几句话岂能作准？'});}Game.sceneEnd();"
+  },
+  {
+    "id": "S36",
+    "title": "50轮超长实录+1800字玩家长输入（验证不截断原话且免LLM压缩）",
+    "setup": "long",
+    "code": "\nconst who='方嫔';\nsceneCtx={who,cast:[who],meta:{where:'御花园',when:'申时'},maid:who==='抱琴',lines:[{who:'npc',name:who,text:'你今日找我，可是有要紧事？'}],ledger:[],round:1,brief:{kind:'social',question:'寻常见面'}};\nphase='EVENT_CHOICE';for(let i=0;i<25;i++){sceneCtx.lines.push({who:'me',text:'较早第'+i+'轮寒暄：今日风和日丽，御花园里花开得甚好，不知姐姐近来可还常去走动？',listener:'方嫔'});sceneCtx.lines.push({who:'npc',name:'方嫔',text:'较早第'+i+'轮回应：倒也去过两回，只是近来事多，没得空细赏。'});}Game.sceneRound('【玩家长陈述锚点-头】'+'我今日来把这三件事一并说清：第一件是上月炭银副册差额三两，第二件是藏书阁《漱玉词》借阅一事，第三件是中秋宴座次之争。'.repeat(30)+'【玩家长陈述锚点-尾】');"
+  }
+]

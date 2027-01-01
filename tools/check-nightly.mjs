@@ -17,7 +17,9 @@ await checkMobile(async({page,tap,inside,width})=>{
       state.energy=100;
     };
     boot();
-    window.night={echo,requests:[]};
+    window.night={echo,requests:[],posted:[]};
+    const finish=finishSupplyCase;
+    finishSupplyCase=(sc,action)=>{night.posted.push(action);return finish(sc,action)};
     routedModelReady=()=>true;
     Game.handleCallErr=e=>{throw e};
     const reply=async(msg,opts)=>{
@@ -84,10 +86,23 @@ await checkMobile(async({page,tap,inside,width})=>{
     await page.evaluate(action=>{
       boot();const now=xunSerial(state.time),who=palaceConsortIds(state).find(id=>state.npcs[id].rank==='皇后')||palaceConsortIds(state)[0];
       state.schemes=[{id:'night',who,fireAt:now,clueAt:now,stage:'发难',supply:{ledger:true,witness:true,order:true,orderDue:now}}];
+      if(action==='expose'){
+        const sc=state.schemes[0],count=night.requests.length;
+        sc.supply.order=false;
+        Game.supplyCaseAction(action,'night');
+        if(sceneCtx||sc.done||night.requests.length!==count)throw Error('缺传令存根仍然开审');
+        sc.supply.order=true;
+      }
       Game.supplyCaseAction(action,'night');
     },action);
     await say(words);await end();
     assert.deepEqual(await page.evaluate(()=>[state.schemes[0].supply.disposition,!!state.schemes[0].done]),[action,true]);
+    assert.equal(await page.evaluate(action=>{
+      const balance=JSON.stringify([state.protagonist.silver,state.protagonist.points,state.time]);
+      lastRequest?.run?.();
+      return phase!=='NARRATING'&&night.posted.filter(v=>v===action).length===1&&
+        JSON.stringify([state.protagonist.silver,state.protagonist.points,state.time])===balance;
+    },action),true);
     await tap('#chatOpts .btn-primary');
     await dismiss();
   }
