@@ -31,7 +31,7 @@ const RomanceModel=(()=>{
   // 再次照面与继续接话共用已核实录。旧提议仍待回复时保留其出处，不能凭人设补一段过往。
   function history(p,limit,returnSource){
     const older=p.memories.slice(0,-limit);
-    const important=older.filter(m=>m.before!==m.after||m.name||m.mail!=='none'||m.visit!=='none'||m.gift!=='none').slice(-5);
+    const important=older.filter(m=>m.before!==m.after||m.name||m.mail!=='none'||m.visit!=='none'||m.gift!=='none'||m.you==='no'||m.he==='no'||m.step&&m.step!=='talk');
     const offer=p.offered&&p.memories.findLast(m=>m.key===p.offered&&m.gift==='offer');
     // 待答的提议与当前可归还的原件，均保留当初那一轮。按实录原序，各收一次。
     const retained=older.filter(m=>m===offer||m.key===returnSource||important.includes(m));

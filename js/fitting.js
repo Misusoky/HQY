@@ -2,6 +2,7 @@
 const Fitting=(()=>{
   const labels={top:'上装',skirt:'下装',full:'全身'};
   const groups=Object.fromEntries(Object.keys(labels).map(part=>[part,Object.fromEntries([...Wardrobe.byId.values()].filter(g=>g.part===part).map(g=>[g.id,g.name]))]));
+  const artId=id=>typeof XhsAtlas!=='undefined'&&XhsAtlas.artId?XhsAtlas.artId(id):id;
   const {heads,labels:headLabels,headId}=Dressing;
   const headPart=key=>Object.hasOwn(heads,key);
   const internal=location.hostname==='dev.hongqiangyin-preview.pages.dev';
@@ -29,13 +30,20 @@ const Fitting=(()=>{
   let selectedPiece=null,accessory=null,maid=null,pending=null,suggestionNote='';
   function canWear(s,id){
     if(Object.hasOwn(Wardrobe.dyes,id))return Wardrobe.unlocked(id);
-    return Wardrobe.byId.has(id)&&(internal||Wardrobe.owned(s).has(id));
+    return Wardrobe.byId.has(id)&&((internal&&Wardrobe.isNew(id))||Wardrobe.owned(s).has(id));
+  }
+  function headAllowed(s,key,id){
+    if(!Object.hasOwn(heads[key]||{},id)||key==='hair'&&!Dressing.available(s,id))return false;
+    return internal||key==='hair'&&(id==='original'||Dressing.exclusive.has(id)||s?.dressLayers?.hair===id);
+  }
+  function headTabAllowed(s,key){
+    return internal||key==='hair'&&!!s?.inventory?.some(it=>rankGiftOf(it)&&fittingItemAllowed(it,s));
   }
   function equipped(s){
     const saved=s?.dressLayers||{};
     const layers=Wardrobe.layers(s);
-    if(internal)for(const key of Object.keys(heads))layers[key]=headId(key,saved[key]);
-    if(internal&&!Dressing.available(s,layers.hair))layers.hair='original';
+    for(const key of Object.keys(heads))if(internal||Object.hasOwn(heads[key],saved[key]))layers[key]=headId(key,saved[key]);
+    if(layers.hair&&!Dressing.available(s,layers.hair))layers.hair='original';
     return layers;
   }
   function open(item=null){
@@ -44,7 +52,7 @@ const Fitting=(()=>{
     worn=equipped(state);
     draft={...worn};
     selectedPiece=owner.dressLayers?.hairPiece||null;
-    accessory=internal&&item&&state.inventory?.includes(item)&&dressingAllowed(item)?item:null;
+    accessory=fittingItemAllowed(item,owner)?item:null;
     // 只有品阶专属首饰直接试梳固定发式，不调选款接口，也不覆盖妆面。
     const fixed=rankGiftOf(accessory);
     if(fixed){draft.hair=fixed.hair;selectedPiece=null;accessory=null}
@@ -151,6 +159,7 @@ const Fitting=(()=>{
     return sources.get(src);
   }
   function face(hair,makeup,load=source){
+    if(Dressing.exclusive.has(hair))makeup=headId('makeup',makeup);
     const sourceId=hair&&FitPortraits.hairSource(hair);
     const style=sourceId&&load(url('portraits/'+sourceId));
     const base=makeup===sourceId?style:makeup&&load(url('portraits/'+makeup));
@@ -179,7 +188,7 @@ const Fitting=(()=>{
     const id=full||top,clothes=document.createElement('canvas');
     clothes.width=1024;clothes.height=400;
     const [{portrait,makeHead},upper]=await Promise.all([face(hair,makeup,loadImage),loadImage(url(id))]);
-    if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id,collarOnly:true}))throw Error('无法合成头像');
+    if(!FitSeams.paint(clothes,{portrait,head:null,top:upper,id:artId(id),collarOnly:true}))throw Error('无法合成头像');
     return snapshot(makeHead(),clothes);
   }
   const avatarKey=layers=>[layers.hair,layers.makeup,layers.full||layers.top].join('|');
@@ -259,7 +268,7 @@ const Fitting=(()=>{
     }
   }
   function tab(key){
-    if(!owner||(!Object.hasOwn(groups,key)&&!(internal&&headPart(key))))return;
+    if(!owner||(!Object.hasOwn(groups,key)&&!(headPart(key)&&headTabAllowed(owner,key))))return;
     stopDressing();
     inspected=null;
     const head=headPart(key),refocus=headPart(part)!==head;
@@ -274,7 +283,7 @@ const Fitting=(()=>{
     swatchObserver?.disconnect();
     if(head){
       const ask=canAsk?'<button id="fitAsk" onclick="Fitting.dress()"><span></span><small aria-live="polite"></small></button>':'';
-      list.innerHTML=ask+Object.entries(heads[key]).filter(([id])=>Dressing.available(owner,id)).map(([id,name])=>
+      list.innerHTML=ask+Object.entries(heads[key]).filter(([id])=>headAllowed(owner,key,id)).map(([id,name])=>
         `<button data-id="${id}" onclick="Fitting.choose(this.dataset.id)"><span class="fit-head-swatch" aria-hidden="true"></span><span>${name}</span><small></small></button>`
       ).join('');
     }else{
@@ -395,8 +404,8 @@ const Fitting=(()=>{
           g.imageSmoothingQuality='high';
           g.drawImage(detail,0,0,bottom.width,bottom.height);
         }
-        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:dye?.source||skirt,skirt:full?null:dye?dyedSkirt(bottom,dye):bottom,
-          full:full?bottom:null,id:full||top})))throw Error('无法合成立绘');
+        if(!sameBody&&(!ctx||!FitSeams.paint(art,{portrait,hands,head:null,top:upper,skirtId:artId(dye?.source||skirt),skirt:full?null:dye?dyedSkirt(bottom,dye):bottom,
+          full:full?bottom:null,id:artId(full||top)})))throw Error('无法合成立绘');
         shown={key,body,hair,makeup,head,detail};
         const swatch=find('#fitItems [aria-pressed=true] .fit-head-swatch');
         if(swatch&&!swatch.firstElementChild)thumbnail(swatch,part,head);
@@ -414,10 +423,10 @@ const Fitting=(()=>{
   function updateState(){
     panel.querySelectorAll('nav button').forEach(btn=>{
       const key=btn.dataset.fitHead;
-      btn.disabled=!!key&&!internal;
-      if(key&&internal){
+      btn.disabled=!!key&&!headTabAllowed(owner,key);
+      if(key&&headTabAllowed(owner,key)){
         const small=btn.querySelector('small')||btn.appendChild(document.createElement('small'));
-        small.textContent=heads[key][draft[key]];
+        small.textContent=heads[key][headId(key,draft[key])];
       }
     });
     updateSuggestion();
@@ -448,14 +457,14 @@ const Fitting=(()=>{
     if(!owner||owner!==state)return close();
     if(pending||shown?.key!==stageKey||!hasChanges())return;
     const previous=state.dressLayers, previousOwned=state.wardrobeOwned;
-    const changedClothes=Object.keys(groups).some(key=>draft[key]!==worn[key]);
+    const changedClothes=Object.keys(groups).some(key=>draft[key]!==worn[key]),changedHair=draft.hair!==worn.hair;
     const garments=Object.keys(groups).map(key=>draft[key]);
     if(garments.some(id=>id&&!canWear(state,id)))return;
     if(internal&&Object.keys(heads).some(key=>!Object.hasOwn(heads[key],draft[key])))return;
-    if(internal&&!Dressing.available(state,draft.hair))return;
+    if((internal||changedHair)&&!headAllowed(state,'hair',draft.hair))return;
     if(changedClothes)state.wardrobeOwned=[...Wardrobe.owned(state)];
     state.dressLayers={...previous,...draft};
-    if(internal)Keepsakes.bindHair(state,selectedPiece);
+    if(internal||changedHair)Keepsakes.bindHair(state,selectedPiece);
     if(!persistCurrent()){
       state.dressLayers=previous;
       if(previousOwned===undefined)delete state.wardrobeOwned;else state.wardrobeOwned=previousOwned;
@@ -472,6 +481,10 @@ const Fitting=(()=>{
       // 内测发妆不依赖旬首是否已经拥有这件衣服，也不复制本旬新取得的物品。
       if(internal)safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:Dressing.available(safePoint.state,draft.hair)?draft.hair:safePoint.state.dressLayers?.hair,makeup:draft.makeup};
       if(internal)Keepsakes.bindHair(safePoint.state,selectedPiece);
+      else if(changedHair&&Dressing.available(safePoint.state,draft.hair)){
+        safePoint.state.dressLayers={...safePoint.state.dressLayers,hair:draft.hair};
+        Keepsakes.bindHair(safePoint.state,selectedPiece);
+      }
     }
     // 细绘图只用于试穿，确认后和重新读档共用原头像合成。
     current=shown.detail?null:{key:avatarKey(draft),ready:Promise.resolve(snapshot(shown.head,art))};
@@ -482,7 +495,7 @@ const Fitting=(()=>{
   function choose(id){
     if(!owner||owner!==state||typeof id!=='string')return;
     if(headPart(part)){
-      if(!internal||!Object.hasOwn(heads[part],id)||!Dressing.available(owner,id))return;
+      if(!headTabAllowed(owner,part)||!headAllowed(owner,part,id))return;
       stopDressing();
       if(part==='hair')selectedPiece=id!=='original'&&!Dressing.exclusive.has(id)&&accessory?.pieceId&&
         owner.inventory.includes(accessory)&&dressingAllowed(accessory,'hair')?accessory.pieceId:null;

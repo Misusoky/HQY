@@ -51,7 +51,7 @@ function apiProfileActive(p,s){
 /* ============================================================ BGM
    曲目按加入顺序命名：一、二、三……；新增曲目只需在 BGM_TRACKS 末尾追加一项。
    默认开启，受浏览器自动播放限制，首次点击页面后启动；设置里可随时切换曲目与开关。 */
-const BGM_TRACKS=[{id:2,name:'二',src:'assets/audio/bgm2-aac.m4a'},{id:4,name:'四',src:'assets/audio/bgm4.m4a'},{id:6,name:'六',src:'assets/audio/bgm6.m4a'}];
+const BGM_TRACKS=[{id:2,name:'一',src:'assets/audio/bgm2-aac.m4a'},{id:4,name:'二',src:'assets/audio/bgm4.m4a'},{id:6,name:'三',src:'assets/audio/bgm6.m4a'}];
 const BGM=(()=>{
   const FADE_MS=800,VOL=0.6;
   let audio=null,timer=null,playing=false,track=2,playId=0;
@@ -1134,6 +1134,9 @@ function dressingAllowed(it,part,s=typeof state==='undefined'?null:state){
   if(gift)return (!restricted||part==='hair')&&target==='hair'&&Dressing.heads.hair[gift.hair]===gift.style;
   const lock=stockRestriction(it);
   return !!target&&(!restricted||part===target)&&!isRemovedFabric(it)&&(!lock||lock==='御赐');
+}
+function fittingItemAllowed(it,s=typeof state==='undefined'?null:state){
+  return !!s?.inventory?.includes(it)&&!!(rankGiftOf(it)||(typeof Fitting!=='undefined'&&Fitting.dressingEnabled))&&dressingAllowed(it,undefined,s);
 }
 function itemBagOf(it){ // 按词条与来源重算，旧档不依赖原有 bag
   let bag='story';

@@ -2,7 +2,8 @@
 const Wardrobe=(()=>{
   const colors=Object.freeze(['月白','杏粉','蜜杏','灰褐','黛青','松绿','青瓷','烟蓝','藕紫','绛红','烟粉','茶棕']);
   const fabrics=Object.freeze(['棉布','素绢','绫','绸','缎','锦','纱','罗']);
-  const styles=Object.freeze(['朴素','清雅','婉约','端庄','华丽','礼服']);
+  const styles=Object.freeze(['朴素','婉约','华丽']);
+  const historicalStyles=Object.freeze(['朴素','清雅','婉约','端庄','华丽','礼服']);
   const groups={
     top:{
       'wardrobe-014':['霜扣立领袄','月白','端庄','绫','月白立领，襟前三枚素扣。'],
@@ -89,7 +90,9 @@ const Wardrobe=(()=>{
   // Short catalog declarations are expanded once into stable, named rows.
   const catalog=Object.freeze(Object.entries(groups).flatMap(([part,entries])=>Object.entries(entries).map(([id,[name,color,style,fabric,description]])=>
     Object.freeze({id,part,name,color,style,fabric:fabric==='绢'?'素绢':fabric,description}))));
+  const availableCatalog=Object.freeze(catalog.filter(item=>styles.includes(item.style)));
   const byId=new Map(catalog.map(item=>[item.id,item]));
+  const isNew=id=>styles.includes(byId.get(id)?.style);
   // 限定染色沿用原裙裁片，独立于司衣坊配方。
   const dyes={
     jinXia:{source:'wardrobe-041',tint:'#a52836',award:'seal',name:'锦霞牡丹裙',color:'绛红'},
@@ -147,7 +150,7 @@ const Wardrobe=(()=>{
   }
   function match(s,item,style){
     const tag=tagsOf(item);
-    const matches=tag&&styles.includes(style)?catalog.filter(row=>row.color===tag.color&&row.style===style):[];
+    const matches=tag&&styles.includes(style)?availableCatalog.filter(row=>row.color===tag.color&&row.style===style):[];
     if(!matches.length)return {code:'no',message:noMatch};
     const known=owned(s),reserved=new Set(ordering(s).map(order=>order?.id));
     const recipe=matches.find(row=>!known.has(row.id)&&!reserved.has(row.id));
@@ -157,7 +160,7 @@ const Wardrobe=(()=>{
     return {code:'owned',message:already};
   }
   function allowance(s){
-    const wardrobe=owned(s), options=catalog.filter(c=>!wardrobe.has(c.id));
+    const wardrobe=owned(s), options=availableCatalog.filter(c=>!wardrobe.has(c.id));
     if(!options.length)return null;
     const month=Math.max(1,Number(s?.time?.month)||1);
     const offset=(Math.max(1,Number(s?.time?.year)||1)-1)*12+month-1;
@@ -204,7 +207,7 @@ const Wardrobe=(()=>{
     if(delivered.length)s.wardrobeOwned=[...known];
     if(typeof Achievements!=='undefined'&&delivered.length)Achievements.record(s,'tailor',{
       parts:new Set([...known].filter(id=>!starter.includes(id)).map(id=>byId.get(id)?.part)),
-      gala:delivered.some(g=>g.style==='礼服')
+      gala:delivered.some(g=>g.style==='礼服'||g.style==='华丽')
     });
     return delivered;
   }
@@ -215,11 +218,11 @@ const Wardrobe=(()=>{
     石榴红:['绛红'],松花绿:['松绿','青瓷']
   };
   const preferredStyles={
-    素净:['朴素'],疏朗:['清雅'],华贵:['华丽','礼服'],端正:['端庄'],古朴:['朴素'],
-    灵动:['婉约'],温润:['婉约','清雅'],明快:['清雅'],典雅:['端庄','礼服']
+    素净:['朴素'],疏朗:['清雅','朴素'],华贵:['华丽','礼服'],端正:['端庄','朴素'],古朴:['朴素'],
+    灵动:['婉约'],温润:['婉约','清雅'],明快:['清雅','婉约'],典雅:['端庄','礼服','华丽']
   };
-  const festivalStyles={yuandan:['礼服','端庄'],duanwu:['清雅','端庄'],qixi:['婉约','清雅'],
-    zhongqiu:['礼服','端庄'],chuxi:['礼服','端庄']};
+  const festivalStyles={yuandan:['华丽'],duanwu:['婉约'],qixi:['婉约'],zhongqiu:['华丽'],chuxi:['华丽']};
+  const historicalFestivalStyles={yuandan:['礼服','端庄'],duanwu:['清雅','端庄'],qixi:['清雅'],zhongqiu:['礼服','端庄'],chuxi:['礼服','端庄']};
   function worn(s){
     const {full,top,skirt}=layers(s);
     return (full?[full]:[top,skirt]).map(id=>byId.get(id));
@@ -237,7 +240,7 @@ const Wardrobe=(()=>{
     const allowed=festivalStyles[fest?.id];
     if(!allowed)return null;
     const main=worn(s)[0];
-    return {allowed,fits:allowed.includes(main.style),style:main.style};
+    return {allowed,fits:allowed.includes(main.style)||historicalFestivalStyles[fest.id].includes(main.style),style:main.style};
   }
   function rememberFeastLook(s,fest,serial){
     // 入席时锁定，不能读档换衣后补领，也不追认上线前参加过的宴。
@@ -293,5 +296,5 @@ const Wardrobe=(()=>{
     if(result.code==='ok'){fabricItem=null;syncActionState();UI.updateStatusbar();}
     repaint();
   }
-  return {layers,restore,dyes,unlocked,colors,fabrics,styles,catalog,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
+  return {layers,restore,dyes,unlocked,colors,fabrics,styles,historicalStyles,catalog,availableCatalog,isNew,byId,owned,tagsOf,match,allowance,settle,deliver,worn,visitLook,feastLook,rememberFeastLook,feastLookPending,settleFeastLook,open,getView,selectFabric,selectStyle,sew};
 })();

@@ -302,10 +302,20 @@ const UI={
     this._busyTopButtons?.clear();
     if(this._busyTimer){clearInterval(this._busyTimer);this._busyTimer=null}
   },
-  errCard(msg,raw){ // 错误弹窗（原地呈现，可重试/去设置）
-    $('#errTitle').textContent='出了岔子';
+  _errBackFn:null,
+  errCard(msg,raw,opts){ // 错误弹窗（原地呈现，可重试/去设置；contentBlocked 时可隐藏重试并改写出口）
+    const modal=$('#errModal');
+    $('#errTitle').textContent=opts?.title||'出了岔子';
     $('#errBody').innerHTML=`<div style="color:var(--cinnabar);font-size:14px;margin-bottom:6px">${esc(msg)}</div>${raw?`<div style="font-size:12px;color:var(--ink-soft);white-space:pre-wrap;word-break:break-all;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;padding:8px;max-height:120px;overflow:auto">${esc(String(raw).slice(0,1200))}</div>`:''}`;
-    $('#errModal').classList.add('on');
+    this._errBackFn=typeof opts?.onBack==='function'?opts.onBack:null;
+    const backBtn=modal?.querySelector?.('#errBackBtn')||modal?.querySelector?.('.rm-ops .btn-line');
+    if(backBtn)backBtn.textContent=opts?.backLabel||'回主界面';
+    const settingsBtn=modal?.querySelector?.('#errSettingsBtn');
+    if(settingsBtn)settingsBtn.hidden=!!opts?.hideSettings;
+    const retryBtn=modal?.querySelector?.('#errRetryBtn'),hideRetry=!!(opts?.hideRetry||opts?.noRetry);
+    const retryEl=retryBtn||modal?.querySelector?.('.rm-ops .btn-primary');
+    if(retryEl){retryEl.hidden=hideRetry;retryEl.disabled=hideRetry;retryEl.style.display=''}
+    modal.classList.add('on');
   },
   /* 旬首安排 */
   courtDraftOptions(){
@@ -2962,29 +2972,13 @@ const UI={
     const matTab=MAT_TABS.has(bagPane);
     const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
       const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
-      const ctag=(it.crafted&&it.category)?`<span class="itag">${esc(it.category)}</span>`:'';
       const use=inventoryUseKind(state,it);
-      const ftag=bagPane==='food'&&use==='food'?'<span class="itag on">可食</span>':
-        typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it)?'<span class="itag on">可梳妆</span>':'';
-      const srcTag=bagPane==='story'||rankGiftOf(it)?`<span class="itag on">${esc(it.src||'剧情')}</span>`:'';
-      const durableTag=it.durable?`<span class="itag on">长期</span><span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
-      const useTag=(matTab||bagPane==='prop')&&use&&use!=='equip'?
-        '<span class="itag on">'+(use==='mind'?'人物谱使用':use==='auto'?'自动护身':'可使用')+'</span>':'';
-      const tags=bagPane==='fabric'&&typeof Wardrobe!=='undefined'?Wardrobe.tagsOf(it):null;
-      const sub=bagPane==='fabric'?(tags?tags.color:'颜色未明')
-        :bagPane==='work'?String(it.description||it.effect||'').slice(0,22)
-        :bagPane==='food'?String(it.effect||it.note||'').slice(0,22)
-        :bagPane==='story'?String(it.note||'').slice(0,22)
-        :bagPane==='embroidery'&&it.matTags?.includes('布帛')?'手作布片'
-        :(it.mat?`${['','一等','二等','三等','四等'][Math.max(1,Math.min(4,Number(it.matTier)||1))]}料`:(String(it.effect||it.note||'').slice(0,20)));
+      const dressTag=fittingItemAllowed(it,state)?'<span class="itag on">可梳妆</span>':'';
+      const durableTag=it.durable?`<span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
+      const useTag=(matTab||bagPane==='prop')&&use&&use!=='equip'?'<span class="itag on">'+(use==='mind'?'人物谱使用':use==='auto'?'自动护身':'可使用')+'</span>':'';
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
-      const stamp=String(it.name).match(/[一-鿿]/)?.[0]||'物';
-      const dressTag=ftag.includes('可梳妆')?ftag:'';
-      const labels=qtag+ctag+(dressTag?'':ftag)+srcTag+durableTag+useTag;
-      return `<button class="npcrow" onclick="${guard(i)}UI.goSheet('物品详情',${i})">
-        <span class="item-stamp" aria-hidden="true" data-glyph="${escAttr(stamp)}">${it.matKind==='食'?this.ingredientIcon(it.name):''}</span>
-        <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag}</span>${sub?`<span class="nr-role">${esc(sub)}</span>`:''}
-          ${labels?`<span class="item-labels">${labels}</span>`:''}</span>
+      return `<button class="npcrow bag-item" onclick="${guard(i)}UI.goSheet('物品详情',${i})">
+        <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag||qtag}${durableTag}${useTag}</span></span>
         <span class="nr-rel num">${count}</span></button>`;
     }));
     return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
@@ -3065,7 +3059,7 @@ const UI={
   },
   dressFromBag(i){
     const it=state?.inventory?.[i],dialog=$('#fitting');
-    if(dialog.open||!Fitting.dressingEnabled||!dressingAllowed(it))return;
+    if(dialog.open||!fittingItemAllowed(it,state))return;
     Fitting.open(it);
   },
   sheetItemDetail(i){
@@ -3083,11 +3077,11 @@ const UI={
     }
     const gift=rankGiftOf(it);
     const origin=Keepsakes.line(state,it);
-    const canDress=typeof Fitting!=='undefined'&&Fitting.dressingEnabled&&dressingAllowed(it);
+    const canDress=fittingItemAllowed(it,state);
     const dressBtn=canDress?`<button class="btn btn-paper" onclick="${guard(i)}UI.dressFromBag(${i})">梳妆</button>`:'';
     if(gift)return `<div class="sec rank-gift"${canDress?' data-guide-page="御赐试梳"':''}>
       <div class="sec-cap">${esc(gift.name)}</div><p>${esc(gift.desc)}</p>
-      <div class="itemrow"><span>御赐</span><span class="cnt">${esc(origin||it.note)}</span></div>
+      <div class="itemrow rank-gift-origin"><span>御赐</span><span class="cnt">${esc(origin||it.note)}</span></div>
       ${canDress?'<p>专属发式 · '+esc(gift.style)+'。'+esc(gift.look)+'</p>':''}
       ${dressBtn}</div><button class="backbtn" onclick="UI.sheetBack()">◀ 返回行囊</button>`;
     const display=displayKind(it)&&Keepsakes.canMove(state,it);
