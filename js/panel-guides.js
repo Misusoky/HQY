@@ -446,7 +446,7 @@ const PanelGuides=(()=>{
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','点「物品」选一份，写好给谁再点「发送」。想收回就删空后点「发送」，其他动作点彩色字签可撤。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@拟一句','想不出怎么接话？','内容、态度均可不选，直接点「拟一句」也能自然接话。选人物可以聊起对方，听你说话的人不变。已有草稿就点「润色」，点 ↻ 换一句。草稿可以改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
-      附档:tip(['@预览本次发送', '#butterflySaveChoices input'],'要不要随问题附上存档？','勾选这次愿意给模型看的栏目，点「预览本次发送」。先核对接口和内容，再确认提问。每次发送都须单独确认。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
+      附档:tip(['@预览本次发送', '#butterflyUseSave'],'要不要随问题附上存档？','勾选「结合当前存档回答」后，点「预览本次发送」。核对接口和本档信息，再确认提问。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
   };
   // 沿用老页的已读记录，新增入口只在实际出现时引导。
   tabs.宫谱.宗室宿卫=tip('[data-romance-registry]>summary','你能在哪里遇见他们？','可在御花园、曲水亭或宫宴散席时遇见王爷。你在宫城图点「出宫」可到宫门，也可在御花园、马球场或持牌出行时遇见侍卫。相识后在这里点名字。');
@@ -540,7 +540,7 @@ const PanelGuides=(()=>{
   function child(root,key){
     const one=s=>root.querySelector(s);
     if(key==='fanScrollDialog')return one('#fanScrollTitle').textContent;
-    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':!one('#butterflySaveOptions').hidden?'附档':one('#butterflyManual').open?'手册':'问答';
+    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':one('#butterflyUseSave').checked?'附档':one('#butterflyManual').open?'手册':'问答';
     if(key==='chatview'){
       const menu=one('.miao-panel:not([hidden])');
       if(menu)return menu.id;

@@ -1,11 +1,11 @@
 /* 只从玩家可见的游戏栏位取值。任何家书、剧情正文、后台字段和设置均不在候选数据中。 */
 const ButterflySaveConsent=(()=>{
   const defs=[
-    ['status','状态与资源','日期、位份、精力、银两、积分、气血与根基、慧心、忌惮、帝宠、出宫条件'],
-    ['inventory','行囊','物品名称、件数、品质'],
-    ['tasks','待办和命途','玩家看到的标题、办理状态、日期、当前命途'],
-    ['skills','才艺与功课','才艺数值、已习曲目与熟练度'],
-    ['people','宫谱和子女','已相识的角色名、位份、关系值及类别，本宫子女的教养数值']
+    ['status','状态与资源'],
+    ['inventory','行囊'],
+    ['tasks','待办和命途'],
+    ['skills','才艺与功课'],
+    ['people','宫谱和子女']
   ];
   const text=(v,n=70)=>typeof v==='string'?v.trim().slice(0,n):undefined;
   const num=v=>Number.isFinite(Number(v))?Number(v):0;
@@ -23,7 +23,7 @@ const ButterflySaveConsent=(()=>{
     const wanted=new Set(ids);
     return defs.filter(([id])=>wanted.has(id));
   }
-  function snapshot(s,ids){
+  function snapshot(s,ids=defs.map(([id])=>id)){
     const p=s.protagonist||{}, attrs=p.attributes||{}, inventory=list(s.inventory);
     const data={};
     for(const [id,label] of selection(ids)){

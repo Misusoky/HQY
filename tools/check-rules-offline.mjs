@@ -134,7 +134,7 @@ try{
   await tap('#butterflyManual > summary');
   await page.fill('#butterflyQuestion','礼物送到了吗？');
   await tap('#butterflyUseSave');
-  await tap('#butterflySaveChoices [value=inventory]');await tap('#butterflySaveChoices [value=tasks]');
+  assert.equal(await page.locator('#butterflyDialog input[type=checkbox]:visible').count(),1);
   assert.equal(await page.textContent('#butterflyAsk'),'预览本次发送');
   await tap('#butterflyAsk');
   const preview=()=>page.textContent('#butterflyReviewPayload');
@@ -146,7 +146,7 @@ try{
   await tap('#butterflyAsk');
   const shown=await preview();
   assert.equal(JSON.parse(shown).游戏信息.行囊[0].件数,1);
-  assert.deepEqual(Object.keys(JSON.parse(shown).游戏信息),['行囊','待办和命途']);
+  assert.deepEqual(Object.keys(JSON.parse(shown).游戏信息),['状态与资源','行囊','待办和命途','才艺与功课','宫谱和子女']);
   await tap('#butterflySendApproved');
   await page.locator('#butterflyAnswer').waitFor({state:'visible'});
   const results=await page.evaluate(()=>({calls:guideCalls,points:state.protagonist.points,

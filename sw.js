@@ -1,12 +1,12 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-561';
+const VERSION = 'hqy-562';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/update-notice.js?v=561',
+  './js/update-notice.js?v=562',
   './js/fit-portraits.js?v=386',
   './js/dressing.js?v=514',
   './js/fit-pose.js?v=262',
@@ -17,7 +17,7 @@ const ASSETS = [
   './assets/appearance/haitang.webp',
   './assets/appearance/wardrobe-028.webp',
   './assets/appearance/brocade.webp',
-  './css/game.css?v=561',
+  './css/game.css?v=562',
   './css/fit-seams.css?v=378',
   './css/dance-practice.css?v=173',
   './css/garden-apothecary.css?v=177',
@@ -39,7 +39,7 @@ const ASSETS = [
   './js/trial.js?v=547',
   './js/model.js?v=543',
   './js/sfx.js?v=544',
-  './js/ui.js?v=561',
+  './js/ui.js?v=562',
   './js/outside-talk.js?v=523',
   './js/forbidden-romance.js?v=521',
   './js/romance-risk.js?v=514',
@@ -52,10 +52,10 @@ const ASSETS = [
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
   './js/go-puzzle.js?v=514',
-  './js/butterfly.js?v=556',
-  './js/butterfly-save-consent.js?v=546',
+  './js/butterfly.js?v=562',
+  './js/butterfly-save-consent.js?v=562',
   './js/butterfly-catalog.js?v=514',
-  './docs/butterfly-manual.md?v=556',
+  './docs/butterfly-manual.md?v=562',
   './js/life-endings.js?v=551',
   './js/life-card.js?v=529',
   './js/butterfly-chronicle.js?v=529',
@@ -65,8 +65,8 @@ const ASSETS = [
   './js/studio-practice.js?v=513',
   './css/poetry-meet.css?v=246',
   './js/poetry-meet.js?v=519',
-  './js/game.js?v=561',
-  './js/panel-guides.js?v=561',
+  './js/game.js?v=562',
+  './js/panel-guides.js?v=562',
   './css/panel-guides.css?v=368',
   './js/courtyard-planting.js?v=514',
   './css/courtyard-planting.css?v=284',

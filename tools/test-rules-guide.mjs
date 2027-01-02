@@ -53,13 +53,14 @@ test('只附可办事项公开标题和日期，自动席间及童礼隐藏，�
   }
 });
 
-test('单项勾选只附该栏公开数据，未诊、亲眷内容、人物经历和私藏字段不入预览',()=>{
+test('字段读取只取公开数据，未诊、亲眷内容、人物经历和私藏字段不入预览',()=>{
   const {run,json}=guide();
   run(`state.pregnancy={confirmed:false,health:'幕后'};state.familyHouse={mail:[{text:'亲眷来信'}]};
     state.inventory=[{name:'朱砂',count:2,quality:'上',giver:'隐匿'}, {name:'旧物',count:0}];
     state.npcs={怀玉:{...npc('怀玉','宫人'),profile:{note:'经历'}}}`);
   assert.deepEqual(json("preview('inventory','ignored')"),{行囊:[{名称:'朱砂',件数:2,品质:'上'}]});
-  const all=run("JSON.stringify(preview('status','people','skills','inventory','tasks'))");
+  const all=run("JSON.stringify(ButterflySaveConsent.snapshot(state))");
+  assert.deepEqual(Object.keys(JSON.parse(all)),['状态与资源','行囊','待办和命途','才艺与功课','宫谱和子女']);
   assert.doesNotMatch(all,/幕后|亲眷来信|隐匿|经历|未验|怀孕|身孕|有孕/);
   assert.equal(json("preview('status')").状态与资源.不宜出宫,true);
 });
@@ -78,8 +79,6 @@ function asking(useSave=true){
     const el=id=>document.getElementById('butterfly'+id);
     el('Question').value='这件事可以现在去办吗？';
     el('UseSave').checked=${useSave};
-    let fields=['status'];
-    el('SaveChoices').querySelectorAll=()=>fields.map(value=>({value}));
     const ask=()=>{const p=ButterflyGuide.ask();return el('UseSave').checked?ButterflyGuide.confirmSend():p};
     const calls=[];let respond;
     callModel=async(q,opts)=>{calls.push(opts);return new Promise(resolve=>respond=resolve)};`);
@@ -91,9 +90,9 @@ async function pending(f){
   assert.equal(f.run('calls.length'),1);
   return {task};
 }
-test('等待回执中更换所选栏目、问句、档内数值、旬次、人物或目标接口，过期回答不展示也不收费',async()=>{
+test('等待回执中更换附档范围内的行囊、问句、档内数值、旬次、人物或目标接口，过期回答不展示也不收费',async()=>{
   for(const [withSave,source] of [
-    [true,'fields=["inventory"]'],[true,'state.protagonist.silver--'],[true,'settings.apiKey="变更"'],
+    [true,'state.inventory.push({name:"玉佩",count:1})'],[true,'state.protagonist.silver--'],[true,'settings.apiKey="变更"'],
     [true,'el("UseSave").checked=false'],[false,'el("Question").value="改口"'],[false,'settings.model="新版"'],
     [false,'state.turn++'],[false,'state.protagonist={...state.protagonist}'],[false,'state.time.month++']
   ]){
@@ -120,7 +119,7 @@ test('回包后写档出错先退还积分，再重试只结一次。发送的�
   const f=asking();
   const {task}=await pending(f);
   const body=f.run('calls[0].messages[1].content');
-  assert.equal(body,f.run('JSON.stringify({提问:el("Question").value,游戏信息:preview("status")},null,2)'));
+  assert.equal(body,f.run('JSON.stringify({提问:el("Question").value,游戏信息:ButterflySaveConsent.snapshot(state)},null,2)'));
   assert.doesNotMatch(body,/问答密钥|离线模型|经历/);
   const errors=[];
   f.ctx.console={...console,error:(...args)=>errors.push(args.join(' '))};
