@@ -71,4 +71,58 @@ async function fit(messages,signal){
     throw Object.assign(Error('存档里的剧情和待办账目太厚，这一轮资料自动精简后还是超过小红书 AI 的上限，没能发出去。请先备份存档，再把这个情况反馈给作者。'),{capacity:true});
   return list;
 }
-async function request(body,signal){var messages=await fit(body.messages,signal);var r=await generate(messages,body.max_tokens,body.temperature,signal);return{ok:true,status:200,headers:{get:function(){return'application/json';}},text:function(){return Promise.resolve(JSON.stringify(r));}};}function textBox(title,value,submit){var overlay=document.createElement('div');overlay.className='restmodal on';overlay.setAttribute('data-xhs-textbox','1');var card=document.createElement('div');card.className='rm-card';var heading=document.createElement('div');heading.className='rm-title';heading.textContent=title;var body=document.createElement('textarea');body.className='craftinsp';body.style.cssText='width:100%;min-height:180px;max-height:45vh;user-select:text';body.value=value||'';body.readOnly=!submit;var actions=document.createElement('div');actions.className='rm-ops';var close=document.createElement('button');close.className='btn btn-line';close.textContent='关闭';close.addEventListener('click',function(){overlay.remove();});actions.appendChild(close);if(submit){var confirm=document.createElement('button');confirm.className='btn btn-primary';confirm.textContent='确认导入';confirm.addEventListener('click',function(){if(submit(body.value))overlay.remove();});actions.appendChild(confirm);}else{body.addEventListener('focus',function(){body.select();});var tip=document.createElement('p');tip.className='sheet-note';tip.textContent='长按文本复制，保存到自己的笔记。';card.appendChild(tip);}card.appendChild(heading);card.appendChild(body);card.appendChild(actions);overlay.appendChild(card);document.body.appendChild(overlay);}return{store:store,init:init,request:request,fit:fit,ready:function(){return!!(window.xhs&&window.xhs.AI&&typeof window.xhs.AI.createModel==='function');},textBox:textBox,modelId:'DeepSeek-V4.1-Flash-1017'};}();var HQYStorage=XhsRuntime.store;
+async function request(body,signal){var messages=await fit(body.messages,signal);var r=await generate(messages,body.max_tokens,body.temperature,signal);return{ok:true,status:200,headers:{get:function(){return'application/json';}},text:function(){return Promise.resolve(JSON.stringify(r));}};}function textBox(title,value,submit){
+  var overlay=document.createElement('div');overlay.className='restmodal on';overlay.setAttribute('data-xhs-textbox','1');
+  var card=document.createElement('div');card.className='rm-card';
+  var heading=document.createElement('div');heading.className='rm-title';heading.textContent=title;
+  var body=document.createElement('textarea');body.className='craftinsp';
+  body.style.cssText='width:100%;min-height:120px;max-height:45vh;user-select:text';
+  var status=document.createElement('p');status.className='sheet-note';
+  var actions=document.createElement('div');actions.className='rm-ops';
+  var close=document.createElement('button');close.className='btn btn-line';close.textContent='关闭';
+  close.addEventListener('click',function(){overlay.remove();});actions.appendChild(close);
+  var held=''; /* 大存档只记在变量里，不塞进文本框渲染，粘贴才不卡 */
+  if(submit){
+    body.placeholder='长按这里，粘贴存档';
+    function hold(text){
+      held=String(text||'');
+      body.value='';
+      status.textContent=held?'已粘贴 '+held.length+' 字，点「确认导入」':'';
+    }
+    body.addEventListener('paste',function(e){
+      var text=e.clipboardData&&e.clipboardData.getData('text');
+      if(text){e.preventDefault();hold(text);}
+    });
+    body.addEventListener('input',function(){if(body.value.length>2000)hold(body.value);});
+    var confirm=document.createElement('button');confirm.className='btn btn-primary';confirm.textContent='确认导入';
+    confirm.addEventListener('click',function(){
+      var raw=held||body.value;
+      if(!raw){status.textContent='先粘贴存档';return;}
+      confirm.disabled=true;status.textContent='正在导入…';
+      /* 让界面先喘口气再解析大存档 */
+      setTimeout(function(){
+        var ok=false;
+        try{ok=submit(raw);}catch(e){ok=false;}
+        if(ok)overlay.remove();else{confirm.disabled=false;status.textContent='没导进去，检查存档后重试';}
+      },30);
+    });
+    actions.appendChild(confirm);
+  }else{
+    held=String(value||'');
+    body.readOnly=true;
+    body.value=held.length>2000?'':held;
+    body.placeholder=held.length>2000?'存档共 '+held.length+' 字，点「复制存档」':'';
+    status.textContent=held?'共 '+held.length+' 字':'';
+    var copy=document.createElement('button');copy.className='btn btn-primary';copy.textContent='复制存档';
+    copy.addEventListener('click',function(){
+      function reveal(){body.value=held;body.focus();body.select();status.textContent='长按文本复制，保存到自己的笔记。';}
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(held).then(function(){status.textContent='已复制，保存到自己的笔记。';},reveal);
+      }else reveal();
+    });
+    actions.appendChild(copy);
+  }
+  card.appendChild(heading);card.appendChild(body);card.appendChild(status);card.appendChild(actions);
+  overlay.appendChild(card);document.body.appendChild(overlay);
+}
+return{store:store,init:init,request:request,fit:fit,ready:function(){return!!(window.xhs&&window.xhs.AI&&typeof window.xhs.AI.createModel==='function');},textBox:textBox,modelId:'DeepSeek-V4.1-Flash-1017'};}();var HQYStorage=XhsRuntime.store;
