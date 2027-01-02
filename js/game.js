@@ -3262,15 +3262,18 @@ const Game={
   },
   setGongPane(p){if(!['行事','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄','暗流账'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
-  hireNpcSpy(id){
+  hireNpcSpy(id,boosted){
     if(!state||phase!=='FOCUS_SELECT')return;
     const terms=npcSpyTerms(id);
     if(!terms||state.npcs[id].spy?.active)return;
-    if((Number(state.protagonist.silver)||0)<terms.cost){toast('银两不足');return}
-    state.protagonist.silver-=terms.cost;
-    const active=Math.random()*100<terms.chance;
-    state.npcs[id].spy={active,since:state.turn||0,risk:6};
-    toast(active?'已买通对方宫人，下旬起候报':'对方宫人没肯应下');
+    const useBoost=!!boosted&&!terms.guaranteed;
+    const cost=useBoost?terms.boostedCost:terms.cost;
+    const chance=terms.guaranteed?100:useBoost?terms.boostedChance:terms.chance;
+    if((Number(state.protagonist.silver)||0)<cost){toast('银两不足');return}
+    state.protagonist.silver-=cost;
+    const active=Math.random()*100<chance;
+    state.npcs[id].spy={active,since:state.turn||0,risk:6,hireFails:active?0:terms.fails+1};
+    toast(active?'已买通对方宫人，下旬起候报':terms.fails+1>=3?'对方宫人没肯应下，下次必成':'对方宫人没肯应下');
     syncActionState();UI.updateStatusbar();UI.renderSheet('布局',null,true);
   },
   payNpcSpy(id){

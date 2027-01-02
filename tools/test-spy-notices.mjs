@@ -205,3 +205,32 @@ test('布局可撤回单个活跃眼线：取消不变，确认停报停风险�
   assert.equal(run('state.npcs.王贵妃.spy.active'),true);
   assert.equal(run('state.npcs.王贵妃.spy.since'),13);
 });
+
+test('加倍安插成算加两成，连败三次下次必成，成功清零',()=>{
+  const {run}=fixture();
+  run(`ready(9);UI.renderSheet=()=>{};state.npcs.王贵妃.spy={active:false,hireFails:0};state.protagonist.silver=500;`);
+  const base=run("npcSpyTerms('王贵妃').chance"),cost=run("npcSpyTerms('王贵妃').cost");
+  assert.equal(run("npcSpyTerms('王贵妃').boostedChance"),Math.min(100,base+20));
+  assert.equal(run("npcSpyTerms('王贵妃').boostedCost"),cost*2);
+  assert.match(run('UI.gongSpiesHtml()'),new RegExp('加倍安插 · '+(cost*2)+' 两 · 成算 '+Math.min(100,base+20)+'%'));
+  // 普通安插连败三次
+  run('Math.random=()=>0.999;Game.hireNpcSpy(\'王贵妃\');Game.hireNpcSpy(\'王贵妃\');Game.hireNpcSpy(\'王贵妃\');');
+  assert.equal(run('state.npcs.王贵妃.spy.hireFails'),3);
+  assert.equal(run("npcSpyTerms('王贵妃').guaranteed"),true);
+  assert.match(run('UI.gongSpiesHtml()'),/已连败三次，下次必成/);
+  assert.doesNotMatch(run('UI.gongSpiesHtml()'),/加倍安插 ·/);
+  const silverBefore=run('state.protagonist.silver');
+  run("Game.hireNpcSpy('王贵妃')"); // 随机仍是必败值，保底应必成
+  assert.equal(run('state.npcs.王贵妃.spy.active'),true);
+  assert.equal(run('state.npcs.王贵妃.spy.hireFails'),0);
+  assert.equal(run('state.protagonist.silver'),silverBefore-cost);
+  // 加倍安插扣双倍、按加成后成算判定
+  run(`state.npcs.王贵妃.spy={active:false,hireFails:1};state.protagonist.silver=500;`);
+  const boosted=run("npcSpyTerms('王贵妃').boostedChance");
+  run(`Math.random=()=>${(boosted-1)/100};Game.hireNpcSpy('王贵妃',true);`);
+  assert.equal(run('state.npcs.王贵妃.spy.active'),true);
+  assert.equal(run('state.protagonist.silver'),500-cost*2);
+  // 旧档没有 hireFails 字段也能读
+  run('state.npcs.王贵妃.spy={active:false};');
+  assert.equal(run("npcSpyTerms('王贵妃').fails"),0);
+});

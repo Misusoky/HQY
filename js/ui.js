@@ -937,16 +937,17 @@ const UI={
       const n=state.npcs[id],spy=n.spy,terms=npcSpyTerms(id);
       const data=escAttr(id);
       const status=spy?.active?`败露风险 ${spy.risk}% · 每旬 +${npcSpyRiskGrowth(spy)} 个百分点 · ${npcSpyStatus(state,spy)}`
-        :`${spy?.exposed?'已败露':spy?.ended==='已撤回'?'已撤回':'未安插'} · 成算 ${terms.chance}%`;
+        :`${spy?.exposed?'已败露':spy?.ended==='已撤回'?'已撤回':'未安插'} · 成算 ${terms.chance}%${terms.guaranteed?' · 已连败三次，下次必成':terms.fails?` · 连败 ${terms.fails}/3，满三次下次必成`:''}`;
       const action=spy?.active
         ?`<button class="btn btn-line" data-who="${data}" onclick="Game.payNpcSpy(this.dataset.who)" ${silver<terms.maintenance||spy.risk<=1?'disabled':''}>打点 · ${terms.maintenance} 两</button>
           <button class="btn btn-line" type="button" data-who="${data}" onclick="Game.recallNpcSpy(this.dataset.who)">撤回眼线</button>`
-        :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>`;
+        :`<button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who)" ${silver<terms.cost?'disabled':''}>安插眼线 · ${terms.cost} 两</button>${terms.guaranteed?'':`
+          <button class="btn btn-line" data-who="${data}" onclick="Game.hireNpcSpy(this.dataset.who,true)" ${silver<terms.boostedCost?'disabled':''}>加倍安插 · ${terms.boostedCost} 两 · 成算 ${terms.boostedChance}%</button>`}`;
       return `<div class="sec spy-entry"><div class="spy-identity"><strong>${esc(dispName(id))}</strong><span>${esc(courtLabel(n.rank,id))}</span></div>
         <div class="spy-controls"><span class="spy-status">${status}</span><div class="spy-actions">${action}</div></div>
         ${spy?.lastText?'<div class="sheet-note">最近回报'+(Number.isInteger(spy.lastReport)?' · '+esc(turnDateLabel(spy.lastReport)):'')+'：'+esc(spy.lastText)+'</div>':''}</div>`;
     }).join('');
-    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现银 ${silver} 两。安插时付款，可能被拒。成功后每三旬回报一次，风险通常每旬增加 5 个百分点（协助密用毒物后增 10 个百分点，不叠加）；败露将断线并损对方好感。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
+    return `<div class="sec"><div class="sec-cap">眼线</div><div class="sheet-note">现银 ${silver} 两。安插时付款，可能被拒；加倍安插成算加两成，连败三次下次必成。成功后每三旬回报一次，风险通常每旬增加 5 个百分点（协助密用毒物后增 10 个百分点，不叠加）；败露将断线并损对方好感。</div></div>${rows||'<div class="sheet-note">暂无可安插眼线的人物。</div>'}`;
   },
   chamberIntelHtml(){
     const chief=chamberChief(),b=state.chamberIntel,p=chamberIntelCurrent(),c=CHAMBER_INTEL;
