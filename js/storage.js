@@ -67,14 +67,15 @@ const BGM=(()=>{
   function ensure(id){ // 始终复用同一个 audio 元素：iOS 切曲时新建元素容易被拦成"无声"
     const m=meta(id||track);
     if(!audio){
-      audio=new Audio();
+      // 沙盒 iframe 的媒体策略可能让 Audio 构造/设源同步抛错；音乐起不来不能拖垮页面
+      try{audio=new Audio()}catch(e){return false}
       audio.loop=true;audio.preload='auto';
       try{audio.volume=0}catch(e){}
       try{audio.setAttribute('playsinline','');audio.style.display='none';document.body.appendChild(audio)}catch(e){} // 挂进 DOM：iOS 对游离的 audio 切源更挑剔
     }
     if(audio.dataset.track!==String(m.id)){
       try{audio.pause()}catch(e){}
-      audio.src=m.src;
+      try{audio.src=m.src}catch(e){return false}
       audio.dataset.track=String(m.id);
       try{audio.load()}catch(e){}
     }
@@ -85,7 +86,7 @@ const BGM=(()=>{
     if(!playing)return;
     playing=false;playId++;
     clearInterval(timer);
-    if(!audio||document.hidden||audio.paused){audio?.pause();return}
+    if(!audio||document.hidden||audio.paused){try{audio?.pause()}catch(e){}return}
     // 有些手机的音量只读。按步数结束淡出，不依赖读回的音量能否变为零。
     const start=audio.volume,steps=Math.ceil(FADE_MS/100);
     let step=0;
@@ -93,17 +94,19 @@ const BGM=(()=>{
       step++;
       try{audio.volume=Math.max(0,start*(1-step/steps))}catch(e){step=steps}
       if(step>=steps||audio.volume>=start||document.hidden){
-        clearInterval(timer);audio.pause();
+        clearInterval(timer);try{audio.pause()}catch(e){}
       }
     },100);
   }
   function playNow(){
-    ensure(track);playing=true;
+    if(!ensure(track)||!audio){playing=false;return}
+    playing=true;
     const id=++playId;
     clearInterval(timer);
     if(document.hidden)return;
     try{audio.volume=VOL}catch(e){} // 直接给足音量：不把出声与否押在 play() 的 promise 上
-    const p=audio.play();
+    // play() 在沙盒媒体策略下可能同步抛（不只是 promise 拒绝），首点不能因此弹页面异常
+    let p;try{p=audio.play()}catch(err){playing=false;return}
     if(p&&p.catch)p.catch(err=>{
       if(id!==playId||!playing)return;
       playing=false;

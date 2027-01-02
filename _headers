@@ -1,0 +1,6 @@
+/js/*
+  Access-Control-Allow-Origin: *
+/css/*
+  Access-Control-Allow-Origin: *
+/assets/*
+  Access-Control-Allow-Origin: *

@@ -14,7 +14,8 @@ const Sfx=(function(){
   }
   function suspend(){
     clearTimeout(idleTimer);
-    if(ctx?.state==='running')ctx.suspend?.().catch(()=>{});
+    // 旧版 WebKit 的 suspend() 返回 undefined 而非 Promise，直接 .catch 会抛 TypeError
+    if(ctx?.state==='running'){try{ctx.suspend?.()?.catch?.(()=>{})}catch(e){}}
   }
   function suspendLater(){
     clearTimeout(idleTimer);

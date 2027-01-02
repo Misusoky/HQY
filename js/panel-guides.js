@@ -813,7 +813,9 @@ const PanelGuides=(()=>{
     next.onclick=()=>more?showStep(view,index+1,true):closeGuide(view,true);
     nav.append(next);
     card.replaceChildren(header,body,nav);
-    node.scrollIntoView({behavior:'instant',block:'nearest',inline:view.key==='screen-main'?'center':'nearest'});
+    // behavior:'instant' 是较新的枚举值，旧 WebKit 会同步抛 TypeError；退回默认滚动
+    try{node.scrollIntoView({behavior:'instant',block:'nearest',inline:view.key==='screen-main'?'center':'nearest'})}
+    catch(e){try{node.scrollIntoView({block:'nearest'})}catch(_){}}
     // 同一帧里的重定向不点亮背景页，等菜单滑入结束再读坐标。
     function reveal(){
       if(active!==view||view.layer!==layer||view.index!==index||current()?.id!==view.id)return;
@@ -901,7 +903,7 @@ const PanelGuides=(()=>{
   },true);
   document.addEventListener('click',e=>{
     const view=active;
-    if(!view?.layer||view.layer.contains(e.target)||!e.target.closest('button,summary,input,select,textarea,[role="button"]'))return;
+    if(!view?.layer||view.layer.contains(e.target)||!e.target.closest?.('button,summary,input,select,textarea,[role="button"]'))return;
     const step=view.steps[view.index];
     closeGuide(view);
     // 副册、证词等按钮是逐项出现的。只有玩家亲自办完上一步、仍在原页时才续讲。

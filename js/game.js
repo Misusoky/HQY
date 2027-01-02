@@ -2618,7 +2618,8 @@ const Game={
     try{restoreSave(cur,false)}
     catch(e){console.warn('[继续] 进度无法恢复',e);toast('进度无法读取，可在设置中读取其他存档。');return}
     toast('已恢复本机进度（第'+xunNo()+'旬）');
-    this.resumeSavedGame(true);
+    try{this.resumeSavedGame(true)}
+    catch(e){console.warn('[继续] 恢复后进入失败',e);toast('进度已读到，但进入时出错（'+(e?.message||e)+'），可先到「设置 · 存档」备份。',6000)}
   },
   // 直接恢复对应阶段，不能先执行旧面板的关闭回调或越过未完的开场。
   resumeSavedGame(greet=false){
@@ -11998,7 +11999,10 @@ const Game={
 /* 兜底：未捕获异常至少给出可见提示，不再静默留下"空白/点不动"的界面 */
 window.addEventListener('error',e=>{
   if(!e||!e.message)return;
-  try{toast('页面出现异常，建议先到「设置 · 存档」备份进度后刷新（'+e.message+'）',6000)}catch(_){}
+  // 跨域脚本报错细节会被浏览器抹成 Script error.；带上文件名与行号（有则显示），
+  // 试玩页脚本以 crossorigin 加载后这里能拿到真实位置，反馈附带也能定位。
+  const where=e.filename?(' @'+String(e.filename).split('/').pop()+':'+(e.lineno||'?')):'';
+  try{toast('页面出现异常，建议先到「设置 · 存档」备份进度后刷新（'+e.message+where+'）',6000)}catch(_){}
 });
 window.addEventListener('unhandledrejection',e=>{
   const r=e&&e.reason;if(!r||r.name==='AbortError')return;

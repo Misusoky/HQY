@@ -4231,7 +4231,7 @@ UI.profileCard=function(){
 const pressedButtons = new Map();
 document.addEventListener('pointerdown', event => {
   if (!event.isPrimary || event.button !== 0) return;
-  const button = event.target.closest('button,[role="button"],summary');
+  const button = event.target.closest?.('button,[role="button"],summary');
   if (!button || button.matches(':disabled,[aria-disabled="true"]')) return;
   pressedButtons.set(event.pointerId, button);
   button.classList.add('is-pressed');
