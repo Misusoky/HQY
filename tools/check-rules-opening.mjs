@@ -15,7 +15,8 @@ await checkMobile(async({page,width,height,inside,tap})=>{
   await fill('#createBody input[maxlength="8"]','江洄');
   await tap('#screen-create button:text-is("下一步")');
   await inside('#crEmpPersona');
-  assert.match(await page.locator('#courtRank').textContent(),/随机初封.*起始忌惮 \d+/);
+  assert.equal(await page.locator('#courtRank').textContent(),'');
+  assert.equal(await page.locator('#courtRank').isHidden(),true);
   await tap('#courtPresets summary');
   await inside('#courtChips button[data-i="9"]');
   await tap('#courtChips button[data-i="9"]');

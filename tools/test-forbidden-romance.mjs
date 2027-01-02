@@ -717,9 +717,9 @@ test('沈怀朔的妙言话题和态度只取实际话头，生成稿、重试�
   `);
   const markup=get('#chatOpts').innerHTML;
   assert.match(markup,/妙言/);
-  assert.match(markup,/内容[\s\S]*选择NPC/);
-  assert.equal([...markup.matchAll(/data-miao-style="([^"]+)"/g)].length,4);
-  assert.equal([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].length,5);
+  assert.match(markup,/内容[\s\S]*谈及某人/);
+  assert.equal([...markup.matchAll(/data-miao-style="([^"]+)"/g)].length,5);
+  assert.equal([...markup.matchAll(/data-miao-topic="([^"]+)"/g)].length,8);
   assert.doesNotMatch(markup,/未读来信中的秘密|别宫人物的秘密/);
   run("Game.pickMiaoyanTopic('近况');Game.pickMiaoyanStyle('冷淡')");
   assert.equal(run('calls.length'),0);
@@ -1594,4 +1594,24 @@ test('王爷侍卫收尾采用共通结算与继续按钮，已入账往来不�
   run('Game.sceneDone()');
   assert.equal(run('sceneCtx'),null);assert.equal(run('phase'),'FOCUS_SELECT');
   assert.equal(run('JSON.stringify(state)'),run('before'));
+});
+
+test('王爷侍卫收尾按当次会面汇总赠物/通书/邀约，说明原委结束也走结算继续',()=>{
+  const {run,get}=game();
+  run(`const se=open(),id=se.id;
+    conversation(se,"friend",{mail:"open",say:"往后可托人递信。",reply:"往后可托人递信。"},"往后可否通书？");
+    sceneCtx={romance:{owner:state,turn:state.turn,epoch:runEpoch,session:se},who:id,lines:[]};
+    phase='EVENT_CHOICE';const bubbles=[];
+    Game.bubble=(who,name,text)=>bubbles.push({who,text});Game.scrollChatEnd=()=>{};
+    syncActionState=()=>{};saveActionProgress=()=>true;Game.showCourtEnding=()=>false;
+    Game.leavePlace=()=>{};Game.backHome=()=>{};UI.goHome=()=>{};UI.syncGlobalBar=()=>{};
+    Game.sceneEnd();`);
+  assert.match(run('bubbles[0].text'),/本次对话已记入宫谱.*当前关系：初识 → 相熟.*已约好通书/);
+  assert.equal(get('#chatOpts').innerHTML,run('Game.dialogueContinue()'));
+  run(`sceneCtx={romance:{owner:state,turn:state.turn,epoch:runEpoch,trace:{},done:true},who:'皇帝',lines:[]};
+    phase='EVENT_CHOICE';bubbles.length=0;Game.sceneEnd();`);
+  assert.match(run('bubbles[0].text'),/本次说明已记入「布局 · 暗流账」/);
+  assert.equal(get('#chatOpts').innerHTML,run('Game.dialogueContinue()'));
+  run('Game.sceneDone()');
+  assert.equal(run('sceneCtx'),null);assert.equal(run('phase'),'FOCUS_SELECT');
 });

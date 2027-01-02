@@ -155,7 +155,7 @@ test('拉拢旧纪事原样保存，当前命途按实际窗口显示且不续�
   assert.equal(run("state.time.month+=2;openingWooActive()"),false);
 });
 
-test('六种默认家世的忌惮只随册命品级，预览、确认和建档同值，旧档不重算',()=>{
+test('六种默认家世的忌惮只随册命品级，确认和建档同值，旧档不重算',()=>{
   const {run,json,node}=fixture();
   run(`$('#screen-court').classList.add('active');Game.readCourt=()=>null;
     crRollAll();Game.startWorldGen=()=>{};
@@ -168,7 +168,8 @@ test('六种默认家世的忌惮只随册命品级，预览、确认和建档�
   assert.equal(run('CR_FAMILIES.length'),levels.length);
   for(const [i,value] of levels.entries()){
     assert.deepEqual(json('withFamily('+i+')'),[value,value,value,value,0]);
-    assert.ok(node('#courtRank').textContent.includes('起始忌惮 '+value+'。'));
+    assert.equal(node('#courtRank').textContent,'');
+    assert.equal(node('#courtRank').hidden,true);
   }
 });
 

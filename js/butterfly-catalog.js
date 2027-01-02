@@ -8,7 +8,7 @@ const ButterflyCatalog=(()=>{
     const rank=RANK_ORDER.map(r=>({位份:r,品级:RANK_GRADE[r],月例银两:monthlySalaryFor(r)}));
     const main=MAIN_LINE_IDS.map(id=>({志向:MAIN_LINES[id].name,开局:MAIN_LINES[id].buff,长赐:MAIN_LINES[id].longBuff}));
     return {
-      妙言:{内容:Object.keys(MIAOYAN_TOPICS).map(key=>key==='NPC'?'选择NPC':key),态度:Object.keys(MIAOYAN_STYLES),锦囊:STRATEGY_TIPS},
+      妙言:{内容:Object.keys(MIAOYAN_TOPICS).map(key=>key==='NPC'?'谈及某人':key),态度:Object.keys(MIAOYAN_STYLES),锦囊:STRATEGY_TIPS},
       御前消息:CHAMBER_INTEL,掌宴:FEAST_RULES,地图和场景行动:places,宫门打点银两:CITY_GATE_COST,太医院查妃嫔气血银两:HOSPITAL_PULSE_FEE,
       寝殿夜话:{互动:Object.values(CHAMBER_ACTS),按钮:Object.values(CHAMBER_BUTTONS),
         条件:'你与皇帝都须年满十八岁。夜召时「略过」是辞召，「入帐相见」只赴约。传召、递牌、用香或截宠成功都不代表同意。',

@@ -1059,3 +1059,36 @@ test('漏写来使字段时，只凭确证入场和本人传话原文更正开�
   assert.equal(run('sceneEnvoy(noEntry)'),null);
   assert.equal(run('sceneEnvoy(quoted)'),null);
 });
+
+test('传话开场含动作段、多句或「派/差」等表达时仍归属来使，且不把来使动作改成主人引语',()=>{
+  const {run}=fixture();
+  run(`state.npcs[A].rank=rankWithGrade('皇后');
+  const p={eventSource:A,narrative:'椒房殿派来一位宫女入殿，说是奉皇后娘娘之命来传话。',
+    scene:{who:A,speakers:[A],parts:[
+      {type:'act',who:A,text:'入殿福了福身。'},
+      {type:'say',who:A,text:'皇后娘娘差奴婢来问一声。'},
+      {type:'say',who:A,text:'这匹纱是明日送去，还是留在殿里？'}
+    ]}};
+  guardScenePresence(p);
+  const e=sceneEnvoy(p);
+  const explicitAct={narrative:'椒房殿来了位嬷嬷，奉皇后娘娘之命。',
+    scene:{envoy:{from:A,who:'椒房殿嬷嬷'},who:A,parts:[
+      {type:'act',who:A,text:'欠了欠身。'},
+      {type:'act',who:A,text:'提起皇后平日的规矩。'},
+      {type:'say',who:A,text:'老奴奉命来问一声。'}
+    ]}};
+  guardScenePresence(explicitAct);
+  const firstPerson={narrative:'椒房殿的嬷嬷进殿，奉皇后娘娘之命。',
+    scene:{who:A,parts:[{type:'say',who:A,text:'本宫亲自来问皇后娘娘叫老奴来的事。'}]}};
+  guardScenePresence(firstPerson);`);
+  assert.equal(run('e.from'),run('A'));
+  assert.equal(run('e.who'),'椒房殿宫女');
+  assert.equal(run('p.scene.parts[0].who'),'椒房殿宫女');
+  assert.equal(run('p.scene.parts[0].type'),'act');
+  assert.equal(run('p.scene.parts[1].who'),'椒房殿宫女');
+  assert.equal(run('p.scene.parts[2].who'),'椒房殿宫女');
+  assert.equal(run('explicitAct.scene.parts[0].type'),'act');
+  assert.equal(run('explicitAct.scene.parts[0].who'),'椒房殿嬷嬷');
+  assert.equal(run('explicitAct.scene.parts[1].type'),'narr');
+  assert.equal(run('sceneEnvoy(firstPerson)'),null);
+});

@@ -111,3 +111,38 @@ test('收场只略去同一人物已经做过的离场礼节；保留玩家离�
   const uncertain=[{who:'npc',name:'高答应',text:'她欲行礼',evidence:[{type:'act',text:'欲送到门边行平礼'}]}];
   assert.equal(env.sceneClosingNarrative('高答应送到门边行平礼，你转身出院。',uncertain),'高答应送到门边行平礼，你转身出院。');
 });
+
+test('同一说话人未经请求逐字重复旧话或旧问句时拦截重试，请求重述或新进展放行',()=>{
+  const prev=run('state');
+  run("state={npcs:{宋良妃:{name:'宋良妃'}}}");
+  try{
+  const ctx={who:'宋良妃',lines:[
+    {who:'me',text:'我去查过了。'},
+    {who:'npc',name:'宋良妃',text:'这方帕子，你究竟是从哪一处得来的？',evidence:[{type:'say',text:'这方帕子，你究竟是从哪一处得来的？'}]}
+  ]};
+  const make=text=>({scene:{who:'宋良妃',parts:[{type:'say',who:'宋良妃',text}]},dialogueCheck:'none',statePatch:{}});
+  const parts=text=>[{type:'say',who:'宋良妃',text}];
+  assert.match(env.scenePaceIssue(ctx,make('这方帕子，你究竟是从哪一处得来的？'),parts('这方帕子，你究竟是从哪一处得来的？'),'只是在廊下拾的。'),/重复/);
+  assert.equal(env.scenePaceIssue(ctx,make('这方帕子，你究竟是从哪一处得来的？'),parts('这方帕子，你究竟是从哪一处得来的？'),'我没听清，你再说一遍。'),'');
+  assert.equal(env.scenePaceIssue(ctx,make('知道了，既是在廊下拾的，那便作罢。'),parts('知道了，既是在廊下拾的，那便作罢。'),'只是在廊下拾的。'),'');
+  assert.equal(env.scenePaceIssue(ctx,{...make('这方帕子，你究竟是从哪一处得来的？'),dialogueCheck:'action'},parts('这方帕子，你究竟是从哪一处得来的？'),'只是在廊下拾的。'),'');
+  }finally{env.state=prev;}
+});
+
+test('份例案自辩和私下对质不再误催授意者；判词行号大小写与引号首尾空白兼容但仍严格核对原文',()=>{
+  const sc={id:'case-clear',who:'皇后',clueAt:0,fireAt:0,supply:{ledger:true,witness:false,order:false}};
+  const s={turn:2,time:{era:'熙宁',year:1,month:1,xun:'上旬'},schemes:[sc],npcs:{皇后:{name:'皇后'},内务府管事:{name:'内务府管事'}}};
+  const h={id:'case-clear',action:'clear',host:'内务府管事'};
+  const ctx={who:'内务府管事',supplyHearing:h,lines:[]};
+  const clearView=env.supplyHearingView(s,ctx);
+  assert.match(clearView.证据范围,/不要求指认授意者/);
+  const peaceH={id:'case-clear',action:'peace',host:'内务府管事'};
+  sc.supply.witness=true;
+  const peaceView=env.supplyHearingView(s,{who:'内务府管事',supplyHearing:peaceH,lines:[]});
+  assert.match(peaceView.证据范围,/不要求先指认授意者/);
+  const spaced=env.supplyStatementVerdict({caseId:'A',action:'clear',findings:[
+    {kind:'ledger',line:' l1 ',quote:' 副册押记与原簿不合 ',status:'applied'},
+    {kind:'request',line:'L1',quote:'请核销错账并解除暂扣。',status:'applied'}
+  ]},plea.slice(0,1),{id:'A',action:'clear'});
+  assert.equal(env.supplyHearingVerdict(spaced,plea.slice(0,1),{id:'A',action:'clear'}).success,true);
+});

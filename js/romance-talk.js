@@ -136,9 +136,11 @@ const RomanceTalk=(()=>{
     const ready=SocialVisits.ready(state,r),off=!idle()||!ready?' disabled':'';
     const button=(fn,text,choice)=>'<button type="button" class="btn btn-line" onclick="SocialVisits.'+fn+'(\''+r.id+'\''+
       (choice===undefined?'':','+choice)+')"'+off+'>'+text+'</button>';
-    return '<div data-guide-page="私约">'+base+(ready?'':note('你们此刻不便赴约。'))+'<div class="setbtns">'+
-      (r.status==='offered'?button('answer','应约',true)+button('answer','婉辞',false):button('attend','赴约'))+'</div>'+
-      '<button class="btn btn-line" onclick="RomanceTalk.cancel(\''+r.id+'\')"'+(idle()?'':' disabled')+'>撤回约定</button></div>';
+    const cancel='<button class="btn btn-line romance-cancel" onclick="RomanceTalk.cancel(\''+r.id+'\')"'+(idle()?'':' disabled')+'>撤回约定</button>';
+    return '<div data-guide-page="私约">'+base+(ready?'':note('你们此刻不便赴约。'))+
+      (r.status==='offered'
+        ?'<div class="setbtns">'+button('answer','应约',true)+button('answer','婉辞',false)+'</div><div class="setbtns romance-sub">'+cancel+'</div>'
+        :'<div class="setbtns romance-actions">'+button('attend','赴约')+cancel+'</div>')+'</div>';
   }
   function cancel(key){
     const r=SocialVisits.get(state,key);
@@ -396,12 +398,30 @@ const RomanceTalk=(()=>{
     const x=sceneCtx?.romance;
     if(!valid(x)||!idle()&&phase!=='EVENT_CHOICE'||x.busy)return;
     if(x.session&&!x.settlementShown){
-      const p=R.person(state,x.session.id),rows=p?.memories.filter(m=>m.meeting===p.visits&&m.turn===x.session.turn)||[];
+      const p=R.person(state,x.session.id);
+      const meetingNo=p?(p.meetings.indexOf(x.session.meeting)+1||p.visits):0;
+      const rows=p?.memories.filter(m=>m.meeting===meetingNo&&m.turn===x.session.turn)||[];
       const stage=R.labels[p?.stage]||'',before=R.labels[rows[0]?.before]||stage;
       const change=rows.some(m=>m.before!==m.after);
-      const summary=(rows.length?'本次对话已记入宫谱。':'本次会面已记入宫谱。')+(stage?'当前关系：'+(change&&before!==stage?before+' → ':'')+stage+'。':'');
+      const extras=[];
+      const giftLabel={give:'已交出',accept:'已收下',return:'已退还'};
+      for(const m of rows){
+        if(giftLabel[m.gift]&&m.name)extras.push(giftLabel[m.gift]+'「'+m.name+'」。');
+        if(m.visit==='offer')extras.push('已记下邀帖。');
+        else if(m.visit==='agree')extras.push('已应约。');
+        else if(m.visit==='decline')extras.push('已婉辞邀帖。');
+        if(m.mail==='open')extras.push('已约好通书。');
+        else if(m.mail==='close')extras.push('已停通书。');
+      }
+      const summary=(rows.length?'本次对话已记入宫谱。':'本次会面已记入宫谱。')+(stage?'当前关系：'+(change&&before!==stage?before+' → ':'')+stage+'。':'')+(extras.length?' '+[...new Set(extras)].join(''):'');
       x.settlementShown=true;x.done=true;
       Game.bubble('sys','',summary);
+      $('#chatOpts').innerHTML=Game.dialogueContinue();
+      Game.scrollChatEnd();return;
+    }
+    if(x.trace&&x.done&&!x.settlementShown){
+      x.settlementShown=true;
+      Game.bubble('sys','','本次说明已记入「布局 · 暗流账」。');
       $('#chatOpts').innerHTML=Game.dialogueContinue();
       Game.scrollChatEnd();return;
     }

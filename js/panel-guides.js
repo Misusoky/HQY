@@ -765,7 +765,7 @@ const PanelGuides=(()=>{
     const above=up>=natural&&(down<natural||view.root.id==='sheet'&&y-t>natural+40)
       ||down<natural&&up>down;
     const available=above?up:down;
-    const detached=available<100;
+    const detached=available<natural;
     card.style.maxHeight=Math.max(0,detached?h-t-2*margin:available)+'px';
     const left=clamp((x+end-card.offsetWidth)/2,l+pad,w-card.offsetWidth-pad);
     let top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;

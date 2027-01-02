@@ -968,7 +968,7 @@ function normalizeState(s){
   repairCrabappleStory(s);
   migrateNpcActivity(s.emperor);
   migrateChamber(s); // 承宠账/孕事/皇嗣册：旧档补字段并从 world.heirs 文本尽量建档
-  revivePregnancy(s);refreshHeirAges(s);migrateHeirOrders(s);
+  revivePregnancy(s);normalizeShopMedicine(s);refreshHeirAges(s);migrateHeirOrders(s);
   normalizeChamberNight(s);
   healHeirRites(s); // 只修有确切皇嗣档或误结案凭据的礼仪待办。
   if(!Array.isArray(s.plots))s.plots=[];

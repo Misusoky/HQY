@@ -708,7 +708,7 @@ test('错人回包不能凭早先的话补结选物。原件和玩家行仍可�
   assert.deepEqual(payments,[]);
 });
 
-test('初封的预览、请求及册命共读本档位号。异称不改品级，反复核表不预抽妃嫔',async()=>{
+test('初封的请求及册命共读本档位号。异称不改品级，反复核表不预抽妃嫔',async()=>{
   const {run,node,calls,payments,reply,receipt}=withInk();
   run(`crRollAll();cr.family=4;$('#screen-court').classList.add('active');
     const table=defaultCourtTable();
@@ -717,7 +717,8 @@ test('初封的预览、请求及册命共读本档位号。异称不改品级�
     const originalRandom=Math.random;
     Math.random=()=>{throw Error('核对品级与名额不应预抽人物')};
     Game.updateOpeningRank();`);
-  assert.match(node('#courtRank').textContent,/菡萏（正七品）/);
+  assert.equal(node('#courtRank').textContent,'');
+  assert.equal(node('#courtRank').hidden,true);
   run('table.正七品.cap=0;Game.updateOpeningRank()');
   assert.match(node('#courtRank').textContent,/正七品没有名额/);
   run(`table.正七品.cap=8;$('#courtFamilyStory').value='城南灯坊长大，举目无亲。';Game.updateFamilyStoryCount()`);

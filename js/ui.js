@@ -302,10 +302,20 @@ const UI={
     this._busyTopButtons?.clear();
     if(this._busyTimer){clearInterval(this._busyTimer);this._busyTimer=null}
   },
-  errCard(msg,raw){ // 错误弹窗（原地呈现，可重试/去设置）
-    $('#errTitle').textContent='出了岔子';
+  _errBackFn:null,
+  errCard(msg,raw,opts){ // 错误弹窗（原地呈现，可重试/去设置；contentBlocked 时可隐藏重试并改写出口）
+    const modal=$('#errModal');
+    $('#errTitle').textContent=opts?.title||'出了岔子';
     $('#errBody').innerHTML=`<div style="color:var(--cinnabar);font-size:14px;margin-bottom:6px">${esc(msg)}</div>${raw?`<div style="font-size:12px;color:var(--ink-soft);white-space:pre-wrap;word-break:break-all;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;padding:8px;max-height:120px;overflow:auto">${esc(String(raw).slice(0,1200))}</div>`:''}`;
-    $('#errModal').classList.add('on');
+    this._errBackFn=typeof opts?.onBack==='function'?opts.onBack:null;
+    const backBtn=modal?.querySelector?.('#errBackBtn')||modal?.querySelector?.('.rm-ops .btn-line');
+    if(backBtn)backBtn.textContent=opts?.backLabel||'回主界面';
+    const settingsBtn=modal?.querySelector?.('#errSettingsBtn');
+    if(settingsBtn)settingsBtn.hidden=!!opts?.hideSettings;
+    const retryBtn=modal?.querySelector?.('#errRetryBtn'),hideRetry=!!(opts?.hideRetry||opts?.noRetry);
+    const retryEl=retryBtn||modal?.querySelector?.('.rm-ops .btn-primary');
+    if(retryEl){retryEl.hidden=hideRetry;retryEl.disabled=hideRetry;retryEl.style.display=''}
+    modal.classList.add('on');
   },
   /* 旬首安排 */
   courtDraftOptions(){
@@ -1504,17 +1514,22 @@ const UI={
       item.dialogueTask?.draftOnly?'只托拟稿，待你过目。发出、花钱或送礼须另行交代。':'';
     if(item.dialogueGift?.direction==='receive'&&item.dialogueGift.stage==='arrived'){
       const disabled=phase==='FOCUS_SELECT'?'':'disabled';
-      return back+`<div class="sec"><div class="nd-nm">来礼 · ${esc(item.dialogueGift.item)} ×${qty}</div>
-        <div class="sheet-note">${esc(work?.note||'')}</div></div>
+      const shownItem=item.dialogueGift.resolvedItem||(item.dialogueGift.unspecified?UNSPECIFIED_GIFT_LABEL:item.dialogueGift.item);
+      const quoteNote=item.dialogueGift.quote&&!(work?.note||'').includes(item.dialogueGift.quote)
+        ?`<div class="sheet-note">原话：「${esc(item.dialogueGift.quote)}」</div>`:'';
+      return back+`<div class="sec"><div class="nd-nm">来礼 · ${esc(shownItem)} ×${qty}</div>
+        <div class="sheet-note">${esc(work?.note||'')}</div>${quoteNote}</div>
         <div class="setbtns"><button class="btn btn-primary" ${disabled} onclick="Game.answerIncomingGift('${key}',true)">收下</button>
         <button class="btn btn-line" ${disabled} onclick="Game.answerIncomingGift('${key}',false)">谢绝</button></div>`;
     }
     const {waiting,automatic,need,cost,status,label}=pendingWorkStep(item);
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic||need?.invalid;
     const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
+    const giftQuote=item.dialogueGift?.direction==='receive'&&item.dialogueGift.quote&&!(work?.note||'').includes(item.dialogueGift.quote)
+      ?`<div class="sheet-note">原话：「${esc(item.dialogueGift.quote)}」</div>`:'';
     return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${esc(status)}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${item.legacyCourtNote?`<div class="sec"><div class="sec-cap">旧档备注 · 待核</div><div class="sheet-note">${esc(item.legacyCourtNote)}</div></div>`:''}
-      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已接下此事，尚未着手。')}</div>
+      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已接下此事，尚未着手。')}</div>${giftQuote}
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
@@ -2711,6 +2726,8 @@ const UI={
     const disguised=!!disguiseActive(state);
     const disabled=phase!=='FOCUS_SELECT'||disguised;
     const examined=h.examined===turn,treated=h.treated===turn;
+    const fake=state.shopMedicine?.['假孕散'];
+    const pulseText=fake?.lastCheckTurn===turn?falsePregnancyPulseText(fake.lastResult):'';
     const doctor=physicianLabel(state,hospitalPhysician(state,state.pregnancy?.doctor));
     const lowSilver=!Number.isFinite(+state.protagonist.silver)||+state.protagonist.silver<HOSPITAL_TREATMENT.silver;
     const treatment=treated?'本旬已领药':!care.gain?'气血已足，无须领药':!examined?'先请脉，再领药':
@@ -2727,7 +2744,7 @@ const UI={
       ${disguised?'<div class="hospital-note">易容期间，须恢复本来身份才能看诊。</div>':''}
       ${reviewReady?this.hospitalActionRow(review.title,'已到复诊日','review',disabled,true):''}
       ${h.review?.done&&h.records.some(row=>row.title===h.review.title&&row.time===fmtTime())?'<div class="hospital-note">本旬已复诊，结果已记入脉案。</div>':''}
-      ${examined?`<div class="hospital-note"><strong>本旬已诊脉</strong><div>${esc(care.advice)}</div></div>`:
+      ${examined?`<div class="hospital-note"><strong>本旬已诊脉</strong><div>${esc(pulseText||care.advice)}</div></div>`:
         this.hospitalActionRow('请脉看诊',doctor+' · 免费','examine',disabled,!reviewReady)}
       ${this.hospitalActionRow('领药调养',treatment,'treat',disabled||!examined||treated||!care.gain||lowSilver,examined&&!reviewReady)}
       ${review&&!reviewReady?this.hospitalActionRow(review.title,turnDateLabel(review.due)+'起可复诊','review',true):''}

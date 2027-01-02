@@ -552,3 +552,42 @@ test('职名有两个候选时不猜人。已经开场不能改成另一条路�
   assert.equal(run("sceneCtx.supplyHearing.action='peace';strategyScene(state,sceneCtx)"),null);
   assert.equal(run("sceneCtx.supplyHearing.action='clear';sceneCtx.who=sceneCtx.supplyHearing.host='甲';strategyScene(state,sceneCtx)"),null);
 });
+
+test('已交割赠礼不再叠加回包关系分，且同场已交之物不再重复立下送礼约定',()=>{
+  const {run}=fixture();
+  run(`state.relationships={王贵妃:{type:'好感',value:20},皇帝键:{type:'宠爱',value:30}};
+    state.npcs.皇帝={name:'皇帝',realName:'周景明'};
+    state.world={emperor:{name:'周景明'}};
+    state.pending=[];
+    state.inventory=[{name:'桂花糕',count:1,kind:'食物'}];
+    const item=state.inventory[0];
+    let deltaCalls=0;
+    const origWithDeltas=withDeltas;
+    withDeltas=fn=>{deltaCalls++;return origWithDeltas(fn)};
+    const p={itemOutcome:'show',scene:{who:'王贵妃',parts:[{type:'say',who:'王贵妃',text:'多谢。'}]},
+      statePatch:{relationships:{王贵妃:50}}};
+    // 模拟正常对话场景：回包虽标 itemOutcome:'show'，但独立复核已实际完成赠礼交割，不得再叠加回包关系分
+    sceneCtx={who:'王贵妃',round:1,lines:[{who:'me',listener:'王贵妃',text:'送给王贵妃'},{who:'npc',name:'王贵妃',text:'多谢。'}]};
+    state.npcMeets={王贵妃:5};
+    sceneCtx.itemSelections=[{who:'王贵妃',item,intentText:'送给王贵妃',basis:0,canTransfer:true}];
+    const rows=Game.sceneItemReviewRows(sceneCtx),items=Game.sceneItemCandidates(sceneCtx,rows);
+    p.sceneItemTransfers=[{id:'I1',item:item.name,stage:'done',action:'handover',sender:'player',recipient:'王贵妃',gift:true,basis:'L1',line:'L2',count:1}];
+    reviewedDialoguePayloads.add(p);
+    const posted=Game.settleSceneItemReview(p,sceneCtx,items,rows);
+    if(posted.length!==1)throw new Error('expected gift transfer to post');
+    Game._giftResolve(p,{who:'王贵妃',item,intentText:'送给王贵妃'},posted);
+    const afterGift=state.relationships.王贵妃.value;
+    // 同场已经给过（即使 g.who 存的是关系键而非原 key），不再立送礼约定
+    sceneCtx.gifts=[{removed:true,who:'皇帝键',recipient:'皇帝',name:'桂花糕'}];
+    const dup=dialogueGiftPromises(state,sceneCtx,[{stage:'promised',effective:true,asset:'item',direction:'give',npc:'皇帝',item:'桂花糕',line:'L1',quote:'日后送桂花糕'}],
+      [{type:'player',listener:'皇帝',text:'日后送桂花糕'},{type:'say',who:'皇帝',text:'好。'}]);
+    const prevDelta=deltaCalls;
+    state.npcTastes={王贵妃:{values:{food:'甜口',color:'月白',style:'素净'},discovered:[]}};
+    const tasteBefore=state.relationships.王贵妃.value;
+    const tasteGain=grantNpcTasteGift('王贵妃',{name:'桂花糕',kind:'食物',tasteTags:['甜口']});`);
+  assert.equal(run('afterGift'),21);
+  assert.equal(run('dup.length'),0);
+  assert.equal(run('deltaCalls>prevDelta'),true);
+  assert.equal(run('tasteGain'),1);
+  assert.equal(run('state.relationships.王贵妃.value'),run('tasteBefore+1'));
+});

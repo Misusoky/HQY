@@ -1,5 +1,79 @@
 /* 宫中玩法、人物资料、世界生成与行动规则 */
 
+/* ============================================================ 出站内容审核隔离（红墙引通用）
+   词表口径：仅收跨平台高确定性、与宫斗题材无关的违禁/极高风险词。
+   绝不收入「杀、毒、死、宠、床、刺、药、血、打、掐、冷宫、废后、赐死」等题材正常用语，
+   也避开会撞上「亲口交底」「配制毒药」等正常词组的子串（如口交、制毒、赌场）。
+   平台拦截但词表未命中的未知词，由失败后单次精简重试与 quarantined 标记兜底。 */
+const OUTBOUND_REDACTED='（旧事已略）';
+const OUTBOUND_SENSITIVE_TERMS=Object.freeze([
+  '色情','淫秽','黄片','裸照','嫖娼','强奸','轮奸','乱伦','性交','肛交','约炮',
+  '吸毒','冰毒','海洛因','可卡因','毒品交易','贩毒',
+  '网赌','赌博',
+  '恐怖袭击','制造炸弹','制作炸弹','枪支弹药',
+  '自杀方法','教唆自杀','割腕自杀'
+]);
+const OUTBOUND_SENSITIVE_RE=new RegExp(OUTBOUND_SENSITIVE_TERMS.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'));
+function hasSensitiveOutboundText(text){
+  return typeof text==='string'&&text.length>0&&OUTBOUND_SENSITIVE_RE.test(text);
+}
+function sanitizeOutboundText(text,placeholder=OUTBOUND_REDACTED){
+  if(typeof text!=='string')return text;
+  return hasSensitiveOutboundText(text)?placeholder:text;
+}
+function isOutboundQuarantined(entry){
+  return !!(entry&&typeof entry==='object'&&entry.quarantined===true);
+}
+function outboundEntryText(entry,raw,placeholder=OUTBOUND_REDACTED){
+  if(isOutboundQuarantined(entry))return placeholder;
+  return sanitizeOutboundText(raw,placeholder);
+}
+function markPoisonedOutboundContext(s,records,speaker=''){
+  if(!s)return false;
+  let changed=false;
+  const mark=(obj,key='quarantined')=>{if(obj&&typeof obj==='object'&&!obj[key]){obj[key]=true;changed=true}};
+  const matchWho=who=>{
+    if(!speaker)return true;
+    const key=factionNpcKey(s,speaker)||canonicalSceneWho(speaker)||speaker;
+    return isEmperorInSave(s,key)&&isEmperorInSave(s,who)||(factionNpcKey(s,who)||canonicalSceneWho(who)||who)===key;
+  };
+  if(Array.isArray(records)){
+    const win=Math.max(5,(typeof HISTORY_FULL_TURNS==='number'?HISTORY_FULL_TURNS:1)+(typeof HISTORY_NOTES==='number'?HISTORY_NOTES:4));
+    for(const h of records.slice(-win)){
+      if(h&&(h.narrative||h.log||h.choice||h.focus))mark(h);
+    }
+    for(const h of records.slice(-36)){
+      if(!Array.isArray(h?.playerWords))continue;
+      for(const pw of h.playerWords)if(pw?.text&&matchWho(pw.who))mark(pw);
+    }
+  }
+  if(Array.isArray(s.secrets)){
+    for(const sec of s.secrets)if(sec?.learned&&!sec.used&&matchWho(sec.who))mark(sec);
+  }
+  if(Array.isArray(s.chronicle)){
+    for(const e of s.chronicle.slice(-10))if(e?.text)mark(e);
+  }
+  if(s.npcs&&typeof s.npcs==='object'){
+    for(const [id,n] of Object.entries(s.npcs)){
+      if(!n||typeof n!=='object'||!matchWho(id))continue;
+      if(Array.isArray(n.memories))for(const m of n.memories.slice(-4))if(m&&typeof m==='object')mark(m);
+      if(Array.isArray(n.profile?.recent)&&n.profile.recent.length)mark(n,'recentQuarantined');
+    }
+  }
+  if(Array.isArray(s.plots)){
+    for(const p of s.plots)if(p?.stage==='进行中'&&(p.note||p.next||p.tie))mark(p,'noteQuarantined');
+  }
+  if(Array.isArray(s.pending)){
+    for(const x of s.pending)if(x&&(x.work?.note||x.note||x.work?.next||x.next))mark(x,'noteQuarantined');
+  }
+  if(Array.isArray(s.emperor?.memories)&&(!speaker||isEmperorInSave(s,speaker))){
+    const targets=typeof emperorRecall==='function'?[...emperorRecall(s.emperor,14),...s.emperor.memories.slice(-12)]:s.emperor.memories.slice(-12);
+    for(const m of targets)if(m&&typeof m==='object')mark(m);
+  }
+  if(s.lastNode)mark(s,'lastNodeQuarantined');
+  return changed;
+}
+
 /* 装潢：住处背景。素居默认拥有，其余每幅 10 两解锁，解锁后免费更换。 */
 const DECOR_COST=10;
 const DECOR_ROOMS=[
@@ -5516,19 +5590,43 @@ const LEGACY_GIFT_STOCK=new Map([
   ['素缎','上等素缎'],['素缎一匹','上等素缎'],['罗缎','上等罗缎'],['罗缎一匹','上等罗缎'],
   ['好木片','木片'],...['碎绢头','碎绢片','碎绢料'].map(x=>[x,'碎绢'])
 ]);
-function dialogueGiftRecord(npc,direction,item,stage='promised',count=1){
+const UNSPECIFIED_GIFT_ITEM='小玩意';
+const UNSPECIFIED_GIFT_LABEL='小礼';
+const UNSPECIFIED_GIFT_RE=/^(?:小玩意儿?|小礼|小物件|小物|小礼物|一点小心意|小心意|小东西)$/;
+function isUnspecifiedGiftProposal(s,npc,v){
+  if(v?.direction!=='receive')return false;
+  const raw=typeof v.item==='string'?v.item.trim():'';
+  if(v.unspecified===true||v.giftType==='trinket')return true;
+  if(!raw||!UNSPECIFIED_GIFT_RE.test(raw))return false;
+  if(Array.isArray(s?.npcs?.[npc]?.inventory)&&s.npcs[npc].inventory.some(it=>it?.name===raw))return false;
+  return !dialogueGiftStock(raw);
+}
+function dialogueGiftResolvedItem(g){
+  return g?.unspecified?(typeof g.resolvedItem==='string'?g.resolvedItem.trim():''):(g?.item||'');
+}
+function dialogueGiftRecord(npc,direction,item,stage='promised',count=1,meta=null){
   const giving=direction==='give';
-  return {npc,direction,item,...(!giving?{catalogue:1}:{}),...(count>1?{count}:{}),sender:giving?'player':npc,target:giving?npc:'player',
+  const rec={npc,direction,item,...(!giving?{catalogue:1}:{}),...(count>1?{count}:{}),sender:giving?'player':npc,target:giving?npc:'player',
     stage:!giving&&stage==='arrived'?'arrived':'promised'};
+  if(!giving&&meta&&typeof meta==='object'){
+    if(meta.unspecified===true){rec.unspecified=true;rec.giftType='trinket';}
+    if(typeof meta.resolvedItem==='string'&&meta.resolvedItem.trim()&&meta.resolvedItem.trim().length<=46)rec.resolvedItem=meta.resolvedItem.trim();
+    if(typeof meta.quote==='string'&&meta.quote.trim())rec.quote=meta.quote.trim().slice(0,200);
+    if(typeof meta.proofLine==='string'&&/^L[1-9]\d*$/.test(meta.proofLine))rec.proofLine=meta.proofLine;
+    if(Number.isSafeInteger(meta.promisedTurn)&&meta.promisedTurn>=0)rec.promisedTurn=meta.promisedTurn;
+    if(typeof meta.failReason==='string'&&meta.failReason)rec.failReason=meta.failReason.slice(0,40);
+  }
+  return rec;
 }
 function normalizeGiftOrder(row){
   const g=row.dialogueGift;
   if(!row.id?.startsWith?.('dialogue-gift-')||!['give','receive'].includes(g?.direction)||
     typeof g.npc!=='string'||!g.npc.trim()||g.npc==='player'||typeof g.item!=='string'||!g.item.trim()||
     g.item!==g.item.trim()||g.item.length>46||!dialogueQuantity(g))return null;
+  if(g.unspecified===true&&g.direction!=='receive')return null;
   if(g.direction==='give'&&!giftDeliveryMatches(g,(row.work||row).delivery))return null;
   const name=g.direction==='receive'&&!g.catalogue&&LEGACY_GIFT_STOCK.get(g.item)||g.item;
-  const order=dialogueGiftRecord(g.npc,g.direction,name,g.stage,dialogueQuantity(g));
+  const order=dialogueGiftRecord(g.npc,g.direction,name,g.stage,dialogueQuantity(g),g);
   return (g.sender==null||g.sender===order.sender)&&(g.target==null||g.target===order.target)?order:null;
 }
 function normalizePending(arr,turn=0){ // 旧档字符串视为已发酵
@@ -6060,7 +6158,16 @@ function openingSeats(table,rank){
     }
     return picked;
   }
-  return {high:draw(groups[0]),low:draw(groups[1])};
+  const high=draw(groups[0]),low=draw(groups[1]);
+  // 定志在建档之后，先确保初始名册至少有一位相近品级的非中宫妃嫔。
+  // 如表内没有相近且空余的品级，保留玩家自定席位，不能扩容或改品。
+  if(![...high,...low].some(t=>openingWooRankMatch(rank,t))){
+    for(const [group,picked] of [[groups[1],low],[groups[0],high]]){
+      const options=group.pool.filter(t=>left[RANK_GRADE[t]]>0&&openingWooRankMatch(rank,t));
+      if(options.length){const chosen=wlPick(options);picked[picked.length-1]=RANK_ORDER.find(t=>RANK_GRADE[t]===RANK_GRADE[chosen]);break}
+    }
+  }
+  return {high,low};
 }
 // 初封只能使用官女子至正四品的固定内部位号；提报本档首名，核准结果只取品级。
 function openingRankChoices(table){
@@ -6849,7 +6956,7 @@ function mindReadView(s,id,records){
     speakerId:id,speaker:court.npc.name,listener:court.player.name,currentCourt:court,
     origins:{speaker:origins.speaker,player:origins.player},speakerHidden,
     speakerProfile:{traits:speakerHidden.帝设?[]:normalizePersona(profile.traits),recent:refs(bio('recent',6),'R'),biography:refs(bio('biography',8),'B')},
-    relationship:num==null?null:{type:label,value:num},recentTogether:refs(together,'T'),heard:refs(scenePlayerWordRecall(s,id,records),'H')
+    relationship:num==null?null:{type:label,value:num},recentTogether:refs(together,'T'),heard:refs(scenePlayerWordRecall(s,id,records,true),'H')
   };
 }
 function mindReadProblem(value,view,legacyOrigins){
@@ -8749,7 +8856,11 @@ function supplyHearingView(s,ctx){
     告发方:h.action==='peace'?'提出冒领指控的一方，只有该方能答应撤告。主持人不能代为承诺。':'本路线不以撤告为条件，告发方无权否决核验。',
     证人:c.witness?'经手人核对副册后已签字作证。这就是本案的经手凭据。':'未得经手人的签证，不能引用其口供。',
     路线:({clear:'自辩',peace:'私下对质',expose:'当众举证'})[h.action],所求:route.goal,已核凭据:proof,
-    证据范围:c.order?'存根已验，须把授意与冒领相联。':'授意者尚待核实，猜测和待验材料不能作凭据。'};
+    证据范围:h.action==='clear'
+      ?'本路线只需用已核副册说明领用簿出入并请求核销更正；不要求指认授意者或他人同意。'
+      :h.action==='peace'
+      ?'本路线只需核对副册与经手人签证，并提出撤告条件；不要求先指认授意者。'
+      :(c.order?'存根已验，须把授意与冒领相联。':'授意者尚待核实，猜测和待验材料不能作凭据。')};
 }
 function supplyHearingTranscript(lines){
   let seq=0;
@@ -8779,12 +8890,13 @@ function supplyStatementVerdict(value,lines,h){
       if(row.line||row.quote)return null;
       gap||=gaps[row.kind];continue;
     }
-    const i=dialogueIndex(row.line);
-    if(!lines[i]||row.line!=='L'+(i+1)||typeof row.quote!=='string'||!row.quote.trim()||!lines[i].includes(row.quote))return null;
+    const i=dialogueIndex(row.line),lineRef=typeof row.line==='string'?row.line.trim().toUpperCase():row.line;
+    const quote=typeof row.quote==='string'?row.quote.trim():'';
+    if(!lines[i]||lineRef!=='L'+(i+1)||!quote||!lines[i].includes(quote))return null;
     if(row.status==='withdrawn'){
       gap='你后来收回了陈述或请求，本次没有结案。';
     }else if(row.status==='applied'){
-      if(row.kind!=='request')evidence.push({kind:row.kind,line:row.line,applied:true});
+      if(row.kind!=='request')evidence.push({kind:row.kind,line:'L'+(i+1),applied:true});
     }else return null;
   }
   if(seen.size!==expected.length)return null;
@@ -10247,7 +10359,9 @@ function openingGiftOffer(id,s){
     const points=100,fear=gain(mlAttr(s,'忌惮'),5);
     return {points,fear,text:`积分 +${points}，忌惮 +${fear}`};
   }
-  if(id==='an')return {text:'定志起三旬内，若有合适人选，优先由相差不满四阶的妃嫔登门拉拢'};
+  if(id==='an')return {text:s&&!Object.keys(s.npcs||{}).some(who=>openingWooVisitorEligible(s,who))
+    ?'定志起三旬内，若有合资格人选，由相差不满四阶的妃嫔登门结交'
+    :'定志起三旬内，由相差不满四阶的合资格妃嫔登门结交，可婉拒'};
   return {text:''};
 }
 const MAIN_LINES={
@@ -10297,10 +10411,17 @@ function openingWooActive(){
   const w=state&&state.openingWoo;
   return !!(w&&!w.done&&state.mainLine?.id==='an'&&!noOpeningGift(state)&&xunSerial(state.time)<=Number(w.until));
 }
+function openingWooRankMatch(playerRank,guestRank){
+  const own=courtStanding(playerRank),guest=courtStanding(guestRank);
+  return own>0&&guest>0&&Math.abs(guest-own)<4;
+}
+function openingWooVisitorEligible(s,id){
+  return !!s?.npcs?.[id]&&!isEmperorInSave(s,id)&&ordinaryVisitorAvailable(s,id,true)&&
+    relTier(id,s).key!=='feud'&&openingWooRankMatch(s.protagonist?.rank,s.npcs[id].rank);
+}
 function pickWooVisitor(){ // 拉拢者：位份相近的派系领袖优先——高位者看不上低位新人是常理；不挑结怨与中宫
   // 初赐本就是认门的由头。普通邀帖只列相识者，不能让新人因尚未认全邻居而收不到这一回拜访。
-  const pool=Object.keys(state.npcs||{}).filter(id=>!isEmperorInSave(state,id)&&ordinaryVisitorAvailable(state,id,true)&&
-    relTier(id).key!=='feud'&&Math.abs(rankGapToMe(id))<4);
+  const pool=Object.keys(state.npcs||{}).filter(id=>openingWooVisitorEligible(state,id));
   if(!pool.length)return null;
   const leads=new Set((state.factions||[]).filter(f=>f&&!f.defunct).map(f=>factionLeaderKey(state,f)));
   const gapOf=id=>Math.abs(rankGapToMe(id));
@@ -10899,7 +11020,7 @@ function dialogueRoleOptions(s,ctx,npc,review=false){
   const lesson=currentDialogueLesson(s,ctx,npc);
   if(lesson)roles.lesson=lesson.skill;
   const known=(Array.isArray(s.secrets)?s.secrets:[]).filter(x=>x?.who===npc&&x.learned&&!x.used&&!x.layoutReceipt&&usableSecret(s,x));
-  if(known.length)roles.secrets=known.map(({id,kind,text})=>({id,kind,text}));
+  if(known.length)roles.secrets=known.map(sec=>({id:sec.id,kind:sec.kind,text:outboundEntryText(sec,sec.text)}));
   if(ctx.displayTalk?.who===npc&&!ctx.lookPaid)roles.display=ctx.displayTalk.name;
   if(s.openingRoute?.id==='heqin'&&!heqinSecret(s)&&!s.openingRoute.letterRulesApproved&&isEmperorInSave(s,npc))
     roles.charter={id:HEQIN_LETTER_ID,submitted:!!s.openingRoute.letterRulesSubmitted};
@@ -11043,9 +11164,13 @@ function dialogueReceiptId(s){return 'handover-'+(s.turn||0)+'-'+nextDialogueSeq
 function dialogueOrderClosed(s,row){
   const npc=row?.dialogueTask?.npc||row?.dialogueGift?.npc;
   if(!npc||!row.id)return false;
-  return (s.dialogueTaskClosed||[]).some(done=>done.id===row.id&&done.npc===npc&&
+  if((s.dialogueTaskClosed||[]).some(done=>done.id===row.id&&done.npc===npc&&
     (!done.target||done.target===row.dialogueTask?.target)&&done.turn>=(row.createdTurn??0)&&
-    ['done','withdrawn','refused','failed','undecided','returned'].includes(done.stage));
+    ['done','withdrawn','refused','failed','undecided','returned'].includes(done.stage)))return true;
+  if(row.dialogueGift?.direction==='receive'&&(s.dialogueReceipts||[]).some(r=>
+    r.kind==='gift'&&r.orderId===row.id&&r.npc===npc&&
+    ['done','refused','withdrawn','failed'].includes(r.stage)))return true;
+  return false;
 }
 function dialogueActiveScene(ctx){
   return !!ctx&&!ctx.scheme&&!ctx.intrigue&&!ctx.investigation&&!ctx.supplyHearing&&!ctx.promotion&&!ctx.heirFamily;
@@ -11054,10 +11179,76 @@ function dialogueFriendly(s,npc){
   const r=s.relationships?.[npc];
   return r?.type!=='仇恨'&&Number(r?.value??r??0)>=0;
 }
-function dialogueGiftPending(s,npc,item){
+function dialogueGiftPending(s,npc,item,unspecified=false){
   const name=dialogueGiftStock(item)?.name;
-  return (s.pending||[]).find(x=>x.dialogueGift?.direction==='receive'&&x.dialogueGift.npc===npc&&
+  const exact=(s.pending||[]).find(x=>x.dialogueGift?.direction==='receive'&&x.dialogueGift.npc===npc&&
+    !x.dialogueGift.unspecified&&
     (x.dialogueGift.item===item||name&&dialogueGiftStock(x.dialogueGift.item)?.name===name));
+  if(exact)return exact;
+  if(unspecified||UNSPECIFIED_GIFT_RE.test(String(item||'').trim())){
+    return (s.pending||[]).find(x=>x.dialogueGift?.direction==='receive'&&x.dialogueGift.npc===npc&&x.dialogueGift.unspecified===true);
+  }
+  return undefined;
+}
+function dialogueGiftEligibleStockItem(s,npc,it,count){
+  if(!dialogueTransferable(it,count))return false;
+  if(isPointShopProp(it)||it.plotId||it.rankGift||it.heqinRelic||it.hiddenFormula||
+    (it.mat&&(it.matTier||1)>=3)||['出宫腰牌','易容膏',HEQIN_SECRET_ITEM].includes(it.name)||
+    stockRestriction(it))return false;
+  if(it.pieceId&&(!Keepsakes.canMove(s,it,npc)||(s.dialogueReceipts||[]).some(r=>
+    r.original?.pieceId===it.pieceId&&dialogueReturnable(r))))return false;
+  return true;
+}
+function dialogueSelectUnspecifiedGift(s,npc,g,rowId,count){
+  const hasInv=Array.isArray(s.npcs?.[npc]?.inventory);
+  if(g.resolvedItem){
+    const stock=dialogueIncomingStock(s,npc,g.resolvedItem);
+    if(!stock||!dialogueGiftHolding(s,npc,g.resolvedItem,stock,count))return null;
+    if(hasInv){
+      const held=s.npcs[npc].inventory.filter(it=>it?.name===g.resolvedItem||it?.name===stock.name);
+      if(held.length!==1||!dialogueGiftEligibleStockItem(s,npc,held[0],count))return null;
+      return {name:g.resolvedItem,stock:held[0]};
+    }
+    return {name:stock.name,stock};
+  }
+  if(hasInv){
+    const eligible=s.npcs[npc].inventory.filter(it=>dialogueGiftEligibleStockItem(s,npc,it,count))
+      .sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    if(!eligible.length)return null;
+    const pick=eligible[marketHash(rowId||(npc+':'+(g.promisedTurn??0)))%eligible.length];
+    return {name:pick.name,stock:pick};
+  }
+  if(count!==1)return null;
+  const catalog=MARKET_FALLBACK.filter(x=>x.tier==='寻常'&&(x.kind==='食物'||x.kind==='玩意儿'))
+    .map(x=>x.name).sort();
+  if(!catalog.length)return null;
+  const name=catalog[marketHash(rowId||(npc+':'+(g.promisedTurn??0)))%catalog.length];
+  const stock=dialogueGiftStock(name);
+  return stock?{name:stock.name,stock}:null;
+}
+function dialogueGiftFailReason(s,g){
+  const npc=g?.npc;
+  if(!npc||!Object.hasOwn(s.npcs||{},npc)||!dialogueGiftAlive(s,npc)||npcStoryExit(s,npc)||
+    (isDowagerOf(s,npc)&&dowagerUnavailable(s))||(isEmperorInSave(s,npc)&&s.emperor?.absence))return 'exit';
+  if(!dialogueFriendly(s,npc))return 'relation';
+  if(!dialogueActorAvailable(s,npc))return 'unavailable';
+  const targetItem=dialogueGiftResolvedItem(g);
+  if(!targetItem)return 'no_stock';
+  const stock=dialogueIncomingStock(s,npc,targetItem,g.keepsake);
+  if(!stock||!dialogueGiftHolding(s,npc,targetItem,stock,dialogueQuantity(g)))return 'no_stock';
+  return '';
+}
+function dialogueGiftFailText(s,g,reason){
+  const name=npcLifeName(g.npc,s);
+  const pronoun=isEmperorInSave(s,g.npc)?'他':'她';
+  switch(reason){
+    case 'withdrawn':return name+'收回了先前的赠礼之约。';
+    case 'relation':return '你与'+name+'的关系已有变化，'+pronoun+'不再履行先前的赠礼之约。';
+    case 'exit':return name+'如今已不在宫中，先前的赠礼之约无法兑现。';
+    case 'unavailable':return name+'眼下不便履约，先前的赠礼之约无法兑现。';
+    case 'no_stock':return name+'先前答应的礼物未能备齐，这份约定就此作罢。';
+    default:return name+'先前答应的礼物未能送到，这份约定就此作罢。';
+  }
 }
 function dialogueGiftHolding(s,npc,item,stock,count){
   const inventory=s.npcs?.[npc]?.inventory;
@@ -11070,14 +11261,16 @@ function dialogueGiftHolding(s,npc,item,stock,count){
     r.original?.pieceId===held.pieceId&&dialogueReturnable(r))))return null;
   return {inventory,held};
 }
-function dialogueGiftFinish(s,g,stage,row=null,offer=null){
-  const {npc,item}=g,stock=dialogueIncomingStock(s,npc,item,g.keepsake),count=dialogueQuantity(g);
+function dialogueGiftFinish(s,g,stage,row=null,offer=null,failReason=''){
+  const npc=g?.npc,targetItem=dialogueGiftResolvedItem(g)||g?.item;
+  const stock=targetItem?dialogueIncomingStock(s,npc,targetItem,g.keepsake):null,count=dialogueQuantity(g);
   // 临时持有的实物可能在约成后用尽。只凭原单仍可谢绝、撤回或记失败，不能凭其名称补货。
   if(!['done','refused','withdrawn','failed'].includes(stage)||!count||(!stock&&(!row||stage==='done'))||
-     row&&(!(s.pending||[]).includes(row)||row.dialogueGift!==g||g.direction!=='receive'))return '';
+     row&&(!(s.pending||[]).includes(row)||row.dialogueGift!==g||g.direction!=='receive'||dialogueOrderClosed(s,row)))return '';
   const name=npcLifeName(npc,s),turn=s.turn||0;
   if(stage==='done'){
-    const source=dialogueGiftHolding(s,npc,item,stock,count);
+    if(g.unspecified&&!dialogueGiftResolvedItem(g))return '';
+    const source=dialogueGiftHolding(s,npc,targetItem,stock,count);
     if(!source||!dialogueActorAvailable(s,npc)||!dialogueFriendly(s,npc))return '';
     const evidence=offer?.keepsakeProof||g.keepsakeProof||{};
     const received=source.held?.pieceId
@@ -11088,13 +11281,18 @@ function dialogueGiftFinish(s,g,stage,row=null,offer=null){
     if(source.held&&!source.held.pieceId&&(source.held.count-=count)===0)source.inventory.splice(source.inventory.indexOf(source.held),1);
     s.npcs[npc].lastDialogueGift=turn;
   }
+  const reason=stage==='withdrawn'?'withdrawn':stage==='failed'?(failReason||dialogueGiftFailReason(s,g)||'no_stock'):'';
   if(row){
     s.pending=s.pending.filter(x=>x!==row);
-    s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:row.id,topic:pendText(row),npc,turn,stage}].slice(-20);
+    s.dialogueTaskClosed=[...(s.dialogueTaskClosed||[]),{id:row.id,topic:pendText(row),npc,turn,stage,...(reason?{failReason:reason}:{})}].slice(-20);
   }
   const verb={done:'已收下',refused:'已谢绝',withdrawn:'已撤回',failed:'未送达'}[stage];
-  const label=stock?.name||item;
-  return dialogueReceipt(s,{kind:'gift',npc,sender:npc,target:'player',item:label,count,stage},name+'所赠「'+label+'」×'+count+' · '+verb);
+  const label=stock?.name||(g.unspecified&&!g.resolvedItem?UNSPECIFIED_GIFT_LABEL:targetItem);
+  const receiptText=(stage==='withdrawn'||stage==='failed')&&reason
+    ?dialogueGiftFailText(s,g,reason)
+    :name+'所赠「'+label+'」×'+count+' · '+verb;
+  return dialogueReceipt(s,{kind:'gift',npc,sender:npc,target:'player',item:label,count,stage,
+    ...(row?.id?{orderId:row.id}:{}),...(reason?{failReason:reason}:{})},receiptText);
 }
 function dialogueGiftAnswer(s,row,accept){
   if(typeof accept!=='boolean'||row?.dialogueGift?.direction!=='receive'||row.dialogueGift.stage!=='arrived')return '';
@@ -11264,25 +11462,39 @@ function settleIncomingGifts(s,ctx,rows,facts){
   const notes=[],list=ctx.incoming??=[];
   for(const f of facts){
     if(f.kind!=='gift'||f.target!=='player'||typeof f.item!=='string'||f.item.length>46)continue;
-    const npc=canonicalSceneWho(f.npc),stock=dialogueIncomingStock(s,npc,f.item,f.keepsake),actor=dialogueIndex(f.line);
+    const npc=canonicalSceneWho(f.npc),unspecified=isUnspecifiedGiftProposal(s,npc,{...f,direction:'receive'});
+    const stock=dialogueIncomingStock(s,npc,f.item,f.keepsake),actor=dialogueIndex(f.line);
     const witness=giftWitness(rows,f.actionLine??f.line,npc,f.line);
     if(!witness||witness.actor!==actor||witness.npc!==npc){dialogueTrace('gift-witness');continue}
     const i=witness.action;
     if(f.sender!=null&&canonicalSceneWho(f.sender)!==npc||f.recipient!=null&&f.recipient!=='player'){
       dialogueTrace('gift-incoming-direction');continue;
     }
-    if(!stock){dialogueTrace('gift-stock');continue}
+    const earlyRow=!stock&&f.stage==='withdrawn'?dialogueGiftPending(s,npc,f.item,unspecified):undefined;
+    if(!stock&&!(f.stage==='promised'&&unspecified)&&!earlyRow){dialogueTrace('gift-stock');continue}
     if(!dialogueActorAvailable(s,npc)){dialogueTrace('gift-unavailable');continue}
     if(rows[actor].type!==f.source){dialogueTrace('gift-speaker');continue}
-    const row=dialogueGiftPending(s,npc,f.item),count=dialogueQuantity(f);
+    const count=dialogueQuantity(f);
+    let row=dialogueGiftPending(s,npc,f.item,unspecified);
+    if(!row&&f.stage==='done'&&count){
+      const openUnspec=(s.pending||[]).filter(x=>x.dialogueGift?.direction==='receive'&&x.dialogueGift.npc===npc&&
+        x.dialogueGift.unspecified===true&&x.dialogueGift.stage==='promised'&&!x.dialogueGift.resolvedItem&&
+        dialogueQuantity(x.dialogueGift)===count);
+      if(openUnspec.length===1)row=openUnspec[0];
+    }
     if(!count||row&&(count!==dialogueQuantity(row.dialogueGift)||
        Math.max(i,actor)<=(ctx.taskLastLine?.[pendingKey(row)]??-1)))continue;
-    if(f.asset&&f.asset!=='item'||!row&&stock.keepsake&&f.asset!=='item')continue;
+    if(f.asset&&f.asset!=='item'||!row&&stock?.keepsake&&f.asset!=='item')continue;
     if(f.stage==='promised'){
       for(const gift of dialogueGiftPromises(s,ctx,[{...f,direction:'receive'}],rows)){
         (ctx.recordedDialogueGifts??=[]).push(gift.id);
         notes.push('待办已记下 · '+gift.t+'｜'+pendingWaitLabel(gift.work.due));
       }
+      continue;
+    }
+    if(earlyRow&&f.stage==='withdrawn'){
+      const text=dialogueGiftFinish(s,earlyRow.dialogueGift,'withdrawn',earlyRow,null,'withdrawn');
+      if(text){notes.push(text);dialogueTrace('gift-closed');}
       continue;
     }
     if(!['proposed','working','done','refused','withdrawn'].includes(f.stage))continue;
@@ -11323,7 +11535,13 @@ function settleIncomingGifts(s,ctx,rows,facts){
     }
     if(answered)g.answerLine=j;
     if(['proposed','working'].includes(f.stage))continue;
+    const prevResolved=row?.dialogueGift?.unspecified&&f.stage==='done'?row.dialogueGift.resolvedItem:undefined;
+    if(row?.dialogueGift?.unspecified&&f.stage==='done')row.dialogueGift.resolvedItem=stock.name;
     const text=dialogueGiftFinish(s,row?.dialogueGift||g,f.stage,row,g);
+    if(!text&&row?.dialogueGift?.unspecified&&f.stage==='done'){
+      if(prevResolved===undefined)delete row.dialogueGift.resolvedItem;
+      else row.dialogueGift.resolvedItem=prevResolved;
+    }
     if(text){
       g.closed=f.stage;g.recorded=true;notes.push(text);
       dialogueTrace(f.stage==='done'?'gift-posted':'gift-closed');
@@ -12449,35 +12667,45 @@ function dialogueGiftPromises(s,scene,raw,rows){
   const out=[],turn=s.turn||0;
   for(const v of raw.slice(0,8)){
     if(v?.stage!=='promised'||v.deliveryId||v.effective!==true||v.asset&&v.asset!=='item'||!['give','receive'].includes(v.direction))continue;
-    const id=canonicalSceneWho(v.npc),giving=v.direction==='give',r=rows[dialogueIndex(v.line)];
-    const item=typeof v.item==='string'?v.item.trim():'';
+    const id=canonicalSceneWho(v.npc),giving=v.direction==='give',lineIdx=dialogueIndex(v.line),r=rows[lineIdx];
+    const unspecified=!giving&&isUnspecifiedGiftProposal(s,id,v);
+    const item=unspecified?UNSPECIFIED_GIFT_ITEM:(typeof v.item==='string'?v.item.trim():'');
     if(v.wait!=null&&(!Number.isInteger(v.wait)||v.wait<1||v.wait>6))continue;
-    if(!r||!dialogueActorAvailable(s,id)||!dialoguePromiseItem(s,item,v.direction,id))continue;
+    if(!r||!dialogueActorAvailable(s,id)||(!unspecified&&!dialoguePromiseItem(s,item,v.direction,id)))continue;
     if(giving?!dialoguePlayerLine(rows,v.line,id)||!rows.some(x=>dialogueWitnessFor(x)&&canonicalSceneWho(x.who)===id)
       :r.type!=='say'||!dialogueWitnessFor(r)||canonicalSceneWho(r.who)!==id)continue;
     const q=r.text;
     if(v.quote!=null&&(typeof v.quote!=='string'||q.trim()!==v.quote.trim()))continue;
-    if((scene.gifts||[]).some(g=>g.removed&&g.who===id&&g.name===item))continue;
-    const stock=giving?null:dialogueIncomingStock(s,id,item),count=dialogueQuantity(v);
-    if(!count||!giving&&(!stock||!dialogueGiftHolding(s,id,item,stock,count)))continue;
-    if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&
-      (x.dialogueGift.item===item||stock&&dialogueGiftStock(x.dialogueGift.item)?.name===stock.name)))continue;
-    if(!giving&&(!stock||!dialogueActorAvailable(s,id)||!dialogueFriendly(s,id)||(s.dialogueReceipts||[]).some(r=>r.turn===turn&&r.npc===id&&r.kind==='gift'&&r.item===stock.name)))continue;
-    const giftId='dialogue-gift-'+turn+'-'+v.direction+'-'+id+'-'+item;
-    if((s.dialogueTaskClosed||[]).some(x=>x.id===giftId||x.turn===turn&&x.npc===id&&
-       x.topic===(giving?'送'+npcLifeName(id,s)+' · ': '等'+npcLifeName(id,s)+'送来 · ')+item+(count>1?' ×'+count:'')))continue;
+    if(!unspecified&&(scene.gifts||[]).some(g=>g.removed&&(g.recipient===id||g.who===id||canonicalSceneWho(g.recipient||g.who)===id)&&g.name===item))continue;
+    const stock=giving||unspecified?null:dialogueIncomingStock(s,id,item),count=dialogueQuantity(v);
+    if(!count||!giving&&!unspecified&&(!stock||!dialogueGiftHolding(s,id,item,stock,count)))continue;
+    const proofLine='L'+(lineIdx+1);
+    if((s.pending||[]).some(x=>x.dialogueGift?.npc===id&&x.dialogueGift.direction===v.direction&&(
+      unspecified
+        ?(x.dialogueGift.unspecified===true&&(x.dialogueGift.promisedTurn===turn||!x.dialogueGift.promisedTurn||x.dialogueGift.proofLine===proofLine))
+        :(x.dialogueGift.item===item||stock&&dialogueGiftStock(x.dialogueGift.item)?.name===stock.name))))continue;
+    if(!giving&&(!dialogueActorAvailable(s,id)||!dialogueFriendly(s,id)||
+      stock&&(s.dialogueReceipts||[]).some(r=>r.turn===turn&&r.npc===id&&r.kind==='gift'&&r.item===stock.name)))continue;
+    const giftId=unspecified
+      ?'dialogue-gift-'+turn+'-'+v.direction+'-'+id+'-trinket-'+proofLine
+      :'dialogue-gift-'+turn+'-'+v.direction+'-'+id+'-'+item;
     const name=npcLifeName(id,s);
-    const note=giving?'答应'+name+'日后送去「'+item+'」。':name+'答应差人送来「'+item+'」。';
+    const title=unspecified
+      ?'等'+name+'送来'+UNSPECIFIED_GIFT_LABEL+(count>1?' ×'+count:'')
+      :(giving?'送'+name+' · '+item:'等'+name+'送来 · '+item)+(count>1?' ×'+count:'');
+    if((s.dialogueTaskClosed||[]).some(x=>x.id===giftId||x.turn===turn&&x.npc===id&&x.topic===title))continue;
+    const note=giving?'答应'+name+'日后送去「'+item+'」。':
+      unspecified?(name+'答应差人送来'+UNSPECIFIED_GIFT_LABEL+'：「'+q.trim()+'」').slice(0,120):
+      name+'答应差人送来「'+item+'」。';
     const next=giving?'备好后，选择行囊中的「'+item+'」送给'+name+'。':'等'+name+'遣人送来。';
     const due=turn+(v.wait??1);
-    const row={id:giftId,
-      t:(giving?'送'+name+' · '+item:'等'+name+'送来 · '+item)+(count>1?' ×'+count:''),
-      touch:turn,createdTurn:turn,
-      dialogueGift:dialogueGiftRecord(id,v.direction,item,'promised',count),
+    const meta=!giving?{unspecified:unspecified||undefined,giftType:unspecified?'trinket':undefined,quote:q.trim(),proofLine,promisedTurn:turn}:null;
+    const row={id:giftId,t:title,touch:turn,createdTurn:turn,
+      dialogueGift:dialogueGiftRecord(id,v.direction,item,'promised',count,meta),
       work:{note,next,due:giving?null:due,...(giving?{delivery:{name:item}}:{})}};
     (s.pending??=[]).push(row);
     dialogueTaskRef(scene,row);
-    (scene.taskLastLine??={})[pendingKey(row)]=dialogueIndex(v.line);
+    (scene.taskLastLine??={})[pendingKey(row)]=lineIdx;
     npcMemoryAdd(id,note+(count>1?'共'+count+'件。':''));
     out.push(row);
   }
@@ -12502,15 +12730,52 @@ function dialogueGiftArrivalTick(){
   const turn=state.turn||0;
   for(const row of (state.pending||[]).slice()){
     const g=row.dialogueGift;
-    if(g?.direction!=='receive'||g.stage==='arrived'||!Number.isInteger(row.work?.due)||row.work.due>turn)continue;
-    const stock=dialogueIncomingStock(state,g.npc,g.item),name=npcLifeName(g.npc);
-    if(!stock||!dialogueActorAvailable(state,g.npc)||!dialogueFriendly(state,g.npc)||!dialogueGiftHolding(state,g.npc,g.item,stock,dialogueQuantity(g))){
-      if(!dialogueGiftFinish(state,g,'failed',row))state.pending=state.pending.filter(p=>p!==row);
-      npcLifeIssue(g.npc,'约定/未到/'+row.id,name+'先前答应送来的「'+g.item+'」未能送到。没有物品入囊。');
+    if(g?.direction!=='receive')continue;
+    if(dialogueOrderClosed(state,row)){state.pending=state.pending.filter(p=>p!==row);continue;}
+    const qty=dialogueQuantity(g),name=npcLifeName(g.npc);
+    if(g.stage==='arrived'){
+      const fail=dialogueGiftFailReason(state,g);
+      if(fail){
+        const text=dialogueGiftFinish(state,g,'failed',row,null,fail)||dialogueGiftFailText(state,g,fail);
+        if((state.pending||[]).includes(row))state.pending=state.pending.filter(p=>p!==row);
+        npcLifeIssue(g.npc,'约定/未到/'+row.id,text);
+      }
+      continue;
+    }
+    if(!Number.isInteger(row.work?.due)||row.work.due>turn)continue;
+    let fail=dialogueGiftFailReason(state,{...g,unspecified:false,item:g.unspecified?'小玩意':g.item});
+    if(fail==='no_stock'&&g.unspecified)fail='';
+    if(fail){
+      const text=dialogueGiftFinish(state,g,'failed',row,null,fail)||dialogueGiftFailText(state,g,fail);
+      if((state.pending||[]).includes(row))state.pending=state.pending.filter(p=>p!==row);
+      npcLifeIssue(g.npc,'约定/未到/'+row.id,text);
+      continue;
+    }
+    let stock=null;
+    if(g.unspecified){
+      const chosen=dialogueSelectUnspecifiedGift(state,g.npc,g,row.id,qty);
+      if(!chosen){
+        const text=dialogueGiftFinish(state,g,'failed',row,null,'no_stock')||dialogueGiftFailText(state,g,'no_stock');
+        if((state.pending||[]).includes(row))state.pending=state.pending.filter(p=>p!==row);
+        npcLifeIssue(g.npc,'约定/未到/'+row.id,text);
+        continue;
+      }
+      g.resolvedItem=chosen.name;
+      stock=chosen.stock;
+    }else{
+      stock=dialogueIncomingStock(state,g.npc,g.item);
+    }
+    const afterFail=!stock?'no_stock':dialogueGiftFailReason(state,g);
+    if(afterFail){
+      const text=dialogueGiftFinish(state,g,'failed',row,null,afterFail)||dialogueGiftFailText(state,g,afterFail);
+      if((state.pending||[]).includes(row))state.pending=state.pending.filter(p=>p!==row);
+      npcLifeIssue(g.npc,'约定/未到/'+row.id,text);
       continue;
     }
     g.stage='arrived';
-    row.work.note=name+'依约差人送来「'+stock.name+'」×'+dialogueQuantity(g)+'，尚未收下。';
+    row.work.note=g.unspecified
+      ?name+'遣人送来了先前答应的小礼——'+stock.name+(qty>1?' ×'+qty:'')+'，尚未收下。'
+      :name+'依约差人送来「'+stock.name+'」×'+qty+'，尚未收下。';
     row.work.next='在宫务 · 行事中收下或谢绝。';
     npcLifeIssue(g.npc,'约定/送到/'+row.id,row.work.note+row.work.next);
   }
@@ -13607,7 +13872,7 @@ function npcLifePrompt(){
   return '\n【自由暗流·只写回档，不进正文】本旬只续下列人物，各写一个已发生、有得失的行动或结果；她们各有生活，别把主控拉来帮忙。承接既成事实和仍在等的下一步；局势没变可以略过，失手或改主意也算进展。同一件事可跨旬，了结后新线换题材、场地和筹码。优先写人物自己的牵挂，例如亲族的选择、宫人的去留、技艺的传承、如何偿还人情；主动从性情、旧识和处境发明起因。neighbors 是实际同宫妃嫔，可优先安排自然碰面，按她们的性情、旧交和具体利害相助、回护、起摩擦或据实呈报；同宫不自动改变交情，也不等于知道对方隐情。只想得到献礼、查旧账、争份例就略过这条新线，不改头换面套题材。也避开这些固定暗流的起因：'+FIXED_NPC_LIFE.map(story=>story.title).join('、')+'。\n'
     +'statePatch.npcLife 为数组，每人至多一条 {npc,topic,goal,fact,next,wait,others,visibility,observed,meeting,effect,with,office,issuer,result,basis}。wrap 为真时用这一步了结旧事，可成可败，勿再拖延。npc 用名单中的键，fact 用 60 字以内写本步已经发生的事；goal 只在开新线时写；next 写要等的人、要去的地方或要作的决定，已结就填空；wait 填 1—3 旬，临近见分晓填 1。others 只列实际在场的其他妃嫔键，至多两人，谈及不算。visibility 填 private 或 visible。仅 visible 可在 observed 摘录 fact 中宫人亲见可转述的原句，勿填心思、私下交易或未来；watched 为真时，若本步确有宫人看得到或听得到的新见闻，务必填 observed，供眼线报告原事；确无可见变化就留空，不为报信捏造见闻；meeting 仅在有 observed 且 next 与其相关时可填，一句写玩家拜访时能自然撞见的场面，给她插手或离开的余地。\n'
     +'个人打算不算行动。只有 next 明说要自保争位、寻靠山时可附 intent={target:"self",purpose:"standing"或"patron"}。只有 next 明指主控，确想找她商量或损其威势、圣眷、银两、体质、交情才填 intent 的 target:"player"，purpose 依次为 consult、fear、favor、silver、health、bond，离间另填 next 点名的 ally 在册键。其他情形省略，别为填字段制造冲突。\n'
-    +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。两人来往只算双方亲历的实作，须在 fact 点出对方全称，在 others 中以 with 指明对方。还情要有欠情，结盟须之前相助过且双方此次真立约，背弃要有原约。猜测、请托和打算不算。其余四项只报本步已办妥的结果，result 按表填 '+JSON.stringify(NPC_LIFE_RESULTS)+'。basis 从 fact 照抄6至35字已核的实据，回忆、传闻、待查和推测均不可填。授任须在实据中写清授者、受任人和差事，issuer 用实际授者键（'+(issuers.join('／')||'无人')+'），不得自授或代主控任命。office 填尚空的差事（'+NPC_LIFE_OFFICES.join('／')+'），卸任只填本人现差。立功写可复核的成果，过失写已查实并呈报的违规事实，不代定处分。无据就只写个人行动。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
+    +'effect 可省略，仅在有相符事实时择一：'+NPC_LIFE_EFFECTS.join('／')+'。两人来往只算双方亲历的实作，须在 fact 点出对方全称，在 others 中以 with 指明对方。还情要有欠情，结盟须之前相助过且双方此次真立约，背弃要有原约。猜测、请托和打算不算。其余四项只报本步已办妥的结果，result 按表填 '+JSON.stringify(NPC_LIFE_RESULTS)+'。basis 从 fact 照抄6至35字已核的实据，回忆、传闻、待查和推测均不可填。授任须在实据中写清授者、受任人和差事，issuer 用实际授者键（'+(issuers.join('／')||'无人')+'），授者须亲自作出任命；受任者或经手代理人不得再授差。代理仅传达原授者已明确作出的决定，不取得再任命权。不得自授或代主控任命。office 填尚空的差事（'+NPC_LIFE_OFFICES.join('／')+'），卸任只填本人现差。立功写可复核的成果，过失写已查实并呈报的违规事实，不代定处分。无据就只写个人行动。不写晋降、禁足、罚俸、身孕、生产或生死；这些由前端定，haremNews、dossier 与正文也不能预告本批暗账。\n'
     +'自由线也须让会面能独立读懂：交代各人用什么身份来到这里、正在等哪件事，别用无前指的「她」「妹妹」「照旧」「原定」代替前情。若当事人未在册，只能写可核的职分或亲缘，不自造姓名、位份、结局或假线索。\n'
     +'题材：'+NPC_LIFE_TOPICS.join('／')+'。当前几条线的题材：'+(recent.join('、')||'无')
     +'\n候选与前情：'+JSON.stringify(rows)+'\n在册妃嫔（键、位份、性情，改称或同称另列现称或本名）：'+JSON.stringify(cast)+dowagerContinuityBrief(state);
@@ -14894,7 +15159,7 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
   else if(field==='contact'&&typeof v==='string'&&v.trim()){
     noteImperialContact(state);
     const m=sanitizeEmperorMemory({xun:fmtTime(),text:v,type:'共历'});
-    if(m){e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
+    if(m){if(hasSensitiveOutboundText(m.text))m.quarantined=true;e.memories=Array.isArray(e.memories)?e.memories:[];addEmperorMemory(e.memories,m);trimEmperorMemories(e)}
     majors.push('帝相处');
     rankBreakRoll('御前那日他心情极好');
   }
@@ -14903,6 +15168,7 @@ function applyEmperorPatch(field,v){ // 回写 emperor.*：contact 由前端记�
     for(const raw of Array.isArray(v)?v:[v]){
       const m=sanitizeEmperorMemory(raw);
       if(!m)continue;
+      if(hasSensitiveOutboundText(m.text))m.quarantined=true;
       if(!m.xun)m.xun=fmtTime();
       addEmperorMemory(e.memories,m,typeof raw.open==='boolean');
     }
@@ -15262,6 +15528,94 @@ function playerConstitution(p){
   const v=p?.attributes?.['体质'];
   return v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v):50;
 }
+// 商城药效由已扣取的原件触发，模型只演使用过程。旬期用实际回合，月期用游戏历法。
+const SHOP_MEDICINES=new Set(['坐胎药','假孕散','明目露']);
+const FAKE_PULSE_RISK_STEP=0.2;
+function shopMedicineActive(s,name){
+  const row=s?.shopMedicine?.[name],turn=Number(s?.turn);
+  if(!row||!Number.isSafeInteger(turn))return false;
+  if(name==='假孕散'){
+    const serial=s?.time&&xunSerial(s.time);
+    return !s.pregnancy&&!row.closed&&Number.isSafeInteger(row.start)&&Number.isSafeInteger(row.expires)&&
+      serial>=row.start&&serial<row.expires;
+  }
+  return Number.isSafeInteger(row.start)&&Number.isSafeInteger(row.expires)&&turn>=row.start&&turn<row.expires;
+}
+function shopMedicineIssue(s,name){
+  if(!SHOP_MEDICINES.has(name))return '';
+  if((name==='坐胎药'||name==='假孕散')&&s.pregnancy)return '已有真实孕事，不宜使用此物';
+  const row=s.shopMedicine?.[name];
+  if(name==='假孕散'&&row&&xunSerial(s.time)<row.expires)return '上一份假孕散的两月期限仍未结束，不能重新开始请脉计数';
+  if(shopMedicineActive(s,name)&&row.start===Number(s.turn))return '本旬此药已生效，无须再用';
+  return '';
+}
+function applyShopMedicine(s,name){
+  if(!SHOP_MEDICINES.has(name)||shopMedicineIssue(s,name))return '';
+  s.shopMedicine??={};
+  const turn=Number(s.turn)||0,serial=xunSerial(s.time);
+  if(name==='坐胎药'){
+    s.shopMedicine[name]={start:turn,expires:turn+2};
+    return '坐胎药：本旬与下旬受孕机会提高一半，不叠加。';
+  }
+  if(name==='明目露'){
+    s.shopMedicine[name]={start:turn,expires:turn+1};
+    return '明目露：本旬书法、画艺、女红修习额外 +1（快进月按原倍率）。';
+  }
+  s.shopMedicine[name]={start:serial,expires:serial+4,checks:0,reported:false};
+  return '假孕散：药效两个月，头两次请脉不会识破，之后查出风险逐次提高。';
+}
+function normalizeShopMedicine(s){
+  const old=s.shopMedicine;
+  if(!old||typeof old!=='object'||Array.isArray(old)){delete s.shopMedicine;return}
+  const clean={};
+  const current=Number(s.turn)||0,serial=xunSerial(s.time);
+  for(const name of SHOP_MEDICINES){
+    const v=old[name],fake=name==='假孕散',duration=fake?4:name==='坐胎药'?2:1,now=fake?serial:current;
+    if(!v||!Number.isSafeInteger(v.start)||v.start<0||v.start>now||v.expires!==v.start+duration)continue;
+    if(!fake){if(now<v.expires)clean[name]={start:v.start,expires:v.expires};continue}
+    const row={start:v.start,expires:v.expires,checks:Number.isSafeInteger(v.checks)&&v.checks>=0?Math.min(4,v.checks):0,reported:v.reported===true};
+    if(['exposed','expired','real'].includes(v.closed))row.closed=v.closed;
+    if(Number.isSafeInteger(v.lastCheckTurn)&&v.lastCheckTurn>=0&&v.lastCheckTurn<=current&&['suspected','exposed','expired'].includes(v.lastResult)){
+      row.lastCheckTurn=v.lastCheckTurn;row.lastResult=v.lastResult;
+      if(typeof v.lastDoctor==='string'&&Object.hasOwn(s.npcs||{},v.lastDoctor))row.lastDoctor=v.lastDoctor;
+    }
+    clean[name]=row;
+  }
+  if(Object.keys(clean).length)s.shopMedicine=clean;else delete s.shopMedicine;
+}
+function fakePulseRisk(checks){
+  return Math.max(0,Math.min(1,(checks-2)*FAKE_PULSE_RISK_STEP));
+}
+function falsePregnancyPulse(s,doctor){
+  const row=s?.shopMedicine?.['假孕散'],turn=Number(s?.turn)||0;
+  if(!row||row.closed||row.lastCheckTurn===turn)return '';
+  if(s.pregnancy){row.closed='real';return ''}
+  if(!shopMedicineActive(s,'假孕散')){
+    row.closed='expired';
+    if(!row.reported)return '';
+    row.lastResult='expired';
+  }else{
+    row.checks=(Number(row.checks)||0)+1;
+    const risk=fakePulseRisk(row.checks);
+    if(risk>0&&Math.random()<risk){row.closed='exposed';row.lastResult='exposed'}
+    else{row.reported=true;row.lastResult='suspected'}
+  }
+  row.lastCheckTurn=turn;row.lastDoctor=doctor;
+  return falsePregnancyPulseText(row.lastResult);
+}
+function falsePregnancyPulseText(result){
+  return {suspected:'太医诊作喜脉，未识破假孕散。',exposed:'太医察觉先前的喜脉为药效所致，假孕已被识破。',expired:'药效已过，太医复诊未见喜脉，先前的喜脉未能确认。'}[result]||'';
+}
+function falsePregnancyKnown(s,speaker){
+  const row=s?.shopMedicine?.['假孕散'];
+  if(s.pregnancy||!row?.lastResult||speaker!=null&&speaker!==row.lastDoctor)return '';
+  return row.lastResult==='suspected'
+    ?'太医曾诊作喜脉；这不是真正孕事。仅依在场或已知的脉案接话，不自行识破，不生成孕期、生产或皇嗣。'
+    :row.lastResult==='exposed'?'太医已识破假孕，依已知事实接话，不凭空处分。':'太医复诊未见喜脉，先前诊断未能确认，不得写成小产。';
+}
+function eyeMedicineBonus(s,skill){
+  return shopMedicineActive(s,'明目露')&&['书','画','女红'].includes(skillPoolKeyOf(skill))?1:0;
+}
 function conceptionChance(){
   const ti=playerConstitution(state.protagonist);
   let c=0.10+ti/2*0.0035;
@@ -15269,7 +15623,8 @@ function conceptionChance(){
   c+=0.04; // 成年主角不按年龄另分孕率档
   if(ti<50)c-=0.08;if(ti<35)c-=0.07;
   if(chamberFavor()>=70)c+=0.03;
-  return Math.max(0.02,Math.min(0.75,c));
+  const base=Math.max(0.02,Math.min(0.75,c));
+  return shopMedicineActive(state,'坐胎药')?Math.min(0.75,base*1.5):base;
 }
 const HOSPITAL_TREATMENT={silver:4,gain:6};
 const HOSPITAL_CASE={title:'药房错旬簿',reward:6,routes:{
@@ -18979,6 +19334,29 @@ function crRollAttrs(){
   syncPregRate(cr.attrs);
 }
 function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
+function crRandomAttrs(){
+  const keys=['体质','才华','外貌'],plans=[];
+  for(let a=0;a<=CR_ATTR_POINTS;a++)for(let b=0;b<=CR_ATTR_POINTS-a;b++){
+    const values=[a,b,CR_ATTR_POINTS-a-b].map(n=>CR_ATTR_BASE+n);
+    if(values.some((v,i)=>v!==cr.attrs[keys[i]]))plans.push(values);
+  }
+  const values=pick(plans);
+  keys.forEach((k,i)=>cr.attrs[k]=values[i]);
+  cr.constitutionBase=cr.attrs['体质'];
+  syncPregRate(cr.attrs);
+}
+function crRandomSkills(){
+  const count=1+Math.floor(Math.random()*CR_SKILL_MAX),plans=[];
+  if(count===1){
+    for(const k of ART_SKILLS)plans.push({[k]:CR_SKILL_POINTS});
+  }else{
+    for(let i=0;i<ART_SKILLS.length;i++)for(let j=i+1;j<ART_SKILLS.length;j++){
+      for(let a=CR_SKILL_STEP;a<CR_SKILL_POINTS;a+=CR_SKILL_STEP)
+        plans.push({[ART_SKILLS[i]]:a,[ART_SKILLS[j]]:CR_SKILL_POINTS-a});
+    }
+  }
+  cr.skills=pick(plans.filter(plan=>Object.keys(plan).some(k=>plan[k]!==cr.skills[k])));
+}
 function crRollAll(){crRollName();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
@@ -19032,11 +19410,11 @@ function renderCreator(){
   $('#createBody').innerHTML=
     row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
     `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v">${playerAvatarHtml('cr-player-avatar',true)}</div></div>`+
-    `<div class="cr-row"><span class="cr-k">属性</span><div class="cr-v">
+    `<div class="cr-row"><div class="cr-group-head"><span class="cr-k">属性</span><button type="button" class="cr-varbtn cr-roll-group" onclick="Game.rollCreator('attrs')" aria-label="随机投掷属性">随机投掷</button></div><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
       <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）</div>
     </div></div>`+
-    `<div class="cr-row"><span class="cr-k">才艺</span><div class="cr-v">
+    `<div class="cr-row"><div class="cr-group-head"><span class="cr-k">才艺</span><button type="button" class="cr-varbtn cr-roll-group" onclick="Game.rollCreator('skills')" aria-label="随机投掷才艺">随机投掷</button></div><div class="cr-v">
       <div class="cr-skills num">${ART_SKILLS.map(skillStep).join('')}</div>
       <div class="cr-note num">至多两门 · 共 ${CR_SKILL_POINTS} 点 · 余 ${leftSkill} 点（每次 5 点）</div>
     </div></div>`;
@@ -19097,6 +19475,34 @@ function sceneLiteralQuestionEcho(ctx,p,parts,choice){
   const labels=[ctx.who,npcLifeName(id),dispName(id),sceneAddress(id)?.iCall].map(timelineTextKey).filter(Boolean);
   return copy===key||labels.some(label=>key.startsWith(label)&&copy===key.slice(label.length));
 }
+// 仅核对同一说话人未经请求而逐字重复自己之前说过的话或问句；有新动作或新结果不拦截。
+function sceneLiteralPriorRepeat(ctx,p,parts,choice){
+  if(!ctx||!Array.isArray(parts)||!parts.length||/(?:再说|重说|没听清|再问|重新说|复述一遍)/.test(String(choice||'')))return false;
+  const sc=p?.scene||{},id=canonicalSceneWho(ctx.who);
+  if(!id||parts.some(x=>sceneUnverified(x)||!['say','act'].includes(x.type)||
+    canonicalSceneWho(x.who||sc.who)!==id||x.to&&x.to!=='player'))return false;
+  const said=parts.filter(x=>x.type==='say');
+  if(said.length!==1)return false;
+  const raw=String(said[0].text||'').trim(),key=timelineTextKey(raw);
+  if(key.length<10)return false;
+  const questionLike=/[？?]$/.test(raw);
+  const priorLines=sceneLinesForListener(ctx.lines,id);
+  for(const l of priorLines){
+    if(l.who!=='npc'||sceneUnverified(l)||l.layoutHelp||l.unclearTo||l.to&&l.to!=='player'||canonicalSceneWho(l.name)!==id)continue;
+    const texts=Array.isArray(l.evidence)
+      ?l.evidence.filter(x=>x.type==='say'&&dialogueWitnessFor(x)).map(x=>x.text)
+      :[String(l.text||'').replace(/（[^（）]*）/g,'')];
+    for(const t of texts){
+      if(timelineTextKey(t)===key)return true;
+      if(questionLike){
+        for(const s of String(t||'').split(/(?<=[。！？!?；;])/u)){
+          if(/[？?]$/.test(s.trim())&&timelineTextKey(s)===key)return true;
+        }
+      }
+    }
+  }
+  return false;
+}
 function scenePaceIssue(ctx,p,parts,choice){
   const sc=p?.scene||{},v=sc.pace;
   if(sceneUnverified(sc)||sceneUnverified(p))return '';
@@ -19107,8 +19513,10 @@ function scenePaceIssue(ctx,p,parts,choice){
       sc.speakers&&(!Array.isArray(sc.speakers)||sc.speakers.some(id=>canonicalSceneWho(id)!==who)))return '';
     parts=[{type:'say',who,text:sc.line,to:sc.to}];
   }
-  if(ctx&&!ctx.wantWho&&!scenePaceEffect(p)&&(p.dialogueCheck??sc.dialogueCheck)==='none'&&
-    sceneLiteralQuestionEcho(ctx,p,parts,choice))return '本轮整句复写玩家问话，尚未答复';
+  if(ctx&&!ctx.wantWho&&!scenePaceEffect(p)&&(p.dialogueCheck??sc.dialogueCheck)==='none'){
+    if(sceneLiteralQuestionEcho(ctx,p,parts,choice))return '本轮整句复写玩家问话，尚未答复';
+    if(sceneLiteralPriorRepeat(ctx,p,parts,choice))return '重复旧话，没有新的答复';
+  }
   if(!ctx||!v||sceneUnverified(v)||ctx.wantWho||scenePaceEffect(p)||(p.dialogueCheck??sc.dialogueCheck)!=='none'||
     !['repeat','stall','echo'].includes(v.kind)||typeof v.who!=='string'||typeof v.quote!=='string'||!v.quote.trim())return '';
   const id=canonicalSceneWho(v.who);
@@ -19217,7 +19625,7 @@ function chronicleAdd(text,knownTo=null,pendingBulletin=null,orderId=null){ // �
   const last=state.chronicle[state.chronicle.length-1];
   if(last&&(!orderId||last.orderId===orderId)&&(!last.pendingBulletin||last.pendingBulletin===pendingBulletin)&&String(last.text||'')===t&&(!knownTo&&!last.knownTo||
      Array.isArray(knownTo)&&Array.isArray(last.knownTo)&&knownTo.length===last.knownTo.length&&knownTo.every(k=>last.knownTo.includes(k))))return;
-  const row={time:fmtTime(),text:t,...(knownTo?{knownTo}:{}),...(pendingBulletin?{pendingBulletin}:{}),...(orderId?{orderId}:{})};
+  const row={time:fmtTime(),text:t,...(hasSensitiveOutboundText(t)?{quarantined:true}:{}),...(knownTo?{knownTo}:{}),...(pendingBulletin?{pendingBulletin}:{}),...(orderId?{orderId}:{})};
   state.chronicle.push(row);
   if(state.chronicle.length>160)state.chronicle=state.chronicle.slice(-160);
   return row;
@@ -19291,7 +19699,7 @@ function npcMemoryAdd(who,text,conflict=null){ // NPC 事件记忆账：此人�
   const n=(state.npcs||{})[who];
   if(!n)return; // 只记在册人物
   if(!Array.isArray(n.memories))n.memories=[];
-  const entry={turn:state.turn,xun:fmtTime(),text:String(text).slice(0,80),origin:'record'};
+  const entry={turn:state.turn,xun:fmtTime(),text:String(text).slice(0,80),origin:'record',...(hasSensitiveOutboundText(String(text))?{quarantined:true}:{})};
   if(conflict&&(conflict.owner!==state||conflict.turn!==state.turn||conflict.person!==n||
       conflict.reply.slice(0,120)!==text))return;
   if(conflict?.cause){
@@ -19355,7 +19763,7 @@ function secretAddS(s,who,text,kind,topic){ // 新立一条秘密（s 可为任�
   // 旧档可能只留有明细或计数落后，不能复用已有凭据号。
   if(!Number.isSafeInteger(s.secretSeq)||s.secretSeq<0||s.secretSeq>=Number.MAX_SAFE_INTEGER-s.secrets.length-1)s.secretSeq=0;
   do{s.secretSeq++}while(s.secrets.some(x=>x?.id==='sec'+s.secretSeq));
-  const sec={id:'sec'+s.secretSeq,who:s.npcs?.[who]?who:who.trim().slice(0,80),text:text.trim().slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time)};
+  const sec={id:'sec'+s.secretSeq,who:s.npcs?.[who]?who:who.trim().slice(0,80),text:text.trim().slice(0,90),kind:['把柄','隐私','旧事'].includes(kind)?kind:'隐私',learned:false,used:false,born:fmtTime(s.time),...(hasSensitiveOutboundText(text)?{quarantined:true}:{})};
   if(sec.kind==='把柄')sec.caseTopic=validCaseTopic(topic);
   s.secrets.push(sec);
   return sec;
@@ -20099,7 +20507,7 @@ const SHOP_CATALOG = {
   '明目露': {kind:'consumable', mode:'scene', cost:20,
     desc:'以清晨荷叶露调的眼露，清亮微凉。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'旬余目明神清：夜读细作不伤眼，修习书画、女红收效稍好（小档）。'},
+    fx:'本旬书法、画艺、女红修习额外 +1（快进月沿用原倍率），不叠加。'},
   '安神香': {kind:'consumable', mode:'scene', cost:20,
     desc:'安息香末合制的线香，气味温沉。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
@@ -20163,11 +20571,11 @@ const SHOP_CATALOG = {
   '坐胎药': {kind:'consumable', mode:'scene', cost:80,
     desc:'温养宫胞的丸药，太医院对妃嫔不外传的方子。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'一段时日内提升受孕之望；与子嗣缘符同用更佳。'},
+    fx:'本旬与下旬，实际受孕机会提高一半；重复服用不叠加。'},
   '假孕散': {kind:'consumable', mode:'scene', cost:90,
     desc:'色味皆无的药散，入水即溶，饮后脉象如孕。',
     usage:'在行囊详情页点「使用」，需演一场；占本旬一轮、耗 5 精力。',
-    fx:'近两月脉象如孕，可欺太医与六宫；败露之日大祸临头，慎用。'},
+    fx:'两个月内脉象如孕。头两次请脉不会识破，第三次起识破风险逐次提高。并非真正有孕。'},
   '玉髓杯': {kind:'durable', mode:'guard', cost:50,
     desc:'白玉小杯，莹润生光；酒液有毒，杯壁即泛青色。',
     usage:'宴饮自斟必用此杯，入手即随身启用。行囊详情页可「收存」停用。',
@@ -21419,6 +21827,10 @@ function buildOpeningWorld(proto,table=null){
 
   /* 低位妃嫔：分居各宫侧殿 */
   const lowTitles=seats?.low||wlPickN(Object.keys(WL_LOW_RANKS),5); // 低位固定五人：随机依附三系或不入
+  if(!seats&&![...highTitles,...lowTitles].some(t=>openingWooRankMatch(proto.rank,t))){
+    const nearby=Object.keys(WL_LOW_RANKS).filter(t=>openingWooRankMatch(proto.rank,t));
+    if(nearby.length)lowTitles[lowTitles.length-1]=wlPick(nearby);
+  }
   // 先预留玩家的侧殿，再分配同宫住户。不能等到读档纠偏才给人换住处。
   const hall=residenceRankHall(proto.rank);
   const main=wlPick(consorts.filter(c=>!c.isQueen));
@@ -22011,33 +22423,39 @@ function scenePresenceIssue(p,ctx,parts){
   return '';
 }
 // 兼容漏写 envoy 的开场：必须同时有来使入场、奉某位妃嫔的命，以及其本人自称的原话。
-// 仅在这三件事都写明且只有一个实际发言人时纠正归属。身份不清时不凭一个「老奴」猜人。
+// 仅在这三件事都写明且场内只有这名传话人时纠正归属。身份不清时不凭一个「老奴」猜人。
 function repairOpeningEnvoy(p){
   const sc=p?.scene,from=canonicalSceneWho(sc?.who),n=state?.npcs?.[from];
   if(!sc||sc.envoy||sc.entered||sc.departures?.length||!from||!isConsortNpc(from,n)||npcStoryExit(state,from))return;
   const parts=Array.isArray(sc.parts)?sc.parts:[];
   const spoken=parts.filter(x=>x?.type==='say');
-  if(spoken.length!==1||parts.some(x=>x?.type==='act'||x?.type==='say'&&x.who&&canonicalSceneWho(x.who)!==from))return;
+  if(!spoken.length||parts.some(x=>['act','say'].includes(x?.type)&&x.who&&canonicalSceneWho(x.who)!==from))return;
   if(sc.line||sc.speakers?.some?.(w=>canonicalSceneWho(w)!==from))return;
   const narration=String(p.narrative||'');
-  const line=String(spoken[0].text||'');
-  if(sceneUnverified(p)||sceneUnverified(sc)||sceneUnverified(spoken[0])||/[「『“”」』]/.test(line))return;
-  const incoming=narration.match(/([\p{Script=Han}]{1,6}(?:宫|殿|阁|轩|院|馆|斋))来了(?:一)?位(嬷嬷|宫女|宫人|太监|内侍)/u);
+  if(sceneUnverified(p)||sceneUnverified(sc)||spoken.some(x=>sceneUnverified(x)||/[「『“”」』]/.test(String(x.text||''))||/(?:本宫|臣妾|嫔妾|朕|哀家)/.test(String(x.text||''))))return;
+  const incoming=narration.match(/([\p{Script=Han}]{1,6}(?:宫|殿|阁|轩|院|馆|斋))(?:来了(?:一)?位|的|(?:派|遣|打发|差)(?:了|来)?(?:一)?位)(嬷嬷|宫女|宫人|太监|内侍)/u);
   if(!incoming)return;
   const [,place,role]=incoming;
-  if(!new RegExp(role+'(?:入殿|进殿|进门|入内|走进|进来)').test(narration))return;
+  if(!new RegExp(role+'(?:入殿|进殿|进门|入内|走进|进来|入室|上阶|掀帘进来)').test(narration))return;
   const aliases=[from,n.name,npcLifeName(from,state),...(rankTitleOf(n.rank)==='皇后'?['皇后娘娘','皇后']:[])].filter(Boolean);
   const servantSelf=/嬷嬷|老奴/.test(role)?'老奴':/宫女|宫人/.test(role)?'奴婢':'奴才';
-  const sent=aliases.some(name=>narration.includes('奉'+name+'的意思')||narration.includes('奉'+name+'之命')||narration.includes('奉'+name+'的命'));
+  const sent=aliases.some(name=>
+    narration.includes('奉'+name+'的意思')||narration.includes('奉'+name+'之命')||narration.includes('奉'+name+'的命')||
+    narration.includes('受'+name+'所托')||new RegExp(name+'(?:派|遣|打发|差|叫|命|让)').test(narration));
   // 发言者称主人为第三人，并明确说自己是来传话的；仅在这条已写出的叙事与台词一致时重归属。
-  const own=aliases.some(name=>line.includes(name))&&new RegExp('(?:叫|命|让|遣|打发|吩咐)'+servantSelf+'来').test(line);
+  const own=spoken.some(x=>{
+    const line=String(x.text||'');
+    return aliases.some(name=>line.includes(name))&&
+      (new RegExp('(?:叫|命|让|遣|打发|吩咐|差|派)'+servantSelf+'来').test(line)||
+        aliases.some(name=>new RegExp(servantSelf+'奉'+name+'(?:的意思|之命|的命)').test(line)));
+  });
   if(!sent||!own)return;
   const who=place+role;
   if(!isServantWho(who)||canonicalSceneWho(who)===from)return;
   sc.envoy={from,who};
   sc.who=who;
   sc.speakers=[who];
-  spoken[0].who=who;
+  for(const x of parts)if(['act','say'].includes(x?.type)&&(!x.who||canonicalSceneWho(x.who)===from))x.who=who;
   if(p.eventSource&&canonicalSceneWho(p.eventSource)===from)p.eventSource=who;
 }
 function guardScenePresence(p,ctx){
@@ -22065,12 +22483,19 @@ function guardScenePresence(p,ctx){
   const onStage=parts.filter(x=>['act','say'].includes(x?.type));
   if(ctx&&(isSender(sc.entered)||isSender(sc.who)||onStage.some(x=>isSender(x.who))))return sceneEnvoyBrief(ctx);
   // 开场误把口信列在主人名下，保留为引语，绝不赋予使者代批、代受或代领的权限。
+  // 动作段不是引语，涉及原主姓名的改为旁白，其余归属实际在场的来使。
   if(!ctx&&sc.line&&isSender(sc.who)&&!parts.some(x=>x?.type==='say')){
     parts.push({type:'quote',who:e.from,text:sc.line});sc.parts=parts;delete sc.line;
   }
+  const fromNode=state?.npcs?.[e.from];
+  const fromNames=[e.from,fromNode?.name,npcLifeName(e.from,state)].filter(x=>x&&x.length>=2);
   for(const x of onStage){
-    if(isSender(x.who)){x.type='quote';x.who=e.from;}
-    else if(isPlaceholderWho(x.who))x.who=e.who;
+    if(isSender(x.who)){
+      if(x.type==='act'){
+        if(fromNames.some(nm=>String(x.text||'').includes(nm))){x.type='narr';delete x.who;}
+        else x.who=e.who;
+      }else{x.type='quote';x.who=e.from;}
+    }else if(isPlaceholderWho(x.who))x.who=e.who;
   }
   sc.who=e.who;
   if(Array.isArray(sc.speakers))sc.speakers=sc.speakers.filter(w=>!isSender(w));
@@ -22274,12 +22699,12 @@ function scenePlayerWords(ctx){
       ({who,text:String(l.text).replace(/（[^）]*）|\([^)]*\)/g,'').trim().slice(0,180)})))
     .filter(l=>l.text);
 }
-function scenePlayerWordRecall(s,who,records){
+function scenePlayerWordRecall(s,who,records,outbound=false){
   if(!who||!s)return [];
   const key=factionNpcKey(s,who)||canonicalSceneWho(who)||who;
   const same=w=>isEmperorInSave(s,key)&&isEmperorInSave(s,w)||(factionNpcKey(s,w)||canonicalSceneWho(w)||w)===key;
-  return (Array.isArray(records)?records:[]).slice(-36).flatMap(row=>(row.playerWords||[]).filter(x=>x?.text&&same(x.who))
-    .map(x=>({turn:xunNoOf(row.turn),text:String(x.text).slice(0,180)}))).slice(-8);
+  return (Array.isArray(records)?records:[]).slice(-36).flatMap(row=>(row.playerWords||[]).filter(x=>x?.text&&same(x.who)&&(!outbound||!isOutboundQuarantined(x)))
+    .map(x=>({turn:xunNoOf(row.turn),text:outbound?sanitizeOutboundText(String(x.text).slice(0,180)):String(x.text).slice(0,180)}))).slice(-8);
 }
 function scenePlayerAliases(s){
   const p=s?.protagonist;if(!p)return new Set();

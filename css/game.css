@@ -322,6 +322,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 }
 #createBody .cr-row:nth-child(n+3) .cr-k::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,var(--line-gold),transparent)}
 #createBody .cr-row:nth-child(n+3) .cr-v{display:flex;flex-direction:column-reverse}
+#createBody .cr-group-head{display:flex;align-items:center;gap:10px}
+#createBody .cr-group-head .cr-k{flex:1;min-width:0}
+#createBody .cr-roll-group{flex:none;min-height:44px;font-size:13px;border-radius:8px 3px;border-color:var(--line-gold);background:color-mix(in srgb,var(--card) 71%,transparent)}
 .create-wrap .cr-note{font-size:13.5px;line-height:1.6;margin-block:6px;color:var(--ink-soft)}
 #createBody .cr-alloc{display:grid;gap:0}
 #createBody .cr-skills{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(12px,4vw,24px)}
@@ -3151,3 +3154,9 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 
 .palace-actions{display:flex;justify-content:flex-end;gap:6px;margin:4px 0 8px;flex-wrap:wrap}
 .palace-actions .minibtn{flex:0 0 auto;min-width:0;width:auto}
+
+/* 私约赴约/撤回并排，主次分明不贴边 */
+.romance-actions .btn{flex:1.25}
+.romance-actions .romance-cancel{flex:1;color:var(--ink-soft)}
+.romance-sub{margin-top:10px}
+.romance-sub .romance-cancel{color:var(--ink-soft)}
