@@ -1,6 +1,9 @@
 /* 内测笔墨和自配接口分开保存。不读、不改公开试玩余额。 */
 const Trial=(()=>{
-  const root=new URL('./api/trial/',location.href), scope=location.hostname==='dev.hongqiangyin-preview.pages.dev';
+  const scope=location.hostname==='dev.hongqiangyin-preview.pages.dev';
+  // 试玩框（srcDoc）里 location.href 是 about:srcdoc，拼相对地址会直接抛错，
+  // 整个 Trial 留在未初始化状态，点继续就报 Cannot access 'Trial'。非内测站用占位地址，不发请求。
+  const root=scope?new URL('./api/trial/',location.href):new URL('https://dev.hongqiangyin-preview.pages.dev/api/trial/');
   const aliases=new Set(['@ink','@ink-hui','@ink-songyan']); // 旧的通用笔墨跟随默认徽墨。
   const selectedKey='hqy_dev_ink_on';
   const read=k=>{try{return localStorage.getItem(k)}catch{return null}};

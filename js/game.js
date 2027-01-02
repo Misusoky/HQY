@@ -11997,6 +11997,9 @@ const Game={
 /* 兜底：未捕获异常至少给出可见提示，不再静默留下"空白/点不动"的界面 */
 window.addEventListener('error',e=>{
   if(!e||!e.message)return;
+  // 只剩一句 Script error. 又没文件名时，玩家看不懂也无从下手，只记控制台不弹黑框挡标题页；
+  // 带真实原因的错误照常弹。
+  if(e.message==='Script error.'&&!e.filename){console.warn('[页面异常] 跨域脚本报错，细节被浏览器抹掉',e);return}
   // 跨域脚本报错细节会被浏览器抹成 Script error.；带上文件名与行号（有则显示），
   // 试玩页脚本以 crossorigin 加载后这里能拿到真实位置，反馈附带也能定位。
   const where=e.filename?(' @'+String(e.filename).split('/').pop()+':'+(e.lineno||'?')):'';
