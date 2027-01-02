@@ -1475,9 +1475,9 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .practice-mastery{font-size:14px;margin-top:4px;font-variant-numeric:tabular-nums}
 /* 装潢：住处背景 */
 .decorgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin:2px 0 12px}
-.decorcard{position:relative;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);padding:6px 6px 8px;text-align:left;overflow:hidden}
+.decorcard{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;position:relative;border:1px solid var(--line-strong);border-radius:2px;background:var(--card);padding:6px 6px 8px;text-align:left;overflow:hidden}
 .decorcard:hover{border-color:var(--gold)}
-.decorcard .dc-thumb{display:block;width:100%;aspect-ratio:16/9;border-radius:2px;background:center/contain no-repeat var(--paper-deep)}
+.decorcard .dc-thumb{display:block;flex:none;width:100%;aspect-ratio:16/9;border-radius:2px;background:center/contain no-repeat var(--paper-deep)}
 .decorcard .dc-name{display:block;margin-top:7px;font-size:15px;letter-spacing:.12em}
 .decorcard .dc-state{display:block;margin-top:1px;font-size:11px;color:var(--ink-soft);font-family:var(--sans);letter-spacing:.04em}
 .decorcard .dc-beta{display:block;margin-top:1px;font-size:10px;color:var(--emphasis);font-family:var(--sans);letter-spacing:.14em}
