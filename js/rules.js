@@ -9294,11 +9294,30 @@ function settleIntrigueImpact(p,lines,{attacker,defender,verifiedPublicLoss},res
   const lost=applyIntrigueFearLoss(state,id,side==='defender'?power:8);
   return lost?(id==='player'?'你的':dispName(id))+' 忌惮 −'+lost:'';
 }
+// 眼线可查实二级过失，重案为三级。呈证不改变把柄等级，仍须御前裁断。
+function queenPetitionRank(s){
+  return ['贵妃','皇贵妃'].includes(rankTitleOf(s.protagonist.rank))&&!courtInExile(s);
+}
+function canPetitionQueen(s,item){
+  const l=item?.spyLeverage;
+  if(!l||![2,3].includes(l.level)||l.forgery||!queenPetitionRank(s)||l.npc!==occupyingQueen(s)||
+     !npcLifeEligible(l.npc,s.npcs[l.npc],s))return false;
+  const row=courtIntelById(item.intelId||item.id.slice(9),s);
+  return !!row&&intelVerified(row,s)&&spyLeverageByKey(pendingKey(item),s)===item;
+}
+function queenDecree(npc){return dispName(npc)+'罪证确凿，即日起废去后位，发落冷宫。'}
 function courtRulingQuote(npc,level){
   return level===3?dispName(npc)+'涉案已核实，即日起发落冷宫。':
     dispName(npc)+'失职已核实，即日起不得再领宫中差事。';
 }
 function verifiedCourtRuling(mark,played){
+  if(mark.petition){
+    const item=spyLeverageByKey(mark.key);
+    if(!canPetitionQueen(state,item)||item.spyLeverage.npc!==mark.npc||mark.judge!==emperorSceneId())return false;
+    const decree=queenDecree(mark.npc);
+    return played.some((r,i)=>r.who==='npc'&&!sceneUnverified(r)&&!r.closing&&r.name&&sameNpcName(r.name,mark.judge)&&
+      String(r.text||'').trim().replace(/^[「“]|[」”]$/g,'').replace(/。?$/,'。')===decree&&leverageInPlay(mark,played.slice(0,i)).shown>0);
+  }
   const name=dispName(mark.npc);
   return played.some(r=>r.who==='npc'&&r.name&&sameNpcName(r.name,mark.judge)&&
     r.text.split(/(?<=[。！？；])/).some(t=>{
@@ -9308,7 +9327,7 @@ function verifiedCourtRuling(mark,played){
     }));
 }
 function dialogueLayoutGoal(mark){
-  if(mark.judge&&(mark.courtRuling||mark.forgery)&&mark.level>=2)return {purpose:mark.level===3?'exile':'office'};
+  if(mark.judge&&(mark.courtRuling||mark.forgery)&&mark.level>=2)return {purpose:mark.petition||mark.level===3?'exile':'office'};
   if(mark.goalKind==='help')return {purpose:'story'};
   if(mark.goalKind==='custom'&&CUSTOM_LAYOUT_EFFECTS.includes(mark.effect))return {purpose:mark.effect};
   if(mark.goalKind==='fear'||mark.goalKind==='favor')return {purpose:mark.goalKind};
@@ -9329,12 +9348,12 @@ function applyCourtDisposition(mark){
   n.courtOfficeBar=true;
   giveUpCourtFeast(state,mark.npc);
   if(n.lifeArc)delete n.lifeArc.office;
-  if(mark.level===3){
+  if(mark.petition||mark.level===3){
     n.status='冷宫幽禁';
     syncPalaceRoster(state,mark.npc);
     for(const sc of state.schemes||[])if(sc.who===mark.npc&&ordinaryScheme(sc)&&!sc.response&&!sc.done)shelveOrdinaryScheme(sc);
   }
-  return dispName(mark.npc)+(mark.level===3?' · 发落冷宫':' · 不再领差');
+  return dispName(mark.npc)+(mark.petition?' · 废去后位，发落冷宫':mark.level===3?' · 发落冷宫':' · 不再领差');
 }
 function intrigueVerdictPrompt(intrigue){
   if(intrigue?.forgery&&LEVERAGE_NEW_GOALS.has(intrigue.goalKind))return '伪件实际亮出后才能谈成败；败露需当场查实。按固定目标「'+intrigue.goal+'」核对实际结果。'+intrigueGoalRule(intrigue.goal,intrigue.goalKind)+'伪件不是真证，不作降位、定罪、撤差的直接凭据。';

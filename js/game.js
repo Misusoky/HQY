@@ -8283,7 +8283,7 @@ const Game={
     const leverage=sceneCtx.intrigue,pressure=leverageScenePressure(leverage,currentChoice&&rows.at(-1)?.text!==currentChoice?[...rows,{who:'me',text:currentChoice}]:rows);
     const leverageBrief=pressure?`\n【证据与施压】以下只给主持人。筹码：${(leverage.evidence||[]).map(x=>x.title+'：'+x.text).join('；')||'没有另外取得的佐证'}。只在玩家亲口提出相应材料后，剧中人物才知道。玩家若确实亮出与目标有关的材料，${pressure.pressed?'对方此刻较愿让步，有权限的人愿依材料往下办':'对方会追问一处关键疑点；玩家若补足或另有实在筹码可改变结果'}。${pressure.shown?'玩家已提及可对应的材料；照已说过的内容接下去。':'玩家还没有说出可对应的材料，先按普通交涉回应。'}把握只影响反应；是否办成仍看双方当场做了什么。佐证不能让伪件成真、不能把窥心或亲见升格为御前案。\n`:'';
     return sceneEnvoyBrief(sceneCtx)+(forged?forgedBrief:sceneCtx.intrigue?'\n【主动布局】主控要达成：'+sceneCtx.intrigue.goal+'。'+(sceneCtx.intrigue.courtRuling
-          ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'
+          ?'本场只在御前呈证，目标本人并不在场。皇帝须先听玩家用自己的话说出实质证据，并能彼此印证；不替她呈证，不可因散场或只说有人作恶就判罚。若已当场核实且皇帝正式下令，由皇帝本人点名并说出正式生效的处置，措辞自然。未决就直接说缺什么，不暗示已经定罪。'+(leverage.petition?'本案只审现任皇后。必须先由玩家亲自呈证，罪责足以废后且帝决定立即执行时，帝才单独宣旨「'+leverage.courtRuling+'」；其余情形不得引用此诏。不得册立新后或自行改档。':'')
           :intrigueGoalRule(sceneCtx.intrigue.goal,sceneCtx.intrigue.goalKind))+'主控已掌握但尚未公开的材料：'+sceneCtx.intrigue.fact+'。这不是对方知道的事；主控没有主动亮出来就不要替她说。\n':'')
       +leverageBrief
       +(!review?this.privateActionBrief(speaker):'')
@@ -9717,12 +9717,16 @@ const Game={
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     const item=spyLeverageByKey(key),lever=item?.spyLeverage,npc=lever?.npc;
     if(!lever||!state.npcs?.[npc]||!npcLifeEligible(npc,state.npcs[npc])){toast('此人已不便见面，这条把柄不能用于当面布局');return}
-    const spec=leverageGoalSpec(item,goalValue);
+    const petition=goalValue?.id==='deposeQueen';
+    if(petition&&(!canPetitionQueen(state,item)||courtDetained()||disguiseActive(state))){
+      toast('眼下不能入御书房呈证。');return;
+    }
+    const spec=petition?{id:'deposeQueen',goal:'请帝废去皇后之位，发落冷宫'}:leverageGoalSpec(item,goalValue);
     if(!spec){toast('先选一个目的，要自定或请她办事时，写清具体要办成什么');return}
     if(spec.id==='favor'&&lever.forgery){toast('伪造的把柄不能直接用来折她的宠爱');return}
     if(!routedModelReady('story')){toast('请先设置模型接口。');return}
     const {goal,id:goalKind,text:goalText}=spec,level=lever.level||0;
-    const formal=level>=2&&goal===COURT_LEVERAGE_GOALS[level];
+    const formal=petition||level>=2&&goal===COURT_LEVERAGE_GOALS[level];
     const judge=formal||goalKind==='favor'?emperorSceneId():'';
     const name=dispName(npc),inPublic=goalKind==='fear'||goal===INTRIGUE_GOAL_CHOICES[0].title;
     const where=judge?'御书房':inPublic?'御花园':'宫道';
@@ -9731,12 +9735,15 @@ const Game={
     const forged=lever.forgery&&forgedLeverageIdentity(lever);
     if(lever.forgery&&(!forged||forged.level!==level))return;
     const evidence=leverageEvidenceRows(item);
-    const mark={key,npc,goal,goalKind,goalText,effect:spec.purpose,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,courtRuling:formal&&judge&&!forged?courtRulingQuote(npc,level):'',
+    const mark={key,npc,goal,goalKind,goalText,effect:spec.purpose,...(privatePlan?{privatePlan}:{}),fact:lever.fact,evidence,evidenceCount:evidence.length,pressure:leveragePressure(state,item,spec),level,judge,formal,petition,courtRuling:petition?queenDecree(npc):formal&&judge&&!forged?courtRulingQuote(npc,level):'',
       ...(forged?{forgery:lever.forgery,forgeryName:'「'+forged.title+'」'}:{})};
     UI.closeSheet();
     // 只在本地摆场景，不代写 NPC 台词、玩家接话、证人证词或结果；玩家第一招才请求模型。
     this.openScene({hasEvent:true,eventSource:judge||npc,scene:{who:judge||npc,state:'ongoing',when:fmtTime(),where,parts:[{type:'narr',text:entry}]},options:[],changes:[],statePatch:{}},{intrigue:mark,localOpening:true});
-    lever.goal=goal;if(LEVERAGE_NEW_GOALS.has(goalKind))lever.goalKind=goalKind;else delete lever.goalKind;
+    if(!petition){
+      lever.goal=goal;
+      if(LEVERAGE_NEW_GOALS.has(goalKind))lever.goalKind=goalKind;else delete lever.goalKind;
+    }
     item.touch=state.turn||0;UI._leverageDraft=null;
     syncActionState();return true;
   },

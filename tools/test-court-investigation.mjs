@@ -365,3 +365,52 @@ test('模型改写裁决不被接受',async()=>{
  assert.equal(run('spyLeverageRows().length'),0);
  assert.match(run("$('#spyInvestigationStory').textContent"),/未能找到/);
 });
+
+test('卡42：皇贵妃旧档保留实绩，眼线查实后须亲自呈证并获帝裁断，读档后方可册后',()=>{
+  const run=fixture();
+  run(`state=normalizeState(JSON.parse(JSON.stringify(DEFAULT_SAVE)));
+    const queen=occupyingQueen(state)||'皇后赵氏';
+    state.npcs[queen]={name:queen,rank:'正一品皇后',known:true,spy:{active:true,since:1}};
+    state.turn=15;state.time={year:1,month:6,xun:'下旬'};
+    state.protagonist.rank='正二品贵妃';
+    state.protagonist.attributes.忌惮=97;
+    state.relationships[emperorRelKeyIn(state)]={type:'宠爱',value:99};
+    state.rankProg={merit:4};phase='FOCUS_SELECT';
+    UI.flashDeltas=()=>{};UI.updateStatusbar=()=>{};logXunAction=()=>{};toast=()=>{};
+    routedModelReady=()=>true;`);
+  assert.equal(run('promotionResult(rankLadder(state))'),'皇贵妃');
+  assert.match(run('UI.rankPaneHtml()'),/前往布局/);
+  run(`state.protagonist.rank='从一品皇贵妃';state=normalizeState(JSON.parse(JSON.stringify(state)))`);
+  const page=run('UI.rankPaneHtml()');
+  for(const word of ['宠爱','99／','忌惮','97／','子嗣','功绩','晋位窗口','前往布局'])assert.ok(page.includes(word),word);
+  assert.doesNotMatch(page,/争取晋位/);
+  assert.equal(run("addCourtMerit(state,'查清旧案');state.rankProg.merit"),5);
+  run(`const incident=COURT_INTEL_TRIVIAL.find(x=>x.level===2);
+    const row=recordSpyIntel(queen,incident.report,incident);
+    state.noticeRunId='queen';
+    for(let i=0;i<100&&layoutPercent(layoutSeed(state,row.id,row.createdTurn),'spy-investigation')>=SPY_INVESTIGATION_CHANCE;i++)state.noticeRunId='queen'+i;
+    settleSpyInvestigation(row);
+    state=normalizeState(JSON.parse(JSON.stringify(state)));
+    const card=spyLeverageRows()[0],key=pendingKey(card);`);
+  assert.match(run('UI.sheetLeverageDetail(key)'),/入御书房请废皇后/);
+  assert.equal(run('card.spyLeverage.forgery={};canPetitionQueen(state,card)'),false);
+  assert.equal(run("delete card.spyLeverage.forgery;state.protagonist.rank='妃';canPetitionQueen(state,card)"),false);
+  run(`state.protagonist.rank='从一品皇贵妃';
+    function plead(){phase='FOCUS_SELECT';Game.pendingIntrigue(key,{id:'deposeQueen'});return sceneCtx.intrigue}
+    const mark=plead(),proof={who:'me',text:card.spyLeverage.fact},order={who:'npc',name:mark.judge,text:queenDecree(queen)};
+    const verdict={schemeOutcome:'win',schemeEvidence:order.text};`);
+  assert.equal(run('sceneCtx.who'),run('emperorSceneId()'));
+  for(const rows of ['[order]','[proof,{...order,rumor:true}]','[proof,{...order,unverified:true}]',"[proof,{...order,name:'赵妃'}]","[proof,{...order,text:'暂且再查。'}]"]){
+    run('plead();Game.finishPlayerIntrigue(verdict,'+rows+')');
+    assert.equal(run('occupyingQueen(state)'),run('queen'));
+    assert.equal(run('spyLeverageRows().length'),1);
+  }
+  run('plead();Game.finishPlayerIntrigue(verdict,[proof,order]);state=normalizeState(JSON.parse(JSON.stringify(state)))');
+  assert.equal(run('spyLeverageRows().length'),0);
+  assert.equal(run('npcStoryExit(state,queen)'),'冷宫');
+  assert.equal(run('rankTitleOf(state.protagonist.rank)'),'皇贵妃');
+  assert.equal(run('promotionResult(rankLadder(state))'),'皇后');
+  assert.match(run("phase='FOCUS_SELECT';UI.rankPaneHtml()"),/争取晋位/);
+  assert.equal(run(`applyPatch({'protagonist.rank':'皇后'});
+    state=normalizeState(JSON.parse(JSON.stringify(state)));rankTitleOf(state.protagonist.rank)`),'皇后');
+});

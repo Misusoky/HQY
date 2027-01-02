@@ -1517,6 +1517,8 @@ const UI={
       const {npc,fact,level,forgery}=item.spyLeverage,names=leverageChoiceNames(state);
       return back+`<div class="sec"><div class="nd-nm">${esc('把柄 · '+(names.get(npc)||dispName(npc)))}</div><div class="nd-rk">${level?['','一级把柄','二级把柄','三级把柄'][level]:'旧档把柄'} · ${esc(dispName(npc))}</div></div>
         <div class="sec"><div class="sec-cap">${forgery?'伪造之物':item.discoverySource?esc(item.discoverySource):level?'已核实的证据':'眼线所见'}</div><div class="sheet-note">${esc(fact)}<br>${forgery?'成色 '+forgery.quality+'／100 · 亮出后可能败露。':item.discoverySource==='读心笺'?'心中隐秘可作试探，不能当作御前证据。':level?'取证不等于裁断。':'这是你掌握的见闻，不等于已经当众查实。'}</div></div>
+        ${canPetitionQueen(state,item)?`<div class="sec"><div class="sheet-note">以贵妃或皇贵妃之身请废皇后，须亲自呈证。帝未裁断，把柄仍可再用。若遭反击，按原等级结算。</div>
+          <button class="minibtn" data-petition data-key="${escAttr(key)}" onclick="Game.pendingIntrigue(this.dataset.key,{id:'deposeQueen'})" ${phase!=='FOCUS_SELECT'||courtDetained()||disguiseActive(state)?'disabled':''}>入御书房请废皇后</button></div>`:''}
         ${this.leverageGoalHtml(item,key,names)}
         ${this.leverageEvidenceHtml(item,key)}
         ${item.note?`<div class="sec"><div class="sec-cap">上一场进展</div><div class="sheet-note">${esc(item.note)}</div></div>`:''}
@@ -2592,20 +2594,25 @@ const UI={
     const tableRow='<button type="button" class="itemrow" onclick="UI.goSheet(\'位份表\')"><span>位份表</span><span class="go">查看 ›</span></button>';
     if(courtInExile())return `<div class="sec" data-guide-page="冷宫"><div class="sec-cap">冷宫 · 已撤牌</div>${epRow}
       <div class="itemrow"><span>原位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>`;
-    if(!L.next)return `<div class="sec">${epRow}
+    const high=L.queenOccupied&&queenPetitionRank(state);
+    const waiting=high&&!L.next&&rankTitleOf(L.cur)==='皇贵妃'&&!state.courtTable;
+    if(!L.next&&!waiting)return `<div class="sec">${epRow}
       <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}
       <div class="sheet-note">${rankBlockText(L)||(state.courtTable?(state.topGrant?.office?'已居中宫。':'已至正一品。份例与宫人编制沿用从一品，宫务另行授职。'):'位极六宫，无阶可升；往后是册后、夺位、废立，皆属变局。')}</div></div>`;
     const now=xunSerial(state.time||{});
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.k==='忌惮'&&x.need>100?'另择晋资':x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
+    const petition=high?`<div class="sec"><div class="sec-cap">请废皇后</div>
+      <div class="sheet-note">在皇后身边安插眼线，到「情报」追查。查实皇后的二级或三级把柄后，可在「把柄」里入御书房呈证。帝当场下旨废后，中宫才会空出。</div>
+      <button class="minibtn" data-queen-path onclick="UI.goSheet('布局')">前往布局</button></div>`:'';
     const ledger=rankProgOf(state).meritLog;
     const logs=Array.isArray(ledger)?ledger.filter(x=>Number.isFinite(x?.xun)&&Number.isFinite(x.d)).slice(-3):[];
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} ${x.reason?esc(x.reason)+' ':''}+${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋位条件 · 已满足 ${L.met} 项</div>${items}${logText}
-        <div class="sheet-note">${L.ok?'已达到呈报所需条件。':'还需满足任意一项条件，才能在晋位窗口呈报。'}每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div></div>
+        ${waiting?'<div class="sheet-note">中宫仍在位，可继续积攒实绩。中宫空缺后，满足至少一项实绩，方可在晋位窗口或破格时呈报。</div>':`<div class="sheet-note">${L.ok?'已达到呈报所需条件。':'还需满足任意一项条件，才能在晋位窗口呈报。'}每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div>`}</div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${L.canPush?'本旬可呈报 · ':''}${esc(winText)}</span></div>
         ${L.full||L.crownBlocked?`<div class="sheet-note">${esc(rankBlockText(L))}</div>`:''}
@@ -2613,7 +2620,7 @@ const UI={
         <div class="sheet-note">每年三、六、九、腊月下旬开放。窗口未开时可先递话、备礼、托人说项。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">本旬晋位呈报已被驳回，可留意阻力来源或下个窗口再争。</div>`:''}</div>
-      <div class="sec"><div class="sheet-note">宠爱看帝前；忌惮门槛随品级递增，晋位后须重新积攒；子嗣含亲生、抚养及已确认身孕，每助晋一次下次需多一位；功绩来自查清旧案、救驾、家族立功或诞育皇嗣。</div></div>`;
+      ${petition}<div class="sec"><div class="sheet-note">宠爱看帝前；忌惮门槛随品级递增，晋位后须重新积攒；子嗣含亲生、抚养及已确认身孕，每助晋一次下次需多一位；功绩来自查清旧案、救驾、家族立功或诞育皇嗣。</div></div>`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];
