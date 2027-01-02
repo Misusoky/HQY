@@ -424,7 +424,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
 .tab[data-festival-unread] .festival-tab-dot{display:block}
-.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
+.tab[data-choice-pending] .festival-tab-dot,.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
@@ -3166,3 +3166,5 @@ dialog:focus,
 html:not(.popup-keyboard) :is(dialog,.restmodal,[role="dialog"],[role="alertdialog"]) :is(button,[role="button"],summary,a):focus{
   outline:none!important;
 }
+.choice-actions{display:grid;gap:10px;margin-top:14px}.choice-actions .btn{height:auto;white-space:normal;line-height:1.6;padding:9px 6px}.choice-actions textarea{width:100%;min-width:0}
+body:has(#sheet.on .choice-actions) #deltas{bottom:auto;top:calc(var(--gbar-h) + 6px)}

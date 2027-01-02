@@ -70,6 +70,12 @@ const ButterflyChronicle=(()=>{
       }
     }
     paintTask(s);refreshBadge(s);
+    const box=document.getElementById('butterflyTaskBox');
+    if(box&&typeof UI!=='undefined'&&UI.chanceRow){
+      document.getElementById('butterflyChance')?.remove();
+      const html=UI.chanceRow(true);
+      if(html)box.insertAdjacentHTML('afterend','<section class="butterfly-task" id="butterflyChance">'+UI.markHtml(html)+'</section>');
+    }
   }
   function eligible(s,id){return LifeEndings.eligible(s,id)}
   function requestEnd(id){

@@ -3194,3 +3194,16 @@ function parsePayload(raw,inkForm=''){
 
 /* 演出和续接共用当事人的实录与本地行动编号。只带前场已落定的结果，
    不提供待选分支的数值、结算正文或尚未演出的剧情。 */
+
+// 只送双方已经看过的帖子，不把筹码正文、暗账、对方银两余额或待办交给接话模型。
+async function bargainReply(b,plan,action,request){
+  const data=JSON.stringify({出帖人:dispName(b.who),称呼:sceneAddress(b.who),性情:npcTraitsOf(b.who),
+    原帖:Bargain.terms(b),此前回话:b.lines.slice(-3),本次来信:plan.said,
+    本次事实:plan.result,本次回应:action==='talk'?'只回应玩家问的事，不替双方定约':plan.reply});
+  const raw=await callModel(data,{modelLane:'story',privateLife:true,noStream:true,noRetry:true,background:true,
+    timeoutMs:18000,signal:request.controller.signal,deferInk:request,expect:'miaoyan',maxTokens:300,
+    messages:[{role:'system',content:BARGAIN_REPLY_PROMPT},{role:'user',content:data}]});
+  const {p}=parseModelObject(raw);
+  if(Object.keys(p).length!==1||typeof p.reply!=='string'||p.reply.length>80||hasSensitiveOutboundText(p.reply))return '';
+  return parseMiaoyanReply(raw);
+}

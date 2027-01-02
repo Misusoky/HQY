@@ -6571,6 +6571,8 @@ function addCourtMerit(s,reason,amount=1,{story=false}={}){
   const prog=rankProgOf(s),before=Number(prog.merit)||0;
   const gain=story?Math.max(0,Math.min(9-before,paceDelta(amount,s))):amount;
   if(gain<=0)return 0;
+  const a=s.shortChance;
+  if(a?.kind==='merit'&&a.status==='taken'&&s.turn>=a.from&&s.turn-a.from<3)a.earned=true;
   prog.merit=before+gain;
   const row={xun:xunSerial(s.time||{}),d:gain};
   if(reason)row.reason=reason;
@@ -11127,7 +11129,7 @@ function recentDialogueReceipts(rows,turn){
   if(!Array.isArray(rows))return [];
   const valid=rows.filter(r=>r&&typeof r.npc==='string'&&typeof r.text==='string'&&Number.isInteger(r.turn)&&r.turn<=turn);
   // 一般近况可以滚动，仍可按原交割退回的凭据必须保留到核销。
-  return valid.filter((r,i)=>r.turn===turn||i>=valid.length-60||r.kind==='bond'&&turn-r.turn<3||r.kind==='stance'&&turn-r.turn<=12||dialogueReturnable(r));
+  return valid.filter((r,i)=>r.turn===turn||i>=valid.length-60||['bond','bargain'].includes(r.kind)&&turn-r.turn<3||r.kind==='stance'&&turn-r.turn<=12||dialogueReturnable(r));
 }
 function dialogueReturnable(r){
   if(r.stage!=='done'||r.payer!=='player'||!r.transferId||r.returned)return false;
@@ -16825,7 +16827,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='1.1.3'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='1.2.0'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
   ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
@@ -23499,3 +23501,309 @@ function dialogueFeastRefusal(s,npc,v){
   feastPromises(j);
   return dialogueReceipt(s,{kind:'office',npc,action:v.action,stage:v.stage},j.reply);
 }
+
+// 行事和旬报只投影同一批原单，不另建 pending，也不参与旬首排戏。
+function normalizeDecisions(s){
+  const d=s.xunDecisions;
+  if(!d||typeof d!=='object'||Array.isArray(d)||d.turn!==s.turn)s.xunDecisions={turn:s.turn};
+}
+function decisionActor(who){
+  return isEmperorInSave(state,who)?state.world?.emperor?.name||'帝':state.npcs?.[who]?.realName||who;
+}
+function holdVisitor(v){
+  if(typeof SocialVisits==='undefined'||!v||v.reasonKind==='woo'||!ordinaryVisitorAvailable(state,v.id)||courtDetained()||disguiseActive(state))return false;
+  normalizeDecisions(state);
+  state.xunDecisions.guest={...v,person:decisionActor(v.id)};
+  return true;
+}
+function xunChoices(){
+  if(!state?.protagonist||!Number.isSafeInteger(state.turn)||state.tutorialOpening||!palaceNoticesActive())return [];
+  const d=state.xunDecisions?.turn===state.turn?state.xunDecisions:{},out=[];
+  if(!courtDetained()&&!disguiseActive(state)){
+    if(typeof SocialVisits!=='undefined')for(const r of SocialVisits.pending(state)){
+      if(r.status==='offered'&&!r.private&&SocialVisits.validVisit(state,r))
+        out.push({key:r.id,title:dispName(r.who)+'邀你'+SocialVisits.kinds[r.kind].label});
+    }
+    const v=d.guest;
+    if(v&&typeof v.id==='string'&&ordinaryVisitorAvailable(state,v.id)&&decisionActor(v.id)===v.person){
+      const name=isEmperorInSave(state,v.id)?'帝':dispName(v.id);
+      out.push({key:'xun-guest',title:name+'想来坐坐',ask:name+'派人来问，你这会儿方便见面吗？',guest:v});
+    }
+    if(chamberIntelCanAct())out.push({key:'xun-intel',title:'御前消息 · 今夜要不要递话？',ask:'帝今夜原定去'+dispName(chamberIntelCurrent().target)+'处。'});
+  }
+  const deal=Bargain.active();
+  if(deal&&deal.stage==='offer')out.splice(1,0,{key:'xun-terms',title:dispName(deal.who)+'想和你谈笔交易'});
+  const answered=d.handled||state.socialVisits?.some(r=>r.turn===state.turn&&r.from==='npc'&&!r.private&&r.status!=='offered')||
+    ['attempted','passed'].includes(chamberIntelCurrent()?.status)||state.bargain?.from===state.turn;
+  if(!answered&&!out.length&&!d.house&&typeof HOUSE_DECISIONS!=='undefined'){
+    const seed=hashStr(String(state.protagonist.name||''))>>>0;
+    const index=(seed+Number(state.turn||0))%HOUSE_DECISIONS.length;
+    out.push({...HOUSE_DECISIONS[index],key:'xun-house'});
+  }
+  return out.slice(0,2);
+}
+function decisionActions(row){
+  if(row.key==='xun-intel')return [['托内侍递话',CHAMBER_INTEL.cost,0],['不递话',0,0]];
+  if(row.guest)return [['请进，当面聊',0,0],['婉拒来访',0,0]];
+  return [[row.actions[0],10,0],[row.actions[1],0,3],[row.actions[2],0,0]];
+}
+function decideHouse(i){
+  const row=xunChoices().find(r=>r.key==='xun-house');
+  if(!row||!Number.isInteger(i)||i<0||i>2)return;
+  const [,energy,silver]=decisionActions(row)[i],p=state.protagonist;
+  if(!(state.energy>=energy)||silver&&!(p.silver>=silver))return;
+  normalizeDecisions(state);
+  state.xunDecisions.house=true;
+  state.energy-=energy;
+  if(silver)p.silver=roundSilver(p.silver-silver);
+  const points=[2,1,0][i];
+  p.points=(Number(p.points)||0)+points;
+  const news=npcLifeIssue('本宫','约定/家事',row.title+'。'+row.later[i]);
+  if(news)news.release=state.turn+1;
+  return row.replies[i]+(points?' 积分 +'+points+'。':'');
+}
+
+const SHORT_CHANCE_REWARD=4;
+// 三旬按玩家实际过旬计。机会只记录要核对的对象，行动仍走原来的拜访、查证和核查。
+function normalizeChance(s){
+  const a=s.shortChance;
+  if(!a||!['bond','proof','merit'].includes(a.kind)||typeof a.title!=='string'||!['open','taken','passed','won','missed'].includes(a.status)||
+    !Number.isSafeInteger(a.from)||a.from<0||a.from>s.turn||
+    a.kind!=='merit'&&(typeof a.who!=='string'||!a.who||typeof a.person!=='string')||
+    a.kind==='proof'&&typeof a.intel!=='string'||
+    a.status==='taken'&&a.kind==='bond'&&(!Number.isFinite(a.base)||!Number.isSafeInteger(a.meets)))s.shortChance=null;
+}
+function chanceOpen(a=state?.shortChance){
+  return !!a&&['open','taken'].includes(a.status)&&state.turn>=a.from&&state.turn-a.from<3&&palaceNoticesActive();
+}
+function chanceLead(row){
+  return typeof row?.report==='string'&&typeof row.title==='string'&&courtIntelBasis(row)&&row.level>0&&!row.closed&&!row.awarded&&!row.archived&&!row.spyInvestigation&&
+    !!courtIntelInquiry(row,row.steps.find(x=>!row.found.includes(x.id)));
+}
+function chanceReady(a){
+  if(courtDetained()||disguiseActive(state))return false;
+  if(a.kind==='merit')return !!auditAuthority()&&(state.officeAudit?.status==='waiting'||state.officeAudit?.month!==allowanceMonthKey());
+  if(!state.npcs?.[a.who]||decisionActor(a.who)!==a.person||npcStoryExit(state,a.who))return false;
+  if(a.kind==='bond')return ordinaryVisitorAvailable(state,a.who)&&!npcVisitBlock(state,a.who);
+  const row=courtIntelById(a.intel);
+  return row?.suspect===a.who&&chanceLead(row);
+}
+function offerShortChance(){
+  if(!state?.protagonist||state.tutorialOpening||!palaceNoticesActive()||courtDetained()||disguiseActive(state))return;
+  const old=state.shortChance;
+  if(old&&state.turn-old.from<3)return;
+  if(old?.status==='taken')npcLifeIssue('本宫','约定/错过/'+old.from,'三旬已过，你没赶上「'+old.title+'」。');
+  state.shortChance=null;
+  const lead=courtIntelRows().find(x=>chanceLead(x)&&state.npcs?.[x.suspect]&&!npcStoryExit(state,x.suspect));
+  const options=[];
+  if(lead)options.push({kind:'proof',who:lead.suspect,intel:lead.id,title:'查清「'+lead.title+'」'});
+  if(chanceReady({kind:'merit'})&&rankLadder(state).next)options.push({kind:'merit',title:'为晋位攒一件功绩'});
+  const peers=consortVisitIds().filter(id=>!npcVisitBlock(state,id)&&(relNumOf(id)||0)<95)
+    .sort((a,b)=>Number(a===old?.who)-Number(b===old?.who)||Math.abs((relNumOf(a)||0)-40)-Math.abs((relNumOf(b)||0)-40));
+  if(peers.length)options.push({kind:'bond',who:peers[0],title:'和'+dispName(peers[0])+'走近些'});
+  const pick=options.find(a=>a.kind!==old?.kind)||options[0];
+  if(!pick)return;
+  if(pick.who)pick.person=decisionActor(pick.who);
+  state.shortChance={...pick,from:state.turn,status:'open'};
+}
+function takeShortChance(yes,from){
+  const a=state.shortChance;
+  if(!chanceOpen(a)||a.from!==from||a.status!=='open'||typeof yes!=='boolean'||yes&&!chanceReady(a))return false;
+  a.status=yes?'taken':'passed';
+  if(yes&&a.kind==='bond'){
+    a.base=relNumOf(a.who)||0;
+    a.meets=meetCountOf(a.who)||0;
+  }
+  return true;
+}
+function checkShortChance(){
+  const a=state?.shortChance;
+  if(!chanceOpen(a)||a.status!=='taken')return;
+  if(a.who&&(!state.npcs?.[a.who]||decisionActor(a.who)!==a.person||npcStoryExit(state,a.who)))return;
+  let ok=a.kind==='merit'&&a.earned===true;
+  if(a.kind==='bond')ok=meetCountOf(a.who)>a.meets&&relNumOf(a.who)>a.base;
+  if(a.kind==='proof'){
+    const row=courtIntelById(a.intel);
+    ok=row?.suspect===a.who&&intelVerified(row)&&row.awarded&&row.issued&&spyLeverageRows().some(x=>
+      x.id==='verified-'+a.intel&&x.intelId===a.intel&&x.spyLeverage?.npc===a.who&&!x.spyLeverage.forgery&&issuedIntelMatches(row,x));
+  }
+  if(!ok)return;
+  a.status='won';
+  const reward=SHORT_CHANCE_REWARD;
+  withDeltas(()=>{state.protagonist.points=(Number(state.protagonist.points)||0)+reward});
+  npcLifeIssue('本宫','约定/三旬/'+a.from,'你办成了「'+a.title+'」，所得 '+reward+' 积分已入账。');
+}
+
+// 交涉只用本人私银或她能亲述的原事。模型只润色回话，不参与提案、授权、收付及核销。
+const Bargain=(()=>{
+  const pending=b=>b&&['offer','promised'].includes(b.stage);
+  function normalize(s){
+    const b=s.bargain;
+    if(!b||typeof b!=='object'||b.id!=='terms-'+b.from||!Number.isSafeInteger(b.from)||b.from<0||b.from>s.turn||
+       typeof b.who!=='string'||typeof b.to!=='string'||!b.who||!b.to||b.who===b.to||
+       !Number.isSafeInteger(b.rev)||b.rev<0||!['offer','promised','done','declined','turned','broken','void'].includes(b.stage)||
+       !(b.chip==='silver'&&b.amount===5||b.chip==='word'&&typeof b.ref==='string')||
+       !Array.isArray(b.lines)||!b.lines.every(l=>typeof l?.said==='string'&&typeof l.reply==='string'))s.bargain=null;
+    s.bargainLog=(Array.isArray(s.bargainLog)?s.bargainLog:[]).filter(x=>typeof x?.text==='string'&&Number.isSafeInteger(x.turn)).slice(-12);
+  }
+  function identityOK(b,id){
+    return PalaceBonds.active(state,id)&&state.npcs[id].known===true&&decisionActor(id)===(id===b.who?b.actor:b.peer);
+  }
+  function ready(id){
+    return PalaceBonds.active(state,id)&&state.npcs[id].known===true&&dialogueKnownActor(state,id)&&
+      !npcLifeRestricted(state.npcs[id],state)&&!npcVisitBlock(state,id);
+  }
+  function word(who,to,ref){
+    const p=PalaceBonds.pair(state,who,to);
+    const e=p?.events.findLast(e=>(!ref||ref===e.ref)&&e.by===who&&e.direct&&!e.open&&PalaceBonds.canTell(e,who)&&!p.seen.some(x=>x.ref===e.ref));
+    return e&&{ref:e.ref,kind:e.kind,turn:e.turn,fact:PalaceBonds.describe(state,p,e)};
+  }
+  function backing(b){
+    if(b.carrier||b.nextCarrier||b.delegate||b.id!=='terms-'+b.from)return false;
+    if(b.chip==='silver')return b.amount===5&&Number.isFinite(dialogueSilverBalance(state,b.who))&&dialogueSilverBalance(state,b.who)>=b.amount;
+    const x=word(b.who,b.to,b.ref);
+    return !!x&&x.ref===b.ref&&x.kind===b.kind&&x.turn===b.when&&hashStr(x.fact)===b.stamp;
+  }
+  function promise(b){
+    const rows=(state.dialogueReceipts||[]).filter(x=>x?.kind==='bargain'&&x.ref===b.id&&x.stage==='promised');
+    const r=rows[0];
+    return rows.length===1&&r.npc===b.who&&r.actorName===b.actor&&r.peerName===b.peer&&r.target===b.to&&
+      r.payer===b.who&&r.speaker==='player'&&r.direct===true&&!r.carrier&&!r.nextCarrier&&r.turn===b.accepted&&
+      b.accepted===b.from&&r.price===price(b)&&r.chip===b.chip&&r.sourceId===(b.ref||'')&&
+      !(state.dialogueReceipts||[]).some(x=>x.kind==='bargain'&&x.ref===b.id&&x.stage!=='promised');
+  }
+  function reason(b){
+    if(!identityOK(b,b.who)||!identityOK(b,b.to))return '当事人已变，这桩约定就此作罢。';
+    if(b.stage==='promised'&&!promise(b))return '双方说定的条件对不上，不能照这张帖办。';
+    if(!backing(b))return b.chip==='silver'?'她如今拿不出说好的五两银子，撤回了这桩交易。':'那件旧事已经不能用来交换，她收回了原先的条件。';
+    return '';
+  }
+  function choose(){
+    const people=Object.keys(state.npcs||{}).filter(ready);
+    const choices=[];
+    for(const who of people){
+      if(!ordinaryVisitorAvailable(state,who)||relTier(who).key==='feud'||state.xunDecisions?.turn===state.turn&&state.xunDecisions?.guest?.id===who||
+         typeof SocialVisits!=='undefined'&&SocialVisits.pending(state).some(r=>r.who===who))continue;
+      for(const to of people){
+        if(who===to)continue;
+        const fact=word(who,to);
+        if(!fact&&!(dialogueSilverBalance(state,who)>=5))continue;
+        const conflict=PalaceBonds.tie(state,who,to)<0;
+        const otherSide=(state.factions||[]).some(f=>!f.defunct&&factionHasNpc(state,f,to)&&!factionHasNpc(state,f,who));
+        const score=(fact?100:0)+(conflict?20:0)+(otherSide?8:0)+(relNumOf(to)>0?4:0)-(state.bargain?.who===who?12:0);
+        choices.push({who,to,fact,score});
+      }
+    }
+    return choices.sort((a,b)=>b.score-a.score)[0];
+  }
+  function offer(){
+    if(!state?.protagonist||state.tutorialOpening||!palaceNoticesActive()||courtDetained()||disguiseActive(state))return;
+    const prev=state.bargain;
+    if(pending(prev)||prev&&state.turn-prev.from<3)return;
+    const pick=choose();
+    if(!pick)return;
+    const {who,to,fact}=pick;
+    const b={id:'terms-'+state.turn,from:state.turn,who,to,actor:decisionActor(who),peer:decisionActor(to),
+      stage:'offer',rev:0,lines:[],verified:false,pressed:false,light:false};
+    if(fact)Object.assign(b,{chip:'word',ref:fact.ref,kind:fact.kind,when:fact.turn,stamp:hashStr(fact.fact)});
+    else Object.assign(b,{chip:'silver',amount:5});
+    state.bargain=b;
+  }
+  const price=b=>b.light?5:10;
+  const ask=b=>b.light?'只替她问一句，'+dispName(b.to)+'肯不肯见她':'给'+dispName(b.to)+'写封署名信，替她说项，请对方见她一面';
+  const stake=b=>b.chip==='silver'?'五两银子':'她和'+dispName(b.to)+'之间的一件旧事';
+  function terms(b){
+    const name=dispName(b.who),to=dispName(b.to);
+    const favor=b.light?'请你写信问问'+to+'肯不肯见她。':'想见'+to+'，请你写封署名信，替她说几句好话。';
+    return name+favor+'信送到后，她'+(b.chip==='silver'?'当面付你五两银子。':'会告诉你一件她和'+to+'之间的旧事。');
+  }
+  function record(b,stage,text){
+    dialogueReceipt(state,{kind:'bargain',ref:b.id,stage,npc:b.who,actorName:b.actor,target:b.to,peerName:b.peer,
+      speaker:'player',direct:true,payer:b.who,price:price(b),chip:b.chip,sourceId:b.ref||''},text);
+  }
+  function log(b,text){
+    state.bargainLog=[...(state.bargainLog||[]),{turn:state.turn,text}].slice(-12);
+    npcLifeIssue('本宫','约定/说项/'+b.id+'/'+b.stage,text);
+  }
+  function close(b,stage,text){
+    const promised=b.stage==='promised';
+    b.stage=stage;b.result=text;
+    if(promised&&identityOK(b,b.who))record(b,stage,text);
+    if(stage==='turned'||stage==='broken'||stage==='done'){
+      // 只有亲自交酬时双方在场。反悔和转交原帖则由对方得知后记下。
+      relAdjust(b.who,stage==='done'?2:stage==='turned'?-4:-2);
+      if(!promised)npcMemoryAdd(b.who,text);
+      for(const f of state.factions||[])if(!f.defunct&&factionHasNpc(state,f,b.who))recalcFactionAttitude(f);
+    }
+    if(promised||stage==='turned')log(b,text);
+  }
+  function expire(){
+    const b=state.bargain;
+    if(!pending(b))return;
+    const why=reason(b);
+    if(why){close(b,'void',dispName(b.who)+'的来帖。'+why);return}
+    if(b.stage==='offer'&&state.turn>b.from)close(b,'declined','这张帖子已经过期。');
+    if(b.stage==='promised'&&state.turn>b.from+2){
+      if(courtDetained()||!ready(b.who)||!ready(b.to))close(b,'void','约定到期时无法相见，这次说项作罢。');
+      else close(b,'broken',dispName(b.who)+'等了三旬也没等到你给'+dispName(b.to)+'的信，收回了先前的许诺。');
+    }
+  }
+  function active(){
+    const b=state?.bargain;
+    return pending(b)&&state.turn>=b.from&&state.turn<=b.from+(b.stage==='promised'?2:0)&&palaceNoticesActive()?b:null;
+  }
+  function actions(b){
+    if(b!==active()||reason(b)||courtDetained()||disguiseActive(state)||!ready(b.who)||!ready(b.to))return [];
+    if(b.stage==='promised')return [['send',b.light?'署名问她肯不肯见':'署名替她说项',price(b)],['break','反悔，回信说明缘故',0]];
+    return [['accept','答应，三旬内写信',0],...(!b.pressed?[['press','压价，只替她问一句',0]]:[]),
+      ...(!b.verified?[['check',b.chip==='silver'?'先验银子':'先核对来历',0]]:[]),
+      ['refuse','回绝',0],['turn','把原帖转给'+dispName(b.to),5],['talk','只回话，暂不定夺',0]];
+  }
+  function plan(b,action,note){
+    const option=actions(b).find(x=>x[0]===action);
+    if(!option||!(state.energy>=option[2])||typeof note!=='string'||note.length>120||['talk','break'].includes(action)&&!note)return;
+    const to=dispName(b.to),name=dispName(b.who);
+    const lighter=action==='press'&&(relNumOf(b.who)>=20||b.verified||PalaceBonds.tie(state,b.who,b.to)<0);
+    const replies={
+      check:b.chip==='silver'?'五两，一钱也不少。信到了，再来取。':'是第'+xunNoOf(b.when)+'旬的事，亲身经历的。等信到了，再细说给你听。',
+      press:lighter?'也好，只问一句就行。肯不肯见，听她自己的。':'只问一句，她怕是连信也不拆。还得请你替我说句话。',
+      accept:'就这么定了。三旬之内，等你的信。',refuse:'既然不便，这事就不劳烦了。',
+      turn:'帖子是写给你的，怎么倒送到她手里了？',
+      talk:'还有什么顾虑？信里要说什么，咱们可以先商量。',
+      break:'原来是这个缘故。那就算了，这回我自己去说。',
+      send:b.chip==='silver'?'信送到了，五两银子也请收好。':'信送到了。答应你的那件事，如今也该说了。'
+    };
+    const result=action==='send'?(b.light?'你写信问'+to+'愿不愿见'+name+'。':'你写信给'+to+'，替'+name+'说了几句好话，请她们见一面。')+to+'收了信，还没答复。':'';
+    return {cost:option[2],said:note||option[1],reply:replies[action],lighter,result};
+  }
+  function commit(b,action,note,rev,reply){
+    if(b!==active()||b.rev!==rev)return false;
+    const p=plan(b,action,note);
+    if(!p)return false;
+    const name=dispName(b.who),to=dispName(b.to);
+    if(action==='send'){
+      const fact=b.chip==='word'&&word(b.who,b.to,b.ref);
+      if(b.chip==='word'){
+        if(!fact||!PalaceBonds.reveal(state,b.who,b.to,b.ref,'亲述'))return false;
+      }else if(!moveDialogueSilver(state,b.who,'player',b.amount))return false;
+      npcMemoryAdd(b.to,p.result);
+      close(b,'done',p.result+name+(fact?'当面告诉你，'+fact.fact+'。':'当面付了你五两银子。'));
+    }else if(action==='accept'){
+      b.stage='promised';b.accepted=state.turn;
+      const text='你答应'+name+'，三旬内'+ask(b)+'。说好的回报是'+stake(b)+'。';
+      record(b,'promised',text);
+      state.bargainLog=[...(state.bargainLog||[]),{turn:state.turn,text}].slice(-12);
+    }else if(action==='turn'){
+      const text='你把'+name+'请你说项的原帖转给了'+to+'。'+to+'收下帖子，'+name+'得知后撤回了条件。';
+      npcMemoryAdd(b.to,text);close(b,'turned',text);
+    }else if(action==='break')close(b,'broken','你没再替'+name+'写信，回信解释道：「'+note+'」');
+    else if(action==='refuse')close(b,'declined','你回绝了'+name+'，没有留下约定。');
+    else if(action==='check')b.verified=true;
+    else if(action==='press'){b.pressed=true;b.light=p.lighter}
+    state.energy-=p.cost;
+    b.rev++;
+    b.lines=[...b.lines,{said:p.said,reply:reply||p.reply}].slice(-6);
+    return true;
+  }
+  return {normalize,offer,expire,active,terms,reason,price,plan,commit,actions};
+})();

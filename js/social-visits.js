@@ -152,13 +152,14 @@ const SocialVisits=(()=>{
     return dialogueReceipt(state,{kind:'visit',npc:v.npc,stage:r.status,visitId:r.id},
       '与'+name(who)+'相约'+kinds[kind].label+' · '+note+charge);
   }
-  function offer(v,next){
+  function offer(v,next,quiet=false){
     if(!v||privateWho(v.id)||v.kind!=='consort'||!['friend','familiar','stake','errand'].includes(v.reasonKind)||!available(state,v.id)||
       pending(state).some(r=>r.who===v.id)||Math.random()>=(samePalacePeer(state,v.id)?0.70:0.55))return false;
     const kind=rankGapToMe(v.id)>=3?'home':(['garden','tea','home'][Math.floor(Math.random()*3)]);
     const r=add(state,v.id,'npc',kind,'offered');
     if(!r)return false;
     persistCurrent();
+    if(quiet){UI.updateStatusbar();next();return true}
     const owner=state;
     let answered=false;
     const shown=Game.offerGateVisit(v.id,(yes,stale)=>{
@@ -187,7 +188,8 @@ const SocialVisits=(()=>{
     if(!validVisit(state,r)){r.status='cancelled';persistCurrent();return false}
     r.status=yes?'booked':'declined';
     chronicleAdd(name(r.who)+(yes?'相邀'+kinds[r.kind].label+'，你应下帖子。':'邀你'+kinds[r.kind].label+'，你婉辞了。'),[r.who]);
-    syncActionState();
+    npcLifeIssue('本宫','约定/回帖/'+r.id,name(r.who)+(yes?'收到了你的回帖，等你本旬赴约。':'收到了你的回帖，知道你这回不去了。'));
+    syncActionState();UI.updateStatusbar();
     if(!fromGate){UI.renderSheet('待办详情',r.id,true);toast(yes?'已应约，本旬可赴约':'已回绝帖子')}
     else if(yes)toast('已应约，可在宫务赴约');
     return true;
@@ -221,7 +223,7 @@ const SocialVisits=(()=>{
     if(!r)return back+'<div class="sheet-note">此约已结。</div>';
     if(privateWho(r.who))return back+RomanceTalk.appointment(r);
     const text=`<div class="sec" data-guide-page="${r.status==='offered'?'邀帖':'赴约'}"><div class="nd-nm">与${esc(name(r.who))}之约</div><div class="nd-rk">${esc(kinds[r.kind].label)} · ${esc(location(r))} · ${r.turn===turn(state)?'本旬':esc(turnDateLabel(r.turn)||'旧约')}</div></div>`;
-    if(r.status==='offered')return back+text+`<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.answer('${r.id}',true)">应约</button><button class="btn btn-line" onclick="SocialVisits.answer('${r.id}',false)">婉辞</button></div>`;
+    if(r.status==='offered')return back+text+`<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.answer('${r.id}',true)">应约 · 精力 0 · 银两 0</button><button class="btn btn-line" onclick="SocialVisits.answer('${r.id}',false)">婉辞 · 精力 0 · 银两 0</button></div>`;
     if(r.status!=='booked'||r.turn!==turn(state))return back+text+'<div class="sheet-note">此约已结。</div>';
     const selection=prepared(state,r);
     const suitable=r.kind==='home'&&r.from==='player';
@@ -231,7 +233,7 @@ const SocialVisits=(()=>{
       (r.openingFailed===true?'<div class="sheet-note">上次未能进入会面，可重新赴约；若本旬仍未成行，不计失约。</div>':'')+
       `<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.attend('${r.id}')">赴约</button></div>`;
   }
-  function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">去办 ›</span></button>`).join('')}
+  function ledger(s,omit=[]){return pending(s).filter(r=>!omit.includes(r.id)).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">去办 ›</span></button>`).join('')}
   const tickets=new WeakMap();
   // 遇到请求故障并不等于爽约。只给这次已实际发出赴约请求的原帖留记，成功后仍按原约正常兑现。
   function markOpeningFailure(account){
@@ -323,5 +325,5 @@ const SocialVisits=(()=>{
     return r?{id:r.who,kind:'consort',reasonKind:'social-rebuke',reason:'你'+(turn(s)-r.turn===1?'上旬':'先前')+'失了她的'+kinds[r.kind].label+'之约，她特意来问其缘故',socialRebuke:r.id}:null;
   }
   function markRebuke(v){const r=get(state,v?.socialRebuke);if(r){r.rebukeShown=true;persistCurrent()}}
-  return {kinds,id,normalize,privatePost,ready,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,markOpeningFailure,commit,expire,rebuke,markRebuke};
+  return {kinds,id,validVisit,normalize,privatePost,ready,pending,get,chance,invited,dialogueOptions,dialogue,offer,answer,foodRows,prepared,toggleFood,details,ledger,attend,canCommit,markOpeningFailure,commit,expire,rebuke,markRebuke};
 })();

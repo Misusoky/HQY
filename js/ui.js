@@ -83,6 +83,7 @@ const UI={
     return !!fest&&state.lastFestSerial!==xunSerial(state.time)&&!palaceNoticeReceipts(state).includes(festivalNoticeKey(state));
   },
   syncFestivalBadge(){
+    const choices=typeof xunChoices==='function'&&xunChoices().length>0;
     const unread=this.festivalUnread(),response=typeof pendingResponse==='function'&&!!pendingResponse(state),intel=!!(state&&chamberIntelCurrent()?.kind==='npc'&&chamberIntelCurrent()?.status==='pending'&&chamberIntelCanAct());
     const scroll=typeof LifeEndingUI!=='undefined'&&LifeEndingUI.unread(state);
     const sign=$('#hsScroll');
@@ -93,7 +94,9 @@ const UI={
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
       button.toggleAttribute('data-festival-unread',unread);
       button.toggleAttribute('data-response-pending',response);
+      button.toggleAttribute('data-choice-pending',choices);
       button.toggleAttribute('data-chamber-intel',intel);
+      button.setAttribute('aria-description',choices?'行事里有事待答复':'');
       button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
     }
   },
@@ -424,7 +427,7 @@ const UI={
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const options=this.courtDraftOptions();
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+(chamberIntelCanAct()?'':this.chamberIntelHtml())+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" aria-describedby="focusCost focusRisks" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${esc(this.focusCostLabel(value,options))}</div>
@@ -917,7 +920,10 @@ const UI={
       .filter(row=>row?.heard!=null&&row.notice).sort((a,b)=>b.turn-a.turn);
     const bulletin=notices.length?'<section class="sec"><div class="sec-cap">宫中暗流 · 已阅公报</div>'+
       notices.map(row=>'<div class="tl-item"><div class="tl-time">第 '+esc(xunNoOf(row.turn))+' 旬</div><p>'+esc(row.notice)+'</p></div>').join('')+'</section>':'';
-    return pending+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger():'')+'<section class="sec"><div class="sec-cap">结案记录</div>'+
+    const deals=(state.bargainLog||[]).slice().reverse();
+    const terms=deals.length?'<section class="sec" data-terms-log><div class="sec-cap">说项与许诺</div>'+deals.map(row=>
+      '<div class="tl-item"><div class="tl-time">第 '+esc(xunNoOf(row.turn))+' 旬</div><p>'+esc(row.text)+'</p></div>').join('')+'</section>':'';
+    return pending+terms+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger():'')+'<section class="sec"><div class="sec-cap">结案记录</div>'+
       (records.map(r=>`<details class="case-record"><summary>第 ${xunNoOf(r.turn)} 旬 · ${esc(r.title)} · ${esc(r.claim?r.goal:r.name)}</summary>
         ${r.claim||r.leverage?'<p>'+esc(r.claim||r.leverage)+'</p>':''}<p>${esc(r.summary)}</p>
         ${r.purpose&&LAYOUT_GOALS[r.purpose]?'<div class="sheet-note">所图 · '+esc(LAYOUT_GOALS[r.purpose])+'</div>':''}
@@ -976,7 +982,7 @@ const UI={
       else if(p.status==='passed')body+='<div class="sheet-note">本旬不动声色。</div>';
       else if(p.kind==='npc'){
         const eligible=chamberIntelCanAct(),can=phaseOK&&eligible&&Number(state.energy)>=c.cost;
-        if(eligible)body+='<div class="sheet-note">成算 '+chamberIntelChance(p.target)+'% · 精力 '+c.cost+' · 尝试会损及对方好感</div><div class="setbtns"><button class="btn btn-line" onclick="Game.actChamberIntel(\'attempt\')" '+(can?'':'disabled')+'>托内侍递话</button><button class="btn btn-line" onclick="Game.actChamberIntel(\'pass\')" '+(!phaseOK?'disabled':'')+'>不动声色</button></div>';
+        if(eligible)body+='<div class="sheet-note">成算 '+chamberIntelChance(p.target)+'% · 精力 '+c.cost+' · 银两 0</div><div class="setbtns"><button class="btn btn-line" onclick="Game.actChamberIntel(\'attempt\')" '+(can?'':'disabled')+'>托内侍递话</button><button class="btn btn-line" onclick="Game.actChamberIntel(\'pass\')" '+(!phaseOK?'disabled':'')+'>不动声色</button></div>';
         else body+='<div class="sheet-note">本旬暂不能递话。</div>';
       }
       if(bond<c.chiefBond)body+='<div class="setbtns">'+visit+'</div>';
@@ -1348,8 +1354,8 @@ const UI={
     const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">去办 ›</span></button>`:'';
     const severe=courtCrisisActive();
     const crisisRow=severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 · 去办 ›</span></button>`:'';
-    const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state):'';
-    const body=crisisRow+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger(true):'')+rowsOf('urgent')+pend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing')+socialRows+appeal+rowsOf('rumor')+rowsOf('long');
+    const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state,xunChoices().map(r=>r.key)):'';
+    const body=crisisRow+this.promiseRow()+this.xunChoiceRows()+this.chanceRow()+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger(true):'')+rowsOf('urgent')+pend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing')+socialRows+appeal+rowsOf('rumor')+rowsOf('long');
     return '<section class="focus-group"><h3 class="focus-group-title">待办</h3>'+(body||'<div class="sheet-note">暂无待办。</div>')+'</section>';
   },
   questCaseArchiveHtml(){
@@ -1532,7 +1538,69 @@ const UI={
         <div class="setbtns"><button class="btn btn-primary" ${phase!=='FOCUS_SELECT'?'disabled':''} data-key="${escAttr(key)}" onclick="Game.settleLeverageNow(this.dataset.key,UI.pendingIntrigueGoal())">布局</button></div>
         <div class="setbtns"><button class="btn btn-line" onclick="Game.dropSpyLeverage('${key}')">不再用这个把柄</button></div>`;
   },
+  promiseRow(){
+    const b=Bargain.active();
+    if(b?.stage!=='promised')return '';
+    return `<button class="itemrow" data-promise onclick="UI.goSheet('待办详情','xun-terms')" ${phase!=='FOCUS_SELECT'?'disabled':''}><span>许诺 · 替${esc(dispName(b.who))}说项</span><span class="cnt">剩 ${3+b.from-state.turn} 旬</span><span class="go">去办 ›</span></button>`;
+  },
+  termsDetail(){
+    const b=state.bargain,back=this.choiceBack();
+    if(!b)return back;
+    const actions=Bargain.actions(b),agreed=b.stage==='promised',name=esc(dispName(b.who));
+    const buttons=actions.map(([action,label,cost])=>{
+      if(action==='talk'&&!routedModelReady('story'))return '';
+      const button=`<button type="button" class="btn btn-line" data-deal-action="${action}" onclick="Game.bargainAction('${action}',${b.from},${b.rev})" ${state.energy<cost?'disabled':''}>${esc(label)}${cost?' · 精力 '+cost:''}</button>`;
+      return ['talk','break'].includes(action)?`<textarea class="craftinsp" maxlength="120" placeholder="${agreed?'写下反悔的缘故':'自己写一句'}"></textarea>`+button:button;
+    }).join('');
+    const last=b.lines.at(-1);
+    const reply=last?`<div class="deal-reply"><div>你 · ${esc(last.said)}</div><p>${name}：「${esc(last.reply)}」</p></div>`:'';
+    const bill=Bargain.active()?`<p>${esc(Bargain.terms(b))}</p><div class="itemrow">写信 · 精力 ${Bargain.price(b)} · 银两 0${agreed?' · 剩 '+(3+b.from-state.turn)+' 旬':''}</div>`:'';
+    const problem=Bargain.active()&&!actions.length?Bargain.reason(b)||'眼下不便来往。':'';
+    return back+`<section class="sec" data-deal data-guide-page="${buttons?agreed?'履约':'谈条件':'交涉回音'}"><h2 class="sec-cap">${name} · ${agreed?'许诺':buttons?'来帖':'回音'}</h2>${reply}${bill}
+      ${b.verified&&buttons?'<div>已核过'+(b.chip==='silver'?'银两':'来历')+'</div>':''}
+      ${b.result||problem?'<p>'+esc(b.result||problem)+'</p>':''}<output aria-live="polite"></output>
+      <div class="choice-actions">${buttons}</div></section>`;
+  },
+  chanceRow(butterfly=false){
+    const a=state?.shortChance;
+    if(!chanceOpen(a))return '';
+    const left=3+a.from-state.turn;
+    return `<button type="button" class="itemrow" data-chance onclick="${butterfly?'Game.openChance()':"UI.goSheet('待办详情','short-chance')"}" ${phase!=='FOCUS_SELECT'?'disabled':''}><span>${esc(a.title)}</span><span class="cnt">${left===1?'本旬截止':'剩 '+left+' 旬'}</span><span class="go">${a.status==='taken'?'进度':'机会'} ›</span></button>`;
+  },
+  chanceDetail(){
+    const a=state.shortChance,back=this.choiceBack();
+    if(!chanceOpen(a))return back;
+    const taken=a.status==='taken',ready=chanceReady(a),bond=a.kind==='bond';
+    const target=bond?(taken?a.base:relNumOf(a.who)||0)+1:0;
+    const goal=bond?'见她一面，好感达到 '+target+'。':a.kind==='merit'?'新得 1 点功绩。':'查实这条情报，拿到真把柄。';
+    const progress=bond&&taken?'好感 '+(relNumOf(a.who)||0)+' / '+target+' · '+(meetCountOf(a.who)>a.meets?'已见面':'还没见面'):'';
+    const cost=bond?npcVisitEnergy(state,a.who):0;
+    const label=bond?'去拜访 · 精力 '+cost:a.kind==='merit'?'去核查宫务':'去查证';
+    const act=taken?`<button class="btn btn-primary" onclick="Game.pursueChance(${a.from})" ${!ready||bond&&(npcVisitedThisXun(a.who)||state.energy<cost)?'disabled':''}>${label}</button>`:
+      `<button class="btn btn-primary" onclick="Game.chooseChance(true,${a.from})" ${ready?'':'disabled'}>争取一下</button><button class="btn btn-line" onclick="Game.chooseChance(false,${a.from})">这回算了</button>`;
+    return back+`<section class="sec" data-guide-page="${taken?'争取中':'三旬机会'}"><h2 class="sec-cap">${esc(a.title)}</h2><p>${esc(goal)}</p>
+      <div class="itemrow">含本旬还剩 ${3+a.from-state.turn} 旬 · 办成 +${SHORT_CHANCE_REWARD} 积分</div>
+      ${progress?'<p>'+esc(progress)+'</p>':''}${ready?'':'<p>眼下办不了。</p>'}<div class="choice-actions">${act}</div></section>`;
+  },
+  xunChoiceRows(){
+    return xunChoices().map(r=>`<button class="itemrow" data-choice="${escAttr(r.key)}" onclick="Game.openXunChoice(this.dataset.choice)" ${phase!=='FOCUS_SELECT'?'disabled':''}><span>${esc(r.title)}</span><span class="go">答复 ›</span></button>`).join('');
+  },
+  choiceBack(){return '<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>'},
+  choiceDetail(key){
+    const row=xunChoices().find(r=>r.key===key),back=this.choiceBack();
+    if(!row){
+      const reply=state.xunDecisions?.reply;
+      return back+'<div class="sec">'+esc(reply?.key===key?reply.text:'这件事已不用答复。')+'</div>';
+    }
+    const buttons=decisionActions(row).map(([label,e,s],i)=>
+      `<button class="btn btn-line" onclick="Game.answerXun('${key}',${i},${state.turn})" ${state.energy<e||(state.protagonist.silver||0)<s?'disabled':''}>${esc(label)} · 精力 ${e} · 银两 ${s}</button>`).join('');
+    const custom=key==='xun-house'?`<textarea class="craftinsp" id="focusText" maxlength="120" placeholder="自己回一句"></textarea><div id="focusCost">${esc(customEffortPreview(state.energy))}</div><button class="btn btn-line" onclick="Game.customFocus(${state.turn})">照这句办</button>`:'';
+    return back+`<section class="sec" data-guide-page="答复"><h2 class="sec-cap">${esc(row.title)}</h2><p>${esc(row.ask)}</p><div class="choice-actions">${buttons}${custom}</div></section>`;
+  },
   sheetPendingDetail(key){
+    if(key==='xun-terms')return this.termsDetail();
+    if(key==='short-chance')return this.chanceDetail();
+    if(String(key).startsWith('xun-'))return this.choiceDetail(key);
     if(typeof SocialVisits!=='undefined'&&String(key||'').startsWith('social-'))return SocialVisits.details(SocialVisits.get(state,key));
     const item=pendingByKey(key),back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
     if(key==='faction-approach'){
@@ -2231,7 +2299,7 @@ const UI={
     }).join('')+'</ul>':'';
     $('#palaceNewsTitle').textContent='本旬新鲜事';
     $('#palaceNewsBody').innerHTML=this.markHtml(
-      section('暗流',list(warnings)+list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
+      section('等你拿主意',this.xunChoiceRows())+section('暗流',list(warnings)+list(severe)+(severe.length&&courtCrisisActive()?'<button class="btn btn-line" onclick="Game.openCourtCrisis()">查看重案</button>':''))
       +section('敬事房',night?dawnReportHtml(night,true):'')
       +section('你的言行有了回音',list(echoes))
       +section('宫中二三事',list(palace))
@@ -2294,6 +2362,7 @@ const UI={
   },
   closeSheet(){
     if(phase==='PROFILE'){toast('请先确认档案');return}
+    Game.cancelBargain?.();
     Game.cancelMindRead?.();
     this._stockView=this._itemPicker=null;
     if(Game._shiftItem)Game.closeShiftCharm();
@@ -2313,6 +2382,7 @@ const UI={
     else if(state)schedulePalaceNotices(); // 等当前按钮发起的剧情或结果进入界面后再决定是否弹窗
   },
   renderSheet(name,param,keepScroll){
+    if(typeof Game!=='undefined')Game.cancelBargain?.();
     this._stockView=null;
     if(this._itemPicker?.name!==name)this._itemPicker=null;
     if(typeof Game!=='undefined'&&Game._targetPick?.page!==name)Game._targetPick=null;

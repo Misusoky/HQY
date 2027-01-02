@@ -236,10 +236,16 @@ const PanelGuides=(()=>{
   const historyOnly=skip('只读记录，行内已有时间、结果或来源');
   const tabs={
     待办详情:{
+      谈条件:tip('[data-deal-action="accept"]','先看她想换什么','可以压价、验东西或回绝。把帖子转给收信人会让她知道。点答应才算许诺，回宫务的待办履约。'),
+      履约:tip('[data-deal-action="send"]:enabled','说定了，接下来怎么办？','亲笔信送到，她才交酬。收信人自己决定见不见。反悔要写缘故。回音看旬报，也可去布局的暗流账翻看。'),
+      交涉回音:skip('回话和已发生的结果当场显示'),
+      三旬机会:tip('@争取一下','这件事值得争吗？','从机会出现这旬起算，点「争取一下」后才记进度。放下或错过都不扣分。'),
+      争取中:tip('.choice-actions button:enabled','接下来去哪儿？','这里能去办理，也可以自己安排。办成自动得分，回音在「本旬新鲜事」。已花的精力和银两不会退回。'),
+      答复:tip('.choice-actions button:enabled','怎么回话？','看好精力和银两再选。见客后可以自己接话，家事也能另写一句。后续消息看「本旬新鲜事」。'),
       在途:tip('[data-dialogue-account="在途"]','现在在谁手里？','这里能查到经手人和交付的物款。等复命再看收件人是否收妥。想收回就找经手人，退到手上再核对行囊或银两。'),
       拟稿:tip('[data-dialogue-account="拟稿"]','先看草稿','这件事办妥，只说明草稿备好了。想发出去，再当面交代给谁、用多少。'),
       备齐:tip('[data-dialogue-quantity]','这一份要交几件？','先按这里的件数备在同一格。点「去办」后核对原物，整份收下才会扣。'),
-      邀帖:tip('@应约','收到邀帖','应了就在本旬约定相见；婉辞不会留下约定。'),
+      邀帖:tip('[onclick^="SocialVisits.answer"]','收到邀帖','应了就在本旬约定相见；婉辞不会留下约定。'),
       赴约:[tip('@赴约','本旬须赴约','本旬歇下前可随时来赴约；答应却未赴约，对方会不悦，甚至前来询问。已经尝试赴约但没能生成会面，可重试；不会计失约。'),tip(['@梳妆','.nd-rk'],'赴约前理妆','可以换好衣裳再从宫务回来赴约。若请人到住处小聚，还可从行囊选最多四样吃食，赴约见到本人时才各用一份。')]
     },
     'screen-main':{
@@ -307,6 +313,10 @@ const PanelGuides=(()=>{
     },
     完整记录:{案情:tip('.court-record .tag','怎样往回查？','记录按知道消息的日期倒排。后来查实的传闻在原来的日期下订正，同时保留先前听到的话。')},
     宫务:{
+      说项:tip('[data-choice="xun-terms"]:enabled','有人来谈条件','先看她出什么、求什么，再决定要不要帮忙。答应后回待办看期限。'),
+      许诺:tip('[data-promise]:enabled','还欠她一封信','点开看条件，写信或说明为何改了主意。交付结果记在布局的暗流账。'),
+      机会:tip('[data-chance]:enabled','三旬内能争什么？','点开看看条件和期限，自己选争不争。接下后回这里看进度。'),
+      答复:tip('[data-choice]:enabled','有人等你拿主意','点开看事情和花费。这旬不想办可以放下。已经应下的邀约要在本旬赴约。'),
       六宫纷争:tip('.layout-case [data-side]','这一回替谁说话？','声援一方花 8 精力，能帮她争个先，也会得罪另一方。每桩只能选一次。对方日后未必肯帮忙，也可能寻机还击。想旁观就不点。'),
       待应对:tip('.layout-case .case-head','这一旬怎么应对？','先看这次争什么、失手会怎样。往下查证或拜访求助，拿到凭据和援助再看成算。查清递状人后可对照旧事。当面结怨可能引来发难，听闻口角不算实证。歇下结案，到「暗流账」回看。'),
       捎话:tip('#focusCost[data-counsel]','不登门也能劝她','写「给某人递话」，换成她的称谓，再写你想说的话。可以劝和、相助、激将或示警，也能请她替旁人说情。看清这行认出的人和意思，再点「安排下去」。'),
@@ -377,7 +387,8 @@ const PanelGuides=(()=>{
       movement:tip(['@查真实动向', '@重看上次报告'],'打听她的去向','点「查真实动向」前先看价钱。打听要花银两，还会降低她的忠诚，只想翻旧消息就点「重看上次报告」。')},
     种植:Object.fromEntries(['花卉','香药','果蔬'].map(k=>[k,shared('领种与播种共用分类筛选，沿用种植页说明')])),
     差事安排:{分配:shared('各岗位展开后共用上方的二次点选说明')},
-    布局:{败局:tip('@把柄','出手前先看代价','被反制时，你失去同级忌惮，对方立威。成败都消耗把柄，对方对你的好感减 1。有人向你发难时，到「宫务」查看这一旬可能损失哪一项。'),
+    布局:{
+      说项回音:tip('[data-terms-log] .sec-cap','当初说定了什么？','许诺和交付分开记。还没写信时，回宫务的待办办理。'),败局:tip('@把柄','出手前先看代价','被反制时，你失去同级忌惮，对方立威。成败都消耗把柄，对方对你的好感减 1。有人向你发难时，到「宫务」查看这一旬可能损失哪一项。'),
       眼线:tip(['@安插眼线', '@眼线'],'安插眼线值不值？','看好人名旁的价钱和成算再点「安插眼线」，付了钱也可能失败；同一人失败一次，下次成算加两成，连败三次后下次必成。安插成功后，每三旬有一次回报。风险高了可以花钱「打点」，也可以「撤回眼线」，一旦败露还会掉好感。'),
       情报:tip(['.sheet-spane button.itemrow', '@情报'],'消息从哪儿来？','点一条消息，先分清是谁听说的、谁亲眼见过。有路可查就进详情去问，拿到能证实这件事的凭据，才有机会变成把柄。'),
       暗流账:tip(['.case-record summary','@暗流账'],'查一查这桩旧案','点开记录，回看把柄、指控、交锋与后果。记录里会注明模型演绎或本地补叙。没查出是谁递的状子，账上仍记未明。'),
@@ -445,7 +456,7 @@ const PanelGuides=(()=>{
       chatStrategyMenu:tip('#chatStrategyMenu .chat-tool','这句话由你拿主意','上下滑动看各计的用意。选一计，草稿会填进输入框。可以改、删或另选，点「发送」才开口。'),
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','点「物品」选一份，写好给谁再点「发送」。想收回就删空后点「发送」，其他动作点彩色字签可撤。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@拟一句','想不出怎么接话？','内容、态度均可不选，直接点「拟一句」也能自然接话。选人物可以聊起对方，听你说话的人不变。已有草稿就点「润色」，点 ↻ 换一句。草稿可以改，满意再点「发送」。')},
-    butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
+    butterflyDialog:{机会:tip('[data-chance]:enabled','这回想争取吗？','点开看条件和期限，和宫务待办里是同一件事。'),初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
       附档:tip(['@问一问', '#butterflyUseSave'],'要不要随问题附上存档？','勾选「结合当前存档回答」后，点「问一问」，本档可见资料将随问题发给当前配置的模型。')}
   };
   // 沿用老页的已读记录，新增入口只在实际出现时引导。
@@ -623,6 +634,7 @@ const PanelGuides=(()=>{
       case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'按人翻账',
         sub==='笔墨'&&one('#trialQuotaText')&&'笔墨余额',sub==='笔墨'&&one('#devInkUse:enabled')&&'选墨',
         sub==='笔墨'&&one('#routeOtherApi')&&one('#trialQuotaText')&&'续写接口'];
+      case 'butterflyDialog':return [sub!=='初遇'&&one('[data-chance]:enabled')&&'机会'];
       case 'restModal':return [one('.journal-rest')&&'六宫合写'];
       case '查看暗流账':return [one('.journal-picker')&&'选人',one('.journal-writing')&&'续写中',one('.journal-usage>summary')&&'用量',one('.journal-usage[open] .journal-gap')&&'逐人核对',
         one('.journal-day .tl-time')&&'逐旬',one('.journal-jump')&&'同旬交情',one('.journal-more:not(.journal-counsel)>summary')&&'核对',one('.journal-counsel>summary')&&'分量',
@@ -639,12 +651,12 @@ const PanelGuides=(()=>{
       }
       case '子女':case '子女详情':return [one('.heir-family-action:not(:disabled)')&&'相伴',one('.heir-detail .npcrow:not(.heir-family-action):not(:disabled)')&&'教养'];
       case 'actModal':return [one('.court-discussion')?'递话':one('.court-receipt')&&'出手'];
-      case '宫务':return [one('[data-romance-invite] .npcrow:enabled')&&'私约',one('[data-romance-question]')&&'私事问话',sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-review]')?'补证':
+      case '宫务':return [one('[data-choice="xun-terms"]:enabled')&&'说项',one('[data-promise]:enabled')&&'许诺',one('[data-chance]:enabled')&&'机会',one('[data-choice]:enabled')&&'答复',one('[data-romance-invite] .npcrow:enabled')&&'私约',one('[data-romance-question]')&&'私事问话',sub==='行事'&&one('.layout-case .case-head')&&'待应对',sub==='行事'&&one('.layout-case [data-side]')&&'六宫纷争',sub==='行事'&&one('#focusText[data-court-review]')?'补证':
         sub==='行事'&&one('#focusText[data-court-sealed]')?'封条':sub==='行事'&&one('#focusText[data-court-sketch]')?'验样':
         sub==='行事'&&one('#focusText[data-court-action]')?'自由出手':sub==='行事'&&knownCases(true).length>0&&!courtDetained()&&!disguiseActive(state)&&'介入',sub==='行事'&&one('#focusCost[data-counsel]')&&'捎话'];
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
-      case '布局':return [one('[data-romance-trace]')&&'私下往来',sub==='把柄'&&'败局'];
+      case '布局':return [one('[data-terms-log]')&&'说项回音',one('[data-romance-trace]')&&'私下往来',sub==='把柄'&&'败局'];
       case '把柄详情':return [one('[data-petition]:enabled')&&'御前呈证',one('[data-bond-partner]')&&'联合布局'];
       case '待办详情':return [one('[data-dialogue-account="在途"]')&&'在途',
         one('[data-dialogue-account="拟稿"]')&&'拟稿',one('[data-dialogue-quantity]')&&'备齐'];

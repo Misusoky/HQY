@@ -150,6 +150,7 @@ function syncActionState(autosave=true){
   if(typeof LifeEndings!=='undefined')LifeEndings.sync(state);
   removeCompletedPlotItems(state);
   syncPregRate(state.protagonist?.attributes);
+  if(typeof checkShortChance==='function')checkShortChance();
   if(typeof chamberIntelUpdate==='function')chamberIntelUpdate();
   if(typeof Game!=='undefined')schedulePalaceNotices();
   if(autosave)queueActionAutosave();
@@ -1027,6 +1028,9 @@ function normalizeState(s){
   initNpcTastes(s); // 旧档补稳定的底本，既有好感不能自动解锁喜好。
   syncSkillIntel(s); // 旧档里已经交好的人：按好感补上“知其才艺”
   checkCourtStanding(s);
+  if(typeof Bargain!=='undefined')Bargain.normalize(s);
+  if(typeof normalizeChance==='function')normalizeChance(s);
+  if(typeof normalizeDecisions==='function')normalizeDecisions(s);
   if(typeof SocialVisits!=='undefined')SocialVisits.normalize(s);
   syncPalaceRoster(s);
   if(typeof Romance!=='undefined')Romance.normalize(s);

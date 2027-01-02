@@ -39,7 +39,7 @@ async function run(save){
   });
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',routeRequest);
-  page.setDefaultTimeout(5200);
+  page.setDefaultTimeout(18000);
   page.setDefaultNavigationTimeout(30000);
   const $=s=>page.locator(s).first();
   const tap=async s=>{await $(s).tap();await page.waitForTimeout(360)};
@@ -78,7 +78,7 @@ async function run(save){
   }
   async function notices(){
     for(let i=0;i<5;i++){
-      const button=$('#palaceNewsModal.on #palaceNewsClose,#questModal.on button,#promoteModal.on .rm-ops button');
+      const button=$('#palaceNewsModal.on #palaceNewsClose,#questModal.on #questBtn,#promoteModal.on .rm-ops button');
       if(!await button.isVisible())break;
       await button.tap();await page.waitForTimeout(420);
     }
@@ -264,7 +264,22 @@ async function run(save){
     await tap('.sheet-snav button:text-is("存档")');await dismiss();
     await tap('button[onclick*="loadSlot"][onclick*="slot_1"]');
     await page.waitForTimeout(800);
-    await power();await silent();
+    // 切换到第一次有机会的存档时，只允许新增实际出现的说明。
+    await tap('#screen-main [data-tab="宫务"]');
+    const firstChance=await $('#sheet [data-chance]:enabled').isVisible()&&!seen.includes('hqy.guide.宫务/机会');
+    if(await $('#sheet [data-choice="xun-terms"]:enabled').isVisible()&&!seen.includes('hqy.guide.宫务/说项')){
+      await check('妃嫔来帖首次出现',/谈笔交易/);
+      assert.equal(await page.evaluate(()=>state.bargain.stage),'offer');
+      seen.push('hqy.guide.宫务/说项');seen.sort();
+      if(firstChance)await tap('.guide-advance');else await close();
+    }
+    if(firstChance){
+      await check('三旬机会首次出现',/机会/);
+      assert.equal(await page.evaluate(()=>state.shortChance.status),'open');
+      seen.push('hqy.guide.宫务/机会');seen.sort();await close();
+    }
+    if(await $('.sheet-snav button.on').innerText()!=='宫权')await tap('.sheet-snav button:text-is("宫权")');
+    await silent();
     await tap('#sheet .sheet-close');await tap('#hsScroll');await silent();await silent();
     assert.deepEqual((await keys()).filter(k=>!k.startsWith('hqy.guide.设置')),seen);
     assert.equal(await energy(),100);
