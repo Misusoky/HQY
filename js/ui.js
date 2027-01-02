@@ -1,5 +1,57 @@
 /* 页面显示、面板与主角档案 */
 
+/* 自绘确认弹窗：Muse 试玩等沙盒会拦截原生 confirm 并直接当取消，
+   开新档这类关键确认点了没反应。关键处用 UI.askConfirm(文案, 确认后)；
+   其余点击触发的 confirm() 由下面统一接管：先弹自绘窗，点确认后
+   带着放行标记重放刚才那次点击，原流程照常走。非点击触发的
+   （如结算中途）仍走原生，避免误放行。 */
+const AskConfirm=(()=>{
+  let dialog=null,pending=null,bypass=false,lastClick=null;
+  document.addEventListener('click',e=>{
+    const el=e.target.closest?.('button,[onclick],a,[role="button"]')||e.target;
+    lastClick={el,time:Date.now()};
+  },true);
+  function build(){
+    dialog=document.createElement('div');
+    dialog.className='restmodal';dialog.id='askConfirmModal';
+    dialog.setAttribute('aria-hidden','true');
+    dialog.innerHTML='<section class="rm-card" role="dialog" aria-modal="true" aria-labelledby="askConfirmText">'+
+      '<div class="rm-body" id="askConfirmText" style="font-size:15px;color:var(--ink)"></div>'+
+      '<div class="rm-ops"><button type="button" class="btn" id="askConfirmNo">取消</button>'+
+      '<button type="button" class="btn btn-primary" id="askConfirmYes">确认</button></div></section>';
+    document.body.appendChild(dialog);
+    dialog.querySelector('#askConfirmNo').addEventListener('click',()=>close(false));
+    dialog.querySelector('#askConfirmYes').addEventListener('click',()=>close(true));
+    dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close(false)}});
+  }
+  function close(yes){
+    if(!dialog||!dialog.classList.contains('on'))return;
+    dialog.classList.remove('on');dialog.setAttribute('aria-hidden','true');
+    const cb=pending;pending=null;
+    if(yes&&cb)cb();
+  }
+  function ask(text,onYes){
+    if(!dialog)build();
+    pending=onYes||null;
+    dialog.querySelector('#askConfirmText').textContent=text;
+    dialog.getBoundingClientRect();
+    dialog.classList.add('on');dialog.setAttribute('aria-hidden','false');
+    dialog.querySelector('#askConfirmYes').focus({preventScroll:true});
+  }
+  const nativeConfirm=typeof window.confirm==='function'?window.confirm.bind(window):()=>false;
+  window.confirm=text=>{
+    if(bypass)return true;
+    const click=lastClick;
+    if(!click||Date.now()-click.time>1500||!click.el?.isConnected)return nativeConfirm(text);
+    ask(String(text),()=>{
+      bypass=true;
+      try{click.el.click()}finally{bypass=false}
+    });
+    return false;
+  };
+  return {ask};
+})();
+
 /* ============================================================ UI */
 const UI={
   npcDetailOpen:new Map(),

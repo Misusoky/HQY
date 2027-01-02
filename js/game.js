@@ -2824,9 +2824,13 @@ const Game={
     else validateCourtTable(table);
     return table;
   },
-  async askNewGame(){ // 确认覆盖本机进度后直接题名；真正入宫时才写新进度
+  askNewGame(){ // 确认覆盖本机进度后直接题名；真正入宫时才写新进度。自绘确认窗，沙盒拦截原生弹窗也能开
     if(this._pathMoving)return;
-    if(loadCurrent()&&!confirm('开新档会覆盖本机当前进度。如需保留，请先到「设置 · 存档」存入手动档。确认开新档？'))return;
+    if(loadCurrent()){AskConfirm.ask('开新档会覆盖本机当前进度。如需保留，请先到「设置 · 存档」存入手动档。确认开新档？',()=>this._startNewGame());return}
+    this._startNewGame();
+  },
+  async _startNewGame(){
+    if(this._pathMoving)return;
     const cover=$('#screen-start'),creator=$('#screen-create');
     this._pathMoving=true;
     cover.inert=true;
@@ -11770,10 +11774,11 @@ const Game={
     try{if(localStorage.getItem(key)===null)return}
     catch{toast('无法读取本机存档，未删除');return}
     const label=index===0?'自动存档':'档位 '+index;
-    if(!confirm('确定删除「'+label+'」吗？删除后无法恢复。'))return;
-    try{localStorage.removeItem(key)}
-    catch{toast('删除失败，请检查本机存储');return}
-    UI.renderSheet('设置');toast('已删除');
+    AskConfirm.ask('确定删除「'+label+'」吗？删除后无法恢复。',()=>{
+      try{localStorage.removeItem(key)}
+      catch{toast('删除失败，请检查本机存储');return}
+      UI.renderSheet('设置');toast('已删除');
+    });
   },
   exportSave(){
     const save=state?{state,history,xunStart:currentXunCheckpoint()}:loadCurrent();
@@ -11801,17 +11806,21 @@ const Game={
       job.phase===phase&&input.isConnected&&$('#importFile')===input&&$('#sheet')?.classList.contains('on');
     const release=()=>{if(this._saveImport===job)this._saveImport=null};
     reader.onload=()=>{
+      let save;
       try{
         if(!current())return;
-        const save=readSave(JSON.parse(reader.result),true);
-        if(!confirm('导入将覆盖当前进度，确认？')||!current())return;
-        release();
-        restoreSave(save);
-      }catch(e){toast('导入失败：'+e.message);return}
-      finally{release()}
-      const autoSynced=copyCurrentToSlot(SV.auto);
-      this.resumeSavedGame();
-      toast(autoSynced?'导入完成':'导入完成，自动档未刷新，请备份当前进度');
+        save=readSave(JSON.parse(reader.result),true);
+      }catch(e){release();toast('导入失败：'+e.message);return}
+      AskConfirm.ask('导入将覆盖当前进度，确认？',()=>{
+        if(!current()){release();return}
+        try{
+          release();
+          restoreSave(save);
+        }catch(e){toast('导入失败：'+e.message);return}
+        const autoSynced=copyCurrentToSlot(SV.auto);
+        this.resumeSavedGame();
+        toast(autoSynced?'导入完成':'导入完成，自动档未刷新，请备份当前进度');
+      });
     };
     reader.onabort=release;
     reader.onerror=()=>{if(current())toast('导入失败，文件无法读取');release()};
@@ -11980,9 +11989,10 @@ const Game={
     }).finally(()=>{clearTimeout(timer);buttons.forEach(button=>button.disabled=false)});
   },
   clearAll(){
-    if(!confirm('将清空所有存档与设置，且不可恢复。确认？'))return;
-    Object.keys(localStorage).filter(k=>k.startsWith('sgd_')).forEach(k=>localStorage.removeItem(k));
-    location.href=location.pathname;
+    AskConfirm.ask('将清空所有存档与设置，且不可恢复。确认？',()=>{
+      Object.keys(localStorage).filter(k=>k.startsWith('sgd_')).forEach(k=>localStorage.removeItem(k));
+      location.href=location.pathname;
+    });
   }
 };
 /* 兜底：未捕获异常至少给出可见提示，不再静默留下"空白/点不动"的界面 */
