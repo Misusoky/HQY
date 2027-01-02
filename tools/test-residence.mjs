@@ -218,3 +218,25 @@ test('同宫侧殿仅保留普通拜访，正殿仍可传召，精力开销不�
   assert.doesNotMatch(main,/请安|求庇护|,'respect'|,'shelter'/);
   assert.equal(run("npcVisitEnergy(state,'柳贵人')"),5);
 });
+
+test('六宫拜访名册右侧显示当前关系值，不改拜访资格或精力',()=>{
+  const {run}=fixture();
+  const view=()=>run("UI.sheetPalaceResidence('玉堂殿')");
+  run("state.relationships.王贵妃={type:'好感',value:0}");
+  assert.match(view(),/data-visit-cost="5"[^>]*onclick="Game\.visitNpc\('王贵妃'\)"[^]*?palace-affinity"><span class="rel-v num">好感 0<\/span><\/span><span>正殿 · 拜访 5精力 ›/);
+  run("state.relationships.王贵妃.value=72");
+  assert.match(view(),/palace-affinity"><span class="rel-v num">好感 72/);
+  run("state.relationships.王贵妃.value=-8");
+  assert.match(view(),/palace-affinity"><span class="rel-v num">好感 -8/);
+  for(const value of [26,-26]){
+    run("state.relationships.王贵妃={type:'仇恨',value:"+value+"}");
+    assert.match(view(),/palace-affinity"><span class="rel-v num">仇恨 26/);
+  }
+  run("delete state.relationships.王贵妃");
+  assert.match(view(),/palace-affinity">好感 —/);
+  const before=run('JSON.stringify(state)');
+  view();
+  assert.equal(run('JSON.stringify(state)'),before);
+  run("state.relationships.王贵妃=34;state.xunBook={turn:state.turn,visits:['王贵妃']}");
+  assert.match(view(),/data-visit-cost="5" disabled[^>]*onclick="Game\.visitNpc\('王贵妃'\)"[^]*?palace-affinity"><span class="rel-v num">好感 34<\/span><\/span><span>正殿 · 本旬已拜访/);
+});

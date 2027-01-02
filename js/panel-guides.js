@@ -159,7 +159,7 @@ const PanelGuides=(()=>{
     const setup=!routedModelReady('story');
     return [
       setup&&tip('.sheet-close','先配置对话模型','拜访需要模型回应。请先点「收起」，到顶栏「设置 → API设置」填好接口或启用笔墨。'),
-      tip(row,'点人名登门拜访','点「'+name+'」耗 '+cost+' 精力登门，每人每旬一次。'+(row.classList.contains('palace-resident')?'同宫正殿主位可传召侧殿。':'')+'被婉拒或对方不在仍计次数；人物或地点有误可重试。禁足时不能去，见到本人点「前往应对」。')
+      tip(row,'点人名登门拜访','点「'+name+'」耗 '+cost+' 精力登门，每人每旬一次。'+(row.classList.contains('palace-resident')?'右侧可查看当前好感，尚无记录时显示「—」。同宫正殿主位可传召侧殿。':'')+'被婉拒或对方不在仍计次数；人物或地点有误可重试。禁足时不能去，见到本人点「前往应对」。')
     ];
   }
   function authorityHelp(root){
