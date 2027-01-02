@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=534">
+<link rel="stylesheet" href="css/game.css?v=549">
 <link rel="stylesheet" href="css/panel-guides.css?v=368">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=378">
@@ -74,7 +74,7 @@ if (navigator.standalone === true ||
         <label><input type="radio" name="courtMode" id="courtDefault" checked onchange="Game.toggleCourt()"> 默认位份</label>
         <label><input type="radio" name="courtMode" id="courtCustom" onchange="Game.toggleCourt()"> 自定义位份表</label>
       </div>
-      <div class="cr-note" id="courtRank"></div>
+      <div class="cr-note" id="courtRank" hidden role="status"></div>
       <div id="courtFields" hidden>
         <button class="minibtn" onclick="Game.resetCourt()">恢复默认</button>
         <p>每阶填 1～12 个位号（每名 1～6 个汉字，用「、」或「/」隔开，全表不可重名）。位号可调换品级，同品位号共用名额；初封用首名，晋位可任选。正一品限 1～99 席，其余 0～99 席，官女子不限。</p>
@@ -731,7 +731,7 @@ if (navigator.standalone === true ||
   <div class="rm-card">
     <div class="rm-title" id="errTitle">未能完成</div>
     <div class="rm-body" id="errBody" style="max-height:44vh;overflow:auto"></div>
-    <div class="rm-ops"><button class="btn btn-line" id="errBackBtn" onclick="Game.errBackHome()">回主界面</button><button class="btn btn-line" id="errSettingsBtn" onclick="$('#errModal').classList.remove('on');Game.openSettings('API')">去设置</button><button class="btn btn-primary" id="errRetryBtn" onclick="Game.errRetry()">重试</button></div>
+    <div class="rm-ops"><button class="btn btn-line" id="errBackBtn" onclick="Game.errBackHome()">回住处</button><button class="btn btn-line" id="errSettingsBtn" onclick="$('#errModal').classList.remove('on');Game.openSettings('API')">去设置</button><button class="btn btn-primary" id="errRetryBtn" onclick="Game.errRetry()">重试</button></div>
   </div>
 </div>
 
@@ -770,21 +770,21 @@ if (navigator.standalone === true ||
   </form>
 </dialog>
 <script src="js/content.js?v=538"></script>
-<script src="js/rules.js?v=539"></script>
+<script src="js/rules.js?v=546"></script>
 <script src="js/family-origins.js?v=487"></script>
 <script src="js/outside-palace.js?v=536"></script>
 <script src="js/wardrobe.js?v=533"></script>
-<script src="js/social-visits.js?v=519"></script>
-<script src="js/storage.js?v=534"></script>
-<script src="js/trial.js?v=520"></script>
-<script src="js/sfx.js?v=216"></script>
-<script src="js/model.js?v=539"></script>
-<script src="js/ui.js?v=539"></script>
+<script src="js/social-visits.js?v=546"></script>
+<script src="js/storage.js?v=544"></script>
+<script src="js/trial.js?v=547"></script>
+<script src="js/sfx.js?v=544"></script>
+<script src="js/model.js?v=543"></script>
+<script src="js/ui.js?v=546"></script>
 <script src="js/outside-talk.js?v=523"></script>
 <script src="js/forbidden-romance.js?v=521"></script>
 <script src="js/romance-risk.js?v=514"></script>
 <script src="js/romance-model.js?v=536"></script>
-<script src="js/romance-talk.js?v=535"></script>
+<script src="js/romance-talk.js?v=546"></script>
 <script src="js/dev-numbers.js?v=519"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=514"></script>
@@ -798,7 +798,7 @@ if (navigator.standalone === true ||
 <script src="js/pill-press.js?v=75"></script>
 <script src="js/go-puzzle.js?v=514"></script>
 <script src="js/butterfly-catalog.js?v=514"></script>
-<script src="js/butterfly-save-consent.js?v=514"></script>
+<script src="js/butterfly-save-consent.js?v=546"></script>
 <script src="js/butterfly.js?v=535"></script>
 <script src="js/life-endings.js?v=514"></script>
 <script src="js/life-card.js?v=529"></script>
@@ -808,9 +808,9 @@ if (navigator.standalone === true ||
 <script src="js/arts-practice.js?v=216"></script>
 <script src="js/studio-practice.js?v=513"></script>
 <script src="js/poetry-meet.js?v=519"></script>
-<script src="js/game.js?v=539"></script>
-<script src="js/panel-guides.js?v=535"></script>
+<script src="js/game.js?v=547"></script>
+<script src="js/panel-guides.js?v=546"></script>
 <script src="js/courtyard-planting.js?v=514"></script>
-<script src="js/update-notice.js?v=539"></script>
+<script src="js/update-notice.js?v=549"></script>
 </body>
 </html>

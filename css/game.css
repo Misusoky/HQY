@@ -322,6 +322,9 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
 }
 #createBody .cr-row:nth-child(n+3) .cr-k::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,var(--line-gold),transparent)}
 #createBody .cr-row:nth-child(n+3) .cr-v{display:flex;flex-direction:column-reverse}
+#createBody .cr-group-head{display:flex;align-items:center;gap:10px}
+#createBody .cr-group-head .cr-k{flex:1;min-width:0}
+#createBody .cr-roll-group{flex:none;min-height:44px;font-size:13px;border-radius:8px 3px;border-color:var(--line-gold);background:color-mix(in srgb,var(--card) 71%,transparent)}
 .create-wrap .cr-note{font-size:13.5px;line-height:1.6;margin-block:6px;color:var(--ink-soft)}
 #createBody .cr-alloc{display:grid;gap:0}
 #createBody .cr-skills{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(12px,4vw,24px)}
@@ -1521,6 +1524,8 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .busy-dots i:nth-child(3){animation-delay:.4s}
 @keyframes bdot{0%,60%,100%{opacity:.15}30%{opacity:1}}
 /* 铺排弹窗：随机诗句与出处 */
+/* 诗句区预留两行诗+两行出处，换句时窗、按钮、等候时间都不跳 */
+#busyPoemText{height:calc(15px*1.95*2 + 8px + 11.5px*1.6*2);display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 .busy-poem{font-size:15px;line-height:1.95;color:var(--ink);letter-spacing:.06em;animation:poemIn .45s ease both}
 .busy-poem-src{margin-top:8px;font-size:11.5px;line-height:1.6;color:var(--ink-soft);letter-spacing:.04em;font-family:var(--sans);animation:poemIn .55s ease both}
 .busy-poem-change{min-height:36px;padding:2px 12px;background:none;border:0;box-shadow:none;font-size:12px;color:var(--ink-soft);letter-spacing:.05em}
@@ -1788,6 +1793,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chatview .miao-panel{border-radius:12px 3px;padding:8px;border-color:var(--line-gold);box-shadow:0 4px 18px #36191321}
 .chatview .inter-panel{inset-inline-start:0}
 .chatview .miao-panel .chat-tool{border-radius:7px 2px;border-color:var(--line);font-size:15px}
+.chatview .miao-attitude-grid .chat-tool{font-size:13px;white-space:nowrap;padding-inline:2px}
 /* 锦囊沿用互动菜单的两行高度，窄屏逐条读，宽屏并排。 */
 .chatview .strategy-panel{width:100%}
 .strategy-list{
@@ -3151,6 +3157,12 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 
 .palace-actions{display:flex;justify-content:flex-end;gap:6px;margin:4px 0 8px;flex-wrap:wrap}
 .palace-actions .minibtn{flex:0 0 auto;min-width:0;width:auto}
+
+/* 私约赴约/撤回并排，主次分明不贴边 */
+.romance-actions .btn{flex:1.25}
+.romance-actions .romance-cancel{flex:1;color:var(--ink-soft)}
+.romance-sub{margin-top:10px}
+.romance-sub .romance-cancel{color:var(--ink-soft)}
 
 #trialInkNotice .ink-notice-card{background:var(--paper,#f5ecdc);box-sizing:border-box;width:100%}
 #trialInkNotice .rm-body{max-height:min(52vh,24rem);overflow:auto;line-height:1.65;overflow-wrap:anywhere}

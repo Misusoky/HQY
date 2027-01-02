@@ -39,10 +39,7 @@ const PanelGuides=(()=>{
     六宫:visitHelp,
     拜访太医:visitHelp,
     宫务:tip('.sheet-snav button.on','宫里的事从哪儿办起？','「行事」看待办与要紧事；改期或撤回须先与经手人说定，再核对原单。「邀请」可递帖，「宫权」管查账与宴席。'),
-    待办详情:[
-      follow('@接下此事','先接下这件事','点「接下此事」后，待办中的状态会更新。核对经手人和「下一步」；旧档备注待核时，先核实再办。'),
-      tip(['@前往办理','@选物提交','@等待交物日','@听回话','@主动问问','@等回音','.nd-nm'],'接下来轮到谁？','轮到你办就点「前往办理」，到期交物选「选物提交」，到期听信点「听回话」。办成才扣相应精力，交清不重交；原单待核时银物不会自动变动。')
-    ],
+    待办详情:tip('@去办','怎样办理这件事？','看清进展和下一步，点「去办」即可办理。需要交物时选择原物，到期回话时直接听取。办成才扣相应精力；暂不需要动手的事项会在到期可办时出现。'),
     提交待办物品:tip(['#pendingItemChoice', '.sheet-snav button.on'],'交什么才算办妥？','核对所需件数与品质，选定行囊中对应一格点「提交」。对方收下整份后才扣物与精力。'),
     剧情详情:tip(['@去办', '.sheet-note'],'怎样才算办成？','快进时当月上下旬同一次截止。传闻先点追查，点「去办」才进会面。要交物就说清给谁、交什么，以收取回执为准。办成一件只记一件。'),
     暗流重案:tip(['@请太医稳住病势', '.sheet-note'],'先治病还是先追查？','留意截止旬次。已发病可先请太医稳住病势（止损但不补气血），并在期限前按线索取证追查。'),
@@ -241,7 +238,7 @@ const PanelGuides=(()=>{
     待办详情:{
       在途:tip('[data-dialogue-account="在途"]','现在在谁手里？','这里能查到经手人和交付的物款。等复命再看收件人是否收妥。想收回就找经手人，退到手上再核对行囊或银两。'),
       拟稿:tip('[data-dialogue-account="拟稿"]','先看草稿','这件事办妥，只说明草稿备好了。想发出去，再当面交代给谁、用多少。'),
-      备齐:tip('[data-dialogue-quantity]','这一份要交几件？','先按这里的件数备在同一格。点「选物提交」核对原物，整份收下才会扣。'),
+      备齐:tip('[data-dialogue-quantity]','这一份要交几件？','先按这里的件数备在同一格。点「去办」后核对原物，整份收下才会扣。'),
       邀帖:tip('@应约','收到邀帖','应了就在本旬约定相见；婉辞不会留下约定。'),
       赴约:[tip('@赴约','本旬须赴约','本旬歇下前可随时来赴约；答应却未赴约，对方会不悦，甚至前来询问。已经尝试赴约但没能生成会面，可重试；不会计失约。'),tip(['@梳妆','.nd-rk'],'赴约前理妆','可以换好衣裳再从宫务回来赴约。若请人到住处小聚，还可从行囊选最多四样吃食，赴约见到本人时才各用一份。')]
     },
@@ -765,7 +762,7 @@ const PanelGuides=(()=>{
     const above=up>=natural&&(down<natural||view.root.id==='sheet'&&y-t>natural+40)
       ||down<natural&&up>down;
     const available=above?up:down;
-    const detached=available<100;
+    const detached=available<natural;
     card.style.maxHeight=Math.max(0,detached?h-t-2*margin:available)+'px';
     const left=clamp((x+end-card.offsetWidth)/2,l+pad,w-card.offsetWidth-pad);
     let top=detached?t+(h-t-card.offsetHeight)/2:above?y-card.offsetHeight-gap:bottom+gap;
@@ -813,7 +810,9 @@ const PanelGuides=(()=>{
     next.onclick=()=>more?showStep(view,index+1,true):closeGuide(view,true);
     nav.append(next);
     card.replaceChildren(header,body,nav);
-    node.scrollIntoView({behavior:'instant',block:'nearest',inline:view.key==='screen-main'?'center':'nearest'});
+    // behavior:'instant' 是较新的枚举值，旧 WebKit 会同步抛 TypeError；退回默认滚动
+    try{node.scrollIntoView({behavior:'instant',block:'nearest',inline:view.key==='screen-main'?'center':'nearest'})}
+    catch(e){try{node.scrollIntoView({block:'nearest'})}catch(_){}}
     // 同一帧里的重定向不点亮背景页，等菜单滑入结束再读坐标。
     function reveal(){
       if(active!==view||view.layer!==layer||view.index!==index||current()?.id!==view.id)return;
@@ -901,7 +900,7 @@ const PanelGuides=(()=>{
   },true);
   document.addEventListener('click',e=>{
     const view=active;
-    if(!view?.layer||view.layer.contains(e.target)||!e.target.closest('button,summary,input,select,textarea,[role="button"]'))return;
+    if(!view?.layer||view.layer.contains(e.target)||!e.target.closest?.('button,summary,input,select,textarea,[role="button"]'))return;
     const step=view.steps[view.index];
     closeGuide(view);
     // 副册、证词等按钮是逐项出现的。只有玩家亲自办完上一步、仍在原页时才续讲。
