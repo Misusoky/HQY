@@ -309,7 +309,7 @@ const UI={
     $('#errBody').innerHTML=`<div style="color:var(--cinnabar);font-size:14px;margin-bottom:6px">${esc(msg)}</div>${raw?`<div style="font-size:12px;color:var(--ink-soft);white-space:pre-wrap;word-break:break-all;background:var(--paper);border:1px solid var(--line-strong);border-radius:2px;padding:8px;max-height:120px;overflow:auto">${esc(String(raw).slice(0,1200))}</div>`:''}`;
     this._errBackFn=typeof opts?.onBack==='function'?opts.onBack:null;
     const backBtn=modal?.querySelector?.('#errBackBtn')||modal?.querySelector?.('.rm-ops .btn-line');
-    if(backBtn)backBtn.textContent=opts?.backLabel||'回主界面';
+    if(backBtn)backBtn.textContent=opts?.backLabel||'回住处';
     const settingsBtn=modal?.querySelector?.('#errSettingsBtn');
     if(settingsBtn)settingsBtn.hidden=!!opts?.hideSettings;
     const retryBtn=modal?.querySelector?.('#errRetryBtn'),hideRetry=!!(opts?.hideRetry||opts?.noRetry);
@@ -3806,7 +3806,7 @@ const UI={
       {k:'API设置',html:this.paneApi()},
       {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>
         <div class="sheet-note">回到标题页，可从「继续游戏」读取已保存的进度。</div>
-        <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="location.reload()">确认返回</button></div></div>`}
+        <div class="setbtns"><button type="button" class="btn btn-primary btn-paper" onclick="Game.returnToTitle()">确认返回</button></div></div>`}
     ]);
   },
   previewLedgerEnabled(){return npcJournalEnabled()},

@@ -2842,6 +2842,21 @@ const Game={
   },
   openCreator(){this._courtReady=false;this.cancelOpeningRank();crRollAll();UI.show('#screen-create');renderCreator()},
   backToStart(){UI.show('#screen-start')},
+  returnToTitle(){ // 设置里确认返回：页内回标题页，不靠刷新（试玩页外壳刷新后可能自动续档把标题页顶掉）
+    if(state)try{persistCurrent()}catch{}
+    ['errModal','incidentModal','restModal','actModal','promoteModal','collapseModal','tutorialModal'].forEach(id=>{
+      const el=document.getElementById(id);if(el)el.classList.remove('on');
+    });
+    $('#chatview')?.classList.remove('on');$('#chatBg')?.classList.remove('on');
+    $('#mapview')?.classList.remove('on');$('#cityview')?.classList.remove('on');
+    $('#placeview')?.classList.remove('on');this._place=null;
+    $('#scrim')?.classList.remove('on');$('#sheet')?.classList.remove('on');
+    UI.hideBusy();
+    sceneCtx=null;sceneWhoHint=null;currentEvent=null;lastRequest=null;Game._pendingEvent=null;
+    phase='START';
+    UI.show('#screen-start');
+    refreshCoverContinue();
+  },
   _heqinRender(){
     const route=state?.openingRoute;
     if(route?.id!=='heqin'||state.tutorialOpening?.phase!=='heqin')return;
@@ -6507,7 +6522,7 @@ const Game={
             return;
           }
           lastRequest=null;
-          this.handleCallErr(e,{title:'未通过内容审核',msg:'这段剧情未通过平台审核，可以跳过并返回主界面。',backLabel:'跳过并返回',hideRetry:true,hideSettings:true});
+          this.handleCallErr(e,{title:'未通过内容审核',msg:'这段剧情未通过平台审核，可以跳过并回住处。',backLabel:'跳过并返回',hideRetry:true,hideSettings:true});
           return;
         }
         if(opts?.socialAppointment)SocialVisits.markOpeningFailure(opts.socialAppointment);
@@ -10230,11 +10245,11 @@ const Game={
     if(e.name==='AbortError')return;
     if(e.contentBlocked){
       UI.errCard(
-        opts?.msg||'本次内容未通过平台审核，未能继续生成。可以换个说法再试，或先返回主界面。',
+        opts?.msg||'本次内容未通过平台审核，未能继续生成。可以换个说法再试，或先回住处。',
         null,
         {
           title:opts?.title||'未通过内容审核',
-          backLabel:opts?.backLabel||'回主界面',
+          backLabel:opts?.backLabel||'回住处',
           hideRetry:true,
           hideSettings:true,
           onBack:opts?.onBack
