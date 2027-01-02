@@ -841,7 +841,9 @@ function applyPatch(patch,castSet,chosenTitle=null,localGrant=null){
     try{syncAvatarsToRanks()}catch(e){console.warn('[头像] 位份变动后校正失败',e)}
     syncPalaceRoster(state,'player');
   }
-  clampStateAttrs();
+  // 旧档高于根基的气血按旬自然回落；无气血变化的剧情不应提前扣掉余量。
+  clampStateAttrs({preserveVitalityExcess:
+    state.protagonist?.attributes?.体质===__snap.at.体质&&state.protagonist?.constitutionBase===__snap.base});
   checkCourtStanding(state);
   if(courtInExile())state.location='冷宫';
   longBuffAfterGains(buffBefore);

@@ -19603,14 +19603,14 @@ function sanitizeAttrs(at){
   syncPregRate(at);
   return at;
 }
-function clampStateAttrs(){ // 整块回写后兜底：才华可过百、其余夹 0—100，气血不越根基
+function clampStateAttrs({preserveVitalityExcess=false}={}){ // 新气血变动不越根基；旧档既有余量只在过旬回落
   const p=state&&state.protagonist;if(!p||!p.attributes)return;
   const at=p.attributes;
   at['才华']=Math.max(0,Math.min(999,Math.round(Number(at['才华'])||0)));
   for(const k of ['体质','外貌'])at[k]=clamp01_100(Number(at[k])||0);
   if(state.butterflyEnd?.id!=='poison')at['忌惮']=clamp01_100(Number(at['忌惮'])||0);
   const base=Number(p.constitutionBase)||0;
-  if(base>0)at['体质']=Math.min(at['体质'],base);
+  if(base>0&&!preserveVitalityExcess)at['体质']=Math.min(at['体质'],base);
   syncPregRate(at);
 }
 const ATTR3=['外貌','才华','体质']; // 可分配的三项；忌惮按初封与后续行事单记
