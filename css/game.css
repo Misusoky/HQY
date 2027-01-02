@@ -1524,6 +1524,8 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .busy-dots i:nth-child(3){animation-delay:.4s}
 @keyframes bdot{0%,60%,100%{opacity:.15}30%{opacity:1}}
 /* 铺排弹窗：随机诗句与出处 */
+/* 诗句区预留两行诗+两行出处，换句时窗、按钮、等候时间都不跳 */
+#busyPoemText{height:calc(15px*1.95*2 + 8px + 11.5px*1.6*2);display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 .busy-poem{font-size:15px;line-height:1.95;color:var(--ink);letter-spacing:.06em;animation:poemIn .45s ease both}
 .busy-poem-src{margin-top:8px;font-size:11.5px;line-height:1.6;color:var(--ink-soft);letter-spacing:.04em;font-family:var(--sans);animation:poemIn .55s ease both}
 .busy-poem-change{min-height:36px;padding:2px 12px;background:none;border:0;box-shadow:none;font-size:12px;color:var(--ink-soft);letter-spacing:.05em}
