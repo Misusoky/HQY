@@ -97,6 +97,34 @@ function personalProgress(s,n,id,speaker,visible){
     a.privateAt===a.observedTurn&&id!==speaker||visible?.some(x=>x.text===a.observed))return '';
   return a.observed;
 }
+// 长档账目只涨不缩，送模型的副本给增长项设上限：临期（两旬内到期）与本场相关的带全文，
+// 其余只留标题和下一步。只裁剪副本，存档本身一条不丢。
+function plotDueSoon(s,p){
+  const left=typeof plotTimeLeft==='function'?plotTimeLeft(s,p):null;
+  if(left!=null)return left<=2;
+  return typeof p?.due==='number'&&p.due-(s?.turn||0)<=2;
+}
+function plotSceneRelevant(s,p,speaker,scope,text){
+  if(scope?.has(p.id))return true;
+  const cast=new Set([speaker,...(sceneCtx?.cast||[])].map(x=>canonicalSceneWho(x)||x).filter(Boolean));
+  if([p.who,p.actor].some(w=>w&&cast.has(canonicalSceneWho(w)||w)))return true;
+  return [p.id,p.title].some(k=>k&&String(text||'').includes(k));
+}
+function pendingDueSoon(s,x){
+  return typeof x?.work?.due==='number'&&x.work.due-(s?.turn||0)<=2;
+}
+function pendingSceneRelevant(x,speaker){
+  const owner=x?.dialogueTask?.npc||x?.dialogueGift?.npc||x?.factionTalk?.npc||x?.allyVisit||canonicalSceneWho(x?.work?.who);
+  const cast=new Set([speaker,...(sceneCtx?.cast||[])].map(w=>canonicalSceneWho(w)||w).filter(Boolean));
+  return !!owner&&cast.has(canonicalSceneWho(owner)||owner);
+}
+// 待办副本只带在办、临期与本场相关的；远期的许诺到期前两旬会重新进副本，不会漏兑现。
+function pendingPromptKeep(s,x,speaker){
+  if(x?.work)return true; // 在办
+  if(pendingDueSoon(s,x)||pendingSceneRelevant(x,speaker))return true; // 临期或与本场人有关
+  // 远期许诺、托付先不进副本，到期前两旬或见到当事人时再回来；旧档无结构待办靠条数封顶兜底，不丢账。
+  return !(x?.dialogueGift||x?.dialogueTask||x?.factionTalk||x?.allyVisit);
+}
 function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=null){ // 只压缩送入模型的那一份，localStorage 里仍是完整存档
   if(!s)return s;
   // 只拣本轮需要的字段。新加的界面缓存、未揭晓的 secrets、整本藏书和旧档额外字段不会随档上传。
@@ -216,6 +244,9 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
     out.plots=[...done,...eligible.filter(p=>p.stage==='进行中')].map(p=>{
       const red=!!p.noteQuarantined;
       const clean=v=>v?(red?OUTBOUND_REDACTED:sanitizeOutboundText(v)):v;
+      // 进行中的剧情账只对临期与本场相关的带全文，其余只留标题和下一步，长档不再越堆越厚。
+      if(p.stage==='进行中'&&!plotDueSoon(s,p)&&!plotSceneRelevant(s,p,speaker,scope,text))
+        return {id:p.id,title:clean(p.title||''),who:p.who,stage:p.stage,next:clean(String(p.next||'').slice(0,80))};
       const c=Object.assign({},p,{line:clean(plotPromptLine(p)),note:clean(p.note||''),next:clean(p.next||''),tie:clean(p.tie||'')});
       delete c.earliest;delete c.latest;delete c.touch;delete c.staleMiss;delete c.echo;delete c.echoMiss;delete c.echoTotal;delete c.noteQuarantined;
       return c;
@@ -256,14 +287,20 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
     traits:Array.isArray(h.traits)?h.traits.slice(0,3):[],学识:h['学识'],礼仪:h['礼仪'],体魄:h['体魄'],依赖:h['依赖'],
     teacher:h.teacher?String(h.teacher.name||'').slice(0,10):''}));
   // 待续与大事记：只留近期；在办的也带上进展，模型才知道该原地更新而不是另立一条
-  if(Array.isArray(s.pending))out.pending=s.pending.filter(x=>dialogueKnownPending(x,speaker,s)).map(x=>{
-    const text=pendText(x);
-    if(!text||retired(text))return null;
-    const d=x.work||x,red=!!x.noteQuarantined;
-    const clean=v=>v?(red?OUTBOUND_REDACTED:sanitizeOutboundText(v)):v;
-    return {text:sanitizeOutboundText(text),id:x.id||undefined,note:clean(d.note||''),next:clean(d.next||''),
-      wait:x.work?.due==null?undefined:pendingWorkStep(x,s).status,doing:!!x.work};
-  }).filter(Boolean);
+  if(Array.isArray(s.pending)){
+    const rows=s.pending.filter(x=>dialogueKnownPending(x,speaker,s)&&pendingPromptKeep(s,x,speaker));
+    // 在办的也封顶：临期与本场相关的优先，其余按原序，副本最多带 24 条。
+    const ranked=rows.map((x,i)=>({x,i,score:(pendingDueSoon(s,x)?2:0)+(pendingSceneRelevant(x,speaker)?1:0)}))
+      .sort((a,b)=>b.score-a.score||a.i-b.i).slice(0,24).sort((a,b)=>a.i-b.i).map(r=>r.x);
+    out.pending=ranked.map(x=>{
+      const text=pendText(x);
+      if(!text||retired(text))return null;
+      const d=x.work||x,red=!!x.noteQuarantined;
+      const clean=v=>v?(red?OUTBOUND_REDACTED:sanitizeOutboundText(v)):v;
+      return {text:sanitizeOutboundText(text),id:x.id||undefined,note:clean(String(d.note||'').slice(0,120)),next:clean(String(d.next||'').slice(0,120)),
+        wait:x.work?.due==null?undefined:pendingWorkStep(x,s).status,doing:!!x.work};
+    }).filter(Boolean);
+  }
   if(Array.isArray(s.chronicle))out.chronicle=retain(playerKnownChronicle(s,speaker)).slice(-3).map(e=>({time:e.time,text:outboundEntryText(e,String(e.text||'').slice(0,100))}));
   // NPC：全部只留一行花名册；本场要演的人（npcFocusIds）才给完整档案，避免存档越玩越厚
   if(s.npcs&&typeof s.npcs==='object'){
@@ -345,11 +382,13 @@ function compactState(s,focusMsg,recall=null,speaker=dialogueFocus(),plotIds=nul
   if(Array.isArray(s.servantIds)&&s.servantIds.length){
     out.servants=servantRows(s).map(({id,n})=>servantSummary(id,n,s));
   }
-  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(storyFactsKnownTo(s,speaker)).map(t=>typeof t==='string'?sanitizeOutboundText(t):t);
+  if(Array.isArray(s.recentConfirmedFacts))out.recentConfirmedFacts=retain(storyFactsKnownTo(s,speaker)).slice(-8).map(t=>typeof t==='string'?sanitizeOutboundText(t):t);
   return out;
 }
-// 降级精简快照：平台内容拦截后单次重试专用，只留结构化数值与名称，plots/pending 只留标题，剥离一切自由文本历史。
-function degradedCompactState(s,speaker=dialogueFocus(),plotIds=null){
+// 降级精简快照：内容被平台拦截或资料超限后重试专用，只留结构化数值与名称，plots/pending 只留标题，
+// 剥离一切自由文本历史。二档（level=2）再去掉历史摘要与非临期、非本场的账目，只保关键数值与本场身份。
+function degradedCompactState(s,speaker=dialogueFocus(),plotIds=null,level=1){
+  const slim=level>=2;
   if(!s)return s;
   const out={};
   if(s.time)out.time=s.time.fastMonth?Object.fromEntries(Object.entries(s.time).filter(([k])=>k!=='xun'&&k!=='fastMonth')):s.time;
@@ -381,11 +420,13 @@ function degradedCompactState(s,speaker=dialogueFocus(),plotIds=null){
   }
   const scope=Array.isArray(plotIds)?new Set(plotIds):null;
   if(Array.isArray(s.plots)){
-    out.plots=activePlots(s).filter(p=>(!scope||scope.has(p.id))&&!exits.has(p.who)&&!exits.has(p.actor))
-      .map(p=>({id:p.id,title:sanitizeOutboundText(String(p.title||'')),stage:p.stage}));
+    out.plots=activePlots(s).filter(p=>(!scope||scope.has(p.id))&&!exits.has(p.who)&&!exits.has(p.actor)&&
+      (!slim||plotDueSoon(s,p)||plotSceneRelevant(s,p,speaker,scope,'')))
+      .map(p=>({id:p.id,title:sanitizeOutboundText(String(p.title||'')),who:p.who,stage:p.stage}));
   }
   if(Array.isArray(s.pending)){
-    out.pending=s.pending.filter(x=>dialogueKnownPending(x,speaker,s)).map(x=>({
+    out.pending=s.pending.filter(x=>dialogueKnownPending(x,speaker,s)&&
+      (!slim||pendingDueSoon(s,x)||pendingSceneRelevant(x,speaker))).map(x=>({
       id:x.id||undefined,title:sanitizeOutboundText(String(x.title||pendText(x)||'').slice(0,40))
     })).filter(x=>x.title);
   }
@@ -403,18 +444,23 @@ function degradedCompactState(s,speaker=dialogueFocus(),plotIds=null){
     for(const id in s.npcs){
       const n=s.npcs[id];if(!n||typeof n!=='object'||npcStoryExit(s,id,n))continue;
       if(speaker&&id!==speaker&&!(sceneCtx?.cast||[]).includes(id))continue;
-      npcs[id]={name:npcLifeName(id,s),realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,
+      if(slim&&!speaker&&!(sceneCtx?.cast||[]).includes(id)&&!isEmperorInSave(s,id)&&
+        !(out.plots||[]).some(p=>p.who===id))continue;
+      npcs[id]=slim
+        ?{name:npcLifeName(id,s),rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,known:n.known!==false,dead:n.dead||undefined}
+        :{name:npcLifeName(id,s),realName:n.realName,rank:s.courtTable?courtLabel(n.rank,id,s):n.rank,
         faction:n.faction||undefined,age:n.age,known:n.known!==false,dead:n.dead||undefined,office:n.lifeArc?.office};
     }
     out.npcs=npcs;
   }
   if(Array.isArray(s.inventory)){
-    out.inventory=s.inventory.filter(it=>it&&!it.pieceId&&!it.heqinRelic&&!retiredDestinyId(it.plotId)).slice(0,12)
+    out.inventory=s.inventory.filter(it=>it&&!it.pieceId&&!it.heqinRelic&&!retiredDestinyId(it.plotId)).slice(0,slim?6:12)
       .map(it=>({name:it.name,count:it.count,plotId:it.plotId||undefined,可交付:dialogueTransferable(it)?undefined:false}));
   }
   if(Array.isArray(s.factions)){
-    out.factions=s.factions.filter(f=>f&&!f.defunct).map(f=>({
-      name:f.name,leader:factionLeaderKey(s,f),stance:f.stance,power:f.power,attitude:f.attitude}));
+    out.factions=s.factions.filter(f=>f&&!f.defunct).map(f=>slim
+      ?{name:f.name,leader:factionLeaderKey(s,f)}
+      :{name:f.name,leader:factionLeaderKey(s,f),stance:f.stance,power:f.power,attitude:f.attitude});
   }
   return out;
 }
@@ -443,10 +489,12 @@ function buildStaticSystem(kind){
 function secretsBrief(who=dialogueFocus()){ // 主控掌握的把柄：随每旬请求附上，是对话里的硬通货
   const known=(state?.secrets||[]).filter(x=>x?.learned&&!x.layoutReceipt&&usableSecret(state,x)&&(!who||x.who===who));
   if(!known.length)return '';
-  const rows=known.filter(s=>!s.used).map(s=>`${s.id}（${s.who}·${s.kind}）：${outboundEntryText(s,s.text)}`);
+  const all=known.filter(s=>!s.used);
+  const rows=all.slice(-8).map(s=>`${s.id}（${s.who}·${s.kind}）：${outboundEntryText(s,s.text)}`);
   const used=known.filter(s=>s.used).length;
   return '\n\n【主控掌握的把柄】（仅供核对主控明确说出或使用的隐秘，旁人不自动知情，私事不作定案的证据。对白用 dialogueFacts 核对原编号，其他专门查证仅可报 statePatch.secrets.add）\n'
     +(rows.length?rows.map((r,i)=>`${i+1}. ${r}`).join('\n'):'（手头暂无未用的把柄）')
+    +(all.length>rows.length?`\n另有 ${all.length-rows.length} 条较早的把柄未附。`:'')
     +(used?`\n另有 ${used} 条已抖出成公开旧事。`:'');
 }
 const NPC_RUMOR_RECORD_RULES='\n【近况入册】只有在场人亲口明确说出的普通近况可报。本人亲历写 scene.npcActivity，被问及或转述的他人见闻写 scene.npcRumor（可用数组），字段 {scope:"ordinary",stage:"done",who:事情主人键,speaker:实际发言人键,text:原文中完整事实,quote:该人本轮一整行台词,firsthand:是否本人亲见,source:听自谁的原文片段}。传闻转述须有可核来处，第一手才可省 source。插话同时填 dialogueCheck:action，收场只核已演实录，不新添见闻。不得把秘密、案情、计划、猜测、否定或未说出的暗账作普通近况。';
@@ -570,7 +618,7 @@ function openingState(s,msg,kind,recall=null,speaker=dialogueFocus(),plotIds=nul
 function buildSystem(focusMsg,kind,recall=null,speaker=dialogueFocus(),plotIds=null,scope={},degraded=false){
   // 静态内容（世界书/文风/模块）全部在前、动态存档放最后：
   // 每次请求的前缀保持一致，接口侧前缀缓存才能命中，省 prefill 与费用。
-  const compact=degraded?degradedCompactState(state,speaker,plotIds):openingState(state,focusMsg,kind,recall,speaker,plotIds,scope.focus);
+  const compact=degraded?degradedCompactState(state,speaker,plotIds,degraded===2?2:1):openingState(state,focusMsg,kind,recall,speaker,plotIds,scope.focus);
   const sisterId=state.familyHouse?.sister;
   const imperial=kind!=='routine'&&emperorOpening({openingWho:speaker});
   const sys=buildStaticSystem(kind)+(kind==='routine'?'':'\n'+SCENE_COMMON_GROUND)+(imperial?'\n'+TURN_EMPEROR:'')
@@ -583,8 +631,8 @@ function buildSystem(focusMsg,kind,recall=null,speaker=dialogueFocus(),plotIds=n
     +'\n\n## 十三、当前存档（动态进度的唯一依据，覆盖世界书默认值）\n\n'+JSON.stringify(compact)
     +(degraded?'':(sisterId&&compact?.npcs?.[sisterId]?.familyKin?familySisterCue(sisterId):'')
       +dowagerContinuityBrief(state)+courtAftermathBrief(state,null,recall))
-    +(kind==='routine'?'':NPC_RUMOR_RECORD_RULES)
-    +(kind==='routine'? '':'\n'+presenceCue(state))
+    +(kind==='routine'||degraded===2?'':NPC_RUMOR_RECORD_RULES)
+    +(kind==='routine'||degraded===2? '':'\n'+presenceCue(state))
     +'\n\n'+addressBrief(state,kind==='routine'?'':speaker,kind==='banquet')
     +(kind==='routine'||degraded?'':scenePlayerWordBrief(state,speaker))
     +(cityTripActive(state)?'\n【宫外】玩家已经过门禁。这趟不再扣门费，结束当前一处后仍留在京城；不要自行替玩家回宫。':'')
@@ -730,7 +778,7 @@ function npcRumorPrompt(topics){
 }
 function buildMessages(userMsg,opts){
   const noHistory=typeof opts==='boolean'?opts:!!(opts&&opts.noHistory); // 兼容旧的布尔调用（noHistory）
-  const degraded=typeof opts==='object'&&!!opts?.degraded;
+  const degraded=typeof opts==='object'&&opts?.degraded?(opts.degraded===2?2:true):false;
   const kind=opts?.openingForm||opts?.kind||'full';
   const recall=opts?.storyAction==='visit'?settledCourtContext(state):null;
   const speaker=openingDialogueFocus(opts);
@@ -806,8 +854,8 @@ function buildSettleMessages(userMsg,planTask='',focusMsg=userMsg,degraded=false
   const emperorScene=emperorOpening();
   // 只带本场仍有效的原单与实物。临场另提时，主持人可以核对短索引，不读其他原单的案情。
   const ids=sceneCtx?scenePlotIds(state,sceneCtx):null;
-  const summary=degraded?degradedCompactState(state,dialogueFocus(),ids):openingState(state,focusMsg,'settle',null,dialogueFocus(),ids);
-  if(ids&&sceneMayRaisePlot(sceneCtx)){
+  const summary=degraded?degradedCompactState(state,dialogueFocus(),ids,degraded===2?2:1):openingState(state,focusMsg,'settle',null,dialogueFocus(),ids);
+  if(ids&&degraded!==2&&sceneMayRaisePlot(sceneCtx)){
     const agenda=typeof Game!=='undefined'&&Game._sceneBookings?.get(sceneCtx);
     const candidates=(state.plots||[]).filter(p=>p?.id&&!p.rivalry&&!p.factionId&&!ids.includes(p.id)&&
       !agenda?.plots.some(x=>x.id===p.id)&&activeScenePlot(state,p.id)===p).map(p=>({id:p.id,title:degraded?sanitizeOutboundText(String(p.title||'')):p.title}));
@@ -972,7 +1020,7 @@ function buildSceneSystem(who,interaction=false,choice,degraded=false){
       opening:sceneCtx.lifeMeeting.opening,
       note:'围绕当前处境回应。若主控递出主意，只演对方的即时反应，游戏会另行结算；勿预告结果。'
     }:undefined,
-    recentFacts:storyFactsKnownTo(state,who).filter(x=>keep(x)),
+    recentFacts:storyFactsKnownTo(state,who).filter(x=>keep(x)).slice(-8),
     visibleActivity,
     // 已经发生过的旧账：约定、旧物、帝的共同经历。缺了这一块，本场就会把给过的信物、定过的时辰当成新事重提
     soFar:{
@@ -983,7 +1031,7 @@ function buildSceneSystem(who,interaction=false,choice,degraded=false){
       replies:(Array.isArray(state.dialogueTaskClosed)?state.dialogueTaskClosed:[])
         .filter(x=>x?.npc===canonicalSceneWho(who)&&typeof x.success==='boolean'&&keep(x.topic,x.note))
         .slice(-4).map(x=>({旬:x.turn,事项:x.topic,办成:x.success,状态:x.stage,依据:x.note})),
-      pending:(state.pending||[]).filter(x=>dialogueKnownPending(x,canonicalSceneWho(who))).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).map(x=>{
+      pending:(state.pending||[]).filter(x=>dialogueKnownPending(x,canonicalSceneWho(who))&&pendingPromptKeep(state,x,canonicalSceneWho(who))).filter(x=>keep(x.who,x.work?.who,pendText(x),x.work?.note??x.note,x.work?.next??x.next)).slice(0,24).map(x=>{
         const t=pendText(x);if(!t)return '';
         if(degraded)return sanitizeOutboundText(String(x.title||t).slice(0,40));
         const d=x.work||x,red=!!x.noteQuarantined;
@@ -1005,15 +1053,16 @@ function buildSceneSystem(who,interaction=false,choice,degraded=false){
     // 本场账与轮次只放在每轮的用户消息里（sceneContextBlock/【节奏】）：system 静态前缀不变，本场时地仅在有变化时更新
   };
   if(degraded){delete payload.visibleActivity;delete payload.recentFacts;delete payload.fixedPast;delete payload.personalTopic;delete payload.fixedMeeting}
+  if(degraded===2){delete payload.draftContacts;delete payload.consortIdentities;payload.soFar.pending=payload.soFar.pending.slice(0,8)}
   const social=emperorSocialScene(who);
   return sceneRules(social,payload.servant)+'\n'+(interaction?SCENE_ACTION_RESULT_RULE:SCENE_TALK_RESULT_RULE+'\n'+sceneSkillTestRule())
     +(degraded?'':heqinRouteBrief(state,who)+chronicleContinuity(state,'',who,recall)+familySisterCue(who)+sceneConflictContinuity(state,who,!!(sceneCtx?.scheme||sceneCtx?.supplyHearing||state.plots?.some(p=>sceneCtx?.plotId&&String(p.id)===sceneCtx.plotId&&(p.esc||p.line==='敌对'))),recall))
     +'\n\n【本场信息】\n'+JSON.stringify(payload)
     +(degraded?'':dowagerContinuityBrief(state)+courtAftermathBrief(state,scope,recall))
-    +NPC_RUMOR_RECORD_RULES
+    +(degraded===2?'':NPC_RUMOR_RECORD_RULES)
     +(degraded?'':layoutWitnessBrief(state,who,recall)+scenePlayerWordBrief(state,who)+bondContext)
     +(payload.consortIdentities?.length?'\n'+SCENE_IDENTITY_RULE:'')
-    +(strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
+    +(degraded!==2&&strainedTies.length?'\n【眼前人自己的过节】她与'+strainedTies.join('、')+'目前有芥蒂。若话题牵涉这些人，可体现在她的态度里；具体缘故以已给的事实为准，不替她公开私怨或补编旧案。':'')
     +(payload.outsidePalace?'\n【宫外】本场事毕仍在京城，不替主控回宫，不再次扣门费。':'')
     +(isEmp?(degraded?'':emperorPortraitBrief())+'\n'+EMPEROR_SCENE_ROMANCE+(degraded?'':emperorMoodBrief())+'\n【相对帝】照 npc.emp 的知心阶段把握私下分寸。传闻是她听来的，当面问起才回应，不知道她从谁处听来。'+(social?'':'本场按既定场合与任务行事，不用私情打断公事、抢过旁人的戏或泄露两人的秘密。'):'');
 }
@@ -2185,7 +2234,7 @@ async function callModel(userMsg,opts){
   let messages=baseMsgs;
   const currentInput=opts?.currentInput!==undefined?String(opts.currentInput||''):'';
   const degradeSpeaker=openingDialogueFocus(opts);
-  let degradedRetried=false;
+  let degradeLevel=0,degradedForBlocked=false;
   for(let attempt=0;;attempt++){
     if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
     const canRetry=!opts?.noRetry&&attempt<MODEL_RETRY_LIMIT&&!(inkAction?.sent>=1);
@@ -2198,7 +2247,7 @@ async function callModel(userMsg,opts){
       const correction=(canRetry||strict)&&opts?.review?.(payload);
       if(correction&&!canRetry)throw new Error(opts?.reviewError||'这次所见弄反了人物或位份，读心笺已退回');
       if(!correction){
-        if(degradedRetried&&typeof state!=='undefined'&&state&&typeof markPoisonedOutboundContext==='function'){
+        if(degradedForBlocked&&typeof state!=='undefined'&&state&&typeof markPoisonedOutboundContext==='function'){
           const marked=markPoisonedOutboundContext(state,typeof history==='undefined'?[]:history,degradeSpeaker);
           if(marked){
             if(typeof opts?.onDegradedRecover==='function')opts.onDegradedRecover();
@@ -2216,13 +2265,18 @@ async function callModel(userMsg,opts){
       messages=retryMessages(baseMsgs,correction);
     }catch(e){
       if(epoch!==runEpoch||opts?.signal?.aborted)throw abortedError();
-      if(e&&e.contentBlocked&&!degradedRetried&&!opts?.noDegrade&&!(trial&&inkAction?.sent>=1)&&
-         (typeof hasSensitiveOutboundText!=='function'||!hasSensitiveOutboundText(currentInput))&&
+      // 内容被平台拦截：精简一档重试一次。资料超限（请求根本没发出去）：自动精简重发，
+      // 一档还超就叠二档，不弹窗卡死长档。
+      const blockedDegrade=e&&e.contentBlocked&&degradeLevel<1&&
+        (typeof hasSensitiveOutboundText!=='function'||!hasSensitiveOutboundText(currentInput));
+      const capacityDegrade=e&&e.capacity&&degradeLevel<2;
+      if((blockedDegrade||capacityDegrade)&&!opts?.noDegrade&&!(trial&&inkAction?.sent>=1)&&
          (typeof opts?.buildDegraded==='function'||!opts?.messages)){
-        degradedRetried=true;
+        degradeLevel++;
+        if(blockedDegrade)degradedForBlocked=true;
         const degradedMsgs=typeof opts?.buildDegraded==='function'
-          ?opts.buildDegraded()
-          :buildMessages(userMsg,{...opts,noHistory:true,degraded:true});
+          ?opts.buildDegraded(degradeLevel)
+          :buildMessages(userMsg,{...opts,noHistory:true,degraded:degradeLevel===2?2:true});
         messages=checkMode?retryMessages(degradedMsgs,storyOutputChecklist(checkMode)):degradedMsgs;
         continue;
       }
