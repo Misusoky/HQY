@@ -307,7 +307,7 @@ test('私信复用宫外信路、信额和行事，未到封口，重读不多�
   assert.doesNotMatch(JSON.stringify(facts),/信中私事|回信只交|相恋/);
   assert.equal(run('K.knowledge(state,"皇帝")'),undefined);
   assert.doesNotMatch(run('UI.questLedgerHtml()+OutsideTalk.archive(id)'),/回信只交/);
-  assert.match(run('UI.questLedgerHtml()'),/致/);
+  assert.doesNotMatch(run('UI.questLedgerHtml()'),/致/);
   run('state.familyHouse.mail.push(structured(m));load();next();tickFamilyHouse();R.tick(state);load()');
   assert.equal(run('state.familyHouse.mail.filter(x=>x.romance).length'),1);
   assert.equal(run('R.person(state,id).memories.length'),2);
@@ -473,7 +473,7 @@ test('侍女、皇后、皇帝逐人转述，未听者和玩家不会先知道�
   assert.match(facts[0].source,/转述/);
   assert.doesNotMatch(JSON.stringify(facts),/秘密恋人|我也愿意|立场|亲历/);
   assert.ok(run('decide(t,"question","","","你愿不愿意细说？")'));
-  assert.match(run('T.ledger(true)'),/说明原委/);
+  assert.match(run('T.ledger(true)'),/去办/);
   assert.equal(run('K.context(state,t,"我可以解释。").choices.includes("sanction")'),false);
   assert.equal(run('decide(t,"sanction","","我可以解释。")'),false);
   assert.ok(run('decide(t,"doubt","","我可以解释。")'));

@@ -59,7 +59,7 @@ test('新建宫室等到约期，为原定对象办理，刷新与重试不重�
   assert.match(run("grant('皇帝','朕命内务府新建明华宫给你居住，两旬后搬入。','明华宫',2,'build')"),/获准迁往/);
   assert.equal(run('Game.homeLocation()'),home);
   assert.equal(run('state.world.residenceOrders[0].due'),7);
-  assert.match(run('UI.sheetGongwu()'),/迁居明华宫/);
+  assert.doesNotMatch(run('UI.sheetGongwu()'),/迁居明华宫/);
   run("state.turn=6;residenceTick(state)");
   assert.equal(run('Game.homeLocation()'),home);
   run("state=JSON.parse(JSON.stringify(state));normalize();state.turn=7;residenceTick(state)");

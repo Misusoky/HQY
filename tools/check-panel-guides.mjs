@@ -189,21 +189,21 @@ async function run(save){
     await tap('#screen-main [data-tab="宫务"]');
     await tour('06-work',4);
     await close();
-    // 接手前后保持同一待办列表，指引跟随真实按钮，不增加行动或资源成本。
+    // 只显示一个待办列表，查看与指引不代为办理。
     const pendingEnergy=await energy();
     await page.evaluate(()=>{state.pending.push({id:'guide-copy-fixture',t:'核对茶具数量',next:'问管事茶具有几套',touch:state.turn});UI.renderSheet('宫务')});
     const ledger=()=>page.locator('.focus-group').filter({has:page.locator('.focus-group-title:text-is("待办")')});
     assert.equal(await ledger().count(),1);
-    assert.match(await ledger().innerText(),/核对茶具数量[^]*待接手/);
+    assert.match(await ledger().innerText(),/核对茶具数量[^]*待办理/);
     await tap('#sheetBody button.itemrow:has-text("核对茶具数量")');
-    await check('06-pending-1',/接下此事/);
+    await check('06-pending-1',/去办/);
     assert.doesNotMatch(await $('.guide-copy').innerText(),/移入正在办/);
-    await tap('#sheetBody button:text-is("接下此事")');
-    await check('06-pending-2',/前往办理/);
+    assert.equal(await $('#sheetBody button:text-is("去办")').count(),1);
+    assert.equal(await page.evaluate(()=>!!state.pending.find(p=>p.id==='guide-copy-fixture').work),false);
     await close();
     await tap('#sheetBody .backbtn');
     assert.equal(await ledger().count(),1);
-    assert.match(await ledger().innerText(),/核对茶具数量[^]*办理中/);
+    assert.match(await ledger().innerText(),/核对茶具数量[^]*待办理/);
     assert.equal(await energy(),pendingEnergy);
     await page.evaluate(()=>{state.pending=state.pending.filter(p=>p.id!=='guide-copy-fixture');UI.renderSheet('宫务')});
     await tap('.sheet-snav button:text-is("宫权")');

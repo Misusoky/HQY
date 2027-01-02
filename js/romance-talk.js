@@ -450,7 +450,7 @@ const RomanceTalk=(()=>{
       const approach=!short&&!t.via&&t.status==='pending'&&K.active(state,t);
       const act=pending||approach?'<button type="button" class="itemrow" data-romance-question onclick="RomanceTalk.respond('+i+')" '+
         (!idle()||cityTripActive(state)||courtDetained(state)||disguiseActive(state)?'disabled':'')+'><span>'+
-        esc(pending?who+'有话问你':'你可以先找'+who+'谈谈')+'</span><span class="go">说明原委 ›</span></button>':'';
+        esc(pending?who+'有话问你':'你可以先找'+who+'谈谈')+'</span><span class="go">'+(short?'去办':'说明原委')+' ›</span></button>':'';
       if(short)return [act];
       const told=['question','warn','protect','sanction'].includes(t.status);
       const label=told?K.statuses[t.status]:t.answer?'你已说明':K.kinds[t.kind];
@@ -458,6 +458,7 @@ const RomanceTalk=(()=>{
       return ['<details class="case-record" data-romance-trace'+(pending?' open':'')+'><summary>'+esc(date(t.turn)+' · '+who+' · '+label)+'</summary>'+
         note(K.fact(state,t))+(t.asked?note(who+'问你「'+t.asked+'」'):'')+(t.answer?note('你说「'+t.answer+'」'):'')+(told||t.answer?note(who+'说「'+t.say+'」'):'')+penalty+act+'</details>'];
     }).reverse().join('');
+    if(short)return rows;
     return rows?'<div class="sec" data-romance-ledger><div class="sec-cap">私下往来</div>'+rows+'</div>':'';
   }
   function restNotice(){

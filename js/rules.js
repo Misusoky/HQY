@@ -736,13 +736,21 @@ function pendingWorkStep(item,s=state){
   const need=otherHandles||automatic?null:pendingDeliveryOf(item);
   const listening=due!=null&&!automatic&&!need;
   const activeCheck=otherHandles&&!listening&&!automatic;
-  const cost=work&&!waiting&&!listening&&!otherHandles&&!automatic&&!item.proxyGift&&!item.factionTalk?focusEnergyCost('宫务'):0;
+  const cost=!waiting&&!listening&&!otherHandles&&!automatic&&!item.proxyGift&&!item.factionTalk?focusEnergyCost('宫务'):0;
   const appointment=need&&waiting?(turnDateLabel(due,s)||'到期')+'交物':'';
-  const status=!work?'待接手':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
+  const status=!work?'待办理':waiting?appointment||pendingWaitLabel(due,s):listening?'可听回话':
     (item?.dialogueTask||item?.dialogueGift)?(otherHandles?'等对方':'我来办'):need?'待交物':due==null?'办理中':'回话已到';
-  const label=!work?'接下此事':waiting&&need?'等待交物日':waiting||automatic?'等回音':listening?'听回话':
-    activeCheck?'主动问问':need?'选物提交':'前往办理';
+  const label=waiting||automatic?'':'去办';
   return {waiting,automatic,otherHandles,need,listening,activeCheck,cost,status,label};
+}
+// 账仍保留原来的期限和结算状态；只有需要玩家动手的单据才进入行事。
+function pendingNeedsAction(item,s=state){
+  if(!item||item.spyLeverage||isHeirRiteRow(item)||feastDutyPending(item))return false;
+  if(hospitalCareRow(item))return s.hospital?.examined!==s.turn;
+  if(item.unverifiedOrder)return !item.unverifiedOrder.proxyGift;
+  if(item.dialogueGift?.direction==='receive')return item.dialogueGift.stage==='arrived';
+  const step=pendingWorkStep(item,s);
+  return !step.waiting&&!step.automatic;
 }
 function pendingLedgerRow(item,s=state,stale=false){
   const due=item.work?.due,care=!item.work&&hospitalCareRow(item);
@@ -751,7 +759,7 @@ function pendingLedgerRow(item,s=state,stale=false){
   let status;
   if(item.unverifiedOrder)status='原单待核';
   else if(care)status='太医请脉';
-  else if(!item.work)status=stale?'久未办':'待接手';
+  else if(!item.work)status=stale?'久未办':'待办理';
   else if(item.dialogueGift?.direction==='receive'){
     if(item.dialogueGift.stage==='arrived')status='待收礼';
     else status=date&&due>s.turn?pendingWaitLabel(due,s):'等对方';
@@ -14394,15 +14402,15 @@ function palaceExtraNotices(s,{baseline=false}={}){
   const turn=Number(s?.turn)||0,now=xunSerial(s?.time);
   const out=[];
   for(const p of s?.pending||[]){
-    if(feastDutyPending(p))continue; // 接差时当页已确认，避免关面板后再弹一次
+    if(!pendingNeedsAction(p,s))continue;
     const title=pendText(p);if(!title)continue;
     const key=(p.id||title)+':'+(p.createdTurn??'legacy');
-    out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
     const due=p.work?.due;
+    if(!Number.isInteger(due))out.push({kind:'todo',id:'todo:'+key,title,goal:'已记入「宫务 · 行事」的待办。'});
     if(Number.isInteger(due)&&due<=turn&&(!baseline||due<turn)){
       const step=pendingWorkStep(p,s);
       if(isHeirRiteRow(p)||step.automatic&&p.dialogueGift?.stage!=='arrived')continue;
-      const goal=step.need?'已到交物的日子，到「宫务 · 行事」选物提交。':
+      const goal=step.need?'已到交物的日子，到「宫务 · 行事」点去办，选物提交。':
         p.dialogueGift?.stage==='arrived'?'来礼已到，请到「宫务 · 行事」决定收下或谢绝。':
         p.factionTalk?'请到「宫务 · 行事」续谈此事。':'可以到「宫务 · 行事」听回话了。';
       out.push({kind:'reply',id:'todo-reply:'+key+':'+due,title,goal});

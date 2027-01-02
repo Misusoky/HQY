@@ -1146,7 +1146,7 @@ const UI={
     const tail=p.dueText||(p.latest!=null?'有期限':'缓图');
     const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
     const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
-    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">详情›</span></button>`;
+    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">去办 ›</span></button>`;
   },
   sheetCourtCrisis(){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -1309,57 +1309,41 @@ const UI={
     const over=new Set((adj.overdue||[]).map(idOf)),soon=new Set((adj.due||[]).map(idOf)),stale=new Set((adj.stale||[]).map(idOf));
     const rank=p=>over.has(String(p.id))?0:soon.has(String(p.id))?1:stale.has(String(p.id))?2:3;
     const {now,plots,house,letters,mail,audit,shortage,openHospitalCase,review}=this.palaceWork();
-    const active=plots.sort((a,b)=>rank(a)-rank(b));
+    const active=plots.filter(p=>p.schemeId||activeScenePlot(state,p.id)===p&&(!p.rivalry||rivalryMeeting(state,p,'a'))).sort((a,b)=>rank(a)-rank(b));
     const groups={urgent:[],doing:[],long:[],rumor:[]};
     for(const p of active)groups[plotBucketOf(p,now)].push(p);
     const rowsOf=k=>groups[k].map(p=>this.plotRow(p,adj)).join('');
     const pStale=new Set(adj.pendStale||[]);
-    const pending=state.pending||[];
-    const activePending=pending.filter(x=>x.work);
+    const pending=(state.pending||[]).filter(x=>pendingNeedsAction(x,state));
     const pendingRow=item=>{
       const {title,status,care}=pendingLedgerRow(item,state,pStale.has(item));
       const go=care?"UI.goSheet('太医院')":`UI.goSheet('待办详情','${pendingKey(item)}')`;
-      return `<button class="itemrow" onclick="${go}"><span>${esc(title)}</span><span class="cnt">${esc(status)}</span><span class="go">详情 ›</span></button>`;
+      return `<button class="itemrow" onclick="${go}"><span>${esc(title)}</span><span class="cnt">${esc(status)}</span><span class="go">${item.unverifiedOrder?'移出待办':'去办'} ›</span></button>`;
     };
-    const pend=pending.filter(x=>!x.work).map(pendingRow).join('');
-    const incomingGifts=activePending.filter(x=>x.dialogueGift?.direction==='receive');
-    const giftReplies=incomingGifts.map(pendingRow).join('');
-    const doingPend=activePending.filter(x=>!incomingGifts.includes(x)).map(pendingRow).join('');
-    const auditRow=audit?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
-      <span class="cnt">${now>=audit.due?'可听回话':esc(shortSerial(audit.due))+'回话'}</span><span class="go">详情 ›</span></button>`:'';
+    const pend=pending.map(pendingRow).join('');
+    const auditRow=audit&&now>=audit.due?`<button class="itemrow" onclick="Game.goOfficeAudit()"><span>内务府核查</span>
+      <span class="cnt">可听回话</span><span class="go">去办 ›</span></button>`:'';
     const shortRow=shortage?`<button class="itemrow" onclick="Game.goAllowanceRegister()"><span>份例少发</span>
-      <span class="cnt">${esc(shortage.name)} × 1 待核对</span><span class="go">详情 ›</span></button>`:'';
+      <span class="cnt">${esc(shortage.name)} × 1 待核对</span><span class="go">去办 ›</span></button>`:'';
     const letter=house?familyLetter(house):null;
-    const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">详情 ›</span></button>`;
-    const familyRows=letters
-      .map(({key,record,story})=>familyRow('家书 · '+story.title,record.reply?familyReplyLabel(record.reply.due):record===letter?.record?'待回复':'待前信办结',`Game.openFamily('${key}')`)).join('')
-      +mail.map(m=>{
+    const familyRow=(title,tag,onclick='Game.openFamily()')=>`<button class="itemrow" onclick="${onclick}"><span>${esc(title)}</span><span class="cnt">${esc(tag)}</span><span class="go">去办 ›</span></button>`;
+    const familyRows=letters.filter(({record})=>record===letter?.record&&!record.reply)
+      .map(({key,record,story})=>familyRow('家书 · '+story.title,'待回复',`Game.openFamily('${key}')`)).join('')
+      +mail.filter(m=>m.arrived&&(!m.read||['open','later'].includes(m.ask?.status))).map(m=>{
         if(m.outside&&typeof OutsideTalk!=='undefined')return OutsideTalk.ledger(m,familyRow);
         const person=house.people[m.contact];
         const i=house.mail.indexOf(m);
-        return m.arrived?familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`):
-          familyRow('致'+person.name,familyReplyLabel(m.due),`UI.goSheet('亲眷详情',${m.contact})`);
-      }).join('')
-      +(house?.customFamilyV===1?house.people.map((p,i)=>p.contactInquiry?
-        familyRow('打听'+(p.name||p.role)+'的信路',(turnDateLabel(p.contactInquiry.due)||'下一旬')+'回话',`UI.goSheet('亲眷详情',${i})`):'').join(''):'')
-      +(house?.request?familyRow('家族求援',turnDateLabel(house.request.due)?turnDateLabel(house.request.due)+'送达':'等送达'):'');
-    const waiting=t=>(state.turn||0)>=t?'已到期':turnDateLabel(t)||'等回音';
-    const hospitalRows=(openHospitalCase?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(openHospitalCase)}</span><span class="go">详情 ›</span></button>`:'')
-      +(review&&!review.done?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">${waiting(review.due)}</span><span class="go">详情 ›</span></button>`:'');
+        return familyRow(person.name+'来信','待拆阅',`Game.readFamilyMail(${i})`);
+      }).join('');
+    const hospitalRows=(openHospitalCase?`<button class="itemrow" onclick="UI.goSheet(HOSPITAL_CASE.title)"><span>${HOSPITAL_CASE.title}</span><span class="cnt">${this.hospitalCaseStatus(openHospitalCase)}</span><span class="go">去办 ›</span></button>`:'')
+      +(review&&!review.done&&state.turn>=review.due?`<button class="itemrow" onclick="UI.goSheet('太医院')"><span>${esc(review.title)}</span><span class="cnt">已到期</span><span class="go">去办 ›</span></button>`:'');
     const approach=currentFactionApproach();
-    const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">详情 ›</span></button>`:'';
+    const appeal=approach?`<button class="itemrow" onclick="UI.goSheet('待办详情','faction-approach')"><span>${esc(dispName(approach.npc))}私下递话</span><span class="cnt">愿来投靠</span><span class="go">去办 ›</span></button>`:'';
     const severe=courtCrisisActive();
-    const penalty=courtCrisisEffect();
-    const crisisRow=(severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 ›</span></button>`:'')+
-      (penalty?`<div class="sheet-note">${penalty.kind==='charge'?'禁足停召中':'暗伤休养中'} · ${esc(turnDateLabel(penalty.until)||'期满后')}恢复常例。</div>`:'');
+    const crisisRow=severe?`<button class="itemrow" onclick="Game.openCourtCrisis()"><span>重案 · ${esc(COURT_CRISIS_TYPES[severe.kind].title)}</span><span class="cnt">${esc(turnDateLabel(severe.deadline-1)||'本旬')}前处置 · 去办 ›</span></button>`:'';
     const socialRows=typeof SocialVisits!=='undefined'?SocialVisits.ledger(state):'';
-    const residenceRows=(state.world?.residenceOrders||[]).filter(o=>o.target==='player')
-      .map(o=>`<div class="itemrow"><span>迁居${esc(o.palace)}</span><span class="cnt">${esc(turnDateLabel(o.due)||'按期办理')}</span></div>`).join('');
-    const doing=crisisRow+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger(true):'')+rowsOf('urgent')+doingPend+residenceRows+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing');
-    const group=(title,body)=>`<section class="focus-group"><h3 class="focus-group-title">${title}</h3>${body}</section>`;
-    return group('待办',doing+socialRows+appeal+pend+rowsOf('rumor')||'<div class="sheet-note">暂无待办。</div>')
-      +(giftReplies?group('听回话',giftReplies):'')
-      +(groups.long.length?group('长远目标',rowsOf('long')):'');
+    const body=crisisRow+(typeof RomanceTalk!=='undefined'?RomanceTalk.ledger(true):'')+rowsOf('urgent')+pend+familyRows+hospitalRows+auditRow+shortRow+rowsOf('doing')+socialRows+appeal+rowsOf('rumor')+rowsOf('long');
+    return '<section class="focus-group"><h3 class="focus-group-title">待办</h3>'+(body||'<div class="sheet-note">暂无待办。</div>')+'</section>';
   },
   questCaseArchiveHtml(){
     const closedCases=(state.schemes||[]).filter(sc=>sc?.supply&&sc.done&&sc.clueShown&&state.plots?.some(p=>p.id===sc.id)).slice(-6).reverse();
@@ -1550,7 +1534,7 @@ const UI={
     }
     if(!item)return back+'<div class="sheet-note">此事已结清。</div>';
     if(item.unverifiedOrder){
-      const drop=item.unverifiedOrder.proxyGift?'':`<button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button>`;
+      const drop=item.unverifiedOrder.proxyGift?'':`<button class="btn btn-line" onclick="Game.dropPending('${key}')">移出待办</button>`;
       return back+`<div class="sec"><div class="nd-nm">${esc(pendText(item))}</div>
         <div class="sheet-note">原单信息无法核实，请对照较早的存档检查物品、件数和去向。未动用银物或精力。</div></div>${drop}`;
     }
@@ -1576,19 +1560,19 @@ const UI={
     }
     const {waiting,automatic,need,cost,status,label}=pendingWorkStep(item);
     const disabled=phase!=='FOCUS_SELECT'||waiting||automatic||need?.invalid;
-    const short=work&&!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
+    const short=!waiting&&cost>Number(state.energy||0)?cost-Number(state.energy||0):0;
     const giftQuote=item.dialogueGift?.direction==='receive'&&item.dialogueGift.quote&&!(work?.note||'').includes(item.dialogueGift.quote)
       ?`<div class="sheet-note">原话：「${esc(item.dialogueGift.quote)}」</div>`:'';
     return back+`<div class="sec"><div class="nd-nm">${esc(sceneNameNow(pendText(item),state))}</div><div class="nd-rk">${esc(status)}</div>${role?'<div class="sheet-note" data-dialogue-account="'+(proxy?'在途':'拟稿')+'">'+esc(role)+'</div>':''}</div>
       ${item.legacyCourtNote?`<div class="sec"><div class="sec-cap">旧档备注 · 待核</div><div class="sheet-note">${esc(item.legacyCourtNote)}</div></div>`:''}
-      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'已接下此事，尚未着手。')}</div>${giftQuote}
+      ${work?`<div class="sec"><div class="sec-cap">当前进展</div><div class="sheet-note">${esc(work.note||'尚未着手。')}</div>${giftQuote}
       <div class="sec-cap">下一步</div><div class="sheet-note">${esc(work.next||'前去交代此事。')}</div></div>`:(item.note||item.next)?`<div class="sec">
       ${item.note?`<div class="sec-cap">当前进展</div><div class="sheet-note">${esc(item.note)}</div>`:''}
       ${item.next?`<div class="sec-cap">下一步</div><div class="sheet-note">${esc(item.next)}</div>`:''}</div>`:''}
-      <div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">${label}</button></div>
-      ${work&&!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
+      ${label?`<div class="setbtns"><button class="btn btn-primary" ${disabled?'disabled':''} onclick="Game.pendingAction('${key}')">去办</button></div>`:''}
+      ${!waiting&&cost?`<div class="sheet-note">办成才扣 ${cost} 点精力。${short?'当前还差 '+short+' 点。':''}</div>`:''}
       ${need?`<div class="sheet-note"${qty>1?' data-dialogue-quantity':''}>${need.invalid?'原单物品信息不全，暂不能提交。':`须从行囊提交 ${esc(pendingDeliveryLabel(need))} ×${qty}。`}</div>`:''}
-       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，不用再递。确认收下才记送达，原款或原物实际退到手上才能收回。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">不必再办，移出待办</button></div>`}`;
+       ${automatic?'<div class="sheet-note">届时在「本旬新鲜事」回报，不用再跑一趟。</div>':item.proxyGift?'<div class="sheet-note">已交经手人，不用再递。确认收下才记送达，原款或原物实际退到手上才能收回。</div>':`<div class="setbtns"><button class="btn btn-line" onclick="Game.dropPending('${key}')">移出待办</button></div>`}`;
   },
   sheetPendingDelivery(key){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';

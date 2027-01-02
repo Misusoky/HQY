@@ -1461,13 +1461,13 @@ function finalPendingReply(act,item,payload,played=null){
     verifiedErrandOutcome(act,item,payload,played);
   const story=typeof payload.narrative==='string'?payload.narrative.trim():'';
   if(!out||out.unresolved||!story||!out.note||payload._exitBlocked||sceneUnverified(payload))
-    return {unresolved:true,note:'这次听回话未能核对原单、当事人或结果，待办保留。可再点「听回话」重试。'};
+    return {unresolved:true,note:'这次听回话未能核对原单、当事人或结果，待办保留。可再点「去办」重试。'};
   if(out.status==='done')return {...out,note:npcLifeText(out.note,120)};
   const incomplete=!!story&&['waiting','progress'].includes(out.status);
   if(incomplete&&(item.work?.replyMisses||0)>=1&&!dialogueTaskManaged(item)){
     return {status:'done',success:false,note:'两次到期问询仍未得到确切答复，本次委办未成。',noReply:true};
   }
-  return {unresolved:true,missed:incomplete,note:'这次未收到明确的回话，待办保留。可再点「听回话」重试。'};
+  return {unresolved:true,missed:incomplete,note:'这次未收到明确的回话，待办保留。可再点「去办」重试。'};
 }
 function finalPendingReplyMessages(msg,extra='',order=null){
   const who=order?.npc,target=order?.target;
@@ -1475,7 +1475,7 @@ function finalPendingReplyMessages(msg,extra='',order=null){
   const roles=address?'\n身份键只用来对账。按当前身份行文，提及的人不在场，不替其表态。'+JSON.stringify({
     回话人:{现称:npcLifeName(who,state),自称:address.对方自称,称你:address.callMe},
     提及:target&&target!==who&&target!=='player'?{现称:npcLifeName(target,state),退场:npcStoryExit(state,target)||undefined}:undefined}):'';
-  return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家点了「听回话」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
+  return [{role:'system',content:`你写古风宫廷游戏的一则到期回话。玩家从待办点了「去办」，只回答这一件事，不推进时间、开启场景、代玩家赴宴或新接差事。
 以本单的事项名与承办人为唯一回话主题。若先前引文同时列出其他差事，其他差事只是历史语境，不能由此推断其已执行或犹在办理；尤其不要写先前已取消、未获准或无关事项的行踪。把承办人已经确认的具体结论说清楚，句子随事实组织：办妥了什么；若这次确实没办成，写清是何人拒绝或哪项条件卡住；审查或查证必须交代实际查到的具体事实与结论，不能只复述先前的拖延。不要让玩家下旬再等，不用寒暄，不回顾无关剧情。如等的是宴席报备，只回报名是否入册及必要安排；宴席还没开始，不能写玩家已经出席或献艺。
 只输出 JSON：{"narrative":"实际回话","pendingOutcome":{"status":"done","success":true,"completionEvidence":"逐字照抄正文中确认结果的完整原话"}}。有原单时同时照抄其所有身份和数量字段。没办成用布尔值 false，不必另写 note、next 或 wait。不能编造已收的物件、出席、奖励或数值变化。仅当原委办对应实际迁居时，按照附加迁居契约给出 residenceMove。`},
     {role:'user',content:msg+(extra||'')+roles+dialogueWorkGuide(order)}];
@@ -7262,7 +7262,7 @@ const Game={
       sceneCtx.standalone=true;
       sceneCtx.brief={kind:'intrigue',question:'主控的固定目标：'+local.intrigue.goal,opponent:local.intrigue.npc,stake:'把柄只是筹码，要看实际发生的反应，不能替主控亮底牌。'};
     }
-    sceneCtx.pendingWork=p._pendingWork||null; // 待办「前往办理」：收场按 pendingOutcome 落账
+    sceneCtx.pendingWork=p._pendingWork||null; // 待办「去办」：收场按 pendingOutcome 落账
     if(sceneCtx.pendingWork){
       const w=sceneCtx.pendingWork;
       sceneCtx.standalone=true;sceneCtx.logged=true;
@@ -9834,8 +9834,6 @@ const Game={
       item.work={note:item.note||'',next:item.next||'',due:null,delivery:item.delivery};
       delete item.note;delete item.next;delete item.delivery;
       syncActionState();
-      UI.renderSheet('待办详情',key);
-      return;
     }
     const {note,next,due}=item.work;
     if(due!=null&&due>(state.turn||0))return;
@@ -9913,7 +9911,7 @@ const Game={
       delivery={need,it:picked.it,count:pendingDeliveryQuantity(item)};
     }else if(itemIndex!=null)return;
     if(!Number.isFinite(+state.energy)||+state.energy<cost){toast(`精力不足，还差 ${cost-(state.energy??0)} 点；办成时需要 ${cost} 点`);return}
-    const msg=`第${xunNo()}旬第一轮：玩家点下「${listening?'听回话':'前往办理'}」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
+    const msg=`第${xunNo()}旬第一轮：玩家点下「去办」要办待办「${text}」（开始不扣精力，确认办成这一步后前端才扣 ${cost} 点；模型不得回写精力）。当前进展：${note||'刚立为在办'}。下一步：${next||'把这件事办出结果'}。
 这是玩家自己安排的一件实事（不占本旬剧情额度，剧情骰让位），按事理选一种方式结算：
 【差人去办】打听、传话、递物、查账、跑腿、托人问一声这类不必主控亲自周旋的事：hasEvent=false，完整结算——写清派了谁（优先自己宫里当差的宫人，指名道姓）、怎么办、办到什么程度、成没成，办不成写明卡在哪一步。顶层另写 "pendingOutcome":{"status":"done|waiting|progress","note":"当场说清的实际结果","next":"下一步","wait":1}：办妥或确定办不成用 done，要等回音用 waiting（wait 为 1—3 旬），还要再走一步用 progress。
 【当面详演】要当面见人、问话、请托、对质、赏罚或安抚：hasEvent=true，用剧情对话 scene 结构开场——scene.who 填这件事真正要对上的那个人（经手人、当差的人、管事、太医，或确实要当面见的那位），scene.where 写合情理的场合，narrative 交代主控去了哪里、怎么见到此人，scene.parts 写此人第一轮的动作与台词，顶层 options 为空数组，就此停下、不结算应对后果。

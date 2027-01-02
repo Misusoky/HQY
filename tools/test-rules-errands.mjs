@@ -273,13 +273,14 @@ test('约定将来交物与交清待回分开。经过存读档，账页、详�
     const next=()=>pendingWorkStep(current()),alert=()=>palaceExtraNotices(state).find(q=>q.kind==='reply');
     const print=()=>[next().waiting,next().cost,next().listening,next().label,next().status];
     const sheets=[];UI.goSheet=(...a)=>sheets.push(a);`);
-  assert.deepEqual(json('print().slice(0,4)'),[true,0,false,'等待交物日']);
-  assert.match(run('page()'),/交物.*disabled.*等待交物日/s);
+  assert.deepEqual(json('print().slice(0,4)'),[true,0,false,'']);
+  assert.doesNotMatch(run('page()'),/Game.pendingAction/);
+  assert.doesNotMatch(run('UI.questLedgerHtml()'),/向尚衣局交香囊/);
   await run('Game.pendingAction(key)');
   assert.deepEqual(json('[calls.length,sheets.length,!!alert()]'),[0,0,false]);
   run('state.turn++;reset()');
-  assert.deepEqual(json('print()'),[false,run('fee'),false,'选物提交','待交物']);
-  assert.match(run('page()'),/选物提交.*办成才扣/s);
+  assert.deepEqual(json('print()'),[false,run('fee'),false,'去办','待交物']);
+  assert.match(run('page()'),/去办.*办成才扣/s);
   assert.match(run('UI.questLedgerHtml()'),/向尚衣局交香囊.*待交物/s);
   assert.match(run('alert().goal'),/选物提交/);
   await run('Game.pendingAction(key)');
@@ -289,7 +290,7 @@ test('约定将来交物与交清待回分开。经过存读档，账页、详�
   assert.deepEqual(json('errors'),[]);
   assert.deepEqual(json('[state.inventory[0].count,state.energy,current().work.due,current().work.delivery]'),[1,70-run('fee'),12,false]);
   run('state.turn++;reset()');
-  assert.deepEqual(json('print()'),[false,0,true,'听回话','可听回话']);
+  assert.deepEqual(json('print()'),[false,0,true,'去办','可听回话']);
   assert.match(run('alert().goal'),/听回话/);
   assert.doesNotMatch(run('page()'),/须从行囊提交/);
   run("phase='FOCUS_SELECT';Game.backHome=()=>phase='FOCUS_SELECT';responses.push(()=>finish({accepted:false}))");

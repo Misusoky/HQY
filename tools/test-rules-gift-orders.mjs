@@ -35,7 +35,7 @@ test('旧送礼约定缺交物栏，仍按原名原数选物。到期也必须�
     const {run,json}=ready();
     run(`const row=load(gift({},${work}));const name=pendingDeliveryLabel(pendingDeliveryOf(row));`);
     assert.equal(run('name'),run('title'));
-    assert.equal(run("pendingWorkStep(row).label"),'选物提交');
+    assert.equal(run("pendingWorkStep(row).label"),'去办');
     assert.equal(run("pendingDeliveryQuantity(row)"),2);
     await run('Game.pendingAction(ref)');
     assert.deepEqual(json("attempts"),[['提交待办物品','dialogue-gift-old']]);

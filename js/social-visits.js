@@ -231,7 +231,7 @@ const SocialVisits=(()=>{
       (r.openingFailed===true?'<div class="sheet-note">上次未能进入会面，可重新赴约；若本旬仍未成行，不计失约。</div>':'')+
       `<div class="setbtns"><button class="btn btn-primary" onclick="SocialVisits.attend('${r.id}')">赴约</button></div>`;
   }
-  function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">详情 ›</span></button>`).join('')}
+  function ledger(s){return pending(s).filter(r=>!privateWho(r.who)||!Romance.sealedPost(s,r)).map(r=>`<button class="itemrow" data-social-id="${escAttr(r.id)}" onclick="UI.goSheet('待办详情',this.dataset.socialId)"><span>与${esc(name(r.who))}之约</span><span class="cnt">${r.status==='offered'?'待答复':'本旬赴约'}</span><span class="go">去办 ›</span></button>`).join('')}
   const tickets=new WeakMap();
   // 遇到请求故障并不等于爽约。只给这次已实际发出赴约请求的原帖留记，成功后仍按原约正常兑现。
   function markOpeningFailure(account){

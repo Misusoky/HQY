@@ -103,7 +103,7 @@ test('初次交办允许约回音；到期回话无结果时保留日期，可�
   assert.equal(run('state.pending.length'),1);
   assert.equal(run('item.work.due'),6);
   assert.equal(run('logs.length'),0);
-  assert.match(run('payload.pendingOutcome.note'),/听回话.*重试/);
+  assert.match(run('payload.pendingOutcome.note'),/去办.*重试/);
   assert.equal(run('state.energy'),100);
 });
 
@@ -135,7 +135,7 @@ test('主动问问不是到期听回话：保留原待办，实质进展只改�
   run(`assigned('宋嬷嬷');item.work.note='已托人去问。';item.work.next='等宋嬷嬷回话。';
     phase='FOCUS_SELECT';UI.closeSheet=()=>{};
     var req;Game.round1=(msg,focus,cost,opts)=>{req={msg,opts}};Game.pendingAction('existing');`);
-  assert.match(run("UI.sheetPendingDetail('existing')"),/主动问问/);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/去办/);
   assert.equal(run('req.opts._pendingWork.finalReply'),false);
   assert.equal(run('req.opts._pendingWork.activeCheck'),true);
   assert.match(run('req.msg'),/主动问进度.*不是最终回话/);
@@ -162,7 +162,7 @@ test('约期已到，即使由 NPC 负责也走听回话，不能误当主动问
   const {run}=fixture();
   run(`assigned('素心');item.work.due=5;phase='FOCUS_SELECT';
     UI.closeSheet=()=>{};var req;Game.round1=(msg,focus,cost,opts)=>{req={msg,opts}};Game.pendingAction('existing');`);
-  assert.match(run("UI.sheetPendingDetail('existing')"),/听回话/);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/去办/);
   assert.equal(run('req.opts._pendingWork.finalReply'),true);
   assert.equal(run('req.opts._pendingWork.activeCheck'),false);
 });
@@ -216,7 +216,7 @@ test('正式站旧档：端午宴献艺备办走单独回话，确认留名后�
     if(closes)assert.equal(run('shown[0][1]'),narrative);
     else{
       assert.equal(run('item.work.due'),5);
-      assert.match(run('shown[0][1]'),/听回话.*重试/);
+      assert.match(run('shown[0][1]'),/去办.*重试/);
     }
   }
 });
@@ -239,7 +239,7 @@ test('没有约定回话日期的旧档与新委办也有到期日，不会无�
     item.work.note='审讯录自会送来';item.work.next='等慎刑司呈报';
     state.pending=normalizePending(state.pending,state.turn);`);
   assert.equal(run('state.pending[0].work.due'),3);
-  assert.match(run("UI.sheetPendingDetail('existing')"),/听回话/);
+  assert.match(run("UI.sheetPendingDetail('existing')"),/去办/);
   run(`state.npcs.皇帝={name:'皇帝'};state.pending=[];
     var newPromise='朕命慎刑司查清，届时遣人送回话。';
     var newTask={op:'add',scope:'inquiry',effective:true,stage:'promised',line:'L1',actor:'npc',topic:'慎刑司查问案底',npc:'皇帝',next:'等慎刑司呈报',

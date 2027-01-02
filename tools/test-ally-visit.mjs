@@ -132,7 +132,7 @@ test('一诺一单：NPC答应送布先排回音，到期收下只入一件；�
   assert.equal(run('giftRows.length'),2);
   assert.equal(run('state.inventory.length'),1);
   assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[1]))"),/三月下旬有回音.*届时在「本旬新鲜事」/s);
-  assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[0]))"),/选物提交.*《春山图》/s);
+  assert.match(run("UI.sheetPendingDetail(pendingKey(giftRows[0]))"),/去办.*《春山图》/s);
   run('state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();');
   assert.equal(run('state.inventory.length'),1);
   assert.match(run('collect()'),/已收下/);
@@ -453,7 +453,7 @@ test('派系的拉拢和盟友更早成立，不改宫谱人物称呼，不跳�
   assert.equal(run("row.stepLine='敌对';row.lastMove=xunSerial(state.time);recalcFactionAttitude(row)"),'压制');
 });
 
-test('普通回礼按承诺登记在听回话，下一旬才收且只收一次',async()=>{
+test('普通回礼到期才进入待办，下一旬才收且只收一次',async()=>{
   const {run,turn}=fixture();
   run("sceneCtx.who='沈美人';sceneCtx.cast=['沈美人'];");
   for(const phrase of ['我下次送你一盒桂花糕。','我下回便送您一盒桂花糕。']){
@@ -462,8 +462,9 @@ test('普通回礼按承诺登记在听回话，下一旬才收且只收一次',
   assert.deepEqual(run("JSON.stringify(state.pending.map(r=>[r.dialogueGift?.direction,r.dialogueGift?.item,r.work?.due]))"),'[["receive","桂花糕",5]]');
   assert.match(run('messages.at(-1)'),/待办已记下.*桂花糕/);
   assert.equal(run("state.inventory.length"),0);
-  assert.match(run("UI.questLedgerHtml()"),/听回话<\/h3>.*等沈美人送来 · 桂花糕/s);
+  assert.doesNotMatch(run("UI.questLedgerHtml()"),/桂花糕/);
   run("state.pending=normalizePending(state.pending,state.turn);next();dialogueGiftArrivalTick();dialogueGiftArrivalTick()");
+  assert.match(run('UI.questLedgerHtml()'),/桂花糕.*待收礼/s);
   assert.equal(run('state.inventory.length'),0);
   assert.match(run('collect()'),/已收下/);
   assert.equal(run('state.pending.length'),0);

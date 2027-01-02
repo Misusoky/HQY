@@ -197,7 +197,7 @@ test('开局早早答应回话，聊了多轮再收场，只留一条主控亲�
     assert.equal(run('state.pending[0].t'),'答复沈美人入系邀请');
     assert.equal(run('state.pending[0].work.note'),quote);
     assert.equal(run('state.pending[0].work.due'),null);
-    assert.match(run('UI.sheetPendingDetail(pendingKey(state.pending[0]))'),/我来办.*前往办理/s);
+    assert.match(run('UI.sheetPendingDetail(pendingKey(state.pending[0]))'),/我来办.*去办/s);
     assert.equal(run('protagonistFactionOf(state)'),null);
     run('state.pending=normalizePending(state.pending,state.turn);state.turn++;');
     assert.equal(run('state.pending[0].dialogueTask.actor'),'player');

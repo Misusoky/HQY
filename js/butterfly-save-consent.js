@@ -36,12 +36,12 @@ const ButterflySaveConsent=(()=>{
         data[label]=inventory.filter(x=>x?.name&&num(x.count)>0).map(x=>({名称:text(x.name),件数:num(x.count),品质:text(x.quality,24)}));
       }else if(id==='tasks'){
         const stale=new Set(stalePending(s));
-        const active=list(s.pending).filter(x=>x&&!x.spyLeverage).map(x=>{
+        const active=list(s.pending).filter(x=>pendingNeedsAction(x,s)).map(x=>{
           const {title,status,date}=pendingLedgerRow(x,s,stale.has(x));
           return {事项:text(title,90),状态:status,日期:date};
         });
         // 不附暗流、派系私账或来信内容，即使面板已出现查证入口也只附常规事项。
-        const shown=activePlots(s).filter(x=>!x.factionId&&!x.schemeId)
+        const shown=activePlots(s).filter(x=>!x.factionId&&!x.schemeId&&activeScenePlot(s,x.id)===x&&(!x.rivalry||rivalryMeeting(s,x,'a')))
           .map(x=>({事项:text(sceneNameNow(x.title,s),90),状态:'进行中'}));
         const def=MAIN_LINES[s.mainLine?.id];
         data[label]={待办:active.concat(shown),命途:def?{入宫志向:def.name}:null};

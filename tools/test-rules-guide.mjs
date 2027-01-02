@@ -31,7 +31,7 @@ test('附档的关系按宫谱读取旧键和帝宠。仇恨沿用深浅，离�
   assert.notEqual(run('profile()[1].好感'),23);
 });
 
-test('只附待办公开标题和日期，来礼待收、席间、请脉、童礼和普通回话与面板一致',()=>{
+test('只附可办事项公开标题和日期，自动席间及童礼隐藏，来礼、请脉、回话与面板一致',()=>{
   const {run,json}=guide();
   run(`state.turn=5;state.mainLine={id:'an'};state.pending=[
     {t:'雪梨',dialogueGift:{direction:'receive',stage:'arrived',item:'雪梨'},work:{due:4,note:'私下附言'}},
@@ -43,14 +43,12 @@ test('只附待办公开标题和日期，来礼待收、席间、请脉、童�
     state.plots=[{id:'p-destiny',stage:'进行中',title:'私下旧稿'}, {id:'p-2',stage:'进行中',title:'私下暗流',schemeId:'b'},
       {id:'p-3',stage:'办结',title:'私下归档'},{id:'p-4',stage:'进行中',title:'查账',detail:'私下详情'}];`);
   const rows=json('tasks()');
-  assert.deepEqual(rows.slice(0,4).map(r=>[r.事项,r.状态]),[
-    ['雪梨','待收礼'],['围场清册','可听回话'],['水席','席上验收'],['孕中保养','太医请脉']]);
-  assert.match(rows[4].状态,/礼仪/);
-  assert.equal(rows[4].日期,run('turnDateLabel(6,state)'));
+  assert.deepEqual(rows.slice(0,3).map(r=>[r.事项,r.状态]),[
+    ['雪梨','待收礼'],['围场清册','可听回话'],['孕中保养','太医请脉']]);
   assert.deepEqual(rows.at(-1),{事项:'查账',状态:'进行中'});
   assert.doesNotMatch(JSON.stringify(rows),/私下|旧用语/);
   const html=run('UI.questLedgerHtml()');
-  for(const {事项,状态} of rows.slice(0,5)){
+  for(const {事项,状态} of rows.slice(0,3)){
     assert.ok(html.includes(事项),事项);assert.ok(html.includes(状态),状态);
   }
 });

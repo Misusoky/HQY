@@ -309,12 +309,12 @@ test('同一扇家书窗完成代办、回话和归档，未抵达的文字与�
   assert.equal(form.dataset.busy,undefined);
   assert.match(get('#sheetBody').innerHTML,/回信/);
   assert.doesNotMatch(get('#sheetBody').innerHTML,/市价有变|尚未归来/);
-  assert.match(run('UI.questLedgerHtml()'),/致母亲/);
+  assert.doesNotMatch(run('UI.questLedgerHtml()'),/致母亲/);
   run('step();Game.readFamilyMail(0)');
   assert.match(get('#sheetBody').innerHTML,/有个客商尚未归来/);
   assert.doesNotMatch(get('#sheetBody').innerHTML,/北岸|OutsideTalk.answer/);
   assert.equal(run('UI.palaceWork().mail.length'),1);
-  assert.match(run('UI.questLedgerHtml()'),/在办/);
+  assert.doesNotMatch(run('UI.questLedgerHtml()'),/在办/);
   run('reload();step();Game.readFamilyMail(0)');
   assert.match(get('#sheetBody').innerHTML,/北岸市价有变/);
   assert.equal(run('UI.palaceWork().mail.length'),0);
@@ -443,7 +443,7 @@ test('交谈沿用现有气泡，成功后只扣一次，不为宫中添人物�
   assert.match(run('UI.sheetFamily()'),/吴巧娘/);
   await run("replies.push({text:'多谢关照。',memory:'你从远处捎信报平安。'});Game.sendFamilyMail()");
   assert.equal(get('#sheetTitle').textContent,'宫外故交');
-  assert.match(run('UI.questLedgerHtml()'),/致吴巧娘/);
+  assert.doesNotMatch(run('UI.questLedgerHtml()'),/致吴巧娘/);
   assert.match(run('JSON.stringify(calls[3].input.memories)'),/针脚/);
   assert.equal(run('calls[3].opts.privateLife'),true);
   run('step();Game.readFamilyMail(0)');
@@ -639,8 +639,7 @@ test('托人打听会显示回话时间，禁足或换人后原信路无效，�
   run("Game.seekFamilyContact(1);Game.seekFamilyContact(1)");
   assert.match(get('#sheetBody').innerHTML,/正在打听/);
   const ledger=run('UI.questLedgerHtml()');
-  assert.match(ledger,/打听弟弟的信路.*回话/s);
-  assert.equal(ledger.split('打听弟弟的信路').length,2);
+  assert.doesNotMatch(ledger,/打听弟弟的信路/);
   run('restricted=true;reload();step()');
   assert.equal(run('p(1).contactFound'),undefined);
   assert.match(run('UI.sheetFamily()'),/未寻到门路/);
