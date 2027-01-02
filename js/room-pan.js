@@ -1,6 +1,6 @@
 /* 住处横景：在一张完整画布上移动，不分屏、不吸附。 */
 const RoomPan=(()=>{
-  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?`assets/rooms/panorama/${id}-meal-table.webp?v=517`:null;
+  const imageFor=id=>typeof id==='string'&&DECOR_ROOMS.some(r=>r.id===id)?((typeof RoomArt!=='undefined'&&RoomArt.panorama[id])||`assets/rooms/panorama/${id}-meal-table.webp?v=564`):null;
   // 六幅画使用同一构图。坐标是画面本身的比例，不随窗口滚动或改变屏幕方向。
   const layoutPoints={
     hsAllowance:[.060,.682],hsIntrigue:[.152,.804],hsCraft:[.330,.789],

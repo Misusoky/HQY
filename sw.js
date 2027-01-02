@@ -1,12 +1,13 @@
 /* 红墙引 · 离线缓存：HTML、脚本与样式走网络优先，字体与图片走缓存优先。
    改动预缓存清单或 assets 里的字体、图片时递增 VERSION。 */
-const VERSION = 'hqy-563';
+const VERSION = 'hqy-564';
 const ASSET_CACHE = VERSION + '·assets'; // HTML、字体、图片、音频共用版本。新缓存备齐后再清旧版。
 
 /* 页面首次加载完会发 precache：这些是每次启动都要用到的，先存下，之后离线也能开 */
 const ASSETS = [
   './index.html',
-  './js/update-notice.js?v=563',
+  './js/update-notice.js?v=564',
+  './js/room-art.js?v=564',
   './js/fit-portraits.js?v=386',
   './js/dressing.js?v=514',
   './js/fit-pose.js?v=262',
@@ -30,7 +31,7 @@ const ASSETS = [
   './assets/ui/menu-marks/knot.svg',
   './assets/ui/haitang-folded-sprig.webp?v=86',
   './js/content.js?v=559',
-  './js/rules.js?v=556',
+  './js/rules.js?v=564',
   './js/family-origins.js?v=487',
   './js/outside-palace.js?v=536',
   './js/wardrobe.js?v=533',
@@ -39,7 +40,7 @@ const ASSETS = [
   './js/trial.js?v=547',
   './js/model.js?v=543',
   './js/sfx.js?v=544',
-  './js/ui.js?v=563',
+  './js/ui.js?v=564',
   './js/outside-talk.js?v=523',
   './js/forbidden-romance.js?v=521',
   './js/romance-risk.js?v=514',
@@ -47,7 +48,7 @@ const ASSETS = [
   './js/romance-talk.js?v=560',
   './js/dev-numbers.js?v=519',
   './css/dev-numbers.css?v=172',
-  './js/room-pan.js?v=525',
+  './js/room-pan.js?v=564',
   ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-perch.webp?v=162'),
   './assets/fonts/room-dressing-brush.ttf?v=162',
   './js/pill-press.js?v=75',
@@ -94,7 +95,7 @@ const ASSETS = [
   './assets/ui/palace-news-paper.svg',
   './assets/audio/ui/click1.wav',
   './assets/rooms/suju.jpg',
-  ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=517'),
+  ...['suju'].map(id=>'./assets/rooms/panorama/'+id+'-meal-table.webp?v=564'),
   './assets/scenes/garden.jpg',
   './assets/scenes/hall.jpg',
   './assets/scenes/heqin-first-meeting.webp',

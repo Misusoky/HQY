@@ -639,7 +639,7 @@ const UI={
       `<div class="decorgrid">`+DECOR_ROOMS.map(r=>{
         const on=d.current===r.id,owned=decorAvailable(d,r.id);
         return `<button class="decorcard${on?' on':''}${owned?'':' lock'}" onclick="Game.pickDecor('${r.id}')">
-          <span class="dc-thumb" style="background-image:url('${r.thumb}?v=517')"></span>
+          <span class="dc-thumb" style="background-image:url('${(typeof RoomArt!=='undefined'&&RoomArt.thumb[r.id])||r.thumb+'?v=564'}')"></span>
           <span class="dc-name">${esc(r.name)}</span>
           <span class="dc-state">${on?'使用中':owned?'已解锁':r.cost+' 银两解锁'}</span>
           ${r.beta?'<span class="dc-beta">内测限定</span>':''}

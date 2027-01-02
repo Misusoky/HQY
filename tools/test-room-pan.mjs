@@ -110,7 +110,7 @@ test('六幅画保持16:9，纵横屏按高度等比展开，装潢缩略图显�
   assert.match(css,/flex-basis:max\(100%,calc\(var\(--home-picture-ratio,1\.777778\) \* 100dvh\)\)/);
   assert.match(css,/background:transparent left bottom\/auto 100% no-repeat/);
   assert.match(css,/\.dc-thumb\{[^}]*aspect-ratio:16\/9[^}]*\/contain/);
-  assert.match(sw,/meal-table\.webp\?v=517/);
+  assert.match(sw,/meal-table\.webp\?v=564/);
   const project=run('RoomPan.projectProp');
   for(const room of ['suju','qingling','zixiao','xuanlu','zhuwei','bisha']){
     for(const [view,h] of [[320,568],[390,844],[500,960],[420,390]]){

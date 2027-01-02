@@ -104,7 +104,7 @@ function applyDecor(){
   const d=ensureDecor(state);
   const room=DECOR_ROOMS.find(r=>r.id===d.current)||DECOR_ROOMS[0];
   const el=document.querySelector('.homebg');
-  if(el)el.style.backgroundImage=`url("${room.file}")`;
+  if(el)el.style.backgroundImage=`url("${(typeof RoomArt!=="undefined"&&RoomArt.vertical[room.id])||room.file}")`;
 }
 /* ============================================================ 剧情台账（Plot Ledger）
    代码管"什么时候必须发生什么"：结构化剧情账 + 旬首裁决 + 到期结账。
@@ -16825,7 +16825,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='1.1.2'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='1.1.3'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
   ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
