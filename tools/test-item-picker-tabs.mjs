@@ -25,11 +25,12 @@ function fixture(){
   return run;
 }
 
-test('对话选物保留全部行囊分类；切栏仍选择原始库存下标',()=>{
+test('对话选物空分类收起；切栏仍选择原始库存下标',()=>{
   const run=fixture();
   run("bagPane='work';$('#sheetTitle').textContent='物品';");
   let html=run("UI.sheetGift()");
-  for(const label of ['作品','剧情','道具','食品','绣物','香料','药材','花料','食材'])assert.ok(html.includes(label),label);
+  for(const label of ['作品','道具','食品','绣物'])assert.ok(html.includes(label),label);
+  for(const label of ['剧情','香料','药材','花料','食材'])assert.ok(!html.includes(label),label);
   assert.match(html,/Game\.giftItem\(1\)/);
   assert.doesNotMatch(html,/已陈设画|方胜铜铃/);
   run("UI.setItemPickerPane('prop')");
@@ -53,8 +54,7 @@ test('待办选物按类筛选，但材料、已陈设和不合要求的东西�
   assert.equal(run("rendered.at(-1).key"),'task-card');
   assert.equal(run('rendered.at(-1).scroll'),true);
   assert.match(run("UI.sheetPendingDelivery('task-card')"),/option value="3">枣泥糕/);
-  run("UI.setItemPickerPane('embroidery')");
   html=run("UI.sheetPendingDelivery('task-card')");
-  assert.doesNotMatch(html,/提交这一件|>绣线</);
-  assert.match(html,/这一类没有符合要求的物品/);
+  assert.doesNotMatch(html,/绣物/); // 没有可提交绣物时空分类收起，不给点进去的机会
+  assert.doesNotMatch(html,/>绣线</);
 });

@@ -1137,16 +1137,11 @@ const UI={
         ${rows}
         <div class="sheet-note">现有 ${silver} 两 · 束脩一次付清，换师另付。</div></div>`;
   },
-  plotRow(p,adj){ // 要紧事一行：只标玩家看得懂的类别与期限；内部 line 不外露
+  plotRow(p,adj){ // 要紧事一行：只留事名，真快到期才标旬数；整行可点
     if(!p||retiredDestinyId(p.id))return '';
-    const stale=!!(adj&&Array.isArray(adj.stale)&&adj.stale.some(s=>String(s.id)===String(p.id)));
-    const soon=!!(adj&&Array.isArray(adj.due)&&adj.due.some(s=>String(s.id)===String(p.id)));
-    const now=xunSerial(state.time);
-    const overdue=plotTimeLeft(state,p)<0;
-    const tail=p.dueText||(p.latest!=null?'有期限':'缓图');
-    const cnt=`${overdue?'已逾期·':(soon?'将到期·':(stale?'搁置发酵·':''))}${esc(tail)}`;
-    const label=PLOT_BUCKETS[plotBucketOf(p,now)]||'';
-    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}　<span class="tag">${esc(label)}</span></span><span class="cnt"${soon||overdue?' data-urgent':''}>${cnt}</span><span class="go">去办 ›</span></button>`;
+    const left=plotTimeLeft(state,p);
+    const cnt=left==null?'':left<0?`已逾期 ${-left} 旬`:left===0?'本旬截止':left<=2?`还剩 ${left} 旬`:'';
+    return `<button class="itemrow" data-id="${escAttr(p.id)}" onclick="UI.goSheet('剧情详情',this.dataset.id)"><span>${esc(sceneNameNow(p.title,state))}</span>${cnt?`<span class="cnt"${left<=1?' data-urgent':''}>${cnt}</span>`:''}<span class="go">去办 ›</span></button>`;
   },
   sheetCourtCrisis(){
     const back='<button class="backbtn" onclick="UI.sheetBack()">◀ 返回</button>';
@@ -2234,31 +2229,21 @@ const UI={
     $('#palaceNewsModal').classList.add('on');
     $('#palaceNewsClose').focus();
   },
-  showQuestNotice(q){ // 要紧事发布/了结：弹窗只讲办成条件与期限，详情指向「要紧事」
-    if(!q)return;
-    Game._questNotice=q;Game._questOpen=true;
-    if(q.kind==='todo'||q.kind==='reply'){
-      const title=q.kind==='reply'?'回音到了':'新增待办';
-      $('#questTitle').textContent=title;
-      $('#questBody').innerHTML=this.markHtml('<div class="sec"><div class="nd-nm">'+esc(q.title)
-        +'</div><div class="sheet-note">'+esc(q.goal||'到「宫务 · 行事」查看。')+'</div></div>');
-      $('#questBtn').textContent='记下了';
-      $('#questModal').classList.add('on');
-      return;
-    }
-    const isNew=q.kind==='new',main=q.line==='主线';
-    $('#questTitle').textContent=isNew?'要紧事':'要紧事已结';
-    const status=isNew?'':`<div class="rowline"><span class="rk">结果</span><span class="rv">${q.stage==='已作废'?'已作废':'已完成'}</span></div>`;
-    const row=(label,val)=>val?`<div class="rowline" style="align-items:flex-start"><span class="rk" style="width:76px">${label}</span><span class="rv" style="line-height:1.9">${esc(val)}</span></div>`:'';
-    const cond=isNew?(q.win||q.goal):''; // 老档没有 win 时退一步用目标说事
-    const goal=isNew&&q.win&&q.goal?row('要办成',q.goal):'';
-    const due=q.dueText?`<div class="itemrow"><span>期限</span><span class="cnt">${esc(q.dueText)}</span></div>`:'';
-    const tip=isNew?'到「宫务 · 行事」查看进展，点「去办」进入会面。':'确认后记入大事记。';
-    $('#questBody').innerHTML=this.markHtml(`<div class="sec"><div class="sec-cap">${isNew?'要紧事':(main?'长远目标了结':'了结')}</div>
-      <div class="nd-head"><div><div class="nd-nm">${esc(q.title)}</div></div></div>
-      ${status}${goal}${row('办成条件',cond)}${due}
-      <div class="sheet-note">${tip}</div></div>`);
-    $('#questBtn').textContent=isNew?'记下了':'知道了';
+  showQuestNotice(q){ // 要紧事：多条合并一窗，只留事名；详情在「宫务 · 行事」
+    const list=(Array.isArray(q)?q:[q]).filter(Boolean);
+    if(!list.length)return;
+    Game._questNotice=list[0];Game._questNoticeList=list;Game._questOpen=true;
+    const allDone=list.every(x=>x.kind==='done');
+    $('#questTitle').textContent=allDone?'要紧事已结':'要紧事';
+    const line=x=>{
+      const suffix=x.kind==='done'?(x.stage==='已作废'?' · 已作废':' · 已完成')
+        :x.kind==='reply'?' · 回音到了':x.kind==='todo'?' · 新增待办':'';
+      const due=x.kind==='new'&&x.dueText?' · '+esc(x.dueText):'';
+      return `<div class="itemrow"><span>${esc(x.title)}${suffix}</span><span class="cnt">${due}</span></div>`;
+    };
+    $('#questBody').innerHTML=this.markHtml(list.map(line).join(''));
+    const go=$('#questGoBtn');if(go)go.style.display=allDone?'none':'';
+    $('#questBtn').textContent='记下了';
     $('#questModal').classList.add('on');
   },
   actResult(title,flavor,deltas,receipt='',discussion=false){
@@ -2563,7 +2548,6 @@ const UI={
     const fall=state.npcLife?.downfall;
     const standing=fall?.log?.length||fall?.cold||mlFavor(state)<0?
       '<div class="itemrow court-standing"><span>宠爱</span><span class="cnt num">'+esc(mlFavor(state))+(fall?.cold?' · 冷宫':'')+'</span></div>':'';
-    const stance=presenceNote(p);
     const skills=Object.entries(sk).map(([name,v])=>{
       const kk=skillPoolKeyOf(name);
       return `<div class="sklink" role="button" tabindex="0" data-skill="${escAttr(kk)}" onclick="UI.goSheet('才艺详情',this.dataset.skill)">${this.meter(name,v,(Number(v)||0)>100?'m-gold':'m-indigo',SKILL_LEVEL(Number(v)||0))}<span class="sk-go">详情›</span></div>`;
@@ -2572,7 +2556,7 @@ const UI={
     const dg=disguiseActive(state);
     const disguiseRow=dg?`<div class="sheet-note">易容：${esc(dg.name)}${dg.rank?` · ${esc(dg.rank)}`:''}（本旬）${dg.desc?`<br>${esc(dg.desc)}`:''}</div>`:'';
     const panes=[
-      {k:'属性',html:`<div class="sec status-attributes"><div class="status-meters">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}</div>${standing}${stance?`<div class="sheet-note">言行：${esc(stance)}</div>`:''}${disguiseRow}
+      {k:'属性',html:`<div class="sec status-attributes"><div class="status-meters">${this.meter('精力',Math.round(state.energy??ENERGY_MAX),'m-cinnabar')}${tiMeter}${attrs||'<div class="sheet-note">—</div>'}</div>${standing}${disguiseRow}
         <div class="itemrow"><span>月俸</span><span class="cnt num">每月 ${esc(salary)} 两</span></div></div>`},
       {k:'才艺',html:`<div class="sec">${skills||'<div class="sheet-note">—</div>'}${talent}</div>`}
     ];
@@ -2905,7 +2889,7 @@ const UI={
   },
   itemCategoryNav(counts,selected,picker=false,guard=''){
     const action=picker?'setItemPickerPane':'setBagPane';
-    const tabs=ITEM_TABS.map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="${guard}UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
+    const tabs=ITEM_TABS.filter(([k])=>counts[k]>0||k===selected).map(([k,label])=>`<button type="button" class="${selected===k?'on':''}" aria-pressed="${selected===k}" onclick="${guard}UI.${action}('${k}')">${label}<span class="snav-n num">${counts[k]||0}</span></button>`).join('');
     return `<div class="sheet-snav bag-nav" data-slide-tabs aria-label="行囊分类">${tabs}</div>`;
   },
   itemRows(rows){
@@ -2948,6 +2932,7 @@ const UI={
       const tab=counts[bagPane]?bagPane:ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
       this._itemPicker={name,key,tab};
     }
+    if(!counts[this._itemPicker.tab])this._itemPicker.tab=ITEM_TABS.find(([k])=>counts[k])?.[0]||ITEM_TABS[0][0];
     const {tab}=this._itemPicker,shown=rows.filter(x=>x.k===tab);
     const id=this._pickerSerial=(this._pickerSerial||0)+1;
     const guard=`if(UI.pickerLive(${id}))`;
@@ -2996,7 +2981,7 @@ const UI={
       rows.push({it,i,k});
     });
     if(!ITEM_TABS.some(([k])=>k===bagPane))bagPane='work';
-    if(!bagPaneTouched&&!counts[bagPane]){ // 初次打开：落在第一类有东西的栏上
+    if(!counts[bagPane]){ // 空分类收起：落在第一类有东西的栏上
       const first=ITEM_TABS.find(([k])=>counts[k]);
       if(first)bagPane=first[0];
     }
@@ -3021,14 +3006,13 @@ const UI={
     };
     const matTab=MAT_TABS.has(bagPane);
     const list=this.itemRows(rows.filter(x=>x.k===bagPane).map(({it,i})=>{
-      const qtag=it.crafted?`<span class="itag on">${esc(it.quality||'手作')}</span>`:'';
       const use=inventoryUseKind(state,it);
       const dressTag=fittingItemAllowed(it,state)?'<span class="itag on">可梳妆</span>':'';
       const durableTag=it.durable?`<span class="itag${it.equipped!==false?' on':''}">${it.equipped!==false?'佩戴中':'已收存'}</span>`:'';
       const useTag=(matTab||bagPane==='prop')&&use&&use!=='equip'?'<span class="itag on">'+(use==='mind'?'人物谱使用':use==='auto'?'自动护身':'可使用')+'</span>':'';
       const count=(bagPane==='work'||it.durable)?'':(Number(it.count)>0?'×'+esc(it.count):'已典出');
       return `<button class="npcrow bag-item" onclick="${guard(i)}UI.goSheet('物品详情',${i})">
-        <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag||qtag}${durableTag}${useTag}</span></span>
+        <span class="nr-main"><span class="item-title-row"><span class="nr-name">${esc(it.name)}</span>${dressTag}${durableTag}${useTag}</span></span>
         <span class="nr-rel num">${count}</span></button>`;
     }));
     return h+`<div class="sheet-split">${this.itemCategoryNav(counts,bagPane)}<div class="sheet-spane">
@@ -3443,9 +3427,11 @@ const UI={
       ${it.mat?'<div class="sheet-note" style="margin-top:10px">购入后归入「行囊 · 原料」。</div>':''}`;
   },
   relInfo(who){return registryRelation(state,who)},
-  relBadge(who,info=this.relInfo(who)){
-    const {tag,cls,num}=info;
-    return `<span class="relpill ${cls}">${esc(tag)}</span><span class="rel-v num">${num==null?'':num}</span>`;
+  relBadge(who,info=this.relInfo(who),plain=false){
+    const {num,label}=info;
+    if(num==null)return '';
+    const word=label==='宠爱'||label==='仇恨'?label:'好感';
+    return `<span class="rel-v num">${plain?'':word+' '}${num}</span>`;
   },
   sheetRegistry(letterKey){
     const panes=['后宫','关系网','宫人','派系','家族'];
@@ -3776,7 +3762,7 @@ const UI={
       n?.realName||n?.name||id,showBond?bond:null);
     const overview=`${exit?`<div class="rowline"><span class="rk">近况</span><span class="rv">${esc(exit)}</span></div>`: ''}
         <div class="npc-metrics${showBond?' with-bond':''}">
-        <div class="rowline"><span class="rk">${showBond?bond.label:'关系'}</span><span class="rv npc-detail-bond">${this.relBadge(id,bond)}</span></div>
+        <div class="rowline"><span class="rk">${showBond?bond.label:'关系'}</span><span class="rv npc-detail-bond">${this.relBadge(id,bond,true)}</span></div>
         ${n?`<div class="npc-detail-stats"><div class="rowline"><span class="rk">忌惮</span><span class="rv num">${npcFearOf(n,id)}</span></div>
         ${isConsortNpc(id,n)?`<div class="rowline"><span class="rk">宠爱</span><span class="rv num">${clamp01_100(Number(n.favor)||0)}</span></div>`:''}</div>`:''}
         </div>
@@ -3843,8 +3829,8 @@ const UI={
   },
   sheetSettings(){
     return this.splitPanes('settings',[
-      ...(typeof Trial!=='undefined'&&Trial.scope?[{k:'笔墨',html:Trial.pane(this.inkApiRoutingPane())}]:[]),
       {k:'存档',html:this.paneSaves()},
+      ...(typeof XhsRuntime==='undefined'&&typeof Trial!=='undefined'&&Trial.scope?[{k:'笔墨',html:Trial.pane(this.inkApiRoutingPane())}]:[]),
       {k:'通用',html:this.paneGeneral()},
       {k:'API设置',html:this.paneApi()},
       {k:'返回主界面',html:`<div class="sec"><div class="sec-cap">返回主界面</div>

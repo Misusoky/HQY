@@ -81,7 +81,7 @@ function palaceFixture() {
     localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},
     document:{addEventListener(){},querySelectorAll:()=>overlays,documentElement:{dataset:{}}},
     console, queueMicrotask(){}, shown:[],
-    UI:{showQuestNotice(q){loaded.shown.push(q)}}
+    UI:{showQuestNotice(q){loaded.shown.push(...(Array.isArray(q)?q:[q]))}}
   });
   for(const p of ['js/rules.js','js/storage.js'])vm.runInContext(readFileSync(p,'utf8'),loaded);
   const run=s=>vm.runInContext(s,loaded);
@@ -89,7 +89,7 @@ function palaceFixture() {
   return {run,overlays,shown:loaded.shown};
 }
 
-test('宫务无红点；旧任务不补弹，新任务各弹一次且不压在其他弹窗上',()=>{
+test('宫务无红点；旧任务不补弹，新任务合并一窗各弹一次且不压在其他弹窗上',()=>{
   const {run,overlays,shown}=palaceFixture();
   assert.doesNotMatch(readFileSync('index.html','utf8'),/class="tab-dot"/);
   const ledger=readFileSync('js/ui.js','utf8').split('  questLedgerHtml()')[1].split('  questCaseArchiveHtml()')[0];
@@ -99,10 +99,10 @@ test('宫务无红点；旧任务不补弹，新任务各弹一次且不压在�
   assert.equal(shown.length,0);
   overlays[0].open=false;
   run('flushQuestQueue()');
-  assert.equal(shown[0].title,'新支线');
-  run("markQuestNotice({kind:'new',id:'new'});checkPlotNotices()");
+  assert.deepEqual(shown.map(q=>q.title),['新支线','新待办']); // 多条合并一窗
+  run("markQuestNotice({kind:'new',id:'new'});markQuestNotice({kind:'todo',id:'todo:新待办:12'});checkPlotNotices()");
   assert.deepEqual(shown.map(q=>q.title),['新支线','新待办']);
-  run("markQuestNotice({kind:'todo',id:'todo:新待办:12'});state.plotMeta.seenMain=['old'];state.plotMeta.palaceNoticeSeen=['todo:旧事:legacy'];checkPlotNotices()");
+  run("void 0;state.plotMeta.seenMain=['old'];state.plotMeta.palaceNoticeSeen=['todo:旧事:legacy'];checkPlotNotices()");
   assert.equal(shown.length,2); // 模拟读回未记录已读的进度快照，浏览器已读记录仍生效。
 });
 

@@ -3420,16 +3420,14 @@ const Game={
     UI.updateStatusbar();
     if(Game._pendingXunPop){Game._pendingXunPop=false;this._xunStartPop();}
   },
-  closeQuestNotice(){
+  closeQuestNotice(goWork=false){
     if(!palaceNoticesActive()||!Game._questOpen||!Game._questNotice)return;
-    const shown=Game._questNotice,q=currentQuestNotice(shown);
-    Game._questNotice=null;Game._questOpen=false;
+    const shownList=Array.isArray(Game._questNoticeList)&&Game._questNoticeList.length?Game._questNoticeList:[Game._questNotice];
+    Game._questNotice=null;Game._questNoticeList=null;Game._questOpen=false;
     $('#questModal').classList.remove('on');
-    if(q&&!palaceNoticeReceipts(state).includes(palaceQuestReceipt(q))){
-      if(['title','note','goal','win','dueText'].some(k=>q[k]!==shown[k])){
-        UI.showQuestNotice(q);
-        return;
-      }
+    for(const shown of shownList){
+      const q=currentQuestNotice(shown);
+      if(!q||palaceNoticeReceipts(state).includes(palaceQuestReceipt(q)))continue;
       markQuestNotice(q);
       const kind=q.line==='主线'?'长远目标':'要紧事';
       if(q.kind==='new'||q.kind==='done')chronicleAdd(q.kind==='new'
@@ -3437,10 +3435,12 @@ const Game={
         :`${kind}${q.stage==='已作废'?'作废':'完成'}：「${q.title}」——${q.note||''}`);
     }
     syncActionState();
+    if(goWork){gongPane='行事';UI.openSheet('宫务');return;}
     const opened=flushQuestQueue();
     if(!opened&&(Game._pendingXunPop||Game._pregPending)){Game._pendingXunPop=false;Game._dawnPending=false;this._xunAfterDawn();}
     else if(!opened&&!this._endXunOpening()&&rankLadder(state).windowOpen)this.seekPromotion();
   },
+  questGoWork(){this.closeQuestNotice(true)},
   chamberOpening(){ // 网络不可用时也能进夜话。未演出的事不当成共历。
     const persona=emperorPersonaText(state);
     const matched=[...EMP_PRESETS,...LEGACY_EMP_PRESETS].find(p=>p.text===persona);

@@ -250,9 +250,9 @@ test('宫务期限和旬首裁决互认，整月上下旬同场到期，远期�
       const shown=plotUrgency(),planned=adjudicatePlots(true)`);
     assert.deepEqual(json('tri(shown)'),fast?[['Z0'],['Z1','Z2'],['Z5']]:[['Z0','Z1'],['Z2'],['Z5']]);
     assert.deepEqual(json('tri(planned)'),json('tri(shown)'));
-    assert.doesNotMatch(run("UI.plotRow(items[3],shown)+UI.plotRow(items[4],shown)"),/搁置发酵|将到期|已逾期/);
+    assert.doesNotMatch(run("UI.plotRow(items[3],shown)+UI.plotRow(items[4],shown)"),/搁置发酵|将到期|已逾期|还剩|本旬截止|迫在眉睫|办理中|长远目标|传闻/);
     assert.match(run("UI.sheetPlotDetail('Z1')"),fast?/本旬截止/:/已逾期 1 旬/);
-    assert.match(run("UI.plotRow(items[1],shown)"),fast?/将到期/:/已逾期/);
+    assert.match(run("UI.plotRow(items[1],shown)"),fast?/本旬截止/:/已逾期 1 旬/);
   }
 });
 

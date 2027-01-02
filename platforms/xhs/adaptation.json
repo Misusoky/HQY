@@ -663,8 +663,8 @@
     "edits": [
       {
         "offset": 275876,
-        "old": "[]),{k:'存档',html:this.paneSaves()},{k:'通用',html:this.paneGeneral()},{k:'API设置',html:this.paneApi()},{k:'返回主界面',html:`<div class=\"sec\"><div class=\"sec-cap\"",
-        "replacement": "[]),{k:'存档',html:this.paneSaves()},{k:'通用',html:this.paneGeneral()},{k:'AI 对话',html:this.paneApi()},{k:'返回主界面',html:`<div class=\"sec\"><div class=\"sec-cap\""
+        "old": "{k:'通用',html:this.paneGeneral()},{k:'API设置',html:this.paneApi()}",
+        "replacement": "{k:'通用',html:this.paneGeneral()},{k:'AI 对话',html:this.paneApi()}"
       },
       {
         "offset": 296118,

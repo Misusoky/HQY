@@ -14516,7 +14516,8 @@ function flushQuestQueue(){ // 等剧情、其他弹窗与面板收起，再依�
     return false;
   }
   Game._questWait?.disconnect();Game._questWait=null;
-  UI.showQuestNotice(Game._questQueue.shift());
+  const batch=Game._questQueue.splice(0,Game._questQueue.length);
+  UI.showQuestNotice(batch);
   return true;
 }
 function checkPlotNotices(){ // 发布任务、到期回话；纯传闻和未公开的暗流不弹
