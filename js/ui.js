@@ -78,11 +78,10 @@ const UI={
       sign.setAttribute('aria-label',scroll?'绘卷，已有可达成的结局':'绘卷');
     }
     for(const button of document.querySelectorAll?.('.tabbar .tab[data-tab="宫务"]')||[]){
-      button.toggleAttribute('data-scroll-unread',scroll);
       button.toggleAttribute('data-festival-unread',unread);
       button.toggleAttribute('data-response-pending',response);
       button.toggleAttribute('data-chamber-intel',intel);
-      button.setAttribute('aria-label','宫务'+(scroll?'，已有可达成的结局':'')+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
+      button.setAttribute('aria-label','宫务'+(response?'，有待应对的布局':'')+(intel?'，有御前消息':'')+(unread?'，有未查看的宴席':''));
     }
   },
   updateHomebar(){ // 常驻顶栏：时间、位份、精力、银两、积分
@@ -412,7 +411,7 @@ const UI={
     const value=draft?.owner===state&&draft.turn===state.turn?draft.text:'';
     const options=this.courtDraftOptions();
     const lead=openCourtLead(),hint=lead?.example?'例如　'+lead.example:'查一查份例的账 / 写封家书 / 差人去内务府领料 / 去给柳妃递句话…';
-    return this.responseHtml()+(typeof LifeEndingUI!=='undefined'?LifeEndingUI.palace(state):'')+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
+    return this.responseHtml()+this.chamberIntelHtml()+this.courtStakeCard()+`<section class="sec"><h2 class="sec-cap focus-section-title">要紧事</h2>${this.questLedgerHtml()}</section>
       <section class="sec"><h2 class="sec-cap focus-section-title">自己安排一件</h2>
         <textarea class="craftinsp" id="focusText" aria-describedby="focusCost focusRisks" maxlength="120" oninput="UI.editFocus(this.value)" placeholder="${escAttr(hint)}" ${lead?.sealed?'data-court-sealed="1"':lead?.example?(lead.review?'data-court-review="1"':lead.label==='可留底'&&courtNeedsDrawing(lead.c)?'data-court-sketch="1"':'data-court-action="1"'):''}>${esc(value)}</textarea>
         <div id="focusCost" class="sheet-note" aria-live="polite"${npcJournalEnabled()&&!disguiseActive(state)&&!courtDetained()?' data-counsel':''}>${esc(this.focusCostLabel(value,options))}</div>
@@ -2270,7 +2269,7 @@ const UI={
     if(name==='吩咐'){gongpuPane='宫人';name='宫谱'} // 旧入口兜底：本宫宫人统一从宫谱进入
     if(name==='局面')name='大事记'; // 局面页已撤：要紧事进宫务·行事，顶栏时间直开大事记
     if(name==='藏书阁'){libOpen={};Game.findHiddenFormulas();}
-    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()||typeof LifeEndingUI!=='undefined'&&LifeEndingUI.unread(state)))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
+    if(name==='宫务'&&(typeof pendingResponse==='function'&&pendingResponse(state)||gongPane==='宴席'&&this.festivalUnread()))gongPane='行事'; // 上回的页签不替本旬新宴席消红点
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===tabEl));
     this.sheetStack=[];this._itemPicker=null;this.renderSheet(name,param);
     const scrim=$('#scrim'),sheet=$('#sheet');

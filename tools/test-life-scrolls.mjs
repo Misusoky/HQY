@@ -43,13 +43,12 @@ test('绘卷列出每个结局的达成条件，特殊结局不提前出现',()=
  for(const name of ['凤仪天下','白首同心','母凭子贵','深宫自守','山水知音','灯下有约','各自珍重'])
    assert.match(html,new RegExp(name+'<\\/strong><span>未达成'));
  assert.match(html,/入宫满3年（现1旬）/);assert.match(html,/与帝的知心到70（现0）/);
- assert.equal(ui.palace(s),'');
  s.turn=72;s.emperor.intimacy=70;
  html=ui.directory(s);
  assert.match(html,/白首同心<\/strong><span>已达成/);assert.match(html,/深宫自守<\/strong><span>已达成/);
  assert.match(html,/✓ 入宫满3年/);assert.match(html,/选择此结局/);
  assert.ok(html.indexOf('白首同心')<html.indexOf('凤仪天下'),'已达成排在未达成前面');
- assert.match(ui.palace(s),/白首同心/);
+ assert.equal([...html.matchAll(/选择此结局/g)].length,2);
  s.npcLife={downfall:{cold:true}};
  html=ui.directory(s);
  assert.match(html,/失势冷宫<\/strong><span>已达成/);assert.doesNotMatch(html,/凤仪天下|白首同心/);

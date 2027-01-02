@@ -424,7 +424,7 @@ input,textarea,select{font-family:inherit;color:var(--ink)}
   box-shadow:0 0 0 1.5px var(--card);pointer-events:none;
 }
 .tab[data-festival-unread] .festival-tab-dot{display:block}
-.tab[data-scroll-unread] .festival-tab-dot,.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
+.tab[data-response-pending] .festival-tab-dot,.tab[data-chamber-intel] .festival-tab-dot{display:block}
 .tab-label{letter-spacing:.1em;padding-left:.1em;line-height:1.15}
 /* 朱砂小印点：选中标记 */
 .tab::after{content:"";width:4px;height:4px;background:var(--cinnabar);transform:rotate(45deg) scale(0);transition:transform .28s}
@@ -3099,8 +3099,6 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .cloud-actions{display:flex;gap:4px;flex-wrap:wrap}.cloud-actions .minibtn{flex:auto;min-height:32px}
 
 /* 心愿与结局面板。 */
-.scroll-notice .itemrow{min-height:42px;width:100%;color:var(--emphasis);text-align:left}
-.scroll-notice .sheet-note{margin-top:2px}
 .scroll-ready{margin-top:6px;font-size:14px;color:var(--emphasis)}
 .fan-scroll-body{overflow-wrap:anywhere}
 .fan-scroll-body section{margin:16px 0 22px}

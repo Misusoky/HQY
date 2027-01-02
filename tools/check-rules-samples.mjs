@@ -164,13 +164,18 @@ await checkMobile(async({page,width,height,inside,tap})=>{
       for(const name of ['雨桐','承玉'])assert.ok((await sheet()).includes(name));
     }else if(id===8){
       assert.equal(before.at(-1).length,2);
+      assert.equal(await page.locator('#hsScroll[data-scroll-unread]').count(),1);
       await go('宫务');
       await page.evaluate(()=>{
         for(const tab of ['进度','成就'])localStorage.removeItem('hqy.guide.fanScrollDialog/'+tab);
       });
-      await tap('#sheetBody button:has-text("可达成结局")');
+      assert.equal(await page.locator('#sheetBody button:has-text("可达成结局")').count(),0);
+      assert.equal(await page.locator('.tab[data-tab="宫务"][data-scroll-unread]').count(),0);
+      await tap('#sheet .sheet-close');
+      await tap('#hsScroll');
       await firstScrollGuide('进度',/查看入宫心愿与已达成的结局/);
-      assert.equal(await page.locator('#fanScrollBody .scroll-ending').count(),2);
+      assert.equal(await page.locator('#fanScrollBody button:text-is("选择此结局")').count(),2);
+      assert.equal(await page.locator('#hsScroll[data-scroll-unread]').count(),0);
       await tap('#fanScrollBody button:text-is("成就")');
       await firstScrollGuide('成就',/在本浏览器各档共享/);
       const claim='#fanScrollBody article:has-text("一心人") .scroll-claim';

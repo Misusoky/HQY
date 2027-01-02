@@ -4,13 +4,6 @@ const LifeEndingUI=(()=>{
   const text=t=>esc(String(t??''));
   const note=t=>'<div class="sheet-note">'+text(t)+'</div>';
   const unread=s=>!!s&&LifeEndings.unread(s);
-  function palace(s){
-    if(!s||s.butterflyEnd||s.heqinFinale)return '';
-    const ready=LifeEndings.available(s);
-    return ready.length?'<section class="sec scroll-notice"><button type="button" class="itemrow" onclick="LifeEndingUI.open()" aria-haspopup="dialog"><span>可达成结局'+
-      (unread(s)?' <i class="festival-unread" aria-label="未读"></i>':'')+'</span><span class="go">查看 ›</span></button>'+
-      note(ready.map(id=>LifeEndings.routes[id].label).join('、'))+'</section>':'';
-  }
   function directory(s=state){
     const ml=s.mainLine,def=MAIN_LINES[ml?.id];
     const heading='<div class="fan-scroll-progress"><strong>入宫心愿 · '+text(def?.name||'未记')+'</strong><span>入宫'+text(LifeEndings.tenure(s))+'</span></div>';
@@ -80,5 +73,5 @@ const LifeEndingUI=(()=>{
     });
   }
   function close(){if(dialog()?.open)UI.closeNativePopup(dialog())}
-  return {tab,open,close,unread,directory,palace,claim};
+  return {tab,open,close,unread,directory,claim};
 })();
