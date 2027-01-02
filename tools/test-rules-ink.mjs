@@ -710,7 +710,7 @@ test('错人回包不能凭早先的话补结选物。原件和玩家行仍可�
 
 test('初封的请求及册命共读本档位号。异称不改品级，反复核表不预抽妃嫔',async()=>{
   const {run,node,calls,payments,reply,receipt}=withInk();
-  run(`crRollAll();cr.family=4;$('#screen-court').classList.add('active');
+  run(`crRollAll();cr.family=4;Game._courtReady=true;$('#screen-create').classList.add('active');$('#screen-court').classList.add('active');
     const table=defaultCourtTable();
     table.正七品.names=['菡萏'];table.正九品.names=['常在','奉花'];
     Game.readCourt=rank=>{if(rank)openingSeatPlan(table,rank);else validateCourtTable(table);return table};
@@ -742,12 +742,12 @@ test('初封等待时改表再复原、改姓名身世、返回、换档或静�
     "table.正九品.names=['贵妃'];Game.updateOpeningRank();Object.assign(table,defaultCourtTable());Game.updateOpeningRank()",
     "cr.name='沈知芷';Game.updateOpeningRank()",
     "$('#courtFamilyStory').value='母亲照看我。';Game.updateFamilyStoryCount()",
-    "UI.show=()=>{};Game.backFromCourt()",
+    "UI.show=()=>{};Game.backToStart()",
     "cancelInFlight()",
     "table.正九品.names=['奉花']"
   ]){
     const {run,calls,payments,reply,receipt}=withInk();
-    run(`crRollAll();cr.name='江洄';$('#screen-court').classList.add('active');
+    run(`crRollAll();cr.name='江洄';Game._courtReady=true;$('#screen-create').classList.add('active');
       const table=defaultCourtTable();Game.readCourt=rank=>{if(rank)openingSeatPlan(table,rank);else validateCourtTable(table);return table};
       $('#courtFamilyStory').value='长在寺里。';Game.updateFamilyStoryCount();`);
     const stale=run('Game.generateOpeningRank()');
@@ -757,7 +757,7 @@ test('初封等待时改表再复原、改姓名身世、返回、换档或静�
     assert.equal(await stale,false,edit);
     assert.equal(run('Game._openingRank'),null,edit);
     assert.deepEqual(payments,[],edit);
-    run("$('#screen-court').classList.add('active');$('#courtFamilyStory').value='自幼随行商四处游历。';Game.updateFamilyStoryCount()");
+    run("$('#screen-create').classList.add('active');$('#courtFamilyStory').value='自幼随行商四处游历。';Game.updateFamilyStoryCount()");
     const fresh=run('Game.generateOpeningRank()');
     reply({grade:'正九品',family:[]});
     assert.equal(await fresh,true,edit);

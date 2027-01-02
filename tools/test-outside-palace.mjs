@@ -25,36 +25,42 @@ function fixture(){
   for(const script of scripts)script.runInContext(c);
   const run=src=>vm.runInContext(src,c);
   const result=src=>JSON.parse(run('JSON.stringify('+src+')'));
-  run("$('#screen-court').classList.add('active');crRollAll();cr.name='许静意';Game.readCourt=()=>null;Game.startWorldGen=()=>{}");
+  run("$('#screen-create').classList.add('active');$('#screen-court').classList.add('active');crRollAll();cr.name='许静意';Game.readCourt=()=>null;Game.startWorldGen=()=>{}");
   return {run,get,result,saved};
 }
 
-test('八份特殊身世使用现有拟封、家谱与读档，原稿不带品级、固定任务或固定结局',async()=>{
+test('十四份特殊身世直接套用本地数值包与家谱，不耗AI；原稿不带品级、固定任务或固定结局',async()=>{
   const {run,get,result}=fixture();
   const html=read('index.html');
-  const ids=['surrender','convict','borrowed','minister','star','orphan','pact','witness'];
+  const ids=['surrender','convict','borrowed','minister','star','orphan','pact','witness','salt','fake','astrologer','troupe','mausoleum','posthouse'];
   run('let calls=[];callModel=async(m,o)=>{calls.push([m,o]);return JSON.stringify({grade:"正九品",family:[]})}');
   for(const key of ids){
-    assert.ok(html.includes("Game.applyFamilyStoryPreset('"+key+"')"));
+    assert.ok(html.includes("Game.applyFamilyStoryPreset('"+key+"')"),key);
     run("Game.applyFamilyStoryPreset('"+key+"')");
     const draft=get('#courtFamilyStory').value;
-    assert.ok(draft.length>60&&draft.length<=300);
+    assert.ok(draft.length>60&&draft.length<=300,key+' len='+draft.length);
     assert.doesNotMatch(draft,/初封|结局|玩家必须|既定路线|正九品|正四品/);
+    const pack=result("FamilyOrigins.presetPack('"+key+"')");
+    assert.ok(pack&&pack.silver>=0&&pack.silver<=200,key+' silver');
+    const attrVals=Object.values(pack.attrs);
+    assert.ok(attrVals.every(v=>v>=50&&v<=75)&&attrVals.reduce((a,b)=>a+b,0)<=195,key+' attrs');
+    const skillVals=Object.values(pack.skills);
+    assert.ok(skillVals.length<=2&&skillVals.every(v=>v>0&&v%5===0)&&skillVals.reduce((a,b)=>a+b,0)<=40,key+' skills');
     assert.equal(await run('Game.generateOpeningRank()'),true);
     run('Game.confirmCreate();state=normalizeState(buildOpeningWorld(Game._createdProtagonist).state)');
     const kin=result('state.familyHouse.people');
-    assert.ok(kin.length>=2&&kin.every(p=>p.identity&&p.situation&&p.route));
-    assert.ok(kin.filter(p=>p.route==='open').every(p=>p.goal));
+    assert.ok(kin.length>=2&&kin.every(p=>p.identity&&p.situation&&p.route),key);
+    assert.ok(kin.filter(p=>p.route==='open').every(p=>p.goal),key);
     assert.equal(run('state.protagonist.familyBackstory'),draft);
-    assert.equal(run('state.protagonist.rank'),'正九品采女');
+    assert.equal(run('state.protagonist.silver'),pack.silver,key+' silver applied');
+    assert.equal(run('state.protagonist.rank'),run("rankWithGrade(RANK_ORDER.find(t=>RANK_GRADE[t]==='"+pack.grade+"'))"),key+' rank applied');
     assert.equal(run('state.openingRoute?.id'),undefined);
     assert.equal(run('familyResidenceAvailable(state)'),false);
     assert.equal(run('familyLetters().length'),0);
     run('state=normalizeState(JSON.parse(JSON.stringify(state)))');
     assert.deepEqual(result('state.familyHouse.people'),kin);
   }
-  assert.equal(run('calls.length'),8);
-  assert.equal(run("calls.every(([,o])=>o.expect==='openingRank'&&o.messages[0].content.includes('route'))"),true);
+  assert.equal(run('calls.length'),0);
 });
 
 test('在押、受制、失踪和已故都不会因为找到侍女或读旧档而直接通书',()=>{
@@ -769,6 +775,7 @@ test('笔墨接口返回空回执、坏结构、他人回复或者本地无法�
 
 test('拟封只收能核实的家谱，空家谱与残缺回包有别，旧稿迟到和席位超限不记笔墨',async()=>{
   const {run,get,result}=offlineTransport();
+  run("$('#screen-create').classList.add('active');$('#screen-court').classList.add('active')");
   const field=get('#courtFamilyStory');
   field.value='门第：盐户\n家中：母亲在城南开店。';
   run('Game.updateFamilyStoryCount()');

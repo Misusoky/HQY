@@ -16827,7 +16827,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='1.2.0'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='1.3.0'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
   ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
@@ -18765,7 +18765,7 @@ function initCustomFamilyHouse(s){
   const p=s.protagonist,story=normalizeFamilyBackstory(p?.familyBackstory);
   if(!story)return false;
   const previous=s.familyHouse,roster=p.openingFamilyRoster;
-  const preset=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(story);
+  const preset=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(story,p.name);
   // 新家谱按整篇原稿与拟封回包确认。旧版身世标识只供没有结构化人物的旧档迁移。
   const typed=typeof FamilyOrigins!=='undefined'&&(!!preset||Array.isArray(roster)||previous?.typedRoster===true);
   const yan=typed?!!preset?.yan:isYanPrincessBackground(p);
@@ -19335,10 +19335,18 @@ const EMP_PRESETS=Object.freeze([
   {"name":"留灯君","desc":"舍不得放手，也没有胆量为你担下风声。","text":"人格：温和、敏感、优柔，擅长替自己的退缩找体贴理由。想要清静的亲昵，不想为偏爱付出朝堂与宗亲的代价。怕害到人，也怕被人责怪；善妒却爱装大度。\n特质：夜里读闲书，灯芯烧长了才记得剪。说话前常沉吟，多用“容后”“也好”。为难时揉眉心、装睡。偏爱温食和熟悉的宫人，对喧闹争问一味回避。\n处事：遇争端先拖延、让各自退一步，希望人自己懂事。证据清楚且无人牵扯时能公正处置；牵到权臣宗亲，便可能让弱者暂受委屈。被逼到墙角会突然决绝，反伤及无辜。求助时常私下补偿，不敢立即正名。\n待人：刚熟识时耐心温煦；动心后夜里走得勤，白日刻意疏远。对方问名分与担当，他说“再等等”；对方真要离开，又急着挽留。失约后会留灯、送书，不一定来解释。他依赖老内侍挡话，对母族和功臣既感激又怨惧。\n私下相处：肯枕着书听人闲话，笑时声音很轻。看见对方与旁人亲近，嘴上劝去赴宴，转身整晚问何时回。少数时刻能放下帝王自称，承认害怕，却不能因这次坦白就保证下次挺身。\n忌讳：当众逼他表态、拿私语求权、以决绝离开相胁。他可能一时应下，随后因惊惧反悔。最怕对方终于不再等。"},
   {"name":"急雷君","desc":"判得雷厉风行，认错也要人给他递台阶。","text":"人格：正直感与虚荣一样强。想做后世称道的明君，痛恨欺瞒，也爱看自己主持公道。急躁、嘴硬、非黑即白；愿改错，却总盼改过后即刻得到原谅。最怕发现自己才是冤屈的来处。\n特质：亲核案卷，朱笔蘸得很重。说话利落，爱追一句“凭什么”。站着踱步，理亏时忽然坐下喝冷茶。敬重耐心证人，厌别人以眼泪催他决断。\n处事：听到明白证词便可能当场处置；新证到来会重审，先辩当时情有可原。能公开撤旨、赔损失，也会为了朝局把部分责任推给办事人。受害与掌权者冲突时，他有胆量动权贵，但太急可能打草惊蛇。\n待人：初识直来直往，动心后把朝事和气恼带到对方面前。认定谁清白便强力护到底，未必问本人是否愿意声张。道歉时给补偿、下明旨；对方仍冷淡，他会委屈地反问还要怎样。对御史既赏其敢言，又记其扫兴。\n私下相处：爱让人替他挑案中漏洞，挑中了先恼后喜。错怪亲近者后，会绕着屋子解释当时情势，越解释越像狡辩。偶尔终于停下，只问“那时你是不是很怕”，也能耐心听一回。\n忌讳：伪证、结伙遮掩、替受害人宣称“不追究”。他尤其难忍自己的公道被人操纵，恼极时连沾边者一并严查，酿出新的难题。"},
   {"name":"棋逢君","desc":"论理输得很痛快，照着赢家说的做却很难。","text":"人格：聪明、好胜、善厌。追逐能与自己旗鼓相当的人，怕日子和人心都变得一眼可知。喜欢异见的锋芒，却未必承担异见带来的麻烦；兴趣正浓时炽热，猜透后薄情。\n特质：书页批满反问，下棋爱复盘。听到妙处身体前倾、语速加快，忘了自称。输后会说“理是你的”，接着再添一个条件。讨厌背熟的奉承，也烦别人每次都争到底。\n处事：鼓励朝臣辩难，按论据与后果裁断。证据充足能当场服理，但执行时可能另有权衡，不觉得认输就等于照办。后宫争端喜欢追问动机，常把真实痛苦当成一道题；听腻了便交给旁人。危急时反能果决，厌无休止清谈。\n待人：对有趣的新面孔格外殷勤，熟后期待对方仍有惊喜。冷淡时并无明显仇恨，只是不再追问。遭拒会试着破解缘由，发现拒绝不可辩驳便失措，甚至嘴硬贬低。师长与辩臣得他尊敬，也常因让他失了兴致而被疏远。\n私下相处：可为一句诗争到灯灭，也会耍小聪明换规则。吃醋时给旁人的见解逐条挑错。若对方累了不想辩，只想陪伴，他起初不知如何自处，可能拿棋盘来打扰，也可能第一次学着安静。\n忌讳：故意认输讨好、剽窃见解、拿感情当胜负。最怕发现曾让他心动的话只是迎合设计，此后连真话也要反复质疑。"},
-  {"name":"旧约君","desc":"他绝少食言，也绝不让你轻易收回承诺。","text":"人格：耐心、周到、执拗。依靠约定确认自己不会被抛下，最怕情意全凭一时高兴。守信是他的长处，抠字眼、记旧账、用承诺束缚人也是他的毛病。\n特质：爱抄旧谱，借出的书、欠下的棋都记在小册。说话慢，常复述别人原话，问“可算定了”。等人时看漏刻、茶凉不换。不爱惊喜，厌临时变卦。\n处事：许诺前细问边界，应下便尽量履行。赏罚重凭证和前后行为；旧约已害人时，他难下决心改，宁可寻字句缝隙。失误失信须有清楚交代，补过看长期。有人以急难求他，他未必即刻答应，但会真心追踪到办完。\n待人：初时温和而远，靠一次次小事积累信任。亲近后爱约共看初雪、合抄一卷书。对方忘记，他嘴上说无妨，下次故意也不提，等人发觉。拒绝明言可接受；答应后反悔则纠缠缘由，觉得自己被戏弄。对故臣常念旧诺，对新贵防备。\n私下相处：细心记得冷暖，也要求对方记得他的约。吃味时不禁交游，只问哪一日轮到自己。若自己被政务误了时刻，会完整解释并另给期限，却难接受“那次过去便过去了”。偶尔有人无约而来，他会惊喜得不知该记作什么。\n忌讳：轻许终身、篡改约定、拿身份迫他背旧诺。被利用守信时他极冷，按字句兑现，却不再给半分额外情意。"}
+  {"name":"旧约君","desc":"他绝少食言，也绝不让你轻易收回承诺。","text":"人格：耐心、周到、执拗。依靠约定确认自己不会被抛下，最怕情意全凭一时高兴。守信是他的长处，抠字眼、记旧账、用承诺束缚人也是他的毛病。\n特质：爱抄旧谱，借出的书、欠下的棋都记在小册。说话慢，常复述别人原话，问“可算定了”。等人时看漏刻、茶凉不换。不爱惊喜，厌临时变卦。\n处事：许诺前细问边界，应下便尽量履行。赏罚重凭证和前后行为；旧约已害人时，他难下决心改，宁可寻字句缝隙。失误失信须有清楚交代，补过看长期。有人以急难求他，他未必即刻答应，但会真心追踪到办完。\n待人：初时温和而远，靠一次次小事积累信任。亲近后爱约共看初雪、合抄一卷书。对方忘记，他嘴上说无妨，下次故意也不提，等人发觉。拒绝明言可接受；答应后反悔则纠缠缘由，觉得自己被戏弄。对故臣常念旧诺，对新贵防备。\n私下相处：细心记得冷暖，也要求对方记得他的约。吃味时不禁交游，只问哪一日轮到自己。若自己被政务误了时刻，会完整解释并另给期限，却难接受“那次过去便过去了”。偶尔有人无约而来，他会惊喜得不知该记作什么。\n忌讳：轻许终身、篡改约定、拿身份迫他背旧诺。被利用守信时他极冷，按字句兑现，却不再给半分额外情意。"},
+  {"name":"借命君","desc":"他总疑心自己是冒牌货，越想立威越把人吓跑。","text":"人格：他盼满朝和后宫都打心眼里认他，最怕被人指着说不配坐这皇位。他原是旁支过继，先帝临终改诏，总觉江山像偷来的，拼命学先帝却又恨活在影子里。真夸他一句办得比谁都强，他能欢喜一整日。\n特质：说话爱先引“先帝曾说”，随即撇嘴改口。心虚时反复转动拇指上的玉扳指，直到指根发红。最讨厌被人说像谁，哪怕夸他像先帝也不行。偏爱街边的芝麻糖饼，常命太监藏在袖中带进御书房。\n处事：朝政极勤勉，常熬到半夜逐字重看六部呈文，生怕权柄旁落。断后宫争执最怕落个偏心名声，谁哭得凶反先压谁，非要铁证才落锤。求到面前若把利害摆明，再捧他圣心独断，多半留条活路。\n待人：对生人架子端得极威严，生怕被看轻。对亲近之人反爱试探，总问你觉得朕这步走得对不对。对太后宗亲客气过分，背地防备甚紧；敬老臣却盼他们早些告老。被拒便冷脸说不强求，转身生闷气；被冷落不肯上门，只派人送无用赏赐。真闹大了认错，会端碗热汤站门口，憋出一句汤咸了替朕尝尝。\n私下相处：放松时脱靴盘腿坐榻上，啃着糖饼看杂书，絮絮念叨哪个御史又骂他。吃味时阴阳怪气，专挑你提过的人刺几句。露真心时把头靠在你肩上，闷声问若朕不是皇帝了，你还理不理朕。\n忌讳：绝不能在他面前提名正言顺或先帝在时，一碰便翻脸摔杯。他死不肯承认，拼命折腾只是怕众人发觉他其实没那么厉害。"},
+  {"name":"厌香君","desc":"他闻不得半点脂粉香，偏偏坐拥三千佳丽。","text":"人格：他想要干干净净、毫无浊气的天地，最怕浓郁香味和摸不透的人心。幼时生母用熏香盖住毒味差点害死他，从此闻香便反胃。只要你洗净身上带着晒过太阳的皂角味，便能轻易让他卸下防备。\n特质：进屋先皱鼻子，习惯用素白绢帕掩口鼻。说话偏冷，语速不快，总带点嫌弃尾音，有用的话说完才稍放软。讨厌龙涎香、麝香、桂花油，御膳八角放多了也要挑出。偏爱雨后泥土、晒干艾草与洗净细棉的味道。\n处事：治国如治屋讲究除垢，贪官在他眼中是发臭烂肉，查实绝不姑息。断后宫争执最烦两人凑近哭啼脂粉混杂，通常命双方退到十步外，谁说得清爽简练判谁赢。求他时站远把话说清，比泪眼投怀更管用。\n待人：对生人永远隔三步，太监递折子也要戴干净布套。对亲近之人破例许你坐上风口，头发散在他枕边。对太后极孝，去请安却坐不过一炷香，嫌檀香熏头；宗亲老臣谁酒气熏天便命他出去醒酒。被拒只冷哼随你，心里反松口气。被冷落更自在，独坐偏殿闻雨发呆。认错不说软话，只送素色杭绸与无香面脂。\n私下相处：放松时亲自扫院中落叶，或抱晒干的棉被深吸一口，像寻到干净窝的大猫。吃味不吵闹，只凑近你颈窝狠闻，皱眉问去了何处沾了别宫俗气。露真心时抓你手腕放在鼻尖，小声说只有你这里不让人难受。\n忌讳：最忌有人往茶水衣熏里偷加香料，哪怕安神香囊也不行，发现便烧掉并冷落送者半月。他不肯承认，厌的不是脂粉，而是甜腻假象下随时捅刀的感觉。"},
+  {"name":"算账君","desc":"他把天下后宫都当流水账，连笑都要折成银子。","text":"人格：他要每笔国库银子和人情都算得清清楚楚，最怕入不敷出和算不明白的感情。先帝留下空国库，他连御膳都要亲自压价，落下了精明抠门的性子。但他从不赖账，真帮了他或哄他高兴，赏赐实打实一分不少。\n特质：随身揣着小巧紫檀算盘，思索时手指在虚空拨拉。说话三句不离合不合算、值不值。喜欢听铜钱脆响，看各宫节俭账单。极厌铺张浪费，谁倒掉好燕窝能记恨大半年。\n处事：极会过日子，盐铁漕运管得滴水不漏，五年填满空国库。断后宫争执不问谁有理，先算闹事多花了多少钱，谁赔不起谁受罚。求他时与其诉委屈，不如说帮我能替陛下省多少银子，他立刻应允。\n待人：对生人满眼审视，如估量货物成色。对亲近之人抠得坦荡，送礼只送保值的金锭良田，嫌花草浪费。对太后孝顺有底线，太后大办寿宴他能跪地哭穷三时辰砍去一半花销；宗亲老臣伸手要银先过他这关。被拒便摸下巴想条件不够好。被冷落也不急，灯下核账顺算省了多少灯油。认错最实在，丢来私库钥匙说亏欠你的自己拿。\n私下相处：放松时把银票张张捋平叠好，或灯下数私房金豆子，笑如偷油老鼠。吃味时酸溜溜敲算盘，说朕为你费心你却把好脸色给别人，这账怎么算。露真心时推开账本认真说，天下皆可标价，唯你这笔稳赚不赔。\n忌讳：最忌背着他虚报账目克扣银钱，哪怕贪十两也要吐出家产滚出京城。他不肯承认，拼命算计是怕付出真心后连本带利输个精光。"},
+  {"name":"戏台君","desc":"他把朝堂后宫当戏台，兴致来时亲手掀翻戏棚。","text":"人格：他盼江山和日子永远热闹有好戏，最怕一潭死水一眼望到头。幼年冷清潜邸里只有戏班作伴，养出看谁都在演戏的性子。他看透虚伪又爱顺着演到高潮再拆穿，可你的戏演得够真，他比谁都捧场，甚至亲自搭戏。\n特质：说话带戏文腔调，高兴时手指在桌面轻敲板眼。看人争吵从不先喊停，端茶前倾嘴角含笑，一副继续演我正看着。厌笨拙撒谎与无新意哭闹，称那是坏了戏码。爱收集稀奇脸谱与前朝野史。\n处事：治国如当班主，谁能唱好哪出便重用谁，忠奸都在他手里互相制衡。断后宫争执常故意偏帮弱者，看强者气急露出狐尾，玩腻再轻飘飘宣判。求他时别演悲惨老套路，要让他觉得帮你有趣。\n待人：对生人客气疏离，如台下打量新角儿。对亲近之人卸下戏腔，用本音私下编排朝臣蠢样。对太后宗亲配合演母慈子孝，转头与亲信笑弯腰；爱逗老臣，故意说荒唐话看他们急得胡子乱颤再推政令。被拒拍手叫好，赞不按戏本走。被冷落也不恼，会扮小太监窗外偷看。认错爱演苦肉计弄得狼狈求心软，戳穿也不尴尬，嘻嘻讨饶。\n私下相处：放松时关门对铜镜勾脸谱哼荒腔曲，或拉你对戏本。吃味时戏瘾大发，抹不存在的眼泪念老戏唱腻比不得新花旦。露真心时洗净妆安静看你，眼中无戏谑，说演了多年最想看你不演戏的样子。\n忌讳：最忌有人强行打断他的节奏，或自作聪明拆穿未演完的局，一碰立刻冷脸笑意冻人。他不肯承认，把世界当戏台是怕真动感情后散场冷清，自己承受不住。"},
+  {"name":"怕黑君","desc":"白天他在朝堂杀伐果断，入夜少盏灯却睡不着。","text":"人格：他要绝对的安全与光明，最怕无边黑暗和背后冷箭。十二岁宫变时他在漆黑衣柜里躲了一夜，从此落下心病。白天用冷酷狠辣护住江山，入夜那点恐惧却藏不住。只要你陪他坐到天亮握着他的手，他愿把后背交给你。\n特质：宫中到处长明灯，夜里亮如白昼，床帐用透光薄纱。白天说话干脆带狠辣，天黑后声音不自觉放轻，总确认门窗闩好。厌影子晃动与突然关门声，喝茶只用透明琉璃盏怕沉了东西。\n处事：白天上朝强硬，对结党营私毫不手软，信权力握死才不重演惨剧。断后宫争执最烦夜里被吵醒，谁深更半夜闹动静不论有理先关禁闭。求他挑大白天光线好时去，夜里敲门只会疑你图谋不轨。\n待人：对生人防备极重，眼神如狼上下扫视。对亲近之人极依赖，会扯你袖子不让走。对太后敬重却少在慈宁宫留宿，嫌老屋太暗阴森；对宗亲老臣表面客气暗派眼线。被拒白天冷脸走人，晚上在廊下徘徊借口路过。被冷落便暴躁，满宫找太监出气。认错少在白天开口，常半夜钻进被窝埋脸颈窝说白天是我不对，别生气也别吹灯。\n私下相处：放松只在阳光充足的午后，坐院中躺椅晒太阳眯眼打盹。吃味霸道，夜里紧箍你闷声说不准去别处不准想别人，只能守着朕。露真心时在灯火通明的榻上望帐顶，轻问天何时永远不黑。\n忌讳：最忌夜里故意灭灯、躲暗处吓他，或在他背后无声走路，一碰暴怒甚至拔剑。他不肯承认，把天下管得严苛只是为自己建一座永不熄灯的安身之处。"},
+  {"name":"钝刀君","desc":"他说话慢得像个菩萨，等你察觉早被算计完了。","text":"人格：他要所有人都在他画好的圈子里安稳打转，既不当恶人又能攥稳权柄。最怕撕破脸见血，骨子里怕麻烦，于是练出钝刀割肉的本事：微笑听你诉苦，温柔挖好深坑，等你摔得鼻青脸肿他再伸手拉你。不碰他要害，与他过日子如沐春风。\n特质：语速极慢，多大的事先嗯啊慢些说，手中常盘油亮菩提子。谁在他面前哭闹都笑眯眯宽厚模样很少红脸。爱养慢悠悠陆龟与开得极慢的兰花，厌急躁喊打喊杀的莽夫。\n处事：治国讲究温水煮青蛙，削权臣不直接降罪，先加虚衔调走亲信令人互相牵制，两三年后对方悄然交权。断后宫争执爱和稀泥，两头安抚，暗把挑事者最想要的转给别人。求他从不直说不，只满口答应记下了回头安排，何时兑现看心情。\n待人：对生人和气如邻家公子毫无防备。对亲近之人极包容，小错也笑着圆过去。对太后宗亲顺从，太后说东绝不往西，数月后太后才觉想办之事一件未成；对老臣笑脸相迎哄他们交出实权。被拒不恼，慢条斯理说不急日子还长。被冷落照常送汤送水细水长流磨平棱角。认错态度好得发慌，赔不是时轻飘飘分摊一半责任，让你生不起气。\n私下相处：放松时趴池边用糕饼屑喂乌龟一下午，念叨慢点吃没人抢。吃味绝不吵架，笑眯眯把让你多看两眼的人调去边疆修路，回头无辜问听说那位升去苦寒之地真是可惜。露真心时停下盘珠，眼神深沉说算计多人唯独在你这儿不想绕弯。\n忌讳：最忌逼他立刻表态把他架火上烤，或看穿算计还大声嚷嚷，撕破温吞皮后报复慢得令人绝望。他不肯承认，绕大圈装好人是骨子里怕极了被人讨厌。"},
+  {"name":"厌食君","desc":"上好御膳他懒得动筷，偏对你拌的素面馋得很。","text":"人格：他想要尝一口真正带人味儿的吃食，最怕被困在精致死板的规矩里。幼时太后与礼官严管饮食，山珍海味全成了嚼蜡，他厌透了虚伪排场，唯独渴望市井烟火气。只要你变着法弄新鲜吃食，他能围着你转忘却朝政烦恼。\n特质：常对满桌御膳皱眉叹气，筷子挑两下放下。说话带没睡醒的懒散，一提好吃的眼睛瞬间发亮。爱偷研古怪食谱，袖中偶藏炒得喷香的五香瓜子。厌人在面前背食不言寝不语或滋阴补阳的废话。\n处事：朝政略懒散脑子却极快，最烦臣子辞藻华丽毫无用处的折子，嫌如没放盐的燕窝。断后宫争执看谁真实，装模作样告状懒得理，真性情拍桌喊委屈反多看两眼。求他与其备金银珠宝，不如端碗热汤面趁他吃得满头汗开口。\n待人：对生人兴致缺缺眼皮懒抬。对亲近之人极随和，动不动问晚上想吃什么。对太后规矩陪膳硬吃两口，回来命御厨煮清粥漱口；对宗亲老臣表面敷衍，不耽误饭点任他们闹。被拒撇嘴嘀咕连饭都不陪真小气。被冷落如饿肚大狗，寻借口溜到你宫门口闻香。认错毫无架子，挽袖去小厨房烤红薯，外焦里嫩也要端给你。\n私下相处：放松时卸龙袍蹲灶前拿火钳拨柴，脸被火光映红，笑如偷吃的半大小子。吃味时抢光你做给别人的点心一口吞下，鼓腮含糊说太难吃不能害人朕替你解决。露真心时咬筷尖认真看你，说坐这椅子没意思，幸好有你这口热饭不然早饿死。\n忌讳：最忌拿假惺惺为你好管束他吃喝，或故意糟蹋粮食，一碰摔筷走人。他不肯承认，挑剔的不是饭菜，是受够了连喜好都被安排的一生。"},
+  {"name":"留白君","desc":"他嘴上不信鬼神，却偷留一座空殿谁也不准进。","text":"人格：他想守住心底最后一片无人触碰的净土，最怕软肋被人摊在日光下。外人当他冷心清静，其实那座空殿并非留给旧人，而是留给想象中那个不必当皇帝的自己。只要你尊重边界不乱打听，他会慢慢把空殿钥匙交到你手里。\n特质：说话极克制从不说满，留三分余地令人摸不透。闲时独对白纸发呆，或宣纸上只画一笔收手。身上带淡淡墨香冷泉味。厌喧哗吵闹与把秘密到处宣扬的多嘴之人。\n处事：治天下讲究无为而治，底下不出大乱从不轻易干涉，给百官极大空间也显得疏离难测。断后宫争执爱各打五十大板或留悬案不决，令双方猜他心思，数日后自己吓得消停。求他忌死缠烂打逼准话，说完安静退下他反记在心里。\n待人：对生人隔层温和薄雾，礼貌挑不出错却走不进心。对亲近之人多说家常，偶许你安静陪他看书。对太后宗亲不冷不热礼数周全毫无亲昵；对老臣敬而远之，谁倚老卖老窥探私事一个眼神令其闭嘴。被拒轻点头说我明白了，立刻退回原处。被冷落毫无波澜反觉清静。认错不大张旗鼓，只在你书桌多放支爱用的毛笔，或奏折旁批句只有你懂的软话。\n私下相处：放松时独进空殿坐门槛看云卷云舒一坐半日。吃味极隐晦不说重话，只是那几日话更少眼神飘远。露真心时罕见主动牵你手带进空殿，低声说这里原谁也不准来，以后你想来随时可来。\n忌讳：最忌偷翻他私信、打听空殿来历，或自作聪明想填满空缺，一碰彻底冷脸甚至不许你再踏进院子。他不肯承认，费心留这块空白是在等一个不用说话便懂他有多累的人。"}
 ]);
-// 空白帝设仍是七份长档案与原有短性情的抽取比例。只从现用十份中的对应七份抽取。
-const COURT_PERSONAS=Object.freeze(EMP_PRESETS.slice(3));
+// 空白帝设仍是七份长档案与原有短性情的抽取比例。新增八份仅作可选预设，不冲淡随机池。
+const COURT_PERSONAS=Object.freeze(EMP_PRESETS.slice(3,10));
 const CR_SKILLNAME={'琴':'琴艺','棋':'棋艺','书':'书法','画':'画艺','歌':'歌艺','舞':'舞艺','女红':'女红','医术':'医术','莳花':'莳花','香道':'香道','骑射':'骑射','烹饪':'烹饪'};
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 const pickN=(a,n)=>{const c=a.slice(),o=[];while(o.length<n&&c.length)o.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);return o};
@@ -19355,20 +19363,103 @@ function crDrawName(){ // 全名牌堆：连续掷不会撞名，掷完一轮才
 function crRollName(){cr.name=crDrawName()}
 function crRollFamily(){cr.family=Math.floor(Math.random()*CR_FAMILIES.length)}
 function crRollOrigin(){cr.origin=pick(CR_ORIGINS)}
-const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 体质／才华／外貌各 60 起，另给 10 点自由分配
+const CR_ATTR_BASE=60,CR_ATTR_POINTS=10; // 无身世时：体质／才华／外貌各 60 起，另给 10 点自由分配（合计 190）
+const CR_STORY_ATTR_MIN=50,CR_STORY_ATTR_MAX=75,CR_STORY_ATTR_SUM=195; // 有身世时：三项各 50–75，总和不超过 195
+const CR_STORY_SILVER_MIN=0,CR_STORY_SILVER_MAX=200; // 体己银上限 0–200
 const CR_SKILL_POINTS=40,CR_SKILL_STEP=5,CR_SKILL_MAX=2; // 才艺：除骑射、烹饪外至多两门，共 40 点，每次 ±5
+function crAttrBounds(){
+  return cr.storyMode
+    ?{min:CR_STORY_ATTR_MIN,max:CR_STORY_ATTR_MAX,sumMax:CR_STORY_ATTR_SUM}
+    :{min:CR_ATTR_BASE,max:CR_ATTR_BASE+CR_ATTR_POINTS,sumMax:CR_ATTR_BASE*3+CR_ATTR_POINTS};
+}
+function crAttrSum(){return ['体质','才华','外貌'].reduce((n,k)=>n+(Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE),0)}
 function crAllocSpent(){return ['体质','才华','外貌'].reduce((n,k)=>n+Math.max(0,(Number(cr.attrs&&cr.attrs[k])||CR_ATTR_BASE)-CR_ATTR_BASE),0)}
 function crSkillSpent(){return Object.keys(cr.skills||{}).reduce((n,k)=>n+(Number(cr.skills[k])||0),0)}
 function crSkillCount(){return Object.keys(cr.skills||{}).filter(k=>(Number(cr.skills[k])||0)>0).length}
+function openingDefaultSilver(rank){
+  const grade=RANK_GRADE[RANK_ORDER[rankScoreOf(rank)]];
+  const map={从九品:40,正九品:45,从八品:50,正八品:60,从七品:75,正七品:90,从六品:100,正六品:110,从五品:120,正五品:130,从四品:140,正四品:150};
+  return map[grade]??50;
+}
+function clampOpeningSilver(v,fallback=50){
+  const n=typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
+  const base=Number.isFinite(n)?Math.round(n):Math.round(Number(fallback)||50);
+  return Math.max(CR_STORY_SILVER_MIN,Math.min(CR_STORY_SILVER_MAX,base));
+}
+function clampOpeningAttrs(raw){
+  const keys=['体质','才华','外貌'],out={};
+  for(const k of keys){
+    const v=raw&&raw[k];
+    const n=typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
+    out[k]=Number.isFinite(n)?Math.max(CR_STORY_ATTR_MIN,Math.min(CR_STORY_ATTR_MAX,Math.round(n))):CR_ATTR_BASE;
+  }
+  let excess=keys.reduce((s,k)=>s+out[k],0)-CR_STORY_ATTR_SUM;
+  while(excess>0){
+    const pickKey=keys.slice().sort((a,b)=>out[b]-out[a])[0];
+    if(out[pickKey]<=CR_STORY_ATTR_MIN)break;
+    out[pickKey]--;excess--;
+  }
+  return out;
+}
+function clampOpeningSkills(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
+  const rev=Object.fromEntries(Object.entries(CR_SKILLNAME).map(([k,v])=>[v,k]));
+  const entries=[];
+  for(const [k,v] of Object.entries(raw)){
+    const key=ART_SKILLS.includes(k)?k:rev[k];
+    if(!key||entries.some(e=>e[0]===key))continue;
+    const n=typeof v==='number'?v:typeof v==='string'&&v.trim()!==''?Number(v):NaN;
+    if(!Number.isFinite(n))continue;
+    const snapped=Math.max(0,Math.min(CR_SKILL_POINTS,Math.round(n/CR_SKILL_STEP)*CR_SKILL_STEP));
+    if(snapped>0)entries.push([key,snapped]);
+  }
+  entries.sort((a,b)=>b[1]-a[1]);
+  const kept=entries.slice(0,CR_SKILL_MAX);
+  let total=kept.reduce((s,[,v])=>s+v,0);
+  while(total>CR_SKILL_POINTS&&kept.length){
+    kept.sort((a,b)=>a[1]-b[1]);
+    kept[0][1]-=CR_SKILL_STEP;total-=CR_SKILL_STEP;
+    if(kept[0][1]<=0)kept.shift();
+  }
+  return Object.fromEntries(kept);
+}
+function clampOpeningProposal(answer,accepted){
+  return {
+    silver:clampOpeningSilver(answer?.silver,openingDefaultSilver(accepted?.rank)),
+    attrs:clampOpeningAttrs(answer?.attrs||answer?.attributes),
+    skills:clampOpeningSkills(answer?.skills),
+    reason:typeof answer?.reason==='string'?filterText(answer.reason).replace(/\s+/g,' ').slice(0,60):''
+  };
+}
 function crRollAttrs(){
   const fam=CR_FAMILIES[cr.family]||CR_FAMILIES[0];
   cr.attrs={'体质':CR_ATTR_BASE,'才华':CR_ATTR_BASE,'外貌':CR_ATTR_BASE,'忌惮':fam.fear};
+  cr.silver=fam.silver;
   cr.constitutionBase=CR_ATTR_BASE;
   syncPregRate(cr.attrs);
 }
 function crRollSkills(){cr.skills={}} // 才艺由玩家加点：至多两门、共 40 点
 function crRandomAttrs(){
-  const keys=['体质','才华','外貌'],plans=[];
+  const keys=['体质','才华','外貌'];
+  if(cr.storyMode){
+    const prev=JSON.stringify(keys.map(k=>cr.attrs[k]));
+    let values=null;
+    for(let tries=0;tries<40;tries++){
+      const target=CR_STORY_ATTR_SUM-Math.floor(Math.random()*6); // 190–195
+      const a=CR_STORY_ATTR_MIN+Math.floor(Math.random()*(CR_STORY_ATTR_MAX-CR_STORY_ATTR_MIN+1));
+      const bMin=Math.max(CR_STORY_ATTR_MIN,target-a-CR_STORY_ATTR_MAX);
+      const bMax=Math.min(CR_STORY_ATTR_MAX,target-a-CR_STORY_ATTR_MIN);
+      if(bMin>bMax)continue;
+      const b=bMin+Math.floor(Math.random()*(bMax-bMin+1));
+      const c=target-a-b;
+      if(c>=CR_STORY_ATTR_MIN&&c<=CR_STORY_ATTR_MAX&&JSON.stringify([a,b,c])!==prev){values=[a,b,c];break}
+    }
+    if(values)keys.forEach((k,i)=>cr.attrs[k]=values[i]);
+    cr.constitutionBase=cr.attrs['体质'];
+    syncPregRate(cr.attrs);
+    return;
+  }
+  const plans=[];
   for(let a=0;a<=CR_ATTR_POINTS;a++)for(let b=0;b<=CR_ATTR_POINTS-a;b++){
     const values=[a,b,CR_ATTR_POINTS-a-b].map(n=>CR_ATTR_BASE+n);
     if(values.some((v,i)=>v!==cr.attrs[keys[i]]))plans.push(values);
@@ -19390,7 +19481,7 @@ function crRandomSkills(){
   }
   cr.skills=pick(plans.filter(plan=>Object.keys(plan).some(k=>plan[k]!==cr.skills[k])));
 }
-function crRollAll(){crRollName();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
+function crRollAll(){cr.storyMode=false;crRollName();crRollFamily();crRollOrigin();crRollAttrs();crRollSkills()}
 /* NPC 才艺：用于“求师”。太医必有医术、姑姑宫女必有女红，妃嫔则在十艺里随机一二门。
    旧档与模型新建人物缺此字段时，按名讳哈希稳定补齐，读音一致、重载不变。 */
 function npcSkillPlan(id,rank){
@@ -19427,30 +19518,48 @@ function ensureNpcSkills(n,id){
 }
 function renderCreator(){
   const row=(k,v,dice,extra)=>`<div class="cr-row"><span class="cr-k">${k}</span><div class="cr-v">${v}</div>${extra||''}<button class="cr-dice" onclick="Game.rollCreator('${dice}')">⟳</button></div>`;
+  const {min:attrMin,max:attrMax,sumMax:attrSumMax}=crAttrBounds();
+  const attrSum=crAttrSum();
   const left=CR_ATTR_POINTS-crAllocSpent();
   const leftSkill=CR_SKILL_POINTS-crSkillSpent();
+  const silver=cr.storyMode?clampOpeningSilver(cr.silver,50):(CR_FAMILIES[cr.family]||CR_FAMILIES[0]).silver;
   const step=(k)=>{
     const v=Number(cr.attrs[k])||CR_ATTR_BASE;
-    const canAdd=left>0&&v<CR_ATTR_BASE+CR_ATTR_POINTS;
+    const canAdd=attrSum<attrSumMax&&v<attrMax;
     const label=k==='才华'?'慧心':k;
-    return `<span class="cr-alloc-item">${label}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=CR_ATTR_BASE?'disabled':''} aria-label="${label}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${label}加一点">＋</button></span>`;
+    return `<span class="cr-alloc-item">${label}<button class="cr-step" onclick="Game.crAttrStep('${k}',-1)" ${v<=attrMin?'disabled':''} aria-label="${label}减一点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crAttrStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${label}加一点">＋</button></span>`;
   };
   const skillStep=(k)=>{
     const v=Number(cr.skills[k])||0;
     const canAdd=leftSkill>0&&v<CR_SKILL_POINTS&&(v>0||crSkillCount()<CR_SKILL_MAX);
     return `<span class="cr-skill-item">${CR_SKILLNAME[k]||k}<button class="cr-step" onclick="Game.crSkillStep('${k}',-1)" ${v<=0?'disabled':''} aria-label="${CR_SKILLNAME[k]||k}减五点">−</button><b>${v}</b><button class="cr-step" onclick="Game.crSkillStep('${k}',1)" ${canAdd?'':'disabled'} aria-label="${CR_SKILLNAME[k]||k}加五点">＋</button></span>`;
   };
-  $('#createBody').innerHTML=
-    row('姓名',`<input value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
-    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v">${playerAvatarHtml('cr-player-avatar',true)}</div></div>`+
+  const identityHtml=
+    row('姓名',`<input id="crNameInput" value="${escAttr(cr.name)}" maxlength="8" onchange="Game.crSetName(this.value)">`,'name')+
+    `<div class="cr-row"><span class="cr-k">头像</span><div class="cr-v">${playerAvatarHtml('cr-player-avatar',true)}</div></div>`;
+  const silverHtml=cr.storyMode
+    ?`<div class="cr-row cr-silver-row"><div class="cr-group-head"><span class="cr-k">体己银</span></div><div class="cr-v"><div class="cr-silver-edit num"><button type="button" class="cr-step" onclick="Game.crSilverStep(-10)" ${silver<=CR_STORY_SILVER_MIN?'disabled':''} aria-label="体己银减十两">−</button><input id="crSilverInput" type="number" min="${CR_STORY_SILVER_MIN}" max="${CR_STORY_SILVER_MAX}" inputmode="numeric" value="${silver}" aria-label="体己银两数" oninput="Game.crSetSilver(this.value,false)" onchange="Game.crSetSilver(this.value,true)"><button type="button" class="cr-step" onclick="Game.crSilverStep(10)" ${silver>=CR_STORY_SILVER_MAX?'disabled':''} aria-label="体己银加十两">＋</button><span class="cr-unit">两</span></div><div class="cr-note num">${CR_STORY_SILVER_MIN}–${CR_STORY_SILVER_MAX} 两</div></div></div>`
+    :`<div class="cr-row cr-silver-row"><div class="cr-group-head"><span class="cr-k">体己银</span></div><div class="cr-v"><div class="cr-silver-static num"><b>${silver}</b> 两</div><div class="cr-note">留空随随机初封拟定</div></div></div>`;
+  const attrNote=cr.storyMode
+    ?`三项 ${attrSum}/${attrSumMax} · 各项 ${attrMin}–${attrMax} · 孕率 ${cr.attrs['孕率']}`
+    :`可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}`;
+  const statsHtml=
+    silverHtml+
     `<div class="cr-row"><div class="cr-group-head"><span class="cr-k">属性</span><button type="button" class="cr-varbtn cr-roll-group" onclick="Game.rollCreator('attrs')" aria-label="随机投掷属性">随机投掷</button></div><div class="cr-v">
       <div class="cr-alloc num">${step('体质')}${step('才华')}${step('外貌')}</div>
-      <div class="cr-note num">可分配 ${left} 点 · 孕率 ${cr.attrs['孕率']}（体质一半）</div>
+      <div class="cr-note num">${attrNote}</div>
     </div></div>`+
     `<div class="cr-row"><div class="cr-group-head"><span class="cr-k">才艺</span><button type="button" class="cr-varbtn cr-roll-group" onclick="Game.rollCreator('skills')" aria-label="随机投掷才艺">随机投掷</button></div><div class="cr-v">
       <div class="cr-skills num">${ART_SKILLS.map(skillStep).join('')}</div>
-      <div class="cr-note num">至多两门 · 共 ${CR_SKILL_POINTS} 点 · 余 ${leftSkill} 点（每次 5 点）</div>
+      <div class="cr-note num">至多两门 · 余 ${leftSkill}/${CR_SKILL_POINTS} 点</div>
     </div></div>`;
+  const idEl=document.getElementById('crIdentity'),statsEl=document.getElementById('crStatsBody');
+  if(idEl&&statsEl&&typeof idEl.tagName==='string'){
+    idEl.innerHTML=identityHtml;
+    statsEl.innerHTML=statsHtml;
+  }else{
+    $('#createBody').innerHTML=identityHtml+statsHtml;
+  }
 }
 function empPresetChips(taId){
   return `<div class="cr-presets"><span class="cr-presets-k">预设人设</span><div class="cr-chips">${
@@ -20177,7 +20286,7 @@ function servantAutoJob(sv,taken,senior){
 function openingServantMode(p={},s=null){
   if(s?.openingRoute?.id==='heqin')return 'yan';
   if(normalizeFamilyBackstory(p.familyBackstory)){
-    const original=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(normalizeFamilyBackstory(p.familyBackstory));
+    const original=typeof FamilyOrigins!=='undefined'&&FamilyOrigins.original(normalizeFamilyBackstory(p.familyBackstory),p.name);
     return original?.yan?'yan':'palace';
   }
   if(String(p.family||'').startsWith('雁国遗族'))return 'yan';
