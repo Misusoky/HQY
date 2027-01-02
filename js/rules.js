@@ -6882,7 +6882,7 @@ function mindReadCourt(s,id){
 function parseMindImpression(raw,structured=false){
   const src=String(raw||''),a=src.indexOf('{'),b=src.lastIndexOf('}');
   let v;
-  try{if(b>a)v=JSON.parse(src.slice(a,b+1))}catch{ /* 统一以无效回包退回 */ }
+  try{v=typeof parseModelObject==='function'?parseModelObject(src).p:(b>a?JSON.parse(src.slice(a,b+1)):undefined)}catch{ /* 统一以无效回包退回 */ }
   if(typeof v?.impression==='string'&&v.impression.trim()&&(!structured||Object.hasOwn(v,'mind'))){
     const result={impression:v.impression.trim()};
     if(Object.hasOwn(v,'mind'))result.mind=v.mind;
@@ -16825,7 +16825,7 @@ function presenceNote(p){ // 面板「属性」里的一行说明
 /* ============================================================ 工具 */
 const $=s=>document.querySelector(s);
 const MONTHS=['','正月','二月','三月','四月','五月','六月','七月','八月','九月','十月','冬月','腊月'];
-const BUILD='2026-12-14·自定义后宫 153'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
+const BUILD='1.1.2'; // 版本标识：设置→API 页可见，用于确认浏览器加载的是新版
 /* 月俸与手作料分开配额：第四栏是材料折价预算（不是件数）。 */
 const MONTHLY_RANK_ALLOWANCE=[
   ['正一品',/皇后/,125,48],['从一品',/皇贵妃/,105,43],['正二品',/贵妃/,90,39],
@@ -21063,8 +21063,8 @@ function craftParseJson(raw){
   const t=src.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,'').trim();
   const a=t.indexOf('{'),b=t.lastIndexOf('}');
   const fail=m=>{const e=new Error(m);e.raw=src;e.invalidJson=true;throw e};
-  if(a<0||b<=a)fail('手作结果不是完整 JSON');
-  try{return JSON.parse(t.slice(a,b+1))}catch(e){fail('手作结果 JSON 解析失败：'+e.message)}
+  if(a<0)fail('手作结果不是完整 JSON');
+  try{return typeof parseModelObject==='function'?parseModelObject(t).p:JSON.parse(t.slice(a,b+1))}catch(e){fail('手作结果 JSON 解析失败：'+e.message)}
 }
 function craftCleanText(v,max){
   if(v&&typeof v==='object')v=v.text||v.content||v.value||'';

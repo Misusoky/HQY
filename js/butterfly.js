@@ -49,7 +49,7 @@ const ButterflyGuide=(()=>{
   function parse(raw){
     const s=String(raw||'').trim().replace(/^```(?:json)?\s*|\s*```$/gi,'');
     let data;
-    try{data=JSON.parse(s)}catch{throw new Error('问答没有返回有效文本')}
+    try{data=typeof parseModelObject==='function'?parseModelObject(s).p:JSON.parse(s)}catch{throw new Error('问答没有返回有效文本')}
     if(data?.status==='unknown')return null;
     const answer=typeof data?.answer==='string'?data.answer.trim():'';
     if(data?.status!=='answer'||!answer||answer.length>500)throw new Error('问答没有返回有效文本');

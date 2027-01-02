@@ -55,7 +55,7 @@ const PoetryMeet=(()=>{
   function grade(raw){
     function invalid(reason){throw Object.assign(Error('invalid grade'),{invalidJson:true,gradeReason:reason})}
     let obj;
-    try{obj=JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{invalid('评诗正文非 JSON')}
+    try{obj=typeof parseModelObject==='function'?parseModelObject(raw).p:JSON.parse(String(raw).trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{invalid('评诗正文非 JSON')}
     if(!obj||!['accepted','rejected','uncertain'].includes(obj.verdict))invalid('判定字段异常');
     const accepted=obj.verdict==='accepted';
     if(!Number.isInteger(obj.score)||(accepted?obj.score<60||obj.score>100:obj.score!==0))invalid('分数字段异常');

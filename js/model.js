@@ -1103,7 +1103,7 @@ async function requestDressing(maid,part,item,choices,signal,deferInk){
   const raw=await callModel('',{messages,expect:'dressing',modelLane:'other',signal,deferInk,
     maxTokens:512,timeoutMs:45000,noRetry:true});
   let reply;
-  try{reply=JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''))}catch{}
+  try{reply=parseModelObject(raw).p}catch{}
   if(!reply||Object.keys(reply).length!==1||!choices.some(c=>c.id===reply.id)){
     const error=Error('未选出合适的款式');error.invalidJson=true;throw error;
   }
@@ -2048,7 +2048,7 @@ async function callModel(userMsg,opts){
       try{
         const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
         if(b>a){
-          const o=JSON.parse(t.slice(a,b+1))||{};
+          const o=parseModelObject(t).p||{};
           ok=typeof o.name==='string'&&!!o.name.trim()&&typeof o.quality==='string';
         }
       }catch(e){}
@@ -2059,7 +2059,7 @@ async function callModel(userMsg,opts){
       try{
         const t=String(raw==null?'':raw),a=t.indexOf('{'),b=t.lastIndexOf('}');
         if(b>a){
-          const o=JSON.parse(t.slice(a,b+1))||{};
+          const o=parseModelObject(t).p||{};
           ok=Array.isArray(o.items)&&o.items.some(it=>it&&typeof it.name==='string'&&!!it.name.trim()&&MARKET_NOVEL_KINDS.includes(it.kind));
         }
       }catch(e){}
@@ -2316,40 +2316,88 @@ function unquoteEmbeddedJson(s){ // 模型把对象/数组当字符串塞进值�
   return out;
 }
 // 只修格式，不补模型没有实际写出的字段或结算。
+// repair 时顺手纠正常见坏包：多一个 } / ]、双逗号、漏逗号、全角逗号冒号、
+// 中文弯引号或单引号当字符串、键没引号、注释、NaN/undefined、少收尾括号。
 function scanModelJson(raw,repair=false){
   const s=String(raw||'');
-  let out='',inStr=false,escaped=false,key=false,prev='';
+  let out='',inStr=false,escaped=false,key=false,prev='',quote='"';
   const stack=[];
   const white=c=>c!=null&&/[ \t\r\n]/.test(c);
   const nextAt=i=>{while(white(s[i]))i++;return i;};
+  const valueEnd=()=>prev==='}'||prev===']'||prev==='"'||/[0-9eE.+-]/.test(prev)||
+    /(?:true|false|null)$/.test(out.trimEnd());
   for(let i=0;i<s.length;i++){
-    const ch=s[i];
+    let ch=s[i];
     if(inStr){
       if(escaped){out+=ch;escaped=false;continue}
-      if(ch==='\\'){out+=ch;escaped=true;continue}
-      if(ch==='"'){
+      if(ch==='\\'&&quote==='"'){out+=ch;escaped=true;continue}
+      const closes=quote==='"'?ch==='"':quote==='“'?ch==='”':
+        ch==="'"&&/[,\]}:]/.test(s[nextAt(i+1)]||'}');
+      if(closes){
         const next=s[nextAt(i+1)];
         // 只修值内对白的裸双引号。后面像下一个键或不明结构时不猜，不改键名或字段边界。
-        if(repair&&!key&&next!=null&&/[\u3400-\u9fff「『。（！，：；？、）]/.test(next)){
+        if(repair&&quote==='"'&&!key&&next!=null&&/[\u3400-\u9fff「『。（！，：；？、）]/.test(next)&&
+          !/^\s*[，：]\s*"[^"]*"\s*[:：]/.test(s.slice(i+1))){ // 全角逗号后跟下一个键是结构，不是台词
           out+='\\"';continue;
         }
-        inStr=false;out+=ch;prev='"';continue;
+        inStr=false;out+='"';prev='"';continue;
       }
+      if(quote!=='"'&&ch==='"'){out+='\\"';continue}
+      if(quote==="'"&&ch==='\\'&&s[i+1]==="'"){out+="'";i++;continue}
       out+=repair&&ch.charCodeAt(0)<32?JSON.stringify(ch).slice(1,-1):ch;
       continue;
     }
-    if(ch==='"'){key=stack.at(-1)==='}'&&(prev==='{'||prev===',');inStr=true;}
-    else if(ch==='{'||ch==='[')stack.push(ch==='{'?'}':']');
-    else if(ch==='}'||ch===']'){if(stack.pop()!==ch)return {text:'',incomplete:false};}
+    if(repair){
+      if(ch==='，')ch=',';
+      else if(ch==='：')ch=':';
+      else if(ch==='/'&&s[i+1]==='/'){while(i<s.length&&s[i]!=='\n')i++;continue}
+      else if(ch==='/'&&s[i+1]==='*'){const e=s.indexOf('*/',i+2);i=e<0?s.length:e+1;continue}
+      // 多一个收尾符号：栈空或对不上任何一层就丢掉；对得上外层说明内层少收尾，先补齐内层。
+      if(ch==='}'||ch===']'){
+        if(!stack.length)continue;
+        if(stack.at(-1)!==ch){
+          const at=stack.lastIndexOf(ch);
+          if(at<0)continue;
+          while(stack.length>at+1)out+=stack.pop();
+        }
+      }
+      if(ch===','&&(prev===','||prev==='{'||prev==='['||prev===':'))continue; // 双逗号/开头多逗号
+      if(ch===':'&&prev===':')continue; // 多一个冒号
+      if(ch==='{'&&prev==='{'&&stack.at(-1)==='}')continue; // 对象开头多一个 {
+      // 漏逗号：值刚结束就直接跟下一个键或元素。
+      if((ch==='"'||ch==="'"||ch==='“'||ch==='{'||ch==='[')&&valueEnd()&&stack.length)out+=',';
+      // 键没引号、裸词值、NaN/undefined。
+      if(/[A-Za-z_$]/.test(ch)||(/[\u3400-\u9fff]/.test(ch)&&(prev==='{'||prev===','))){
+        let j=i;while(j<s.length&&/[\w$\u3400-\u9fff-]/.test(s[j]))j++;
+        const word=s.slice(i,j),after=s[nextAt(j)];
+        if(stack.at(-1)==='}'&&(prev==='{'||prev===',')&&(after===':'||after==='：')){
+          out+=JSON.stringify(word);prev='"';i=j-1;continue;
+        }
+        if(/^(?:NaN|Infinity|-Infinity|undefined)$/.test(word)){out+='null';prev='l';i=j-1;continue}
+        if(!/^(?:true|false|null)$/.test(word)&&(prev===':'||prev===','||prev==='[')){
+          out+=JSON.stringify(word);prev='"';i=j-1;continue;
+        }
+      }
+    }
+    if(ch==='"'||(repair&&(ch==="'"||ch==='“'))){
+      key=stack.at(-1)==='}'&&(prev==='{'||prev===',');
+      inStr=true;quote=ch;out+='"';continue;
+    }
+    if(ch==='{'||ch==='[')stack.push(ch==='{'?'}':']');
+    else if(ch==='}'||ch===']'){if(stack.pop()!==ch)return {text:'',incomplete:false,stack,inStr,prev};}
     else if(repair&&ch===','&&s[nextAt(i+1)]===stack.at(-1)&&stack.length)continue; // 字符串中的「,}」不会动
     out+=ch;
     if(!white(ch))prev=ch;
   }
-  return {text:out,incomplete:inStr||stack.length>0};
+  return {text:out,incomplete:inStr||stack.length>0,stack,inStr,prev};
 }
 function repairJsonText(t){
   const r=scanModelJson(unquoteEmbeddedJson(t),true);
-  return r.incomplete?'':r.text;
+  if(!r.incomplete)return r.text;
+  // 只少收尾括号、最后一个值是完整的，补齐就能走；截在字符串或值中间不猜，留给重试。
+  if(!r.inStr&&r.stack.length&&![':',',','{','['].includes(r.prev))
+    return r.text+[...r.stack].reverse().join('');
+  return '';
 }
 function parseModelObject(raw){
   const src=raw==null?'':String(raw);
@@ -2358,12 +2406,16 @@ function parseModelObject(raw){
   if(!t)fail('模型返回了空内容');
   const a=t.indexOf('{'),b=t.lastIndexOf('}');
   if(a<0)fail('返回不是 JSON');
-  if(b<=a)fail('模型回包不完整：JSON 未闭合',true);
+  if(b<=a){ // 少了收尾括号但值完整时先救，救不了才算截断
+    const salvaged=repairJsonText(t.slice(a));
+    if(salvaged){try{return {p:JSON.parse(salvaged),fail}}catch{}}
+    fail('模型回包不完整：JSON 未闭合',true);
+  }
   const body=t.slice(a,b+1);
   let p;
   try{p=JSON.parse(body)}catch(e){
     const cleaned=scanModelJson(body,true);
-    const candidates=[cleaned.incomplete?'':cleaned.text,repairJsonText(body)];
+    const candidates=[cleaned.incomplete?'':cleaned.text,repairJsonText(body),repairJsonText(t.slice(a))];
     for(const fixed of candidates){
       if(!fixed||fixed===body)continue;
       try{p=JSON.parse(fixed);break}catch{}
