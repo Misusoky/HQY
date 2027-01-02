@@ -3164,3 +3164,11 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .romance-actions .romance-cancel{flex:1;color:var(--ink-soft)}
 .romance-sub{margin-top:10px}
 .romance-sub .romance-cancel{color:var(--ink-soft)}
+
+/* 弹窗自动聚焦和点按不画框。键盘导航沿用各控件的 :focus-visible 样式。 */
+dialog:focus,
+:is(dialog,.restmodal,[role="dialog"],[role="alertdialog"]) :is(.rm-title,h2,[tabindex="-1"]):not(button,input,textarea,select,[contenteditable]):focus,
+:is(dialog,.restmodal,[role="dialog"],[role="alertdialog"]) :is(button,[role="button"],summary,a):not(:focus-visible),
+html:not(.popup-keyboard) :is(dialog,.restmodal,[role="dialog"],[role="alertdialog"]) :is(button,[role="button"],summary,a):focus{
+  outline:none!important;
+}

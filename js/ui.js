@@ -1,5 +1,18 @@
 /* 页面显示、面板与主角档案 */
 
+/* showModal 和脚本聚焦也可能命中 :focus-visible，只在键盘移动焦点时显示弹窗焦点框。 */
+(()=>{
+  let navigating=false;
+  const mark=on=>document.documentElement.classList.toggle('popup-keyboard',on);
+  document.addEventListener('keydown',e=>{
+    navigating=/^(Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(e.key);
+    if(navigating)mark(true);
+  },true);
+  document.addEventListener('keyup',()=>{navigating=false},true);
+  document.addEventListener('focus',()=>{if(!navigating)mark(false)},true);
+  document.addEventListener('pointerdown',()=>{navigating=false;mark(false)},true);
+})();
+
 /* 自绘确认弹窗：Muse 试玩等沙盒会拦截原生 confirm 并直接当取消，
    开新档这类关键确认点了没反应。关键处用 UI.askConfirm(文案, 确认后)；
    其余点击触发的 confirm() 由下面统一接管：先弹自绘窗，点确认后
@@ -2319,6 +2332,7 @@ const UI={
     B.classList?.remove('skill-sheet-enter');
     const studioChoice=keepScroll&&['墨妙斋','手作','小厨房'].includes(name)&&title.textContent===name&&document.activeElement&&B.contains(document.activeElement)?document.activeElement?.dataset?.studioChoice:'';
     const scrollTop=keepScroll?B.scrollTop:0;
+    const paneScrollTop=keepScroll?(B.querySelector('.sheet-spane')?.scrollTop||0):0;
     const formulaOpen=keepScroll&&name==='手作'&&title.textContent===name&&B.querySelector('.craft-formulas')?.open;
     const oldNav=title.textContent===name?B.querySelector('[data-slide-tabs]'):null;
     const oldMarker=oldNav?.querySelector('.sheet-tab-marker');
@@ -2414,6 +2428,7 @@ const UI={
     else if(name==='查看暗流账')B.innerHTML=this.sheetPreviewLedger(param);
     this.markNames(B);
     B.scrollTop=scrollTop;
+    const paneEl=B.querySelector('.sheet-spane');if(paneEl)paneEl.scrollTop=paneScrollTop;
     if(studioChoice){
       const next=[...B.querySelectorAll('[data-studio-choice]')].find(el=>el.dataset.studioChoice===studioChoice);
       next?.focus({preventScroll:true});
@@ -2518,6 +2533,13 @@ const UI={
     const finish=()=>{clearTimeout(timer);dialog.removeEventListener('animationend',ended);close();};
     dialog.addEventListener('animationend',ended);
     timer=setTimeout(finish,290); // 兼容动画被系统取消或页面切到后台
+  },
+  showEvidenceCheck({route,title,found,desc,report,cost}){
+    const dialog=$('#evidenceDialog');if(!dialog||dialog.open)return;
+    $('#evidenceDialogTitle').textContent='查证 · '+route;
+    const lines=['你命人去'+route+'，把「'+title+'」调出来逐项核对。',found?desc:'问了一圈，没找到能核对的凭据，这条线索未能核实。',report,'精力 −'+cost];
+    $('#evidenceDialogBody').innerHTML=lines.filter(Boolean).map(t=>'<p>'+esc(t)+'</p>').join('');
+    this.openNativePopup(dialog);
   },
   showRules(kind){
     const dialog=$('#rulesDialog');

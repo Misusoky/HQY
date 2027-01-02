@@ -500,7 +500,7 @@ const PanelGuides=(()=>{
     kitchen:tip('#placeActs button','小厨房下厨','有食材就可以点「下厨」，亲手做菜还能练烹饪。没领过本月份例的话，先回住处领一份，里面就有食材。')
   };
   const except={
-    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',familyNotice:'来信通知',heqinFinale:'结局',butterflyEndConfirm:'结局确认',
+    cityPurchaseConfirm:'确认交易的品名与价钱，弹窗内已有确认及取消按钮',rulesDialog:'规则原文',evidenceDialog:'查证过程与结果，弹窗内已写清',familyNotice:'来信通知',heqinFinale:'结局',butterflyEndConfirm:'结局确认',
     dawnModal:'晨报',pregModal:'孕事通知',questModal:'任务通知',dreamModal:'开局剧情与命途说明',promoteModal:'册命通知',dutyIntro:'差事系统说明',visitGateModal:'拜访说明',incidentModal:'剧情事件',collapseModal:'强制休息',busyModal:'等待',errModal:'报错',embroideryWarning:'收针确认',
     embroideryModal:'已有绣线操作提示 embroideryHint',incenseModal:'已有合香步骤 incenseStatus',artsPractice:'按才艺自带操作指示 artsStatus',goPuzzle:'棋题自带目标 goStatus',pillModal:'自带制药步骤 pillStatus',cookCatch:'限时操作自带提示 catchStatus'
   };

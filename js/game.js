@@ -5164,10 +5164,14 @@ const Game={
   checkLayoutEvidence(id,index){
     if(phase!=='FOCUS_SELECT'||state.layoutReveal||disguiseActive(state))return;
     const item=pendingResponse();
-    if(!item||item.id!==id||!collectLayoutEvidence(state,item,index))return;
+    if(!item||item.id!==id)return;
+    const lead=RESPONSE_CASES[item.response.kind].leads[index];
+    const result=collectLayoutEvidence(state,item,index);
+    if(!result||!lead)return;
     logXunAction('查证·'+RESPONSE_CASES[item.response.kind].title);
     syncActionState(false);saveActionProgress();UI.updateStatusbar();
     UI.renderSheet('宫务',null,true);
+    UI.showEvidenceCheck({route:lead[0],title:lead[1],found:result.found,desc:lead[2],report:item.response.evidenceReport,cost:LAYOUT_RULES.searchCost});
   },
   responseVisitor(){return responseVisitorFor(state,sceneCtx)},
   async askCaseHelp(id){
