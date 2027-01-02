@@ -23,7 +23,7 @@ if (navigator.standalone === true ||
   document.documentElement.classList.add('ios-home');
 }
 </script>
-<link rel="stylesheet" href="css/game.css?v=563">
+<link rel="stylesheet" href="css/game.css?v=565">
 <link rel="stylesheet" href="css/panel-guides.css?v=368">
 <link rel="stylesheet" href="css/poetry-meet.css?v=246">
 <link rel="stylesheet" href="css/fit-seams.css?v=378">
@@ -417,15 +417,9 @@ if (navigator.standalone === true ||
         <output id="butterflyAnswer" aria-live="polite" hidden></output>
         <div id="butterflyStatus" role="status"></div>
       </div>
-      <div class="butterfly-data-note">问答使用你设置的模型 API，默认只发问题和公开手册。</div>
+      <div class="butterfly-data-note">问答使用你设置的模型 API，默认只发问题和公开手册。勾选后还会发送本档的状态、行囊、待办、才艺及宫谱与子女等可见资料。</div>
       <label class="butterfly-share-toggle"><input id="butterflyUseSave" type="checkbox" onchange="ButterflyGuide.change()">结合当前存档回答</label>
       <div class="butterfly-points" id="butterflyPoints"></div>
-      <div id="butterflyReview" class="butterfly-review" hidden>
-        <strong id="butterflyReviewTitle" tabindex="-1">确认本次发送</strong>
-        <div>接收接口</div><div id="butterflyReviewDestination"></div>
-        <pre id="butterflyReviewPayload" tabindex="0" aria-label="本次发送的问题和存档资料"></pre>
-        <button type="button" class="btn btn-primary btn-paper" id="butterflySendApproved" onclick="ButterflyGuide.confirmSend()">确认发送并提问</button>
-      </div>
       </div>
       <div class="rm-ops"><button class="btn btn-primary btn-paper" type="submit" id="butterflyAsk">问一问</button></div>
     </form>
@@ -749,12 +743,12 @@ if (navigator.standalone === true ||
 <script src="js/trial.js?v=547"></script>
 <script src="js/sfx.js?v=544"></script>
 <script src="js/model.js?v=543"></script>
-<script src="js/ui.js?v=564"></script>
+<script src="js/ui.js?v=565"></script>
 <script src="js/outside-talk.js?v=523"></script>
 <script src="js/forbidden-romance.js?v=521"></script>
 <script src="js/romance-risk.js?v=514"></script>
 <script src="js/romance-model.js?v=550"></script>
-<script src="js/romance-talk.js?v=560"></script>
+<script src="js/romance-talk.js?v=565"></script>
 <script src="js/dev-numbers.js?v=519"></script>
 <script src="js/fit-portraits.js?v=386"></script>
 <script src="js/dressing.js?v=514"></script>
@@ -769,7 +763,7 @@ if (navigator.standalone === true ||
 <script src="js/go-puzzle.js?v=514"></script>
 <script src="js/butterfly-catalog.js?v=514"></script>
 <script src="js/butterfly-save-consent.js?v=562"></script>
-<script src="js/butterfly.js?v=562"></script>
+<script src="js/butterfly.js?v=565"></script>
 <script src="js/life-endings.js?v=551"></script>
 <script src="js/life-card.js?v=529"></script>
 <script src="js/butterfly-chronicle.js?v=529"></script>
@@ -779,8 +773,8 @@ if (navigator.standalone === true ||
 <script src="js/studio-practice.js?v=513"></script>
 <script src="js/poetry-meet.js?v=519"></script>
 <script src="js/game.js?v=562"></script>
-<script src="js/panel-guides.js?v=563"></script>
+<script src="js/panel-guides.js?v=565"></script>
 <script src="js/courtyard-planting.js?v=514"></script>
-<script src="js/update-notice.js?v=564"></script>
+<script src="js/update-notice.js?v=565"></script>
 </body>
 </html>

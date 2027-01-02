@@ -5,7 +5,7 @@ const ButterflyGuide=(()=>{
   function handbook(){
     if(!manualRequest){
       const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),7000);
-      manualRequest=fetch('./docs/butterfly-manual.md?v=555',{signal:ctrl.signal}).then(async res=>{
+      manualRequest=fetch('./docs/butterfly-manual.md?v=565',{signal:ctrl.signal}).then(async res=>{
         if(!res.ok)throw new Error('手册未载入');
         const text=await res.text();
         if(!text.startsWith('# 《红墙引》玩家手册'))throw new Error('手册格式不对');
@@ -55,18 +55,11 @@ const ButterflyGuide=(()=>{
     if(data?.status!=='answer'||!answer||answer.length>500)throw new Error('问答没有返回有效文本');
     return answer;
   }
-  let active=null,request=null,review=null;
+  let active=null,request=null;
   const el=id=>document.getElementById(id);
   const points=()=>Math.max(0,Number(state?.protagonist?.points)||0);
   function available(){return !!state?.protagonist&&phase==='FOCUS_SELECT'&&!state.tutorialOpening}
-  function discardReview(){
-    review=null;
-    el('butterflyReview').hidden=true;
-    el('butterflyReviewPayload').textContent='';
-    el('butterflyReviewDestination').textContent='';
-  }
   function change(){
-    discardReview();
     el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
     update();
@@ -92,16 +85,13 @@ const ButterflyGuide=(()=>{
     const ready=active===state&&available()&&state.butterflyKnown===true;
     const hasKey=!!configuredApi(loadSettings(),'other').apiKey;
     el('butterflyPoints').textContent='答成扣 '+cost+' 积分 · 失败或答不出不扣 · 余 '+points()+' 积分';
-    const contextual=!!el('butterflyUseSave').checked;
     el('butterflyUseSave').disabled=!!request;
-    el('butterflyAsk').textContent=contextual?'预览本次发送':'问一问';
     const disabled=!ready||!hasKey||!!request||points()<cost||!questionText();
     const status=el('butterflyStatus');
     if(ready&&!request&&!status.textContent){
       status.textContent=!hasKey?'请先在设置 → API设置填写接口。':points()<cost?'积分不足。':'';
     }
     el('butterflyAsk').disabled=disabled;
-    el('butterflySendApproved').disabled=disabled||!review;
     el('butterflyQuestion').readOnly=!!request;
   }
   function open(){
@@ -114,7 +104,6 @@ const ButterflyGuide=(()=>{
     el('butterflyManual').open=false;
     el('butterflyQuestion').value='';
     el('butterflyUseSave').checked=false;
-    discardReview();
     el('butterflyAnswer').textContent='';
     el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent=known&&!configuredApi(loadSettings(),'other').apiKey?'先在设置 → API设置填好接口，再来问我。':'';
@@ -143,7 +132,7 @@ const ButterflyGuide=(()=>{
   }
   function clear(){
     const run=request;
-    request=null;active=null;discardReview();
+    request=null;active=null;
     run?.controller.abort();
   }
   function close(){
@@ -159,31 +148,13 @@ const ButterflyGuide=(()=>{
   function ask(){
     if(!readyToAsk())return;
     if(!el('butterflyUseSave').checked)return submit();
-    discardReview();
     el('butterflyAnswer').hidden=true;
     el('butterflyStatus').textContent='';
     const config=configuredApi(loadSettings(),'other'),endpoint=ButterflySaveConsent.endpoint(config.baseUrl);
     if(!endpoint){el('butterflyStatus').textContent='存档问答需要能明确确认的 HTTPS 接口地址。可关闭此选项，照常问攻略。';update();return}
     const body=jsonBody(questionText(),state);
     if(body.length>20000){el('butterflyStatus').textContent='本档资料过多，未发送。可取消勾选，在问题中写出相关信息。';update();return}
-    const model=config.model;
-    review={...session(),body,endpoint};
-    el('butterflyReviewDestination').textContent=endpoint+' · '+model;
-    el('butterflyReviewPayload').textContent=body;
-    el('butterflyReview').hidden=false;
-    update();
-    el('butterflyReviewTitle').focus();
-  }
-  function confirmSend(){
-    if(!readyToAsk()||!review)return;
-    if(!approvedSame(review)){
-      discardReview();update();
-      el('butterflyStatus').textContent='接口、问题或存档信息已改变，请重新预览。';
-      return;
-    }
-    const approved=review;
-    discardReview();
-    return submit(approved);
+    return submit({...session(),body,endpoint});
   }
   async function submit(approved){
     const question=questionText();
@@ -196,7 +167,7 @@ const ButterflyGuide=(()=>{
       if(!current())return false;
       if(state.butterflyKnown&&question===questionText()&&
           (approved?approvedSame(approved):sameSession(run)&&!el('butterflyUseSave').checked))return true;
-      status.textContent=approved?'接口、问题或存档信息已改变，请重新预览。':'接口、问题或进度已改变，请重新提问。';
+      status.textContent=approved?'接口、问题或存档信息已改变，请重新提问。':'接口、问题或进度已改变，请重新提问。';
       return false;
     };
     answerEl.hidden=true;
@@ -225,5 +196,5 @@ const ButterflyGuide=(()=>{
       if(request===run){request=null;if(active===state)update()}
     }
   }
-  return {open,discover,readManual,ask,close,update,change,confirmSend,clear};
+  return {open,discover,readManual,ask,close,update,change,clear};
 })();

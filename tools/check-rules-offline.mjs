@@ -118,7 +118,7 @@ try{
     }
   });
   assert.deepEqual(unexpected,[]);
-  // 断网状态下用已缓存手册走授权、改动重审及只扣一次的触屏路径，接口本身只用内存回包。
+  // 断网状态下用已缓存手册走选择附档及只扣一次的触屏路径，接口本身只用内存回包。
   await page.evaluate(()=>{
     localStorage.setItem(SET_KEY,JSON.stringify({apiKey:'模拟密钥',baseUrl:'https://guide.invalid/v1',model:'演练'}));
     window.guideCalls=[];
@@ -135,31 +135,24 @@ try{
   await page.fill('#butterflyQuestion','礼物送到了吗？');
   await tap('#butterflyUseSave');
   assert.equal(await page.locator('#butterflyDialog input[type=checkbox]:visible').count(),1);
-  assert.equal(await page.textContent('#butterflyAsk'),'预览本次发送');
-  await tap('#butterflyAsk');
-  const preview=()=>page.textContent('#butterflyReviewPayload');
-  assert.equal(JSON.parse(await preview()).游戏信息.行囊[0].件数,2);
+  assert.equal(await page.textContent('#butterflyAsk'),'问一问');
+  assert.equal(await page.locator('#butterflyReview,#butterflySendApproved').count(),0);
   await page.evaluate(()=>state.inventory[0].count--);
-  await tap('#butterflySendApproved');
-  assert.equal(await page.evaluate(()=>guideCalls.length),0);
-  assert.match(await page.textContent('#butterflyStatus'),/重新预览/);
   await tap('#butterflyAsk');
-  const shown=await preview();
-  assert.equal(JSON.parse(shown).游戏信息.行囊[0].件数,1);
-  assert.deepEqual(Object.keys(JSON.parse(shown).游戏信息),['状态与资源','行囊','待办和命途','才艺与功课','宫谱和子女']);
-  await tap('#butterflySendApproved');
   await page.locator('#butterflyAnswer').waitFor({state:'visible'});
   const results=await page.evaluate(()=>({calls:guideCalls,points:state.protagonist.points,
     saved:JSON.parse(localStorage.getItem(SV.cur)).state.protagonist.points,
     overflow:[...document.querySelectorAll('#butterflyForm,.butterfly-sheet-body,#butterflyAnswer')].some(x=>x.scrollWidth>x.clientWidth+1)}));
   assert.equal(results.calls.length,1);assert.equal(results.points,115);assert.equal(results.saved,115);assert.equal(results.overflow,false);
   assert.equal(results.calls[0].endpoint,'https://guide.invalid/v1/chat/completions');
-  assert.equal(results.calls[0].messages.at(-1).content,shown);
+  const data=JSON.parse(results.calls[0].messages.at(-1).content).游戏信息;
+  assert.equal(data.行囊[0].件数,1);
+  assert.deepEqual(Object.keys(data),['状态与资源','行囊','待办和命途','才艺与功课','宫谱和子女']);
   assert.ok(results.calls[0].messages[0].content.includes(await readFile('docs/butterfly-manual.md','utf8')));
   assert.doesNotMatch(JSON.stringify(results.calls),/模拟密钥/);
   await tap('#butterflyDialog .sheet-close');
   assert.deepEqual(unexpected,[]);
-  console.log('触屏迷糊蝶使用缓存手册，物品变动后要求重新预览，单次确认原文与离线模拟请求一致，实扣 2 积分');
+  console.log('触屏迷糊蝶使用缓存手册，单次点击发送当时的可见资料，实扣 2 积分');
   console.log('375×720，子目录预缓存 '+files.length+' 件，断更回退与补齐后离线重开两次，角色、旬次、银两、积分、物件、手册一致');
 }finally{
   await browser?.close();

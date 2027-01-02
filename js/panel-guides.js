@@ -340,7 +340,7 @@ const PanelGuides=(()=>{
       已结案:historyOnly,
       份例案:caseHelp
     },
-    位份:{请废皇后:tip('[data-queen-path]','中宫在位，怎样争取后位？','点「前往布局」，在皇后身边安插眼线。到「情报」追查，取得她的二级或三级真把柄后，打开「把柄」呈证。若帝下旨废后，回「位份」核对实绩和窗口。'),冷宫:tip('.sec-cap','为什么没有晋位窗口？','这里只记入冷宫前的位份。牌子已撤，原先攒下的晋位机会也暂停了。回住处点「状态 → 属性」可查眼下的宠爱和忌惮。')},
+    位份:{冷宫:tip('.sec-cap','为什么没有晋位窗口？','这里只记入冷宫前的位份。牌子已撤，原先攒下的晋位机会也暂停了。回住处点「状态 → 属性」可查眼下的宠爱和忌惮。')},
     核查宫务:{
       冷宫:tip('.sheet-note','为何不能再核账？','入冷宫后，核查权也跟着停了。即便过了下次复核的日子，也不能凭这份旧差事出门。'),
       未掌核查:skip('仅显示缺少核查权或暂扣原因，不能办理'),本月已核查:historyOnly,
@@ -446,7 +446,7 @@ const PanelGuides=(()=>{
       chatInter:tip(['@物品','@献艺','.chat-menu-empty'],'怎么把东西递出去？','点「物品」选一份，写好给谁再点「发送」。想收回就删空后点「发送」，其他动作点彩色字签可撤。宴席上选献艺会直接上场。'),
       chatMiaoMenu:tip('@拟一句','想不出怎么接话？','内容、态度均可不选，直接点「拟一句」也能自然接话。选人物可以聊起对方，听你说话的人不变。已有草稿就点「润色」，点 ↻ 换一句。草稿可以改，满意再点「发送」。')},
     butterflyDialog:{初遇:skip('初遇故事已有回应选项'),问答:tip(['@问一问', 'textarea'],'单独问一件事','想单独问一件事，写下问题再点「问一问」。要先配好接口，得到有效答复才扣 2 积分。'),手册:skip('按主题阅读的完整手册'),
-      附档:tip(['@预览本次发送', '#butterflyUseSave'],'要不要随问题附上存档？','勾选「结合当前存档回答」后，点「预览本次发送」。核对接口和本档信息，再确认提问。'),预览:skip('已列接收地址、实际内容和单次确认按钮')}
+      附档:tip(['@问一问', '#butterflyUseSave'],'要不要随问题附上存档？','勾选「结合当前存档回答」后，点「问一问」，本档可见资料将随问题发给当前配置的模型。')}
   };
   // 沿用老页的已读记录，新增入口只在实际出现时引导。
   tabs.宫谱.宗室宿卫=tip('[data-romance-registry]>summary','你能在哪里遇见他们？','可在御花园、曲水亭或宫宴散席时遇见王爷。你在宫城图点「出宫」可到宫门，也可在御花园、马球场或持牌出行时遇见侍卫。相识后在这里点名字。');
@@ -540,7 +540,7 @@ const PanelGuides=(()=>{
   function child(root,key){
     const one=s=>root.querySelector(s);
     if(key==='fanScrollDialog')return one('#fanScrollTitle').textContent;
-    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':!one('#butterflyReview').hidden?'预览':one('#butterflyUseSave').checked?'附档':one('#butterflyManual').open?'手册':'问答';
+    if(key==='butterflyDialog')return !one('#butterflyMeet').hidden?'初遇':one('#butterflyUseSave').checked?'附档':one('#butterflyManual').open?'手册':'问答';
     if(key==='chatview'){
       const menu=one('.miao-panel:not([hidden])');
       if(menu)return menu.id;
@@ -645,7 +645,6 @@ const PanelGuides=(()=>{
       case '六宫':return [one('[data-court-ill]')&&'病危',knownCases().length>0&&!disguiseActive(state)&&'打听'];
       case '状态':return [sub==='属性'&&one('.court-standing')&&'失势'];
       case '布局':return [one('[data-romance-trace]')&&'私下往来',sub==='把柄'&&'败局'];
-      case '位份':return [one('[data-queen-path]')&&'请废皇后'];
       case '把柄详情':return [one('[data-petition]:enabled')&&'御前呈证',one('[data-bond-partner]')&&'联合布局'];
       case '待办详情':return [one('[data-dialogue-account="在途"]')&&'在途',
         one('[data-dialogue-account="拟稿"]')&&'拟稿',one('[data-dialogue-quantity]')&&'备齐'];

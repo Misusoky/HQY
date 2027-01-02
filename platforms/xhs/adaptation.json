@@ -341,11 +341,6 @@
         "replacement": "(--ink-soft);letter-spacing:.06em}\r\n#butterflyTaskHint{font-size:14px}\r\n.butterfly-ending .rm-card{max-height:80vh;max-height:min(80dvh,560px);overflow:auto}\r\n.butterfly-ending .rm-body{line-height:1.8}\r\n.butterfly-ending-route{text-"
       },
       {
-        "offset": 318346,
-        "old": "#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}\r\n\r\n/* 心愿与结局。 */\r\n#fanScrollDialog .scroll-tabs{display:flex;gap:10px;margin:4px 0 16px}\r\n#fanScrollDialog ",
-        "replacement": "#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21vh;max-height:21dvh}\r\n\r\n/* 心愿与结局。 */\r\n#fanScrollDialog .scroll-tabs{display:flex;gap:10px;margin:4px 0 16px}\r\n#fanScrollDialog "
-      },
-      {
         "offset": 319184,
         "old": "-events:none;\r\n}\r\n.fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:min(75dvh,610px)}\r\n.fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:",
         "replacement": "-events:none;\r\n}\r\n.fan-scroll-dialog .rm-card{box-sizing:border-box;display:flex;flex-direction:column;height:75vh;height:min(75dvh,610px)}\r\n.fan-scroll-dialog .fan-scroll-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:"

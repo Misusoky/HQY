@@ -58,8 +58,7 @@ const RomanceTalk=(()=>{
         '<span class="nr-depth">'+esc(R.dead(state,id)?'已故':unavailable(id)?'暂别':OutsideTalk.tag(id,tag(id)))+'</span></button>';
     }).join('');
     return '<details class="libgroup npcgroup" data-romance-registry'+(rows?' open':'')+'><summary>宗室与宿卫（'+people().length+'）</summary>'+
-      (rows||note('可于御花园、曲水亭或宫宴结识王爷；可于宫门、御花园、马球场或持牌出宫时结识侍卫。'))+
-      note('相识后可在此看近况、递信或相约；若有风声问话，可在「布局 · 暗流账」说明。')+'</details>';
+      (rows||note('可于御花园、曲水亭或宫宴结识王爷；可于宫门、御花园、马球场或持牌出宫时结识侍卫。'))+'</details>';
   }
   function controls(id){
     const why=unavailable(id);

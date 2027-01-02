@@ -2607,16 +2607,13 @@ const UI={
     const okRow=(label,have,need,ok)=>`<div class="itemrow"><span>${esc(label)}</span><span class="cnt num">${esc(have)}／${esc(need)}${ok?' <span class="rk-ok">✓</span>':''}</span></div>`;
     const items=L.items.map(x=>okRow(x.label,x.have,x.k==='忌惮'&&x.need>100?'另择晋资':x.need,x.ok)).join('');
     const winText=L.windowOpen?(L.windowSerial===now?`本旬开（${rankWindowLabel(now)}）`:`晋位机会保留（${rankWindowLabel(L.windowSerial)}）`):(L.breakOpen?'帝意正洽 · 两旬内可越窗':`下一次 ${L.nextWinLabel} · 还差 ${L.nextWinIn} 旬`);
-    const petition=high?`<div class="sec"><div class="sec-cap">请废皇后</div>
-      <div class="sheet-note">在皇后身边安插眼线，到「情报」追查。查实皇后的二级或三级把柄后，可在「把柄」里入御书房呈证。帝当场下旨废后，中宫才会空出。</div>
-      <button class="minibtn" data-queen-path onclick="UI.goSheet('布局')">前往布局</button></div>`:'';
     const ledger=rankProgOf(state).meritLog;
     const logs=Array.isArray(ledger)?ledger.filter(x=>Number.isFinite(x?.xun)&&Number.isFinite(x.d)).slice(-3):[];
     const logText=logs.length?`<div class="sheet-note">功绩来历：${logs.map(x=>`${shortSerial(x.xun)} ${x.reason?esc(x.reason)+' ':''}+${x.d}`).join(' · ')}</div>`:'';
     return `<div class="sec">${epRow}
         <div class="itemrow"><span>当前位份</span><span class="cnt">${esc(curText)}</span></div>${tableRow}</div>
       <div class="sec"><div class="sec-cap">晋位条件 · 已满足 ${L.met} 项</div>${items}${logText}
-        ${waiting?'<div class="sheet-note">中宫仍在位，可继续积攒实绩。中宫空缺后，满足至少一项实绩，方可在晋位窗口或破格时呈报。</div>':`<div class="sheet-note">${L.ok?'已达到呈报所需条件。':'还需满足任意一项条件，才能在晋位窗口呈报。'}每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div>`}</div>
+        ${waiting?'':`<div class="sheet-note">${L.ok?'已达到呈报所需条件。':'还需满足任意一项条件，才能在晋位窗口呈报。'}每多满足一项，册命多晋一阶。${state.courtTable?'下一阶：'+esc(courtThreshold(L.next))+'。'+(L.next===TOP_PEER&&L.queenOccupied&&state.courtTable.正一品.names.includes('皇后')?'中宫在位，不能另立皇后。':''):L.queenOccupied?'中宫仍在位，最高晋至皇贵妃。':''}</div>`}</div>
       <div class="sec"><div class="sec-cap">晋位窗口</div>
         <div class="itemrow"><span>${L.canPush?'本旬可呈报 · ':''}${esc(winText)}</span></div>
         ${L.full||L.crownBlocked?`<div class="sheet-note">${esc(rankBlockText(L))}</div>`:''}
@@ -2624,7 +2621,7 @@ const UI={
         <div class="sheet-note">每年三、六、九、腊月下旬开放。窗口未开时可先递话、备礼、托人说项。</div>
         ${L.block?`<div class="sheet-note">阻力：${esc(L.block)}</div>`:''}
         ${L.lastDenied===state.turn?`<div class="sheet-note">本旬晋位呈报已被驳回，可留意阻力来源或下个窗口再争。</div>`:''}</div>
-      ${petition}<div class="sec"><div class="sheet-note">宠爱看帝前；忌惮门槛随品级递增，晋位后须重新积攒；子嗣含亲生、抚养及已确认身孕，每助晋一次下次需多一位；功绩来自查清旧案、救驾、家族立功或诞育皇嗣。</div></div>`;
+`;
   },
   rankTableHtml(){
     const current=RANK_ORDER[rankScoreOf(state.protagonist.rank)];

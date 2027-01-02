@@ -53,7 +53,7 @@ test('只附可办事项公开标题和日期，自动席间及童礼隐藏，�
   }
 });
 
-test('字段读取只取公开数据，未诊、亲眷内容、人物经历和私藏字段不入预览',()=>{
+test('字段读取只取公开数据，未诊、亲眷内容、人物经历和私藏字段不随问题发送',()=>{
   const {run,json}=guide();
   run(`state.pregnancy={confirmed:false,health:'幕后'};state.familyHouse={mail:[{text:'亲眷来信'}]};
     state.inventory=[{name:'朱砂',count:2,quality:'上',giver:'隐匿'}, {name:'旧物',count:0}];
@@ -79,7 +79,7 @@ function asking(useSave=true){
     const el=id=>document.getElementById('butterfly'+id);
     el('Question').value='这件事可以现在去办吗？';
     el('UseSave').checked=${useSave};
-    const ask=()=>{const p=ButterflyGuide.ask();return el('UseSave').checked?ButterflyGuide.confirmSend():p};
+    const ask=()=>ButterflyGuide.ask();
     const calls=[];let respond;
     callModel=async(q,opts)=>{calls.push(opts);return new Promise(resolve=>respond=resolve)};`);
   return f;

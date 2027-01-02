@@ -379,11 +379,11 @@ test('卡42：皇贵妃旧档保留实绩，眼线查实后须亲自呈证并获
     UI.flashDeltas=()=>{};UI.updateStatusbar=()=>{};logXunAction=()=>{};toast=()=>{};
     routedModelReady=()=>true;`);
   assert.equal(run('promotionResult(rankLadder(state))'),'皇贵妃');
-  assert.match(run('UI.rankPaneHtml()'),/前往布局/);
+  assert.doesNotMatch(run('UI.rankPaneHtml()'),/前往布局|请废皇后/);
   run(`state.protagonist.rank='从一品皇贵妃';state=normalizeState(JSON.parse(JSON.stringify(state)))`);
   const page=run('UI.rankPaneHtml()');
-  for(const word of ['宠爱','99／','忌惮','97／','子嗣','功绩','晋位窗口','前往布局'])assert.ok(page.includes(word),word);
-  assert.doesNotMatch(page,/争取晋位/);
+  for(const word of ['宠爱','99／','忌惮','97／','子嗣','功绩','晋位窗口'])assert.ok(page.includes(word),word);
+  assert.doesNotMatch(page,/争取晋位|前往布局|请废皇后|宠爱看帝前|中宫仍在位，可继续积攒实绩/);
   assert.equal(run("addCourtMerit(state,'查清旧案');state.rankProg.merit"),5);
   run(`const incident=COURT_INTEL_TRIVIAL.find(x=>x.level===2);
     const row=recordSpyIntel(queen,incident.report,incident);

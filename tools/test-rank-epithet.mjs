@@ -76,7 +76,7 @@ test('中宫在位：满条件仍只到皇贵妃，皇贵妃不显示争取晋�
   assert.equal(run(`applyPatch({protagonist:{rank:'皇后'}});rankTitleOf(state.protagonist.rank)`),'皇贵妃');
   run(`state.turn++;state.rankProg={merit:9};`);
   assert.doesNotMatch(run('UI.rankPaneHtml()'),/争取晋位/);
-  assert.match(run('UI.rankPaneHtml()'),/中宫仍在位/);
+  assert.doesNotMatch(run('UI.rankPaneHtml()'),/中宫仍在位，可继续积攒实绩|请废皇后|前往布局/);
   assert.equal(run(`applyPatch({'protagonist.rank':'皇后'});rankTitleOf(state.protagonist.rank)`),'皇贵妃');
   assert.equal(run(`state.npcs.皇后赵氏.dead=true;promotionResult(rankLadder(state))`),'皇后');
 });

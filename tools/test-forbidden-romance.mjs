@@ -1006,6 +1006,8 @@ test('宗室与宿卫在宫谱妃嫔及皇嗣之后、其他宫人之前',()=>{
   const {run}=game();
   run('open()');
   const html=run('UI.sheetNpcs()');
+  assert.doesNotMatch(html,/相识后可在此看近况、递信或相约/);
+  assert.match(html,/data-romance-id/);
   assert.ok(html.indexOf('皇嗣（')>=0);
   assert.ok(html.indexOf('皇嗣（')<html.indexOf('宗室与宿卫（'));
   assert.ok(html.indexOf('其他宫人（')<0||html.indexOf('宗室与宿卫（')<html.indexOf('其他宫人（'));

@@ -2724,12 +2724,7 @@ body:has(.chatview.on,.mapview.on) #globalbar{width:var(--reader)}
 
 .butterfly-data-note{margin:8px 0 1px}
 
-/* 问答方式不盖住原面板；确认页显示实际目的地和完整本次片段。 */
 .butterfly-share-toggle{display:flex;align-items:center;gap:8px;padding:8px 0;font-size:14px}
-#butterflyReview[hidden]{display:none}
-.butterfly-review{background:color-mix(in srgb,var(--emphasis) 7%,var(--card));border-inline-start:2px solid var(--emphasis);margin-top:8px;padding:8px 10px;font:12px/1.45 var(--sans)}
-#butterflyReviewDestination{overflow-wrap:anywhere;color:var(--ink-soft);margin:2px 0}
-#butterflyReviewPayload{font:12px/1.45 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:21dvh}
 
 /* 心愿与结局。 */
 #fanScrollDialog .scroll-tabs{display:flex;gap:10px;margin:4px 0 16px}
