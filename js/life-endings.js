@@ -45,6 +45,65 @@ const LifeEndings=(()=>{
     if(elapsed>=72&&!crowned(s)&&!s.palaceOffice&&!courtDetained(s)&&s.feastOffice?.holder!==FEAST_ME)ids.push('quiet');
     return ids;
   }
+  // 绘卷里给玩家看的达成条件：与 available 同一套判据，写清现差什么。
+  // 特殊结局（早逝、弑君、旧卡兼容）不提前列出；失势冷宫只在已经身处其中时出现。
+  function conditions(s){
+    if(!s?.protagonist)return [];
+    const ready=available(s),elapsed=duration(s),line=(t,ok)=>({t,ok:!!ok});
+    const years=n=>line('入宫满'+n+'年（现'+tenure(s)+'）',elapsed>=n*24);
+    if(courtInExile(s))return [{id:'cold',done:true,lines:[line('已被迁入冷宫',true)]}];
+    const kids=children(s),aid=heirAidSpent(s.rankProg);
+    const kid=kids.slice().sort((a,b)=>
+      (Number(b.依赖)||0)+(Number(b.growth?.parentVisits)||0)*10-((Number(a.依赖)||0)+(Number(a.growth?.parentVisits)||0)*10))[0];
+    const kidBest=kid?Math.max(...['学识','礼仪','体魄'].map(k=>Number(kid[k])||0)):0;
+    const romance=id=>{
+      const empty={kindred:[line('与宫外一人成为知己'),line('与同一人来往满3旬'),line('成为知己后又来往过')],
+        vow:[line('与宫外一人约定相恋'),line('与同一人来往满3旬'),line('相恋后又赴约来往'),line('没有因此受罚',true)],
+        farewell:[line('曾与宫外一人约定相恋'),line('后来与他暂别或作别')]}[id];
+      if(typeof Romance==='undefined'||!Romance.adult(s))return empty;
+      let best=null;
+      for(const pid of Romance.directory(s)){
+        const p=Romance.person(s,pid),rows=(p.memories||[]).filter(m=>m.place!=='invite');
+        if(!rows.length)continue;
+        const lived=new Set(rows.map(m=>m.turn)).size,loved=rows.findLast(m=>m.step==='secret');
+        const lines={
+          kindred:[line('与宫外一人成为知己',p.stage==='confidant'),line('与同一人来往满3旬（现'+lived+'旬）',lived>=3),
+            line('成为知己后又来往过',rows.some(m=>m.step==='confidant'&&m.turn<rows.at(-1).turn))],
+          vow:[line('与宫外一人约定相恋',p.stage==='secret'&&loved),line('与同一人来往满3旬（现'+lived+'旬）',lived>=3),
+            line('相恋后又赴约来往',loved&&rows.some(m=>m.turn>loved.turn&&m.appointment)),
+            line('没有因此受罚',!s.romance?.traces?.some(t=>t.person===pid&&t.status==='sanction'))],
+          farewell:[line('曾与宫外一人约定相恋',loved),
+            line('后来与他暂别或作别',loved&&['apart','ended'].includes(p.stage)&&rows.some(m=>['part','end'].includes(m.step)&&m.turn>loved.turn))]
+        }[id];
+        if(id!=='farewell'&&(p.boundary||Romance.contactReason(s,pid)))lines.push(line('眼下与他断了来往，先恢复往来'));
+        if(Romance.unread(s,pid))lines.push(line('先读完他的回信'));
+        const score=lines.filter(l=>l.ok).length;
+        if(!best||score>best.score)best={lines,score};
+      }
+      return best?best.lines:empty;
+    };
+    const list=[
+      {id:'phoenix',lines:[line('位份到皇后，执掌中宫（现'+(rankTitleOf(s.protagonist.rank)||'未定')+'）',crowned(s))]},
+      {id:'together',lines:[years(2),line('帝的宠爱到60（现'+mlFavor(s)+'）',mlFavor(s)>=60),
+        line('与帝的知心到70（现'+mlIntimacy(s)+'）',mlIntimacy(s)>=70),
+        ...(activeEmperor(s)?[]:[line('帝已不在世，此路已断')])]},
+      {id:'mother',lines:[line('有在世的孩子'+(kids.length?'（现'+kids.length+'人）':'（还没有）'),kids.length),
+        line('曾因孩子晋位，或把一个孩子养到3岁、亲密度60、常陪伴、学识／礼仪／体魄一项到60',
+          aid||kids.some(h=>grownClose(s,h))),
+        ...(kid&&!aid&&!kids.some(h=>grownClose(s,h))?
+          [line('现：'+kid.name+' '+heirAgeOf(kid,s.turn,s)+'岁、亲密度'+(Number(kid.依赖)||0)+'、陪伴'+(Number(kid.growth?.parentVisits)||0)+'次、三项最高'+kidBest)]:[])]},
+      {id:'quiet',lines:[years(3),line('未做皇后',!crowned(s)),
+        line(s.palaceOffice?'现掌着宫务差事，放下后才行':courtDetained(s)?'现被禁足，解除后才行':
+          s.feastOffice?.holder===FEAST_ME?'现掌着宫宴，放下后才行':'手里没有宫务差事，未被禁足',
+          !s.palaceOffice&&!courtDetained(s)&&s.feastOffice?.holder!==FEAST_ME)]},
+      {id:'kindred',lines:romance('kindred')},
+      {id:'vow',lines:romance('vow')},
+      {id:'farewell',lines:romance('farewell')}
+    ];
+    if(mlFavor(s)<-10)for(const e of list)e.lines.push(line('帝对你已十分不满，先把局面稳住'));
+    return list.map(e=>({...e,done:ready.includes(e.id)}))
+      .sort((a,b)=>(b.done-a.done));
+  }
   function eligible(s,id){
     if(!s||s.butterflyEnd)return false;
     if(id==='regicide')return s.heqinFinale?.id==='regicide';
@@ -109,5 +168,5 @@ const LifeEndings=(()=>{
     if(!end||!Object.hasOwn(routes,end.id))return null;
     return end.card??=cardFacts(s,end.id);
   }
-  return {children,crowned,routes,voluntary,available,eligible,sync,unread,read,rank,tenure,sealCard};
+  return {children,crowned,routes,voluntary,available,conditions,eligible,sync,unread,read,rank,tenure,sealCard};
 })();

@@ -51,7 +51,7 @@ const PanelGuides=(()=>{
     状态:tip('.sheet-snav [data-pane="属性"].on','想查自己会什么？','想知道这一旬为什么没恢复满精力，可以来查自己的气血。想知道会哪些本事，就看「才艺」，要练习得回住处点「才艺修习」。'),
     大事记:skip('只按时间列本局已知的事，旧档没有记录时显示空页'),
     命途:tip('.fan-scroll-progress','当年所愿','此处可查看入宫心愿与命途增益；达成结局条件后，可自行决定落幕或继续游玩。'),
-    fanScrollDialog:tip('.fan-scroll-progress','绘卷','达成条件后可选择结局，或继续游玩。'),
+    fanScrollDialog:tip('.fan-scroll-progress','绘卷','每个结局都写了达成条件，差什么一眼能看清；达成后可选择结局。'),
     chatview:chatHelp,
     物品:tip(['.sheet-spane button', '.sheet-snav button.on'],'怎么把东西递出去？','选好物件后回到对话，写明给谁、几件及用途（过目/相赠/转交），对方收下才扣。'),
     献艺:tip(['.npcrow', '.sheet-note'],'送上一曲','选曲目或已入门才艺，回对话点「发送」即上场（耗 15 精力），发送前可点标签取消。'),

@@ -3121,6 +3121,8 @@ body:has(#fitting[open]) #globalbar *{visibility:hidden;transition-property:none
 .ending-stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;line-height:1.45;color:var(--ink-soft);margin-top:6px}
 .scroll-ending .btn{margin-top:8px}
 .scroll-ending strong,.scroll-condition strong{color:var(--emphasis)}
+.scroll-ending .scroll-cond{margin:2px 0;padding:0;line-height:1.6}
+.scroll-ending .scroll-cond.is-ok{color:var(--emphasis)}
 .scroll-choices .minibtn{flex:1 1 44%;white-space:normal;overflow-wrap:anywhere;line-height:1.45;min-height:44px;padding:7px 10px;font-size:15px}
 .scroll-choices .minibtn.scroll-intent{border-color:var(--cinnabar);color:var(--cinnabar)}
 .chat-opts:has(.scroll-choices){max-height:min(54dvh,320px);overflow-y:auto;overscroll-behavior:contain}

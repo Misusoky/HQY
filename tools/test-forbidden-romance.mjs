@@ -591,10 +591,11 @@ test('伪造同意、无现场、越权约帖、无源目击与重复信物均�
   assert.equal(run('SocialVisits.pending(state).length'),0);
 });
 
-test('未达成的结局不会展示，知己、相守、别离均须亲历，结局卡记录本人和初见地点',()=>{
+test('未达成的结局只列条件不算达成，知己、相守、别离均须亲历，结局卡记录本人和初见地点',()=>{
   for(const ending of ['kindred','vow','farewell']){
     const {run}=game();
-    assert.doesNotMatch(run('LifeEndingUI.directory()'),/山水知音|灯下有约|各自珍重/);
+    assert.match(run('LifeEndingUI.directory()'),/山水知音<\/strong><span>未达成/);
+    assert.doesNotMatch(run('LifeEndingUI.directory()'),/山水知音<\/strong><span>已达成|灯下有约<\/strong><span>已达成|各自珍重<\/strong><span>已达成/);
     if(ending==='kindred'){
       run('const id=linked();let se=meetAgain(id);conversation(se,"confidant")');
       assert.deepEqual(run('Object.keys(R.endings(state)).length'),0);

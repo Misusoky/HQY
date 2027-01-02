@@ -34,19 +34,25 @@ test('封存卡保留真实数值事实且以后不再重写；旧章节不干�
  s.protagonist.name='新名字';assert.equal(E.sealCard(s),card);assert.ok(!E.eligible(s,'together'));
 });
 
-test('绘卷只展示当前实际达成的结局，不提前泄露名称、条件及专属结局',()=>{
+test('绘卷列出每个结局的达成条件，特殊结局不提前出现',()=>{
  const {E,s,env}=fixture();
  const ui=vm.runInContext('LifeEndingUI',env);
  s.mainLine={id:'fan'}; s.turn=1;s.emperor.intimacy=0;
  let html=ui.directory(s);
- assert.match(html,/尚未达成结局/);
- assert.doesNotMatch(html,/凤仪天下|白首同心|母凭子贵|深宫自守|失势冷宫|弑君|选择此结局|未达成<\//);
+ assert.doesNotMatch(html,/可选择结局，也可以继续游玩|失势冷宫|弑君|红颜早逝|选择此结局/);
+ for(const name of ['凤仪天下','白首同心','母凭子贵','深宫自守','山水知音','灯下有约','各自珍重'])
+   assert.match(html,new RegExp(name+'<\\/strong><span>未达成'));
+ assert.match(html,/入宫满3年（现1旬）/);assert.match(html,/与帝的知心到70（现0）/);
  assert.equal(ui.palace(s),'');
- s.turn=48;s.emperor.intimacy=70;
+ s.turn=72;s.emperor.intimacy=70;
  html=ui.directory(s);
- assert.match(html,/白首同心/);assert.match(html,/选择此结局/);
- assert.doesNotMatch(html,/凤仪天下|母凭子贵|深宫自守|失势冷宫|弑君/);
+ assert.match(html,/白首同心<\/strong><span>已达成/);assert.match(html,/深宫自守<\/strong><span>已达成/);
+ assert.match(html,/✓ 入宫满3年/);assert.match(html,/选择此结局/);
+ assert.ok(html.indexOf('白首同心')<html.indexOf('凤仪天下'),'已达成排在未达成前面');
  assert.match(ui.palace(s),/白首同心/);
+ s.npcLife={downfall:{cold:true}};
+ html=ui.directory(s);
+ assert.match(html,/失势冷宫<\/strong><span>已达成/);assert.doesNotMatch(html,/凤仪天下|白首同心/);
 });
 
 function awardFixture(cache=new Map()){

@@ -12,16 +12,18 @@ const LifeEndingUI=(()=>{
       note(ready.map(id=>LifeEndings.routes[id].label).join('、'))+'</section>':'';
   }
   function directory(s=state){
-    const ml=s.mainLine,def=MAIN_LINES[ml?.id],ready=LifeEndings.available(s);
+    const ml=s.mainLine,def=MAIN_LINES[ml?.id];
     const heading='<div class="fan-scroll-progress"><strong>入宫心愿 · '+text(def?.name||'未记')+'</strong><span>入宫'+text(LifeEndings.tenure(s))+'</span></div>';
     const wish=def?note(def.wish)+note(wishOpeningDescription(s))+note(def.longBuff):'';
-    const endings=ready.map(id=>{
-      const r=LifeEndings.routes[id];
-      return '<article class="scroll-ending"><div class="fan-scroll-progress"><strong>'+text(r.label)+'</strong><span>已达成</span></div>'+
-        '<button type="button" class="btn btn-paper" onclick="ButterflyChronicle.requestEnd(\''+id+'\')">选择此结局</button></article>';
+    const endings=LifeEndings.conditions(s).map(e=>{
+      const r=LifeEndings.routes[e.id];
+      return '<article class="scroll-ending"><div class="fan-scroll-progress"><strong>'+text(r.label)+'</strong><span>'+
+        (e.done?'已达成':'未达成')+'</span></div>'+
+        e.lines.map(l=>'<div class="sheet-note scroll-cond'+(l.ok?' is-ok':'')+'">'+(l.ok?'✓ ':'○ ')+text(l.t)+'</div>').join('')+
+        (e.done?'<button type="button" class="btn btn-paper" onclick="ButterflyChronicle.requestEnd(\''+e.id+'\')">选择此结局</button>':'')+
+        '</article>';
     }).join('');
     return heading+wish+'<section class="scroll-endings"><h3 class="fan-scroll-heading">人生结局</h3>'+
-      note(ready.length?'可选择结局，也可以继续游玩。':'你的人生仍在继续，尚未达成结局。')+
       endings+'</section>';
   }
   function awards(){
