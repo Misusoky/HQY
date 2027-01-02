@@ -904,6 +904,7 @@ body.guide-active #toast{z-index:99}
   #palaceNewsModal.on #palaceNewsBody>.sec{animation:none}
 }
 #palaceNewsBody{font-size:14px;color:var(--ink)}
+#palaceNewsBody>.sec>.sec-cap::before{flex:none;width:14px;height:14px;background:url('../assets/ui/menu-marks/knot.svg') center/contain no-repeat}
 #palaceNewsBody ul{margin:0;padding:0;list-style:none}
 #palaceNewsBody li{padding:9px 0}
 #palaceNewsBody li+li{border-top:1px solid var(--line)}

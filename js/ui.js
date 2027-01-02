@@ -2138,9 +2138,8 @@ const UI={
     const step=c.trail[row.beat];
     const prior=c.trail.slice(0,row.beat).findLast(r=>r.heard!=null&&(r.notice||r.input));
     const lead=publicCourtLead(c,step);
-    const who=lead?.w?npcLifeName(lead.w):'';
     const label=lead?.label&&!courtDetained()&&!disguiseActive(state)?lead.label:'';
-    const options=[who&&'经手 · '+who,label&&'行事 · '+label,courtStakeOffer(c,step)&&'宫务 · 可声援'].filter(Boolean);
+    const route=lead?.review?'court-review':lead?.hurt&&!c.moves.rescue?'court-rescue':'';
     const request=['试探','私请'].includes(step?.title)?
       (step.success?step.title==='试探'?' court-offer':' court-plea':' court-return'):'';
     const cap='<div class="court-tidings'+request+'"><b>'+esc(c.item)+'</b></div>';
@@ -2153,7 +2152,7 @@ const UI={
     const hint=label&&lead.example?' data-court-example="'+escAttr(lead.example)+'"':'';
     const body='<div class="court-account'+bond+'"'+hint+'>'+(split?esc(row.text.slice(0,split))+
       '<div class="court-reply">'+esc(row.text.slice(split))+'</div>':esc(row.text))+'</div>';
-    const guide=options.length?'<div class="court-route'+(lead?.review?' court-review':label&&lead?.hurt&&!c.moves.rescue?' court-rescue':'')+'">'+options.map(x=>'<span>'+esc(x)+'</span>').join('')+'</div>':'';
+    const guide=label&&route?'<div class="court-route '+route+'"><span>'+esc(label)+'</span></div>':'';
     return cap+before+body+guide;
   },
   courtStepHtml(c,r){
