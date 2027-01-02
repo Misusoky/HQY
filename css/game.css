@@ -623,11 +623,11 @@ dialog.menu-gauze:focus,.menu-gauze > .rm-card:focus,
 .spy-entry+.spy-entry{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
 .spy-identity{display:flex;align-items:baseline;gap:8px;color:var(--ink);font-weight:700;font-size:14px}
 .spy-identity strong{font-size:16px}
-.spy-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-top:3px}
-.spy-status{font-size:12px;color:var(--ink-soft);line-height:1.45}
-.spy-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
-@media (max-width:380px){.spy-controls{grid-template-columns:1fr}.spy-actions{justify-content:flex-start}}
-.spy-controls .btn{width:auto;min-height:44px;padding:0 8px;font-size:12px;letter-spacing:0;text-indent:0;white-space:nowrap}
+.spy-controls{display:block;margin-top:3px}
+.spy-status{display:block;font-size:12px;color:var(--ink-soft);line-height:1.45}
+.spy-actions{display:flex;gap:6px;margin-top:6px}
+.spy-actions .btn{flex:1 1 0;min-width:0}
+.spy-controls .btn{min-height:44px;padding:4px 8px;font-size:12px;letter-spacing:0;text-indent:0;white-space:normal;line-height:1.35}
 .sheet-pane{display:none}
 .sheet-pane.on{display:block}
 .sec-cap{display:flex;align-items:center;gap:8px;font-size:14px;letter-spacing:.15em;color:var(--ink);margin-bottom:8px}

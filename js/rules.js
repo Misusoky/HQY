@@ -15086,11 +15086,10 @@ function npcSpyTerms(id){
   const dowager=isDowagerOf(state,id);
   if(!n||UI.isEmperorId(id)||n.known===false||(!dowager&&!rankTitleOf(n.rank))||!mlFanActiveOf(state,id,n))return null;
   const rank=dowager?RANK_ORDER.length+1:rankScoreOf(n.rank);
-  const cost=3+rank,chance=85-2*rank;
+  const cost=3+rank,baseChance=85-2*rank;
   const fails=Math.max(0,Math.floor(Number(n.spy?.hireFails)||0));
-  return {cost,chance,maintenance:2+Math.floor(rank/3),
-    boostedCost:cost*2,boostedChance:Math.min(100,chance+20),
-    fails,guaranteed:fails>=3};
+  return {cost,baseChance,chance:Math.min(100,baseChance+20*fails),
+    maintenance:2+Math.floor(rank/3),fails,guaranteed:fails>=3};
 }
 function dueNpcSpyIds(){
   const turn=state.turn||0;

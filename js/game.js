@@ -3262,13 +3262,12 @@ const Game={
   },
   setGongPane(p){if(!['行事','承宠','邀请','装潢','宫权','宴席'].includes(p))return;gongPane=p;UI.renderSheet('宫务')},
   setIntriguePane(p){if(!['眼线','情报','把柄','暗流账'].includes(p))return;intriguePane=p;UI.renderSheet('布局')},
-  hireNpcSpy(id,boosted){
+  hireNpcSpy(id){
     if(!state||phase!=='FOCUS_SELECT')return;
     const terms=npcSpyTerms(id);
     if(!terms||state.npcs[id].spy?.active)return;
-    const useBoost=!!boosted&&!terms.guaranteed;
-    const cost=useBoost?terms.boostedCost:terms.cost;
-    const chance=terms.guaranteed?100:useBoost?terms.boostedChance:terms.chance;
+    const cost=terms.cost;
+    const chance=terms.guaranteed?100:terms.chance;
     if((Number(state.protagonist.silver)||0)<cost){toast('银两不足');return}
     state.protagonist.silver-=cost;
     const active=Math.random()*100<chance;
