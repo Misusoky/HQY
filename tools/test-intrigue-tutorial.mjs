@@ -40,7 +40,8 @@ test('检查实际路由、直达入口、场景、原生窗口和弹窗',()=>{
   check(tabs.宫谱,['宗室宿卫']);
   check(tabs.NPC详情,['宗室宿卫']);
   check(tabs.布局,['私下往来']);
-  for(const k of ['garden','qushui','polo','temple','teahouse','eastMarket','westMarket'])check(tabs['place/'+k],['相识']);
+  check(tabs['place/garden'],['偶遇']);
+  for(const k of ['qushui','polo','temple','teahouse','eastMarket','westMarket'])check(tabs['place/'+k],['相识']);
   check(tabs.出宫,['相识']);
   check(pages,ids(html+ui+game+outside+read('js/romance-talk.js'),/\b(?:goSheet|openSheet|renderSheet)\(['"]([^'"]+)/g).map(k=>aliases[k]||k));
   check(places,ids(rules.split('const PLACES={')[1].split('\n};')[0],/^  (\w+):\{name:/gm));

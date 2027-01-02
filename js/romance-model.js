@@ -73,21 +73,28 @@ const RomanceModel=(()=>{
       '旁白用「你」称玩家，不替她行动或作决定。第一句留出玩家接话空间，不擅写承诺、赠物、亲近或结算。',
       '只返回 JSON，照抄 format 的 id/who；narrative 为第二人称旁白，60至120字；say 为本人说出口的第一句话，60字内。'
     ];
+    // 与普通闲逛共用气血核验，只在首趟可恢复时提供本旬行动名，不带行动详情。
+    const actions=place==='garden'&&!visit&&s.xunBook?.turn===s.turn&&gardenWalkRecovery(s)
+      ?s.xunBook.actions?.map(a=>a.focus).filter(Boolean):null;
+    if(actions?.length)openingRules.push('walkActions 只供核对散步前的体力消耗，人物不知情，旁白和对白都不得提及。仅当其中确有高强度活动时，另填顶层 walkRecovery:{strain:true,action:"照抄该行动原名"}。');
     return envelope(etiquette+'\n'+COPY_STYLE_RULE+'\n'+openingRules.join('\n'),{
       profile:{name:p.name,rank:p.rank,role:p.role,age:R.age(s,p),traits},
       player:playerIdentity(s,p,id,c.first),
       scene:{date:c.date,where:R.places[place],duty:c.first?(p.role==='guard'?'侍卫本人在此值守':'宗亲本人在此停留'):c.duty,dutyBelongsTo:p.name,playerReason:visit?'玩家依已确定的邀帖赴约':'玩家自行到此，尚未开口'},firstMeeting:c.first,stage:R.labels[p.stage],boundary:p.boundary,
       first:p.first&&{turn:p.first.turn,place:R.places[p.first.place],say:p.first.greeting},...history(p,8),
       appointment:visit&&{from:visit.from,words:post?.words,say:post?.say},near:near.map(w=>({id:w,name:npcLifeName(w,s)})),
+      walkActions:actions?.length?actions:undefined,
       format:{id:'opening-'+c.turn+'-'+id,who:id,narrative:'',say:''}
     });
   }
   async function opening(c,signal,receipts){
-    const messages=openingMessages(c),format=JSON.parse(messages[1].content).format;
+    const messages=openingMessages(c),{format,walkActions}=JSON.parse(messages[1].content);
     const r=await request(messages,'story',signal,receipts,false,null,false,550);
     if(!r||r.id!==format.id||r.who!==format.who||typeof r.narrative!=='string'||!r.narrative.trim()||r.narrative.length>200||
-      typeof r.say!=='string'||!r.say.trim()||r.say.length>180||Object.keys(r).some(k=>!['id','who','narrative','say'].includes(k)))return null;
-    return {narrative:r.narrative,say:r.say};
+      typeof r.say!=='string'||!r.say.trim()||r.say.length>180||Object.keys(r).some(k=>!(walkActions&&k==='walkRecovery')&&!['id','who','narrative','say'].includes(k)))return null;
+    const result={narrative:r.narrative,say:r.say};
+    if(r.walkRecovery?.strain===true&&walkActions?.includes(r.walkRecovery.action))result.walkRecovery=r.walkRecovery;
+    return result;
   }
   const messages=c=>envelope(rules,data(c));
   function review(c,r){

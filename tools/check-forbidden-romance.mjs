@@ -103,8 +103,8 @@ async function run(width,height){
   const end=async()=>{
     const meeting=await page.evaluate(()=>!!sceneCtx?.romance?.session);
     await tap('#chatEnd');await tap('#chatEnd');
-    if(meeting){
-      assert.match(await $('#chatBody').innerText(),/当前关系：/);
+    if(meeting||await page.evaluate(()=>!!sceneCtx?.romance?.settlementShown)){
+      assert.match(await $('#chatBody').innerText(),meeting?/当前关系：/:/本次说明已记入/);
       assert.equal(await page.evaluate(()=>$('#chatOpts').innerHTML===Game.dialogueContinue()),true);
       await tap('#chatOpts .btn-primary');
     }
@@ -161,8 +161,22 @@ async function run(width,height){
   };
   const go=async name=>{
     await page.evaluate(k=>Game.enterPlace(k),name);
-    await $('[data-romance-meet="'+name+'"]').waitFor();
+    await $(name==='garden'?'#placeActs button:has-text("闲逛")':'[data-romance-meet="'+name+'"]').waitFor();
     await pause();
+  };
+  const walk=async()=>{
+    assert.equal(await $('#placeActs [data-romance-meet]').count(),0);
+    // 只固定此次闲逛同步抽选，开场请求发出前后不改其他测试的随机数。
+    await page.evaluate(()=>{
+      const walk=Game.gardenWalk;
+      Game.gardenWalk=function(){
+        Game.gardenWalk=walk;
+        const random=Math.random;
+        try{Math.random=()=>0.43;return walk.call(this)}
+        finally{Math.random=random}
+      };
+    });
+    await tap('#placeActs button:has-text("闲逛")');
   };
   const reload=async()=>{
     const current=await page.evaluate(()=>state.turn);
@@ -193,10 +207,13 @@ async function run(width,height){
     await setup();
     await go('garden');
     await guide(/御花园闲逛花 10 点精力「闲逛」/,2);
-    assert.match(seen.at(-1),/过客/);
+    assert.match(seen.at(-1),/园中偶遇/);
+    await page.waitForSelector('#toast.on',{state:'hidden'});
+    await shot('garden');
     const openingBefore=calls.length;
-    await tap('[data-romance-meet="garden"]');
+    await walk();
     await page.waitForFunction(()=>phase==='EVENT_CHOICE'&&!!sceneCtx?.romance?.session);
+    assert.deepEqual(await page.evaluate(()=>[state.energy,state.walkCount]),[90,1]);
     assert.equal(calls.length,openingBefore+1);
     assert.equal(calls.at(-1).firstMeeting,true);
     assert.match(await $('#chatBody').innerText(),/见过/);
@@ -373,7 +390,9 @@ async function run(width,height){
     },id);
     assert.ok(where);
     await go(where);await dismiss();
-    await tap('[data-romance-meet="'+where+'"]');await dismiss();
+    if(where==='garden')await walk();
+    else await tap('[data-romance-meet="'+where+'"]');
+    await dismiss();
     assert.equal(await page.evaluate(()=>sceneCtx.who),id);
     await exchange(princeOffer,princeBag);
     await speak('我确实喜欢你，你可也有意？',{step:'mutual',say:'与你几次相见，我也动了心。'});
@@ -413,5 +432,5 @@ async function run(width,height){
     throw e;
   }finally{await page.close()}
 }
-try{for(const [width,height] of [[360,720],[390,844],[1280,800]])await run(width,height)}
+try{for(const [width,height] of [[320,640],[360,720],[390,844],[1280,800]])await run(width,height)}
 finally{await browser.close()}

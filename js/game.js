@@ -3855,17 +3855,25 @@ const Game={
   hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
   mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.goHome();UI.syncGlobalBar()})},
-  _gardenMeetPick(){ // 御花园偶遇人选：帝单独按恩宠掷骰，不与known人物挤同一个池子（池子越大越撞不见帝）；其余为太后与已认识的宫中人物
+  _gardenMeetPick(){
     const ids=courtItemTargets(state,'择人'),npcs=state.npcs||{};
     const forced=state.gardenMeetWhom;
     if(forced&&ids.includes(forced))return forced;
     const empId=ids.find(id=>isEmperorInSave(state,id)),favor=mlFavor(state);
-    let empChance=favor>=75?0.42:favor>=60?0.33:0.30; // 遇人后再分给帝的占比；乘 60% 偶遇率＝每次散步：低两档约18%、60档约20%、75档约25%
+    // 命中偶遇后共用一次抽选。宗室宿卫约占帝原档的八成，不随帝缺席、减半或熟人数量浮动。
+    const [base,guests]=favor>=75?[0.42,0.34]:favor>=60?[0.33,0.26]:[0.30,0.24];
+    let empChance=empId?base:0;
     const lastGarden=Number(state&&state.emperor&&state.emperor.lastGardenTurn); // 上次园中撞见帝的旬号
     if(lastGarden===state.turn)empChance=0; // 同旬已见过：再逛也不重复
     else if(lastGarden===state.turn-1)empChance*=0.5; // 上旬刚见过：减半
     if(state.emperor?.absence)empChance=0;
-    if(empId&&empChance>0&&Math.random()<empChance)return empId;
+    const roll=Math.random();
+    if(roll<empChance)return empId;
+    // 现行每旬只排一人入园。有多人时均分，无人合资格时整份回落到下方熟人池。
+    if(roll<empChance+guests&&state.romance&&typeof RomanceTalk!=='undefined'){
+      const ready=Romance.ids.filter(id=>!Romance.meetingReason(state,id,'garden'));
+      if(ready.length)return ready[Math.floor(Math.random()*ready.length)];
+    }
     const pool=ids.filter(id=>id!==empId);
     if(!pool.length)return empChance>0?empId||null:null;
     const deck=[];
@@ -4060,6 +4068,14 @@ const Game={
     $('#placeview').classList.remove('on');
     UI.syncGlobalBar();
   },
+  _recordGardenWalk(report){
+    const recovered=gardenWalkRecovery(state,report);
+    state.walkCount=(Number(state.walkCount)||0)+1;
+    if(!recovered)return;
+    state.protagonist.attributes.体质=Number(state.protagonist.attributes.体质)+recovered;
+    state.dailyRecoveryTurn=state.turn;
+    return ['气血 +'+recovered];
+  },
   gardenWalk(){ // 御花园闲逛：风物、偶遇与康健
     if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}
     if((state.energy??0)<0){this.leavePlace();this.collapse();return}
@@ -4074,6 +4090,7 @@ const Game={
     const meetWho=this._gardenMeetPick();
     const forcedMeet=!!(meetWho&&state.gardenMeetWhom===meetWho); // 邂逅笺指认的人：不走概率，必遇
     const meetHit=!!meetWho&&(forcedMeet||Math.random()<GARDEN_MEET_CHANCE); // 偶遇由前端代码掷骰硬约束，不交给提示词"随缘"
+    if(meetHit&&typeof Romance!=='undefined'&&Romance.isId(meetWho))return RomanceTalk.start(meetWho,'garden');
     const forcedNote=forcedMeet?'此行是一次有意的“巧合”：正文不得提及道具、系统或“安排”，照常写成自然相遇；若对方本有避嫌、病中或久不召见，只作一次短暂照面，不必长谈。':'';
     const meetNote=meetHit
       ?`本轮偶遇骰已命中（概率 ${Math.round(GARDEN_MEET_CHANCE*100)}%）：玩家须在园中偶遇「${meetWho}」，用剧情对话 scene 结构呈现（scene.who 填「${meetWho}」，地点写园中所在）；顶层 narrative 先交代园中何处、如何照面、在场还有什么人（这段是开场旁白，不得留空，也不得塞进 parts 的 act），随后 parts 才进对方的第一句动作与台词；偶遇可以只寒暄，按交情和眼前所见自然开口，就此停止，不结算应对后果；本轮 hasEvent 必须为 true。若主控与此人尚未照面（如帝、太后），按初见演绎：问安避让、自报家门、留下第一印象，事后经 dossier 建档。${forcedNote}`
@@ -6374,14 +6391,8 @@ const Game={
         }
       }
       if(opts?.gardenWalk){
-        const recovered=gardenWalkRecovery(state,p.walkRecovery);
-        state.walkCount=(Number(state.walkCount)||0)+1;
-        if(recovered){
-          state.protagonist.attributes.体质=Number(state.protagonist.attributes.体质)+recovered;
-          state.dailyRecoveryTurn=state.turn;
-          opts.walkDeltas=['气血 +'+recovered];
-          UI.flashDeltas(opts.walkDeltas);
-        }
+        opts.walkDeltas=this._recordGardenWalk(p.walkRecovery);
+        if(opts.walkDeltas)UI.flashDeltas(opts.walkDeltas);
       }
       const gardenFind=opts?.gardenWalk&&!p.hasEvent&&!posted?.plots?.length&&!posted?.errands&&!bigEvent&&state.energy>=0
         ?gardenLeverage(state):null;

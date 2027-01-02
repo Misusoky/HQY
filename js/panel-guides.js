@@ -17,7 +17,7 @@ const PanelGuides=(()=>{
     ],
     mapview:[
       tip('@六宫','去六宫结识妃嫔','点地名即可前往。想拜访妃嫔，先点「六宫」，再选宫殿查看住户。'),
-      tip('@御花园','去御花园闲逛','点「闲逛」耗 10 精力，可能偶遇皇帝或熟人，也可能无人可遇。'),
+      tip('@御花园','去御花园闲逛','点「闲逛」耗 10 精力，有 75% 的机会与人相遇。'),
       tip('@藏书阁','去藏书阁学才艺','点「寻书借阅」可找谱册入门，已入门的才艺也能借书辅助修习。'),
       tip('@养心殿','求见皇帝','求见耗 20 精力，皇帝有空才会见你。这里也可请赐封号，符合条件时可以求出宫腰牌。'),
       tip('@墨妙斋','写字作画','学会书法或画艺后，可以在此创作作品。完成的作品可陈设、相赠。'),
@@ -471,7 +471,8 @@ const PanelGuides=(()=>{
   tabs.chatview.说明原委=tip('#chatInput','你愿意如何回应？','你可以说明来由或不作答。对方会按亲眼所见和听到的转述判断。你可以在暗流账回看答复。');
   tabs.布局.私下往来=tip('[data-romance-trace]>summary','谁知道了什么？','你可以展开一笔见闻，先找亲历的人「说明原委」，也可以等对方问起再答。接手信物的人未必知道来历。');
   const meetTip=tip('[data-romance-meet]','你遇到了一位过客','你可以上前见礼，也可以走开。交谈后，在「宫谱 · 后宫 · 宗室与宿卫」找他。换班或移居后，你未必还能在原处见到他。');
-  for(const place of ['garden','qushui','polo','temple','teahouse','eastMarket','westMarket'])tabs['place/'+place]={相识:meetTip};
+  for(const place of ['qushui','polo','temple','teahouse','eastMarket','westMarket'])tabs['place/'+place]={相识:meetTip};
+  tabs['place/garden']={偶遇:tip('@闲逛','园中偶遇','成年后，闲逛时还可能遇见奉召入园的王爷或巡园的侍卫。相识后可到「宫谱 · 后宫 · 宗室与宿卫」查看他的近况。')};
   tabs.出宫={相识:meetTip};
   tabs.chatview.散席相识=meetTip;
   tabs.子女=tabs.子女详情;
@@ -486,7 +487,7 @@ const PanelGuides=(()=>{
       tip('@查办份例案','有人冒你的名领了东西？','点「查办份例案」去找证据。找齐副册、证词、传令存根，当众查实是谁授意，就有机会接管份例。'),
       tip('@核查宫务','掌权后每月能查一笔账','接管份例后点「核查宫务」，从里面挑一笔复核，办结可以得 1 点功绩。')
     ],
-    garden:tip('#placeActs button','御花园闲逛','花 10 点精力「闲逛」，有机会遇到皇帝或熟人。首趟散步和行事里的静养每旬合计可回一次气血。想找指定妃嫔可去「六宫」登门。'),
+    garden:tip('#placeActs button','御花园闲逛','花 10 点精力「闲逛」，有 75% 的机会与人相遇。你可能遇见帝、太后或熟人。首趟散步和行事里的静养每旬合计可回一次气血。想找指定妃嫔可去「六宫」登门。'),
     qushui:tip('#placeActs button','曲水亭诗会','双数月月初可「赴飞花令诗会」，接得好能得赏。平日可以花 10 点精力「闲逛」，想接诗得等开席再来。'),
     polo:[tip('@下场学骑射','骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力下场。每练满 20 点骑射，气血根基就多 1 点。'),tip('@场边观赛','不下场也能看球','花 10 点精力在场边看看，有机会听到旁人闲谈。')],
     eastMarket:tip('#placeActs button','东市逛铺','想买东西就点「逛铺子」，想听宫外的消息就花 10 点精力「听市井闲话」。听闲话不会替你买东西，也能找绣坊掌柜说话，问问用料和针脚。'),
@@ -617,6 +618,7 @@ const PanelGuides=(()=>{
   }
   function courtTopics(root,key,sub){
     const one=s=>root.querySelector(s);
+    if(key==='place/garden'&&state?.romance&&Romance.adult(state))return ['偶遇'];
     if((key.startsWith('place/')||key==='出宫')&&one('[data-romance-meet]'))return ['相识'];
     switch(key){
       case '设置':return [sub==='通用'&&one('.court-ledger-link')&&'按人翻账',

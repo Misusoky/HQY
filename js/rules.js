@@ -17093,7 +17093,7 @@ function courtKnotGain(s,id){
   const after=Math.min(relLimit(s,id),before+paceDelta(emp?1:2,s));
   return {key,emp,before,after};
 }
-const GARDEN_MEET_CHANCE=0.6; // 御花园散步偶遇概率：掷不中（四成）就只演风物见闻，谁都不遇；帝单独按恩宠掷骰，其余熟人在普通池
+const GARDEN_MEET_CHANCE=0.75; // 闲逛四次约有一次无人相遇，邂逅笺指认有效时必遇。
 const EMPEROR_VISIT_OVERDUE=0.65; // 恩宠账逾期（距上次相处超过每N旬上限）：他主动来/召的概率大增——宠爱须兑现成动静，不兑现则无感
 const INVITE_ENERGY=5;                   // 递帖相邀的精力开销：成与不成都要耗
 function emperorVisitChance(favor){ // 帝主动相见的成算：恩宠越高越常来
