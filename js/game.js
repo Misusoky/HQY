@@ -2209,6 +2209,9 @@ const MIAOYAN_STYLES=Object.freeze({
   '温和':'平和好商量，话说得软但不含糊，不讨好、不代作承诺。',
   '亲昵':'有分寸地表达亲近、关切或欣赏，以真实交情和已有界限为限，不预设对方心意，不承诺情爱。',
   '冷淡':'疏离、平淡而合乎身份，少解释，不凭空挑衅。',
+  '不卑不亢':'守住自己的分寸和立场，礼数周全，不因对方位高而一味退让，也不盛气凌人。',
+  '直言不讳':'直说自己的意思，清楚坦率，不绕弯子，不将猜测当成事实，也不借机辱骂。',
+  '诙谐风趣':'就眼前真实情境说一句轻巧有趣的话，玩笑合乎身份与交情，不取笑伤处、不编造旧事。',
   '绵里藏针':'礼数不失，话里带刺，只针对真实言行，不捏造把柄。'
 });
 const MIAOYAN_TOPICS=Object.freeze({
@@ -7500,7 +7503,8 @@ const Game={
     if(kind==='strategy')menu.querySelector?.('.strategy-list')?.scrollTo?.(0,0);
     // 横屏、小屏或软键盘展开时，在按钮上方留出可滚动的空间。
     if(menu.style&&trigger.getBoundingClientRect){
-      const top=Math.max(window.visualViewport?.offsetTop||0,$('#globalbar')?.getBoundingClientRect?.().bottom||0);
+      const top=Math.max(window.visualViewport?.offsetTop||0,$('#globalbar')?.getBoundingClientRect?.().bottom||0,
+        kind==='miao'?$('.chatview .chat-head')?.getBoundingClientRect?.().bottom||0:0);
       const room=trigger.getBoundingClientRect().top-top-12;
       menu.style.setProperty('--menu-room',Math.max(64,Math.floor(room))+'px');
       menu.scrollTop=0;

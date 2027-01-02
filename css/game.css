@@ -1791,6 +1791,7 @@ body:has(#busyModal.on) #sheet.settings-sheet.on{z-index:83}
 .chatview .miao-panel{border-radius:12px 3px;padding:8px;border-color:var(--line-gold);box-shadow:0 4px 18px #36191321}
 .chatview .inter-panel{inset-inline-start:0}
 .chatview .miao-panel .chat-tool{border-radius:7px 2px;border-color:var(--line);font-size:15px}
+.chatview .miao-attitude-grid .chat-tool{font-size:13px;white-space:nowrap;padding-inline:2px}
 /* 锦囊沿用互动菜单的两行高度，窄屏逐条读，宽屏并排。 */
 .chatview .strategy-panel{width:100%}
 .strategy-list{
