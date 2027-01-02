@@ -470,7 +470,7 @@ const PanelGuides=(()=>{
   tabs.chatview.说明原委=tip('#chatInput','你愿意如何回应？','你可以说明来由或不作答。对方会按亲眼所见和听到的转述判断。你可以在暗流账回看答复。');
   tabs.布局.私下往来=tip('[data-romance-trace]>summary','谁知道了什么？','你可以展开一笔见闻，先找亲历的人「说明原委」，也可以等对方问起再答。接手信物的人未必知道来历。');
   const meetTip=tip('[data-romance-meet]','你遇到了一位过客','你可以上前见礼，也可以走开。交谈后，在「宫谱 · 后宫 · 宗室与宿卫」找他。换班或移居后，你未必还能在原处见到他。');
-  for(const place of ['qushui','polo','temple','teahouse','eastMarket','westMarket'])tabs['place/'+place]={相识:meetTip};
+  for(const place of ['polo','temple','teahouse','eastMarket','westMarket'])tabs['place/'+place]={相识:meetTip};
   tabs['place/garden']={偶遇:tip('@闲逛','园中偶遇','闲逛时还可能遇见奉召入园的王爷或巡园的侍卫。相识后可到「宫谱 · 后宫 · 宗室与宿卫」查看他的近况。')};
   tabs.出宫={相识:meetTip};
   tabs.chatview.散席相识=meetTip;
@@ -487,7 +487,7 @@ const PanelGuides=(()=>{
       tip('@核查宫务','掌权后每月能查一笔账','接管份例后点「核查宫务」，从里面挑一笔复核，办结可以得 1 点功绩。')
     ],
     garden:tip('#placeActs button','御花园闲逛','花 10 点精力「闲逛」，有 75% 的机会与人相遇。你可能遇见帝、太后或熟人。首趟散步和行事里的静养每旬合计可回一次气血。想找指定妃嫔可去「六宫」登门。'),
-    qushui:tip('#placeActs button','曲水亭诗会','双数月月初可「赴飞花令诗会」，接得好能得赏。平日可以花 10 点精力「闲逛」，想接诗得等开席再来。'),
+    qushui:tip('#placeActs button','曲水亭诗会','双数月月初可「赴飞花令诗会」，接得好能得赏。平日可以花 10 点精力「闲逛」，也有机会遇见当日奉召候见的王爷或他人。想接诗得等开席再来。'),
     polo:[tip('@下场学骑射','骑射怎么练？','气血至少有 20、没有身孕时，花 20 点精力下场。每练满 20 点骑射，气血根基就多 1 点。'),tip('@场边观赛','不下场也能看球','花 10 点精力在场边看看，有机会听到旁人闲谈。')],
     eastMarket:tip('#placeActs button','东市逛铺','想买东西就点「逛铺子」，想听宫外的消息就花 10 点精力「听市井闲话」。听闲话不会替你买东西，也能找绣坊掌柜说话，问问用料和针脚。'),
     westMarket:tip('#placeActs button','西市逛铺','点「逛铺子」可以买吃食、材料和种子。你可以花 10 点精力听市井闲话，也可以找香铺少东家谈谈货路。'),

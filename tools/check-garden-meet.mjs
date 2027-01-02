@@ -21,7 +21,8 @@ run(`cleanStart();
     Game._place=place;Game.renderPlaceActs();return $('#placeActs').innerHTML;
   }`);
 assert.doesNotMatch(run("buttons('garden')"),/data-romance-meet/);
-for(const place of ['qushui','polo'])assert.match(run(`buttons('${place}')`),/data-romance-meet/);
+assert.doesNotMatch(run("buttons('qushui')"),/data-romance-meet/);
+assert.match(run("buttons('polo')"),/data-romance-meet/);
 assert.match(run("RomanceTalk.meeting('gate')"),/data-romance-meet/);
 for(const [favor,e,g] of [[59,.30,.24],[60,.33,.26],[75,.42,.34]]){
   const rates=json(`sample(${favor},12000)`);

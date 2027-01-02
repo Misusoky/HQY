@@ -161,7 +161,7 @@ async function run(width,height){
   };
   const go=async name=>{
     await page.evaluate(k=>Game.enterPlace(k),name);
-    await $(name==='garden'?'#placeActs button:has-text("闲逛")':'[data-romance-meet="'+name+'"]').waitFor();
+    await $(['garden','qushui'].includes(name)?'#placeActs button:has-text("闲逛")':'[data-romance-meet="'+name+'"]').waitFor();
     await pause();
   };
   const walk=async()=>{
@@ -391,7 +391,14 @@ async function run(width,height){
     assert.ok(where);
     await go(where);await dismiss();
     if(where==='garden')await walk();
-    else await tap('[data-romance-meet="'+where+'"]');
+    else{
+      // 本用例验收已相识王爷再会，固定在宗室份额中命中；不再通过已取消的见礼按钮。
+      await page.evaluate(()=>{const stroll=Game.poetryStroll;Game.poetryStroll=function(){
+        Game.poetryStroll=stroll;const random=Math.random;
+        try{Math.random=()=>.43;return stroll.call(this)}finally{Math.random=random}
+      }});
+      await tap('#placeActs button:has-text("闲逛")');
+    }
     await dismiss();
     assert.equal(await page.evaluate(()=>sceneCtx.who),id);
     await exchange(princeOffer,princeBag);

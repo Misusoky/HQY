@@ -67,9 +67,10 @@ const RomanceTalk=(()=>{
     const read=letter?'<button type="button" class="itemrow" onclick="Game.readFamilyMail('+state.familyHouse.mail.indexOf(letter)+')"><span>你有一封未拆的回信</span><span class="go">拆阅 ›</span></button>':'';
     if(why||letter)return read+note(why);
     const mail=R.mailReason(state,id),invite=R.visitReason(state,id);
-    const places=Object.keys(R.places).filter(k=>k!=='feast'&&k!=='garden'&&!R.meetingReason(state,id,k)).map(k=>R.places[k]);
+    const places=Object.keys(R.places).filter(k=>k!=='feast'&&k!=='garden'&&k!=='qushui'&&!R.meetingReason(state,id,k)).map(k=>R.places[k]);
+    const strolls=['garden','qushui'].filter(k=>!R.meetingReason(state,id,k)).map(k=>R.places[k]);
     const here=(places.length?'你本旬可去'+places.join('、')+'找他。':'')+
-      (R.meetingReason(state,id,'garden')?'':'本旬在御花园闲逛时，你可能遇见他。');
+      (strolls.length?'本旬在'+strolls.join('、')+'闲逛时，你可能遇见他。':'');
     const v=SocialVisits.pending(state).find(x=>x.who===id);
     const btn=(text,type,blocked)=>'<button type="button" class="btn btn-line" data-private="'+type+'" onclick="RomanceTalk.compose(\''+id+'\',\''+type+'\')" '+
       (blocked||!idle()?'disabled':'')+'>'+text+'</button>';
@@ -175,7 +176,7 @@ const RomanceTalk=(()=>{
     return market?note('持牌出宫时，当班侍卫会护送至'+R.places[market]+'，可在宫门或抵达后交谈（本旬一次）。'):'';
   }
   function meeting(place,cls='place-act'){
-    if(place==='garden')return ''; // 入园由闲逛抽选
+    if(place==='garden'||place==='qushui')return ''; // 由闲逛抽选
     if(!state?.romance||!R.adult(state))return '';
     const id=R.ids.find(id=>!R.meetingReason(state,id,place));
     if(!id)return '';
@@ -281,7 +282,7 @@ const RomanceTalk=(()=>{
         // open 已扣本次闲逛的 10 精力。散步与初见同存同退，私约不算闲逛。
         if(opened&&walk)deltas=Game._recordGardenWalk(response.walkRecovery);
         return opened;
-      },visit?'赴约':walk?'外出·御花园散步':'见礼 · '+R.places[place]);
+      },visit?'赴约':walk?'外出·御花园散步':place==='qushui'?'曲水亭·闲逛':'见礼 · '+R.places[place]);
       if(session&&deltas)UI.flashDeltas(deltas);
       if(!session)return;
     }catch(e){if(live())toast(failure(e));return}

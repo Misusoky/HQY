@@ -3859,9 +3859,9 @@ const Game={
   hsGoOut(){if(courtDetained()){toast('禁足期间不能离开住处');return}if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}UI.withSceneMotion('fade',()=>{$('#mapview').classList.add('on');UI.syncGlobalBar()})}, // 出门＝宫城图选目的地
   hsCourtyard(){if(phase!=='FOCUS_SELECT'){toast('请先结束当前旬务');return}this.enterPlace('courtyard')}, // 住处门口的小院：子女房与小厨房都从这里进
   mapBack(){UI.withSceneMotion('fade',()=>{$('#mapview').classList.remove('on');UI.goHome();UI.syncGlobalBar()})},
-  _gardenMeetPick(){
+  _gardenMeetPick(place='garden'){
     const ids=courtItemTargets(state,'择人'),npcs=state.npcs||{};
-    const forced=state.gardenMeetWhom;
+    const forced=place==='garden'?state.gardenMeetWhom:null; // 邂逅笺仍只认御花园
     if(forced&&ids.includes(forced))return forced;
     const empId=ids.find(id=>isEmperorInSave(state,id)),favor=mlFavor(state);
     // 命中偶遇后共用一次抽选。宗室宿卫约占帝原档的八成，不随帝缺席、减半或熟人数量浮动。
@@ -3873,9 +3873,9 @@ const Game={
     if(state.emperor?.absence)empChance=0;
     const roll=Math.random();
     if(roll<empChance)return empId;
-    // 现行每旬只排一人入园。有多人时均分，无人合资格时整份回落到下方熟人池。
+    // 按实际地点的排班找人。有多人时均分，无人合资格时整份回落到下方熟人池。
     if(roll<empChance+guests&&state.romance&&typeof RomanceTalk!=='undefined'){
-      const ready=Romance.ids.filter(id=>!Romance.meetingReason(state,id,'garden'));
+      const ready=Romance.ids.filter(id=>!Romance.meetingReason(state,id,place));
       if(ready.length)return ready[Math.floor(Math.random()*ready.length)];
     }
     const pool=ids.filter(id=>id!==empId);
@@ -3982,8 +3982,14 @@ const Game={
   poetryStroll(){
     if(this._place!=='qushui'||phase!=='FOCUS_SELECT'||courtDetained()||(state.energy??0)<10)return;
     const ctx=['曲水亭','闲逛'];
-    const msg='主控往曲水亭闲逛。写她在水边亭廊亲见的一件小事，依当日物候、在场人和实录推进；地点用曲水亭。飞花令由独立入口办理，此行只作闲逛。';
-    this.round1(msg,'曲水亭·闲逛',10,{mode:{kind:'act',text:'曲水亭闲逛',ctx}});
+    const who=this._gardenMeetPick('qushui');
+    const meetHit=!!who&&Math.random()<GARDEN_MEET_CHANCE;
+    if(meetHit&&typeof Romance!=='undefined'&&Romance.isId(who))return RomanceTalk.start(who,'qushui');
+    const note=meetHit?`本轮偶遇已命中，须在曲水亭与「${who}」当面相见；hasEvent=true，scene.who 为本人，scene.where 写曲水亭（可补具体位置），parts 写本人行动和直接开口，等待玩家回应，不提前结算。未曾相识时从自然见礼开始。`:
+      '本轮未命中偶遇，不安排与具体人物的撞见，只写沿途见闻；已到期的独立剧情照原裁决办理。';
+    const msg='主控往曲水亭闲逛。写她在水边亭廊亲见的一件小事，依当日物候、在场人和实录推进；地点用曲水亭。飞花令由独立入口办理，此行只作闲逛。'+note;
+    return this.round1(msg,'曲水亭·闲逛',10,{skipDice:meetHit,meetWho:meetHit?who:null,
+      encounterPlace:'qushui',whoHint:meetHit?who:undefined,mode:{kind:'act',text:'曲水亭闲逛',ctx,who:meetHit?who:null}});
   },
   placeKeyOf(where){ // 只认确有其名的地方：用于挑场景图
     return placeKeyOfWhere(where);
@@ -6360,7 +6366,7 @@ const Game={
       const meta=ensurePlotMeta();
       if(p.hasEvent||adj.due.length||adj.overdue.length||adj.gardenMeet||adj.fest||(adj.schemeFire&&adj.schemeFire.length))meta.lastEventTurn=state.turn;
       if(adj.gardenMeet&&UI.isEmperorId(adj.gardenMeet))(state.emperor=state.emperor||{}).lastGardenTurn=state.turn; // 记下园中撞见帝的旬号：同旬不再重复、下旬减半
-      if(adj.gardenMeet&&state.gardenMeetWhom===adj.gardenMeet)state.gardenMeetWhom=null; // 邂逅笺的约定已兑现
+      if(adj.gardenMeet&&opts?.encounterPlace!=='qushui'&&state.gardenMeetWhom===adj.gardenMeet)state.gardenMeetWhom=null; // 邂逅笺的约定已兑现
       if(posted?.major)meta.lastBigTurn=state.turn;
       state.energy=Math.min(ENERGY_MAX,Math.round((typeof state.energy==='number'?state.energy:ENERGY_MAX)-(effort?.cost??(typeof cost==='number'?cost:focusEnergyCost(focus)))));
       if(opts&&opts.foodFx){ // 吃食：不耗精力；正常菜按火候回精力、补身，黑暗料理当场掷定奇效或生病
@@ -6458,8 +6464,9 @@ const Game={
       if(noEvent&&!p0._exitBlocked){
         return `【纠正】本旬必须触发剧情（${this._mandateText(adj,opts)}）。请输出完整 JSON，hasEvent=true，scene.state="ongoing"，让对方在 parts 中开口，停下等玩家。`;
       }
-      if(adj.gardenMeet&&this._gardenMeetMissed(p0,adj.gardenMeet)){
-        return `【纠正】御花园偶遇必须真的见到「${adj.gardenMeet}」。请输出完整 JSON，hasEvent=true，scene.who 写「${adj.gardenMeet}」，parts 写本人当面动作和亲口说的一句话。`;
+      if(adj.gardenMeet&&(this._gardenMeetMissed(p0,adj.gardenMeet)||opts?.encounterPlace==='qushui'&&placeKeyOfWhere(p0.scene?.where)!=='qushui')){
+        const venue=opts?.encounterPlace==='qushui'?'曲水亭':'御花园';
+        return `【纠正】${venue}偶遇必须真的见到「${adj.gardenMeet}」。请输出完整 JSON，hasEvent=true，scene.who 写「${adj.gardenMeet}」，scene.where 写${venue}，parts 写本人当面动作和亲口说的一句话。`;
       }
       if(visitCastWho)return this.visitOpeningClaimIssue(p0,visitCastWho,opts);
     };
@@ -6479,7 +6486,7 @@ const Game={
       (!adj.factionMove||sameFactionMove(owner,adj.factionMove))&&(!id||(
       (actor?owner.npcs?.[id]===actor:isEmperorInSave(owner,id))&&!npcStoryExit(owner,id)&&!courtInPeril(id,owner)&&
       (!visitPlan||visitPlanCurrent(owner,id,opts.visitKind||'visit',visitPlan))&&
-      (!opts?.gardenWalk||courtItemTargets(owner,'择人').includes(id))&&
+      (!opts?.gardenWalk&&opts?.encounterPlace!=='qushui'||courtItemTargets(owner,'择人').includes(id))&&
       (!opts?.incense||courtItemTargets(owner,'迷香').includes(id))));
     const stock=used&&JSON.stringify(used);
     const canUse=()=>inventoryUseKind(owner,used)===(opts?.incense?'incense':opts?.foodFx?'food':'scene')&&
@@ -6521,7 +6528,7 @@ const Game={
           throw new Error('来客或地点与通传不符，请重试。');
         if(opts?.socialAppointment&&this.appointmentSceneIssue(p,opts.socialAppointment))
           throw new Error('相约的人或地点与原帖不符，未消耗备食，请重试。');
-        if(adj.gardenMeet&&this._gardenMeetMissed(p,adj.gardenMeet))throw new Error('未能在园中见到约定的人，尚未扣精力。');
+        if(adj.gardenMeet&&(this._gardenMeetMissed(p,adj.gardenMeet)||opts?.encounterPlace==='qushui'&&placeKeyOfWhere(p.scene?.where)!=='qushui'))throw new Error(opts?.encounterPlace==='qushui'?'未能在曲水亭见到预定的人，尚未扣精力。':'未能在园中见到约定的人，尚未扣精力。');
         if(visitPlan&&this.visitOpeningIssue(p,opts.visitId,visitPlan.room))
           throw new Error('接见结果或地点不合本次拜访，未扣精力，可重试。');
         if(visitCastWho&&(this.visitOpeningCastIssue(p,visitCastWho)||this.visitOpeningClaimIssue(p,visitCastWho,opts)))throw new Error(reviewError);
@@ -6610,7 +6617,7 @@ const Game={
     if(opts?.forceScene&&!adj.fest)names.push(opts.plotRef?'按原单与本次经手人相见，等待玩家开口':'这一场须按剧情对话演出，写出当场回应');
     if(adj.stale&&adj.stale.length)names.push(`「${adj.stale.map(p=>p.title).join('」「')}」发酵须处置`);
     if(adj.pendStale&&adj.pendStale.length)names.push(`待续琐事（${adj.pendStale.map(pendText).join('；')}）发酵须处置`);
-    if(adj.gardenMeet)names.push(`御花园偶遇「${adj.gardenMeet}」须触发`);
+    if(adj.gardenMeet)names.push(`${opts?.encounterPlace==='qushui'?'曲水亭':'御花园'}偶遇「${adj.gardenMeet}」须触发`);
     if(adj.empDue)names.push('由帝本人开口，实际相处在收场时核对');
     return names.join('；')||'已安排的剧情';
   },
